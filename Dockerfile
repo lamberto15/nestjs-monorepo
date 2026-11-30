@@ -20,12 +20,13 @@ WORKDIR /app
 ENV pnpm_config_store_dir=/pnpm-store
 # Every package of the lockfile into the store, from the lockfile alone: this
 # layer stays cached until a dependency changes, whatever the code does. The
-# store is part of the layer, not a cache mount, so the offline install below
-# always finds it.
+# store is part of the layer, not a cache mount, so the install below always
+# finds it. Prefer-offline, not offline: pnpm checks the lockfile against its
+# supply-chain policies with the registry's metadata, which fetch does not keep.
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN CI=true pnpm fetch
 COPY . .
-RUN CI=true pnpm install --frozen-lockfile --offline --filter 'api...' --filter '@nestjs-monorepo/web...'
+RUN CI=true pnpm install --frozen-lockfile --prefer-offline --filter 'api...' --filter '@nestjs-monorepo/web...'
 # The web app's build names the commit it was built from (version.json).
 ARG GIT_SHA=""
 RUN GIT_SHA=${GIT_SHA} pnpm --filter 'api...' --filter '@nestjs-monorepo/web...' build
@@ -38,9 +39,10 @@ FROM node:26.13.1-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13
 # uses it, and its own dependencies are what an image scan flags first.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 # Debian's security fixes the base image does not have yet (zlib1g,
-# CVE-2026-85091, 2026-11-18). Drop once a newer node image carries them.
+# CVE-2026-85091, 2026-11-18; libzstd1, CVE-2026-124851, 2026-11-29). Drop
+# once a newer node image carries them.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends --only-upgrade zlib1g \
+  && apt-get install -y --no-install-recommends --only-upgrade zlib1g libzstd1 \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production TZ=UTC

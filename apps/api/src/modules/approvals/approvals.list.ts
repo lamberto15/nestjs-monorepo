@@ -158,8 +158,5 @@ export function approvalList(principal: Principal | null) {
   );
 }
 
-/** The inbox's list, bound to a caller. */
-export type ApprovalList = ReturnType<typeof approvalList>;
-
 /** For the docs of GET /approvals (the filters' parameters). */
 export const APPROVAL_LIST = approvalList(null);
