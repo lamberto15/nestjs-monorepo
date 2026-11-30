@@ -33,6 +33,7 @@ try {
 
 // After the environment: the modules' configs read it when they are imported.
 const { NestFactory } = await import('@nestjs/core');
+const { NodeAdapter } = await import('@nestjs/platform-node');
 const { AppModule } = await import('./app.module.js');
 const { buildOpenApiDocument } = await import('./core/http/openapi.js');
 const { setupVersioning } = await import('./core/http/http-setup.js');
@@ -49,7 +50,8 @@ for (const file of globSync('modules/*/*.module.js', {
   await import(`./${file}`);
 }
 
-const app = await NestFactory.create(AppModule, {
+// The app's own adapter: without one Nest looks for @nestjs/platform-express.
+const app = await NestFactory.create(AppModule, new NodeAdapter(), {
   preview: true,
   logger: ['error'],
   abortOnError: false,
