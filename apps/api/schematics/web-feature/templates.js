@@ -1251,7 +1251,8 @@ export function detailPage({ t, fields, softDelete, addons }) {
   const title = titleField(fields);
   const enums = fields.some((f) => f.type === 'enum');
   const custom = addons.includes('custom-fields');
-  const name = title ? `${item}.${title.name}` : `${item}.id`;
+  // The id when the record has no title, or the reader may not see it.
+  const name = title ? `(${item}.${title.name} ?? ${item}.id)` : `${item}.id`;
   return lines(
     enums && `import { Badge } from '@nestjs-monorepo/ui/components/badge';`,
     `import { Button } from '@nestjs-monorepo/ui/components/button';`,
