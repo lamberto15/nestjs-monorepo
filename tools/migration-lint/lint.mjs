@@ -135,29 +135,40 @@ export const ALWAYS_FAILING = ['suppression-comment'];
 // ---------------------------------------------------------------------------
 // The SQL: squawk's findings and its syntax tree.
 
-/** Runs squawk in a container that sees only the given files, as m0.sql, m1.sql... */
+/**
+ * Runs squawk in a container that sees only the given files, as m0.sql,
+ * m1.sql... They are copied in, not mounted: a Docker VM shares only some
+ * host folders (colima: the home folder, not macOS's temporary one).
+ */
 function squawk(dir, names, args) {
-  const result = spawnSync(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '--network',
-      'none',
-      '--platform',
-      'linux/amd64',
-      '-v',
-      `${dir}:/data:ro`,
-      '-w',
-      '/data',
-      SQUAWK_IMAGE,
-      ...args,
-      ...names,
-    ],
-    { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+  const docker = (...command) => {
+    const result = spawnSync('docker', command, {
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    if (result.error) throw result.error;
+    return result;
+  };
+  const created = docker(
+    'create',
+    '--network',
+    'none',
+    '--platform',
+    'linux/amd64',
+    '-w',
+    '/data',
+    SQUAWK_IMAGE,
+    ...args,
+    ...names,
   );
-  if (result.error) throw result.error;
-  return result;
+  if (created.status !== 0) return created;
+  const id = created.stdout.trim();
+  try {
+    const copied = docker('cp', `${dir}/.`, `${id}:/data`);
+    return copied.status !== 0 ? copied : docker('start', '--attach', id);
+  } finally {
+    docker('rm', '--force', id);
+  }
 }
 
 /**
