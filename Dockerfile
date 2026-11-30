@@ -38,11 +38,10 @@ FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2
 # The app runs on node alone: drop the npm CLI the base image bundles. Nothing
 # uses it, and its own dependencies are what an image scan flags first.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
-# Debian's security fixes the base image does not have yet (zlib1g,
-# CVE-2026-85091, 2026-11-18; libzstd1, CVE-2026-124851, 2026-11-29). Drop
-# once a newer node image carries them.
+# Debian's security fixes the base image does not have yet (libzstd1,
+# CVE-2026-124851, 2026-11-29). Drop once a newer node image carries them.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends --only-upgrade zlib1g libzstd1 \
+  && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production TZ=UTC
