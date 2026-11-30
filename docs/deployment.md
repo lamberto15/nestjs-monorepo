@@ -35,10 +35,11 @@ Set `SERVICE_NAME` when you run it.
 
 ## Services
 
-- **PostgreSQL 18 or later.** Development uses `postgres:18.6-alpine` from
+- **PostgreSQL 18 or later.** Development uses the `postgres` image of
   `compose.dev.yaml` (`pnpm services:up`).
-- **Redis 7 or later.** Development uses `redis:8.10.3-alpine`. It holds the
-  queues, rate limits, locks, caches and the realtime fan-out
+- **Redis 7 or later.** Development uses the `redis` image of
+  `compose.dev.yaml`. It holds the queues, rate limits, locks, caches and
+  the realtime fan-out
   ([core/redis](../apps/api/src/core/redis/README.md)). `rediss://` turns TLS
   on, and `REDIS_SENTINELS` switches to Sentinel.
 - **Files:** `STORAGE_DRIVER=local` writes under `/app/.data`; `s3` uses a
