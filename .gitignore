@@ -167,3 +167,7 @@ storybook-static
 
 # Files and mail a local run keeps on disk (STORAGE_DRIVER=local)
 .data
+
+# Agent skills that pnpm installs from dependencies (pnpm-workspace.yaml permissions).
+.agents/skills/
+.claude/skills/
