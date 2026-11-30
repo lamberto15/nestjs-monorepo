@@ -12,7 +12,7 @@
 FROM ghcr.io/pnpm/pnpm:12.23.0@sha256:349c846c6c9dab76b2f6fbf4b2df14d5a8c9b2a0fce92fc7e5c2eec3f437e801 AS pnpm
 
 # Debian 13 (glibc), so the native modules installed here run in the final stage.
-FROM node:26.13.1-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS build
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
 COPY --from=pnpm /opt/pnpm/pnpm /usr/local/bin/pnpm
 WORKDIR /app
 # One store for every pnpm command below (a later command that looked for
@@ -34,7 +34,7 @@ RUN GIT_SHA=${GIT_SHA} pnpm --filter 'api...' --filter '@nestjs-monorepo/web...'
 # drizzle) and a node_modules of its production dependencies only.
 RUN pnpm --filter api deploy --prod /deploy/api
 
-FROM node:26.13.1-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
 # The app runs on node alone: drop the npm CLI the base image bundles. Nothing
 # uses it, and its own dependencies are what an image scan flags first.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
