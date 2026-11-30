@@ -1,6 +1,6 @@
 {
   "type": "diff",
-  "version": "9",
+  "version": "10",
   "dialect": "postgres",
   "id": "f8ee97ec-267d-4e97-9e5a-03c7d5ae5fd3",
   "prevIds": [
@@ -83,7 +83,6 @@
         "where": "\"text_pending\" and \"scan_status\" = 'clean' and not \"locked\" and \"fields\" is null",
         "with": "",
         "method": "btree",
-        "concurrently": false,
         "entityType": "indexes"
       }
     }
