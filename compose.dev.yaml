@@ -63,7 +63,7 @@ services:
   # pnpm storage:up (starts it, then tools/dev/garage-setup.sh makes the
   # layout, the key and the bucket). Development values only.
   garage:
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.6.0
     profiles: [storage]
     restart: unless-stopped
     configs:
