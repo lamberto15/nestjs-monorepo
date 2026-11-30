@@ -186,3 +186,15 @@ what to do.
   runs in about a minute. When tests get slower one after another, take a CPU
   profile (`vitest run --pool=forks --no-file-parallelism --execArgv=--cpu-prof`)
   before blaming the machine.
+
+## Dependencies
+
+- **TypeScript 7.0 breaks `nest build`.** It ships the `tsc` executable only;
+  the Nest CLI needs the compiler API, due back in 7.1. Type checks and lint
+  pass with 7.0, the API's build does not. TypeScript stays at 6 and
+  Dependabot skips 7.0.x (`.github/dependabot.yml`).
+- **A new drizzle-kit may refuse the committed snapshots.** `db:generate`
+  stops with "snapshot.json is not of the latest version": run
+  `drizzle-kit up` for the app and for the fixtures
+  (`--config test/fixtures/drizzle.config.ts`). It rewrites the snapshots
+  only, never the SQL; `db:generate` then finds nothing to write.
