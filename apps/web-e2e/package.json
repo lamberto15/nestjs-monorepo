@@ -11,10 +11,10 @@
   "description": "Playwright end-to-end tests of the web app, against the built SPA and the real API.",
   "license": "PolyForm-Noncommercial-1.0.0",
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.65.1",
-    "@types/node": "26.6.6",
-    "oxlint": "1.94.0",
+    "@types/node": "26.6.11",
+    "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "6.0.3"
   }
