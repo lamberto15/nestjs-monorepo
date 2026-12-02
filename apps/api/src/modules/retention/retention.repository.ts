@@ -1,6 +1,16 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, inArray, lt, not } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  lt,
+  not,
+  or,
+  type SQL,
+} from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
 import { notHeld } from '../../iam/holds/holds.tables.js';
@@ -102,6 +112,36 @@ export class RetentionRepository {
     await this.db
       .delete(rule.table as PgTable)
       .where(inArray(rule.table.id, ids));
+  }
+
+  /** The stored files' keys these rows name in the rule's `files` columns. */
+  async fileKeys(rule: RetentionRule, ids: string[]) {
+    return this.keysIn(rule, inArray(rule.table.id, ids));
+  }
+
+  /** Of `keys`, those a row of the rule's table still names. */
+  async namedKeys(rule: RetentionRule, keys: string[]) {
+    const named = await this.keysIn(
+      rule,
+      or(...rule.files!.map((column) => inArray(column, keys))),
+    );
+    return new Set(named.filter((key) => keys.includes(key)));
+  }
+
+  private async keysIn(rule: RetentionRule, where: SQL | undefined) {
+    const files = rule.files ?? [];
+    if (files.length === 0) return [];
+    const rows = await this.db
+      .select(Object.fromEntries(files.map((column, i) => [`f${i}`, column])))
+      .from(rule.table as PgTable)
+      .where(where);
+    return [
+      ...new Set(
+        rows
+          .flatMap((row) => Object.values(row))
+          .filter((key): key is string => typeof key === 'string' && !!key),
+      ),
+    ];
   }
 
   async anonymiseRows(rule: RetentionRule, ids: string[]) {

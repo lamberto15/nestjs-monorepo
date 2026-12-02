@@ -29,6 +29,15 @@ RetentionModule.forFeature({
   `pending` is the condition of a row not yet anonymised, so each row is
   written once.
 - `where` limits which rows are ever due (a closed record, say).
+- `files: [notes.fileKey]` names the text columns holding the key of a
+  stored file (modules/storage). A file goes once no row of the table names
+  it any more, whether purged or anonymised by a `set` that empties the
+  column; a key another row still names (a young or held one) stays. The
+  batch emits `retention.files-released` (`RETENTION_EVENTS`, in-process, in
+  its transaction); modules/storage releases the tenant's own keys through
+  `StoredFiles`, deleted after the commit: a batch that rolls back keeps
+  them, and its job is retried. Keys shared with another table's rows are
+  not looked for: such a module removes them in a `@RecordPurge()` of its own.
 
 A declared rule **does nothing** until a tenant turns it on. Rules are found
 at startup (`RetentionRules`); a duplicate name, an anonymising rule without
@@ -70,9 +79,10 @@ A hold placed while a batch's transaction runs applies from the next batch.
 
 ## Not covered
 
-Audit entries, revisions, exports and stored files are not reached by rules
-yet. The audit log and the revisions have their own
-(`AUDIT_RETENTION_DAYS`, `REVISIONS_RETENTION_DAYS`). Recently
+Audit entries, revisions and exports are not reached by rules yet, nor
+stored files a rule's table does not name (`files`). The audit log, the
+revisions and the usage history have their own
+(`AUDIT_RETENTION_DAYS`, `REVISIONS_RETENTION_DAYS`, `USAGE_RETENTION_DAYS`). Recently
 opened records and similar per-person history have fixed lifetimes of their
 own.
 

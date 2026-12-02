@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
-import type { SQL } from 'drizzle-orm';
+import { getColumnTable, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 
 /**
@@ -55,6 +55,13 @@ export interface RetentionRule {
     readonly set: Record<string, unknown>;
     readonly pending: SQL;
   };
+  /**
+   * Text columns of `table` holding the key of a stored file (modules/storage).
+   * A file goes when no row of the table names it any more: purged, or
+   * anonymised by a `set` that empties the column. Deleted after the batch
+   * commits (`RETENTION_EVENTS.filesReleased`).
+   */
+  readonly files?: readonly AnyPgColumn[];
 }
 
 /**
@@ -97,6 +104,11 @@ export class RetentionRules implements OnModuleInit {
       if (rule.action === 'anonymise' && !rule.anonymise) {
         throw new Error(
           `The retention rule "${rule.name}" anonymises: declare what it writes (anonymise: { set, pending }).`,
+        );
+      }
+      if (rule.files?.some((column) => getColumnTable(column) !== rule.table)) {
+        throw new Error(
+          `The retention rule "${rule.name}" names files in a column of another table.`,
         );
       }
       if (rule.defaultDays < (rule.minDays ?? 1)) {

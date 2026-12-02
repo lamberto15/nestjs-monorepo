@@ -56,6 +56,14 @@ describe('RetentionRules', () => {
       rules().load([rule({ defaultDays: 10, minDays: 30 })]),
     ).toThrow(/below its minimum/);
   });
+
+  it('refuses files in a column of another table', () => {
+    const others = pgTable('others', { fileKey: text('file_key') });
+    expect(() => rules().load([rule({ files: [others.fileKey] })])).toThrow(
+      /column of another table/,
+    );
+    rules().load([rule({ files: [things.email] })]);
+  });
 });
 
 describe('setRetentionSchema', () => {
