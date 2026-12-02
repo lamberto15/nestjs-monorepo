@@ -185,6 +185,12 @@ How an e2e run works (`apps/api/test`, `vitest.config.e2e.ts`):
 - `setup-env.ts` gives **each test file its own copy** of the template as
   `DATABASE_URL` (and the owner and maintenance URLs), with `MIGRATE_ON_START` off.
   The app connects as the role that row-level security binds, as in a deployment.
+- **Several runs at once** (two worktrees, or `pnpm test:e2e` beside a run of
+  one file) share the development PostgreSQL: each file's app holds its own
+  pool, and many files together reach the server's `max_connections`, then fail
+  with "sorry, too many clients already". `compose.dev.yaml` raises it to 300;
+  past that, run one at a time, or point a run at a server of its own with
+  `TEST_DATABASE_URL` (and `REDIS_URL`).
 - `bootModules(...modules)` (`test/boot.ts`) boots the module under test and what it
   imports, never `AppModule`, with the same HTTP setup as `main.ts`. Drive it with
   `app.inject()` and close it with `app.close()`. A module that cannot be tested
