@@ -306,7 +306,10 @@ export function fieldView<
   return view as FieldView<F, Row>;
 }
 
-/** What a revision keeps: the fields, as the API shows them. */
+/**
+ * What a revision keeps: the fields, as the API shows them.
+ * @public Part of the fields' API (README): revisions uses it; it stays when revisions is removed.
+ */
 export function fieldSnapshot(fields: Fields, view: Record<string, unknown>) {
   return Object.fromEntries(
     Object.keys(fields).map((name) => [name, view[name] ?? null]),

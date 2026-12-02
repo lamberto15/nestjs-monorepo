@@ -1,3 +1,4 @@
+// capability:presence begin
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
 import { PencilIcon, UsersIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -43,3 +44,4 @@ export function PresenceIndicator(props: {
     </div>
   );
 }
+// capability:presence end

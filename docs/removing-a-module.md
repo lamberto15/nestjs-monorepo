@@ -31,8 +31,16 @@ when the module is used by:
 - the web app outside the module's own pages (below), or a browser test
   that is not the module's own.
 
-Remove those first, or change them so they no longer use the module, then run
-it again. `pnpm module:list` shows what can go right away.
+A web file also blocks it when it imports a name that one of the module's
+marked blocks (below) exports: once the block is gone, that file would not
+build.
+
+The refusal says what to do for each kind of place: the modules that use it,
+directly or through another, in an order they can be removed in (`pnpm
+module:remove modules/tags --apply, then … modules/automations`); a web file, to mark its
+part that is only the module's `capability:<name>` or change it; a test, to
+move it into the module's folder. Then run it again. `pnpm module:list` shows
+what can go right away.
 
 What a module needs so that nothing else must change when it goes:
 
@@ -47,6 +55,10 @@ What a module needs so that nothing else must change when it goes:
   fixture generated with every add-on (`test/fixtures/generated-feature`) is
   generated again without it.
 - **Its part of a shared web file is marked** `capability:<name>` (below).
+- **What it alone calls in another module or a shared file is `@public`**
+  (knip's tag), with the reason: an extension point or helper that stays
+  when the module goes (`ReadOnlyPerCall` in `modules/mode`, which `mcp`
+  takes). Otherwise knip reports it as unused once the module is gone.
 
 ## What it removes
 
@@ -55,26 +67,40 @@ What a module needs so that nothing else must change when it goes:
 | The folder            | `apps/api/src/<level>/<name>`: routes, services, tables, config, texts, tests, README, add-on; and `apps/api/test/fixtures/<name>`.                                                                                                                                                                                             |
 | `app.module.ts`       | Read with the TypeScript compiler: the imports from the folder and their entries in `imports: [...]`. A comment above an entry goes with it when it heads that entry alone.                                                                                                                                                     |
 | The web app's part    | `apps/web/src/features/<f>`, where `<f>` is the module's name or its route's (`naming-series` for `/v1/naming-series`): its pages, nav entry and tests; the `routes/` files built from it (besides it, they may take only the permission gate, `requirePermission`); `locales/<lng>/<f>.json`; `apps/web-e2e/test/<f>.spec.ts`. |
-| Marked blocks         | Code a module adds to a shared web file sits between `// capability:<name> begin` and `// capability:<name> end` (`{/* … */}` in JSX). The blocks go; the file stays.                                                                                                                                                           |
+| Marked blocks         | Code a module adds to a shared web file sits between `// capability:<name> begin` and `// capability:<name> end` (`{/* … */}` in JSX). The blocks go; the file stays, unless every line of it was marked: then it goes too.                                                                                                     |
 | Doc lines             | A line that is only a link to the module (a list entry). A sentence that links to it is listed for you to rewrite.                                                                                                                                                                                                              |
 | The raw SQL allowlist | The entries of its files (`tools/ci/raw-sql.allow.json`).                                                                                                                                                                                                                                                                       |
+| The layers' allowlist | The entries of its files and its folder in `src/module-graph.spec.ts` (`MAY_QUERY`, `QUERY_ENGINES`): the spec fails on one whose file is gone.                                                                                                                                                                                 |
+| knip.jsonc patterns   | An `entry`, `project` or `ignore` pattern that matches only its files: knip reports a pattern that matches nothing.                                                                                                                                                                                                             |
+| npm dependencies      | A package its files (or its marked blocks) import that nothing left in the workspace imports, requires, resolves or mocks, nor `tools/`, nor the workspace's scripts or JSON configs; with its `@types/` package. `pnpm remove` takes them out of `package.json` and the lockfile.                                              |
 
 Then `--apply` runs the generators, never hand-writing what they write:
 
-1. For an add-on, `pnpm --filter api feature:add` with the options in
+1. `pnpm --filter <workspace> remove <packages>`: the npm dependencies above.
+2. For an add-on, `pnpm --filter api feature:add` with the options in
    `test/fixtures/generated-feature.options.json`, the ones its drift test
    reads; then `pnpm --filter api db:generate:fixtures` (also when the module
    had fixtures of its own).
-2. `pnpm --filter api db:generate --name remove-<name>`: the migration that
+3. `pnpm --filter api db:generate --name remove-<name>`: the migration that
    **drops its tables**. Applied on the next deploy, it deletes them with their
    data: export what must be kept first, and read the SQL.
-3. `pnpm env:example`: its variables leave `env.example`.
-4. `pnpm client:generate`: its routes leave the OpenAPI document and the typed
+4. `pnpm env:example`: its variables leave `env.example`.
+5. `pnpm client:generate`: its routes leave the OpenAPI document and the typed
    client.
-5. The web route tree (`apps/web/src/routeTree.gen.ts`), as `pnpm feature:add`
+6. The web route tree (`apps/web/src/routeTree.gen.ts`), as `pnpm feature:add`
    does.
 
 The dry run lists all of it: the tables, the variables, the routes, the web
-files, the module README's own removal note, the docs and the `PORTING.md`
-lines that name it. After `--apply`, run `pnpm build && pnpm lint && pnpm test
-&& pnpm test:e2e`, then commit the removal with what was regenerated.
+files, the allowlist entries, the knip patterns and the dependencies, the
+module README's own removal note, the docs and the `PORTING.md` lines that
+name it.
+
+Last, `--apply` runs `pnpm knip` and prints what it still reports: most
+likely an export of a shared file that only the module called. That one is
+reported, not removed: whether it is dead code or an extension point kept for
+other callers is yours to decide (delete it, or tag it `@public` with the
+reason, as `ReadOnlyPerCall` in `modules/mode` is), and `knip --fix` would
+only drop the `export` keyword, leaving code the lint then fails on.
+
+After `--apply`, run `pnpm build && pnpm lint && pnpm knip && pnpm test &&
+pnpm test:e2e`, then commit the removal with what was regenerated.

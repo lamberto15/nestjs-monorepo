@@ -24,6 +24,7 @@ const READ_ONLY_PER_CALL = Symbol('read-only mode decides each call');
  * message is a POST): in read-only mode the request passes, and each call
  * is decided when it runs, by what its handler declares (an MCP tool's
  * `annotations.readOnlyHint`). Maintenance still refuses the request.
+ * @public An extension point (modules/mcp takes it): it stays when mcp is removed.
  */
 export const ReadOnlyPerCall = () => SetMetadata(READ_ONLY_PER_CALL, true);
 

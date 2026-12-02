@@ -1,14 +1,18 @@
 import { unwrap, type GetResponse } from '@nestjs-monorepo/api-client';
 import {
   infiniteQueryOptions,
+  // capability:presence begin
   queryOptions,
+  // capability:presence end
   useMutation,
   // capability:presence begin
   useQuery,
   // capability:presence end
   useQueryClient,
 } from '@tanstack/react-query';
+// capability:presence begin
 import { useEffect } from 'react';
+// capability:presence end
 import { api } from '@/lib/api';
 // capability:presence begin
 import { useRealtimeEvent } from '@/lib/realtime';
