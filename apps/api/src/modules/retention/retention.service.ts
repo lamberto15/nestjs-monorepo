@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Queue } from 'bullmq';
 import { onceJob } from '../../core/queues/queues.js';
 import type { DatabaseTransactions } from '../../core/database/database.js';
@@ -18,6 +19,10 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { Principal, SystemPrincipal } from '../../iam/auth/principal.js';
 import { RecordPurges } from './record-purge.js';
+import {
+  RETENTION_EVENTS,
+  type RetentionFilesReleasedEvent,
+} from './retention.events.js';
 import { RETENTION_JOB } from './retention.permissions.js';
 import { type RetentionRule, RetentionRules } from './retention.rules.js';
 import type { SetRetentionDto } from './retention.schemas.js';
@@ -89,6 +94,7 @@ export class RetentionService {
     private readonly tenancy: Tenancy,
     @InjectQueue(RETENTION_QUEUE)
     private readonly queue: Queue<RetentionJob & TenantEnvelope>,
+    private readonly emitter: EventEmitter2,
   ) {}
 
   private find(name: string) {
@@ -246,12 +252,14 @@ export class RetentionService {
       if (ids.length === 0) {
         return { count: 0, more: false };
       }
+      const keys = await this.repository.fileKeys(rule, ids);
       if (rule.action === 'purge') {
         await this.purges.forget(rule.subject, ids);
         await this.repository.deleteRows(rule, ids);
       } else {
         await this.repository.anonymiseRows(rule, ids);
       }
+      await this.releaseFiles(rule, keys);
       await this.audit.record(system, {
         action:
           rule.action === 'purge' ? 'retention.purged' : 'retention.anonymised',
@@ -269,6 +277,23 @@ export class RetentionService {
       });
     }
     return { ...done, held };
+  }
+
+  /**
+   * The files a batch's rows named that no row names any more, handed to
+   * whoever deletes them (modules/storage), in the batch's transaction: a
+   * key another row still names (a held one included) stays.
+   */
+  private async releaseFiles(rule: RetentionRule, keys: string[]) {
+    if (keys.length === 0) return;
+    const named = await this.repository.namedKeys(rule, keys);
+    const released = keys.filter((key) => !named.has(key));
+    if (released.length === 0) return;
+    const event: RetentionFilesReleasedEvent = {
+      rule: rule.name,
+      keys: released,
+    };
+    await this.emitter.emitAsync(RETENTION_EVENTS.filesReleased, event);
   }
 
   /** Records a finished run on the tenant's policy. */

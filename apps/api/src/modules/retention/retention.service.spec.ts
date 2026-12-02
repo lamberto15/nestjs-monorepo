@@ -1,6 +1,7 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { SystemPrincipal } from '../../iam/auth/principal.js';
@@ -31,6 +32,8 @@ describe('RetentionService', () => {
     lockDue: vi.fn(),
     deleteRows: vi.fn(),
     anonymiseRows: vi.fn(),
+    fileKeys: vi.fn(),
+    namedKeys: vi.fn(),
   };
   const rules = {
     find: (name: string) => (name === 'note' ? rule : undefined),
@@ -38,6 +41,7 @@ describe('RetentionService', () => {
   };
   const purges = { forget: vi.fn() };
   const audit = { record: vi.fn() };
+  const emitter = { emitAsync: vi.fn() };
   const system = { kind: 'system' } as SystemPrincipal;
   let service: RetentionService;
 
@@ -50,6 +54,7 @@ describe('RetentionService', () => {
         { provide: RetentionRules, useValue: rules },
         { provide: RecordPurges, useValue: purges },
         { provide: AuditService, useValue: audit },
+        { provide: EventEmitter2, useValue: emitter },
         { provide: getQueueToken(RETENTION_QUEUE), useValue: {} },
         {
           provide: TransactionHost,
@@ -84,6 +89,7 @@ describe('RetentionService', () => {
     const ids = Array.from({ length: RETENTION_BATCH }, (_, i) => `n${i}`);
     repository.findPolicy.mockResolvedValue({ enabled: true, days: 30 });
     repository.lockDue.mockResolvedValue(ids);
+    repository.fileKeys.mockResolvedValue([]);
     const done = await service.batch(system, rule, false);
     expect(purges.forget).toHaveBeenCalledWith('Note', ids);
     expect(repository.deleteRows).toHaveBeenCalledWith(rule, ids);
@@ -95,6 +101,18 @@ describe('RetentionService', () => {
       count: RETENTION_BATCH,
       more: true,
       held: undefined,
+    });
+  });
+
+  it('lets go only of the files no row still names', async () => {
+    repository.findPolicy.mockResolvedValue({ enabled: true, days: 30 });
+    repository.lockDue.mockResolvedValue(['n1', 'n2']);
+    repository.fileKeys.mockResolvedValue(['a', 'b']);
+    repository.namedKeys.mockResolvedValue(new Set(['b']));
+    await service.batch(system, rule, false);
+    expect(emitter.emitAsync).toHaveBeenCalledWith('retention.files-released', {
+      rule: 'note',
+      keys: ['a'],
     });
   });
 });

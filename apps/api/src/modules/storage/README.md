@@ -18,7 +18,10 @@ with a locked-down Content-Security-Policy); on S3 they point at the bucket.
   with the tenant (`tenancy.tenant-erasing`, in TenantsService.purge()'s
   transaction: the operator's deletion and the sign-up sweep), and every
   file under `accounts/<id>/` (picture, data exports) with the account
-  (the `account-files` section of iam/personal-data), both after the commit.
+  (the `account-files` section of iam/personal-data), both after the commit;
+  and the files a retention rule's purged rows named (`files` of
+  modules/retention's rule, `retention.files-released`): only keys under the
+  tenant's prefix, released in the batch's transaction.
 - `storage.diagnostic.ts` registers the operators' storage test (`@Diagnostic` of modules/ops).
 - Add disks in `storage.disks.ts`; inject them with `@InjectDisk('name')`.
 

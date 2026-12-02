@@ -24,7 +24,8 @@ import { RETENTION_QUEUE, RetentionService } from './retention.service.js';
  * /retention/rules, the `retention` queue and its processor, the scheduler.
  * A module that owns personal data declares how its records age in its own
  * imports, `RetentionModule.forFeature({ … })`. Needs QueuesModule,
- * SharedLocksModule, AuthModule (global) and the tenancy and database modules.
+ * SharedLocksModule, AuthModule (global), EventEmitterModule and the tenancy
+ * and database modules.
  */
 @Module({
   imports: [

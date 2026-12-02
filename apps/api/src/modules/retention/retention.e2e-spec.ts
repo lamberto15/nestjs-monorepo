@@ -1,6 +1,7 @@
 import { Injectable, Module } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
@@ -20,6 +21,10 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { HoldsModule } from '../../iam/holds/holds.module.js';
 import { RecordPurge, type RecordPurger } from './record-purge.js';
+import {
+  RETENTION_EVENTS,
+  type RetentionFilesReleasedEvent,
+} from './retention.events.js';
 import { RetentionModule } from './retention.module.js';
 import { RetentionScheduler } from './retention.scheduler.js';
 import { RETENTION_BATCH, RETENTION_QUEUE } from './retention.service.js';
@@ -55,6 +60,7 @@ class ItemsPurger implements RecordPurger {
       action: 'purge',
       defaultDays: 30,
       minDays: 7,
+      files: [retentionItems.fileKey],
     }),
     RetentionModule.forFeature({
       name: 'item-body',
@@ -65,9 +71,10 @@ class ItemsPurger implements RecordPurger {
       action: 'anonymise',
       defaultDays: 30,
       anonymise: {
-        set: { body: null },
+        set: { body: null, fileKey: null },
         pending: isNotNull(retentionItems.body),
       },
+      files: [retentionItems.fileKey],
     }),
   ],
   providers: [ItemsPurger],
@@ -304,12 +311,59 @@ describe('retention (e2e)', () => {
     await setRule('item', { enabled: false }, t.admin.headers);
   });
 
+  /** The keys retention lets go of while `work` runs. */
+  async function released(work: () => Promise<unknown>) {
+    const keys: string[] = [];
+    const listener = (event: RetentionFilesReleasedEvent) =>
+      keys.push(...event.keys);
+    app.get(EventEmitter2).on(RETENTION_EVENTS.filesReleased, listener);
+    try {
+      await work();
+    } finally {
+      app.get(EventEmitter2).off(RETENTION_EVENTS.filesReleased, listener);
+    }
+    return keys.sort();
+  }
+  const withFile = (id: string, fileKey: string, tenant: string) =>
+    inTenant(tenant, () =>
+      db()
+        .update(retentionItems)
+        .set({ fileKey })
+        .where(eq(retentionItems.id, id)),
+    );
+
+  it('lets go of the files purged rows named, but not one a row still names', async () => {
+    const t = await tenantWithAdmin(app);
+    const [alone, shared, heldOld, bare] = await items(40, 4, t.tenantId);
+    const [young] = await items(5, 1, t.tenantId);
+    await withFile(alone!, 'files/alone', t.tenantId);
+    await withFile(shared!, 'files/shared', t.tenantId);
+    await withFile(young!, 'files/shared', t.tenantId);
+    await withFile(heldOld!, 'files/held', t.tenantId);
+    await call('POST', '/v1/legal-holds', t.admin.headers, {
+      subject: 'RetentionItem',
+      recordId: heldOld,
+      reason: 'Case 4',
+    });
+
+    await setRule('item', { enabled: true }, t.admin.headers);
+    expect(await released(() => runRetention())).toEqual(['files/alone']);
+    expect(
+      (await rows([alone!, shared!, heldOld!, bare!, young!], t.tenantId))
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual([heldOld!, young!].sort());
+    await setRule('item', { enabled: false }, t.admin.headers);
+  });
+
   it('anonymises instead: the rows stay, what identifies is overwritten, once', async () => {
     const t = await tenantWithAdmin(app);
     const [old] = await items(40, 1, t.tenantId);
     const [young] = await items(5, 1, t.tenantId);
+    await withFile(old!, 'files/old', t.tenantId);
     await setRule('item-body', { enabled: true }, t.admin.headers);
-    await runRetention();
+    // A `set` that empties the file's column lets go of the file.
+    expect(await released(() => runRetention())).toEqual(['files/old']);
     const after = await rows([old!, young!], t.tenantId);
     expect(after.find((r) => r.id === old)?.body).toBeNull();
     expect(after.find((r) => r.id === young)?.body).toBe('secret');

@@ -12,6 +12,8 @@ import { tenantTable } from '../../../src/core/tenancy/tenant-tables.js';
 export const retentionItems = tenantTable('e2e_retention_items', {
   id: uuidPk(),
   body: text('body'),
+  /** The key of a stored file the item points at (a rule's `files`). */
+  fileKey: text('file_key'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
@@ -22,6 +24,7 @@ export async function createRetentionItems(ownerUrl: string) {
   await owner.execute(sql`create table if not exists e2e_retention_items (
     id uuid primary key default uuidv7(),
     body text,
+    file_key text,
     created_at timestamptz(3) not null default now(),
     tenant_id uuid not null references tenants(id) on delete cascade
   )`);

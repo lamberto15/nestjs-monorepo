@@ -5,11 +5,12 @@ import { readEnv } from '../../core/config/env.js';
 
 export const schema = z.object({
   /**
-   * `off` stops counting API clients' requests: no usage routes, no
-   * roll-up, and daily client quotas are stored but not enforced.
+   * `off` stops counting API clients' requests and the modules' meters: no
+   * usage routes, no roll-up, and daily client quotas are stored but not
+   * enforced.
    */
   USAGE: flag('on'),
-  /** Rolled-up usage rows older than this many days are deleted every night. */
+  /** Rolled-up usage rows and meter days older than this many days are deleted every night. */
   USAGE_RETENTION_DAYS: integer(400, { min: 1 }),
 });
 

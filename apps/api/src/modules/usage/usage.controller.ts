@@ -28,8 +28,13 @@ import type {
   UserPrincipal,
 } from '../../iam/auth/principal.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
+import type { ListQuery } from '../../core/http/list-query.js';
+import { pageSchema } from '../../core/http/pagination.js';
+import { METER_DAY_LIST } from './usage.lists.js';
+import { UsageMeters } from './usage.meters.js';
 import {
   clientQuotaSchema,
+  meterDaySchema,
   type UsageQuery,
   usageQuerySchema,
   usageReportSchema,
@@ -40,14 +45,34 @@ import { UsageService } from './usage.service.js';
 /**
  * API clients' usage: requests per UTC day and route, today included. An
  * administrator reads any client's and sets its daily quota; a client reads
- * its own.
+ * its own. The tenant's meters per day, for its administrators.
  */
 @ApiTags('usage')
 @ApiUnauthorizedResponse({ description: 'No valid API key or session.' })
 @RequiresSwitch('usage.enabled', 'USAGE')
 @Controller()
 export class UsageController {
-  constructor(private readonly usage: UsageService) {}
+  constructor(
+    private readonly usage: UsageService,
+    private readonly meters: UsageMeters,
+  ) {}
+
+  @Get('usage/meters')
+  @UserOnly()
+  @Can(UsagePolicy, 'read')
+  @ApiBearerAuth('user-token')
+  @ApiCookieAuth('user-session')
+  @ApiOperation({
+    summary: "The tenant's meters per UTC day",
+    description:
+      'What the modules count (`defineMeter()`), one item per meter and day with a count; today’s grows as it is counted. `?meter=`, `?day.gte=&day.lte=`, `?sort=-day`; cursor pages. Kept USAGE_RETENTION_DAYS.',
+  })
+  @ApiOkResponse({ standardSchema: pageSchema(meterDaySchema) })
+  @ApiBadRequestResponse({ description: 'An unknown filter or sort.' })
+  @ApiForbiddenResponse({ description: 'Not allowed by your permissions.' })
+  meterDays(@Query({ schema: METER_DAY_LIST.schema }) query: ListQuery) {
+    return this.meters.page(query);
+  }
 
   @Get('access/clients/:id/usage')
   @UserOnly()

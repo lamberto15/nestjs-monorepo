@@ -1,4 +1,5 @@
 import {
+  bigint,
   date,
   index,
   integer,
@@ -41,6 +42,26 @@ export const apiUsage = tenantTable(
       [t.tenantId, t.clientId],
       [apiClients.tenantId, apiClients.id],
     ),
+  ],
+);
+
+/**
+ * A tenant's counts of the meters modules declare (`defineMeter()`), per
+ * UTC day: one row per meter and day, added to in place
+ * (UsageMeters.increment), kept USAGE_RETENTION_DAYS.
+ */
+export const usageMeters = tenantTable(
+  'usage_meters',
+  {
+    id: uuidPk(),
+    meter: text('meter').notNull(),
+    day: date('day').notNull(),
+    count: bigint('count', { mode: 'number' }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('usage_meters_meter_day_idx').on(t.tenantId, t.meter, t.day),
+    index('usage_meters_day_idx').on(t.day),
   ],
 );
 
