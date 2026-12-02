@@ -350,7 +350,7 @@ describe('records: test items (e2e)', () => {
     expect(listed.items.map((i: { id: string }) => i.id)).toEqual([item.id]);
   });
 
-  describe('units', () => {
+  describe('the unit a create names (unit: fromRequest)', () => {
     /** A unit of the tenant, with these members. */
     const unitOf = async (members: Member[], admin_ = admin) => {
       const unit = await call(
@@ -373,13 +373,72 @@ describe('records: test items (e2e)', () => {
       return unitId;
     };
 
+    it('lets a person in two units choose one, and leaves it empty when they do not', async () => {
+      const person = await member(app, tenantId, ['editor']);
+      const [north, south] = [await unitOf([person]), await unitOf([person])];
+      expect((await create(person.headers)).unitId).toBeNull();
+      expect((await create(person.headers, { unitId: south })).unitId).toBe(
+        south,
+      );
+      expect((await create(person.headers, { unitId: north })).unitId).toBe(
+        north,
+      );
+    });
+
+    it('refuses a unit of another tenant, a missing one, and one the create permission leaves out (422 unit_not_found)', async () => {
+      const elsewhere = await tenantWithAdmin(app);
+      const foreign = await unitOf([], elsewhere.admin);
+      for (const unitId of [foreign, randomUUID()]) {
+        const refused = await call('POST', '/v1/test-items', editor.headers, {
+          title: 'Nowhere',
+          unitId,
+        });
+        expect(refused.statusCode).toBe(422);
+        expect(refused.json().code).toBe('unit_not_found');
+      }
+      // Creating only in one's own units: the unit conditions on `create`.
+      const role = await call('POST', '/v1/access/roles', admin.headers, {
+        name: `unit-creator-${randomUUID().slice(0, 6)}`,
+        permissions: [
+          {
+            subject: 'TestItem',
+            action: 'create',
+            conditions: [{ key: 'inMyUnits' }],
+          },
+        ],
+      });
+      expect(role.statusCode).toBe(201);
+      const person = await member(app, tenantId, [role.json().id]);
+      const [mine, theirs] = [await unitOf([person]), await unitOf([])];
+      expect(
+        (
+          await call('POST', '/v1/test-items', person.headers, {
+            title: 'Theirs',
+            unitId: theirs,
+          })
+        ).json().code,
+      ).toBe('unit_not_found');
+      expect((await create(person.headers, { unitId: mine })).unitId).toBe(
+        mine,
+      );
+    });
+
+    it('lets an API client in no unit name one', async () => {
+      const unitId = await unitOf([]);
+      const client = await apiClient(app, tenantId);
+      expect((await create(client.headers)).unitId).toBeNull();
+      expect((await create(client.headers, { unitId })).unitId).toBe(unitId);
+    });
+
     it("limits an API client of a unit to that unit's records, an administrator's role included", async () => {
       const [worker, stranger] = [
         await member(app, tenantId, ['editor']),
         await member(app, tenantId, ['editor']),
       ];
-      const unitId = await unitOf([worker]);
-      await unitOf([stranger]);
+      const [unitId, other] = [
+        await unitOf([worker]),
+        await unitOf([stranger]),
+      ];
       const inUnit = await create(worker.headers);
       const outside = await create(stranger.headers);
       const client = await apiClient(app, tenantId, { unitId });
@@ -416,6 +475,12 @@ describe('records: test items (e2e)', () => {
           })
         ).statusCode,
       ).toBe(404);
+      const elsewhere = await call('POST', '/v1/test-items', client.headers, {
+        title: 'Elsewhere',
+        unitId: other,
+      });
+      expect(elsewhere.statusCode).toBe(422);
+      expect(elsewhere.json().code).toBe('unit_not_found');
     });
   });
 

@@ -50,11 +50,14 @@ export interface RecordDeclaration<F extends Fields = Fields> {
   /** Deleted records go to a recycle bin (`deletedAt`), restorable. */
   softDelete: boolean;
   /**
-   * Records carry their creator's organizational unit (`unitId`, read by
-   * the unit conditions): set when the creator is a current member of
-   * exactly one unit.
+   * Records carry an organizational unit (`unitId`, read by the unit
+   * conditions). `true`: their creator's, when the creator is in exactly
+   * one unit (an API client limited to a unit: that one). `'fromRequest'`:
+   * the same unless the create's body names one (`unitId`), which must be
+   * the tenant's and one the caller may create in (the create permission's
+   * unit conditions), else a 422 `unit_not_found`.
    */
-  unit: boolean;
+  unit: boolean | 'fromRequest';
   /**
    * `'own'`: every API client creates, reads, changes and deletes the
    * records it created. Unset or `false`: a client reaches them only
@@ -184,7 +187,9 @@ export type RecordColumns<
   D extends RecordDeclaration,
   X extends Record<string, AnyPgColumnBuilder> = Empty,
 > = ReturnType<typeof base> &
-  (D['unit'] extends true ? ReturnType<typeof unitColumns> : Empty) &
+  (D['unit'] extends true | 'fromRequest'
+    ? ReturnType<typeof unitColumns>
+    : Empty) &
   FieldColumns<D['fields']> &
   X &
   ReturnType<typeof timestamps> &

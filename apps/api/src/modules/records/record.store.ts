@@ -26,9 +26,10 @@ import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
+import { organizationalUnits } from '../../iam/organization/organization.tables.js';
 import { QuotasService } from '../quotas/quotas.service.js';
 import { refuseBroadRank } from './full-text.js';
-import { recordKey, type RecordRow, recordView } from './record.js';
+import { aNoun, recordKey, type RecordRow, recordView } from './record.js';
 import type { RecordHooks } from './record-extension.js';
 import {
   emptyReferences,
@@ -181,8 +182,9 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   /**
    * A new record of `owner`'s: `values` are its columns
    * (`recordValues(INVOICE, dto)` and what the service derives); the owner
-   * and, with units, the owner's unit (their only current one, else none)
-   * are added. `by` acts, when not the owner (a system job).
+   * and, with units, the owner's unit (their only current one, else none;
+   * with `unit: 'fromRequest'`, the body's `unitId` when it names one) are
+   * added. `by` acts, when not the owner (a system job).
    */
   async create(
     owner: Principal,
@@ -190,7 +192,12 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     { by = owner, input = {} }: { by?: Principal; input?: object } = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;
-    const unitId = this.declaration.unit ? await this.onlyUnitOf(owner) : null;
+    const named =
+      this.declaration.unit === 'fromRequest'
+        ? (body.unitId as string | undefined)
+        : undefined;
+    const unitId =
+      named ?? (this.declaration.unit ? await this.onlyUnitOf(owner) : null);
     return this.txHost.withTransaction(async () => {
       // The last place: the quota locks its own row until the commit.
       if (this.feature.quota) await this.quotas!.assertRoom(this.feature.quota);
@@ -206,6 +213,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       }
       await this.assertReferences(by, all);
       const ownerId = principalKey(owner);
+      if (named) await this.assertUnit(by, { ...all, ownerId, unitId });
       const [row] = (await this.db
         .insert(this.table as unknown as PgTable)
         .values({
@@ -517,6 +525,30 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   private async onlyUnitOf(owner: Principal) {
     const { directUnitIds } = await this.access.unitContext(owner);
     return directUnitIds.length === 1 ? directUnitIds[0]! : null;
+  }
+
+  /**
+   * The unit a create names (`unit: 'fromRequest'`): one of the tenant's,
+   * where `by` may create the record (the create permission's unit
+   * conditions). Else a 422 `unit_not_found`, the same for a unit of
+   * another tenant, a missing one and one refused.
+   */
+  private async assertUnit(by: Principal, row: Record<string, unknown>) {
+    const unitId = row.unitId as string;
+    const [found] = await this.db
+      .select({ id: organizationalUnits.id })
+      .from(organizationalUnits)
+      .where(eq(organizationalUnits.id, unitId));
+    if (
+      !found ||
+      !(await this.access.can(by, 'create', this.declaration.subject, row))
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'unit_not_found',
+        message: `unitId: no organizational unit ${unitId} you may create ${aNoun(this.declaration)} in.`,
+        field: 'unitId',
+      });
+    }
   }
 
   /** The audit entry and the domain event of a change, in its transaction. */

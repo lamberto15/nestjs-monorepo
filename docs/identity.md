@@ -111,8 +111,10 @@ A tenant's tree of divisions, departments and teams, with dated memberships:
 [iam/organization](../apps/api/src/iam/organization/README.md), `/v1/access/organizational-units`.
 The unit conditions (`inMyUnits`, `inMyUnitsAndBelow`, `inMyUnitsAndAbove`,
 `inUnitsILeadAndBelow`) let a permission apply to records of the caller's
-units. An API client limited to a unit reads and writes that unit's
-records only. Units the identity provider manages through SCIM cannot be changed by
+units. A record feature's records carry their creator's unit, or with
+`unit: 'fromRequest'` the one a create names, where the caller may create
+([modules/records](../apps/api/src/modules/records/README.md)). An API
+client limited to a unit reads and writes that unit's records only. Units the identity provider manages through SCIM cannot be changed by
 hand. [modules/people](../apps/api/src/modules/people/README.md) lists people and units for
 pickers.
 
