@@ -9,7 +9,7 @@
 # Every base image is pinned by digest; Dependabot raises both tag and digest.
 
 # pnpm's own binary, at the version of package.json's packageManager.
-FROM ghcr.io/pnpm/pnpm:12.25.1@sha256:8a5af8c53326884c96ba3a339db7df8e8f80da63e2fb5518100924b73129a9ff AS pnpm
+FROM ghcr.io/pnpm/pnpm:12.26.0@sha256:a786cedd8eb12b4952d107fc1fd803b1f5dbd09bbe6b3ff324bdbabcb582e842 AS pnpm
 
 # Debian 13 (glibc), so the native modules installed here run in the final stage.
 FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
