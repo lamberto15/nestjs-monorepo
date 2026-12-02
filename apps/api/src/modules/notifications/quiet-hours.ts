@@ -3,8 +3,8 @@ import { wallClock, zonedMoment } from '../../core/time/zoned-time.js';
 /**
  * A user's quiet hours: push and SMS are held back between `start` and
  * `end` on the clock of their time zone, `HH:MM` each (a window past
- * midnight, `22:00` to `07:00`, is the usual one). Docs: docs/notifications.md,
- * "Quiet hours".
+ * midnight, `22:00` to `07:00`, is the usual one). Docs:
+ * modules/notifications/README.md.
  */
 export interface QuietHours {
   start: string;

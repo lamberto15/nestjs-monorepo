@@ -40,12 +40,12 @@ function Link({ href, children }: ComponentProps<'a'> & { node?: unknown }) {
 }
 
 /**
- * A Markdown body (docs/monorepo.md, "The web app"). react-markdown builds
- * React elements, never an HTML string, and without rehype-raw the HTML in a
- * body is shown as text, not run. On top: only the elements above, links
- * only http(s) and mailto (anything else is dropped by `urlTransform`),
- * every link `rel="noopener noreferrer"`. `remark-breaks` keeps a single
- * line break a line break, so a plain-text body reads as it did.
+ * A Markdown body. react-markdown builds React elements, never an HTML
+ * string, and without rehype-raw the HTML in a body is shown as text, not
+ * run. On top: only the elements above, links only http(s) and mailto
+ * (anything else is dropped by `urlTransform`), every link
+ * `rel="noopener noreferrer"`. `remark-breaks` keeps a single line break a
+ * line break, so a plain-text body reads as it did.
  */
 export function MarkdownView(props: { children: string; className?: string }) {
   return (

@@ -72,9 +72,10 @@ export function endSession(
  *   the re-authenticate dialog (lib/api.ts retries after it): nothing to say.
  * - 403 `mfa_enrollment_required` (the tenant requires two-factor and the user
  *   has none): to the setup page with one explanatory toast, not the raw error.
- * - 503 `read_only` / `maintenance` (the deployment's mode, docs/settings.md):
- *   the mode is asked again at once, so the banner or the full-page notice
- *   shows; one toast however many requests were refused (the id dedupes).
+ * - 503 `read_only` / `maintenance` (the deployment's mode,
+ *   apps/api/src/modules/mode/README.md): the mode is asked again at once, so
+ *   the banner or the full-page notice shows; one toast however many requests
+ *   were refused (the id dedupes).
  * - 403 `onboarding_required` (the first administrator still has the
  *   placeholder email or generated password): to the onboarding page, explained.
  * - Anything else: a toast with the problem's `detail` (in the request's

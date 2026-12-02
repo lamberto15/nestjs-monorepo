@@ -3,7 +3,7 @@ import type { Grant } from '@/features/access/api';
 /**
  * Role grants as the forms edit them: the roles ticked, each with an end
  * (`datetime-local` text, '' for none). A grant whose end has passed counts
- * for nothing (docs/permissions.md, "Roles and grants"), so it isn't ticked:
+ * for nothing (apps/api/src/iam/access/README.md), so it isn't ticked:
  * sending its role again without an end would make it permanent.
  */
 export type GrantDraft = Record<string, string>;

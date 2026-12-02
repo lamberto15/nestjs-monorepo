@@ -41,9 +41,9 @@ export const passkeysQuery = queryOptions({
 type Passkey = GetResponse<'/v1/auth/passkeys'>['items'][number];
 
 /**
- * The account's passkeys (docs/auth.md, "Passkeys"): add (the browser's
- * ceremony through @simplewebauthn/browser), rename, remove. Adding and
- * removing want a recent sign-in: the dialog asks when needed.
+ * The account's passkeys (apps/api/src/iam/account/README.md): add (the
+ * browser's ceremony through @simplewebauthn/browser), rename, remove. Adding
+ * and removing want a recent sign-in: the dialog asks when needed.
  */
 export function PasskeysSection() {
   const { t } = useTranslation();

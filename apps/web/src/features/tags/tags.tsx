@@ -5,9 +5,9 @@ import { api } from '@/lib/api';
 import type { FilterOption } from '@/lib/data-table-types';
 
 /**
- * A subject's tags (GET /v1/tags, docs/tags.md) for the tag filter's picker,
- * and a tag as a chip. The tenant's tags change rarely: fetched once, kept ten
- * minutes.
+ * A subject's tags (GET /v1/tags, apps/api/src/modules/tags/README.md) for the
+ * tag filter's picker, and a tag as a chip. The tenant's tags change rarely:
+ * fetched once, kept ten minutes.
  */
 export type Tag = GetResponse<'/v1/tags'>['items'][number];
 
@@ -39,8 +39,8 @@ async function fetchTags(subject?: string): Promise<TagsRead> {
 }
 
 /**
- * Every tag of every subject (`GET /v1/tags` without `?subject=`: "a management
- * screen lists every subject", docs/tags.md), for the tags admin page. Under
+ * Every tag of every subject (`GET /v1/tags` without `?subject=`,
+ * apps/api/src/modules/tags/README.md), for the tags admin page. Under
  * `['tags', …]`, so whatever refreshes a subject's tags refreshes it too.
  * Stops at `MAX_TAGS` (`truncated`): the page then reads a chosen subject on
  * its own (`subjectTagsQuery`).

@@ -11,7 +11,7 @@ import {
 import { api } from '@/lib/api';
 import { postMultipart } from '@/lib/upload';
 
-/** An export or import job: progress, then the result (docs/data-transfer.md). */
+/** An export or import job: progress, then the result (apps/api/src/modules/data-transfer/README.md). */
 export type Transfer = GetResponse<'/v1/data/transfers/{id}'>;
 export type TransferFormat = NonNullable<
   NonNullable<
@@ -145,11 +145,12 @@ const LIST_POLL: ListPoll = () => 2000;
 
 /**
  * The caller's exports and imports in this tenant, newest first, by cursor
- * (`GET /v1/data/transfers`, docs/data-transfer.md "The list"), of one `kind`
- * and `status` or all. A filtered page may hold fewer than `limit` items, even
- * none, while there is a next one (the API reads a bounded number of entries):
- * the page offers "Show more" until `nextCursor` is null. Polled while one of
- * the shown is still with the worker (`poll`: see useLivePoll).
+ * (`GET /v1/data/transfers`, apps/api/src/modules/data-transfer/README.md,
+ * "Status"), of one `kind` and `status` or all. A filtered page may hold fewer
+ * than `limit` items, even none, while there is a next one (the API reads a
+ * bounded number of entries): the page offers "Show more" until `nextCursor` is
+ * null. Polled while one of the shown is still with the worker (`poll`: see
+ * useLivePoll).
  */
 export const transfersListQuery = (
   kind?: TransferKind,

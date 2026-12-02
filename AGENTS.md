@@ -126,6 +126,13 @@ from the template (`pnpm create nestjs-monorepo`), not the template. There:
 - **Analytical reporting is not in the app.** The app keeps lists, exports
   and scheduled exports; dashboards over history belong in a store fed by
   replication.
+- **Feature flags are settings** (`modules/settings`), in the API and the web
+  app (the owner, 2026-12-02). OpenFeature was weighed and not taken: there
+  is a single backend, `@openfeature/nestjs-sdk` keeps the user in
+  request-wide state (and declares NestJS 11 at most), and the web app
+  already reads values the server resolves. When a project needs another
+  flag backend, `@openfeature/server-sdk` goes inside `settings.enabled()`
+  and `@RequireFlag()` as the provider seam, with no caller changed.
 - **Dynamic forms are ported last**, as a leaf module nothing depends on,
   sharing the field definitions of custom fields.
 - **CASL stays as the rules engine**, in one file behind the access service;

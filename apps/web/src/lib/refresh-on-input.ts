@@ -47,7 +47,7 @@ function subscribe(refresh: () => void) {
  * when the user does something (pointer, keys, scrolling) and its answer is
  * `minAge` old or more. TanStack Query refetches on the window's focus but has
  * nothing for interaction, and a timer would defeat the idle timeout
- * (docs/auth.md, "Session lifetime"): the API counts every request as
+ * (docs/identity.md, "Sessions and tokens"): the API counts every request as
  * activity, so an unattended tab would stay signed in for ever. `fetchQuery`
  * with a `staleTime` is the throttle: a younger answer is returned as it is,
  * without a request, and queries asked for twice share one request. A failure

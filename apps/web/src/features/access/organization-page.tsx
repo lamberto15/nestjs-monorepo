@@ -30,7 +30,7 @@ import { useCan } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
 
 /**
- * The organization structure (docs/permissions.md, "Organization hierarchy"):
+ * The organization structure (apps/api/src/iam/organization/README.md):
  * the tree of units, what "in my units" covers. Deleting wants an empty unit
  * (409 `unit_not_empty` otherwise); a unit the IdP manages over SCIM is
  * changed there (409 `unit_managed_by_scim`).

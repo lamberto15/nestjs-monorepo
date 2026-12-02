@@ -269,8 +269,8 @@ describe('keeping the banner current', () => {
       window.dispatchEvent(new Event('pointerdown'));
     });
 
-  // A timer would keep an idle session alive (docs/auth.md, "Session
-  // lifetime"); the user's input is what the API should count.
+  // A timer would keep an idle session alive (docs/identity.md, "Sessions
+  // and tokens"); the user's input is what the API should count.
   it('looks for an alert again when the user does something a minute later, without realtime', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const state = api({ items: [], realtime: false });

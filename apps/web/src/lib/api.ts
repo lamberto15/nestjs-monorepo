@@ -5,7 +5,7 @@ import { requestReauthentication, type ReauthProblem } from '@/lib/reauth';
 type Middleware = Parameters<ApiClient['use']>[0];
 
 /**
- * Step-up (docs/auth.md, "Step-up"): a sensitive route answers 403
+ * Step-up (docs/identity.md, "Sign-in methods"): a sensitive route answers 403
  * `reauthentication_required` when the sign-in is older than the window. The
  * user confirms it's them in the dialog, then the same request is sent again,
  * so no caller handles it. openapi-fetch has no retry of its own; its

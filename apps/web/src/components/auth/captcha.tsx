@@ -19,7 +19,7 @@ export type CaptchaAction =
 type Challenge = { provider: string; siteKey: string | null };
 
 /**
- * Bot protection (docs/auth.md, "Bot protection"): with `methods.captcha`
+ * Bot protection (apps/api/src/iam/captcha/README.md): with `methods.captcha`
  * set, the form renders the Turnstile widget (always, or once a 403
  * `captcha_required` / `captcha_invalid` asks) and sends its token in
  * `X-Captcha-Token`. A token is good once: the widget is reset after every

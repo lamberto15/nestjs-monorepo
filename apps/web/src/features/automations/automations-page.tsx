@@ -31,10 +31,10 @@ const STATUS_VARIANT = {
 } as const;
 
 /**
- * Automation rules (docs/automations.md): the tenant's own "when a record
- * is created or changed and matches, do this". A rule is built and
- * simulated in a dialog, saved as a draft, then activated: it runs as the
- * one who activates it. Its runs show what it did, or why it failed.
+ * Automation rules (apps/api/src/modules/automations/README.md): the tenant's
+ * own "when a record is created or changed and matches, do this". A rule is
+ * built and simulated in a dialog, saved as a draft, then activated: it runs as
+ * the one who activates it. Its runs show what it did, or why it failed.
  */
 export function AutomationsPage() {
   const { t } = useTranslation('automations');

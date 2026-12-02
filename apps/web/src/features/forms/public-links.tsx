@@ -17,9 +17,10 @@ import {
 } from './api';
 
 /**
- * A form's public links (docs/forms.md, "Public forms"): an editor makes
- * one explicitly (until a day, at most so many submissions), copies its URL
- * the one time it is shown, sees how much each took, and revokes it.
+ * A form's public links (apps/api/src/modules/forms/README.md, "Public forms"):
+ * an editor makes one explicitly (until a day, at most so many submissions),
+ * copies its URL the one time it is shown, sees how much each took, and revokes
+ * it.
  */
 export function PublicLinks(props: { formId: string }) {
   const { t, i18n } = useTranslation('forms');

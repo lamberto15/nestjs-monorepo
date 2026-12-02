@@ -27,9 +27,10 @@ type Preview =
   operations['ConfigBundlesController_preview_v1']['responses'][200]['content']['application/json'];
 
 /**
- * Promoting configuration (docs/settings.md): download this tenant's
- * settings and custom roles as a bundle, or load one exported elsewhere,
- * see what it would change (a dry run, nothing written), then apply it.
+ * Promoting configuration (apps/api/src/modules/config-bundles/README.md):
+ * download this tenant's settings and custom roles as a bundle, or load one
+ * exported elsewhere, see what it would change (a dry run, nothing written),
+ * then apply it.
  */
 export function ConfigBundleCard() {
   const { t } = useTranslation('settings');

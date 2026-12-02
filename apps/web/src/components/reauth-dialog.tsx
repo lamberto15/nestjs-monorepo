@@ -36,7 +36,7 @@ import { safeRedirect } from '@/lib/safe-redirect';
 import { meQuery } from '@/lib/session';
 
 /**
- * Step-up (docs/auth.md, "Step-up"): a sensitive route answered 403
+ * Step-up (docs/identity.md, "Sign-in methods"): a sensitive route answered 403
  * `reauthentication_required`; the user confirms it's them with what the
  * problem's `methods` allow, and lib/api.ts sends the request again.
  * `password`, `totp` and `passkey` re-authenticate here; `magic-link` and

@@ -11,7 +11,7 @@ export function DetailList(props: { children: ReactNode }) {
 
 /**
  * One field. `undefined` is a field the API left out for this user
- * (field-level permissions: docs/permissions.md): nothing is shown, not even
+ * (field-level permissions: docs/identity.md): nothing is shown, not even
  * the label. `null` or an empty string is a field without a value: a dash.
  */
 export function DetailItem(props: { label: string; value: ReactNode }) {

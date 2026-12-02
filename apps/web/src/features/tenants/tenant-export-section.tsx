@@ -21,11 +21,12 @@ import {
 } from './queries';
 
 /**
- * Every record of the tenant as a file (docs/tenancy.md, "Exporting a
- * tenant"): a data transfer queued in a worker, whose progress and signed
- * download link (30 minutes) `TransferStatus` follows. The sign-in must be
- * a recent one: lib/api.ts asks again and retries. Each start is a new
- * transfer, so the page shows the latest one.
+ * Every record of the tenant as a file
+ * (apps/api/src/modules/data-transfer/README.md, "A tenant's export
+ * (operators)"): a data transfer queued in a worker, whose progress and signed
+ * download link (30 minutes) `TransferStatus` follows. The sign-in must be a
+ * recent one: lib/api.ts asks again and retries. Each start is a new transfer,
+ * so the page shows the latest one.
  */
 export function ExportSection(props: { tenant: TenantRow }) {
   const { t } = useTranslation('tenants');

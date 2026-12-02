@@ -10,8 +10,8 @@ import { approvalsKey, pendingCountQuery } from './api';
  * With realtime on, the API's `approval.assigned` / `approval.decided` events
  * refresh the approvals queries (and the records an approval ended on),
  * `approval.applied` the request that was applied. Without it nothing pushes,
- * and no timer asks: it would keep an idle session alive (docs/auth.md,
- * "Session lifetime"). The count is asked again when the user does something
+ * and no timer asks: it would keep an idle session alive (docs/identity.md,
+ * "Sessions and tokens"). The count is asked again when the user does something
  * a minute after the last answer (`useRefreshOnInput`); either way TanStack
  * Query refetches when the window regains focus.
  */

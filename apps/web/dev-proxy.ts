@@ -15,7 +15,7 @@ export function devProxy(api: string) {
     // this page. An `<img>` can't load that: the API's
     // `Cross-Origin-Resource-Policy: same-origin` refuses it. The proxy
     // rewrites such a redirect's host to the page's, and `/files` below
-    // sends it on (docs/attachments.md, "Image renditions").
+    // sends it on (apps/api/src/modules/attachments/README.md).
     '/v1': { target: api, autoRewrite: true },
     '/health': api,
     // The local disk's signed links (`STORAGE_DRIVER=local`). With S3 the

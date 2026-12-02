@@ -29,10 +29,10 @@ import { TAG_LIMITS, useUpdateTag, type TagChanges } from './api';
 const START_COLOR = '#3b82f6';
 
 /**
- * Rename, recolour or describe one tag (docs/tags.md). Sends only what
- * changed; a color taken off is `null`, an emptied description too. A name
- * another tag of the subject has (whatever the case) is a 409 shown on the
- * name field.
+ * Rename, recolour or describe one tag (apps/api/src/modules/tags/README.md).
+ * Sends only what changed; a color taken off is `null`, an emptied description
+ * too. A name another tag of the subject has (whatever the case) is a 409 shown
+ * on the name field.
  */
 export function TagDialog(props: {
   tag: Tag;

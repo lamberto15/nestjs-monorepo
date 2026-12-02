@@ -74,7 +74,7 @@ function same(given: string, expected: string): boolean {
 
 /**
  * Postmark's webhooks (Bounce, Spam complaint and Delivery) at
- * `POST /v1/webhooks/mail/postmark` (docs/deliverability.md, "Postmark").
+ * `POST /v1/webhooks/mail/postmark` (modules/deliverability/README.md).
  *
  * Custom code, not `@VerifyWebhook()`: Postmark does not sign its webhooks.
  * Its documented protections are HTTP Basic Auth in the URL and custom

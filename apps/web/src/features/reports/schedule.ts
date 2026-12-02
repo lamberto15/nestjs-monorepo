@@ -3,7 +3,7 @@ import type { Schedule } from './api';
 
 /** 0 Sunday … 6 Saturday, as the API counts them. */
 export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
-/** 1-28: every month has them (docs/reports.md). */
+/** 1-28: every month has them (apps/api/src/modules/reports/README.md). */
 export const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 export const HOURS = Array.from({ length: 24 }, (_, i) => i);
 

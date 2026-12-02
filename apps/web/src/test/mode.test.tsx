@@ -9,7 +9,7 @@ import { allFeatures, problem, server, signedInUser } from '@/test/server';
 import { useSignedIn } from '@/test/signed-in';
 import { findToast } from '@/test/toast';
 
-// The deployment's mode (docs/settings.md, "Maintenance and read-only mode")
+// The deployment's mode (apps/api/src/modules/mode/README.md)
 // as the signed-in app shows it: `GET /v1/features` carries `mode`; read-only
 // is a banner and writes turned off, maintenance one full-page notice.
 
@@ -124,8 +124,8 @@ describe('the mode, kept fresh', () => {
     });
 
   it('is not asked on a timer while normal: an unattended tab must time out', async () => {
-    // Any request is activity to the API (docs/auth.md, "Session lifetime"):
-    // a poll would keep an idle session signed in for ever.
+    // Any request is activity to the API (docs/identity.md, "Sessions and
+    // tokens"): a poll would keep an idle session signed in for ever.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { asked } = useDeployment('normal');
     await renderApp('/');
@@ -210,8 +210,9 @@ describe('the rest of the layout, without realtime', () => {
   }
 
   it('asks for the approvals count and the alerts on no timer: an unattended tab must time out', async () => {
-    // Both are authenticated requests, so activity to the API (docs/auth.md,
-    // "Session lifetime"): polled, they would keep an idle session alive.
+    // Both are authenticated requests, so activity to the API
+    // (docs/identity.md, "Sessions and tokens"): polled, they would keep an
+    // idle session alive.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { asked } = useDeployment('normal');
     const before = await open(asked);

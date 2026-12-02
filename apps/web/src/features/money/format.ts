@@ -1,7 +1,8 @@
 /**
- * Money on screen follows docs/money.md: amounts are decimal strings (never a
- * JS number), shown with the currency's own decimals and always the `latn`
- * numbering system; the currency comes from the amount, never the locale.
+ * Money on screen follows apps/api/src/modules/money/README.md: amounts are
+ * decimal strings (never a JS number), shown with the currency's own decimals
+ * and always the `latn` numbering system; the currency comes from the amount,
+ * never the locale.
  */
 export function formatAmount(
   amount: string,

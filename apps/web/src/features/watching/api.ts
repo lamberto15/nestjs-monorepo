@@ -11,7 +11,8 @@ import { api } from '@/lib/api';
 import { recordKeys } from '@/lib/records';
 
 /**
- * What the caller watches (docs/notifications.md, "Watching records"):
+ * What the caller watches (apps/api/src/modules/notifications/README.md,
+ * "Watching records"):
  * `GET /v1/subscriptions` and `DELETE /v1/subscriptions/{subject}/{recordId}`.
  * The record's own `POST`/`DELETE …/{id}/watch` is the feature's route, called
  * by `components/records/watch-button.tsx`; whether a record is watched is its

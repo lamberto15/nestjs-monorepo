@@ -10,7 +10,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-/** A declared rule and the tenant's choice for it (docs/retention.md). */
+/** A declared rule and the tenant's choice for it (apps/api/src/modules/retention/README.md). */
 export type RetentionRule = GetResponse<'/v1/retention/rules'>['items'][number];
 export type RetentionChange = NonNullable<
   paths['/v1/retention/rules/{name}']['put']['requestBody']

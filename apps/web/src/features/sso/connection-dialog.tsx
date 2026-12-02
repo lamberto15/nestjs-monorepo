@@ -57,10 +57,11 @@ function isUrl(value: string) {
 }
 
 /**
- * Add a connection (OIDC, SAML or OAuth 2.0), or change one (docs/auth.md, "Enterprise
- * SSO"). A new connection starts off unless switched on here. The OIDC client
- * secret (OAuth 2.0 too) and the SAML certificates are never answered: left empty when
- * editing they stay as they are. The protocol of a connection can't change.
+ * Add a connection (OIDC, SAML or OAuth 2.0), or change one
+ * (apps/api/src/iam/sso/README.md). A new connection starts off unless switched
+ * on here. The OIDC client secret (OAuth 2.0 too) and the SAML certificates are
+ * never answered: left empty when editing they stay as they are. The protocol
+ * of a connection can't change.
  */
 export function ConnectionDialog(props: {
   /** The connection to change; none: a new one. */

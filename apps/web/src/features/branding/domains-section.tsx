@@ -36,7 +36,7 @@ function useDomainMutation<T>(mutationFn: (input: T) => Promise<unknown>) {
 }
 
 /**
- * The tenant's custom domains (docs/branding.md, "Custom domains"): a
+ * The tenant's custom domains (apps/api/src/iam/tenants/README.md): a
  * hostname of its own, proved by a TXT record, then served with its brand.
  * Shown only when the deployment serves them (`enabled`); adding and
  * checking are off while the operators lock the branding.

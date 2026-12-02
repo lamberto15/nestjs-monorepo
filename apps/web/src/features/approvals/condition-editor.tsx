@@ -20,7 +20,7 @@ export function defaultCondition(options: readonly TypeOption[]): Typed {
 
 /**
  * A condition (`when`): a registered one, or `all` / `any` of a list of
- * conditions, or `not` of one (docs/approvals.md, "Stages, modes, time").
+ * conditions, or `not` of one (apps/api/src/modules/approvals/README.md).
  * The combinators nest, as far as the API allows (5 deep).
  */
 export function ConditionEditor(props: {

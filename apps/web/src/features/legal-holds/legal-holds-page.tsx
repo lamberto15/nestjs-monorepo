@@ -34,10 +34,10 @@ import { PlaceHoldDialog } from './place-dialog';
 type Status = 'any' | 'active' | 'released';
 
 /**
- * Legal holds (docs/retention.md): the records kept whatever a delete, the
- * recycle bin's purge, a retention rule or an account deletion would do.
- * Active and released holds, filtered by status and subject; a hold opens in
- * a dialog with its release; "Place a legal hold" makes one.
+ * Legal holds (apps/api/src/iam/holds/README.md): the records kept whatever a
+ * delete, the recycle bin's purge, a retention rule or an account deletion
+ * would do. Active and released holds, filtered by status and subject; a hold
+ * opens in a dialog with its release; "Place a legal hold" makes one.
  *
  * Not a `ListPage`: the API has no `GET /v1/lists/LegalHold`, and the list
  * takes the few filters here in cursor pages.

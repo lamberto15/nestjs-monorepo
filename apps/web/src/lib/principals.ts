@@ -8,9 +8,9 @@ import { api } from '@/lib/api';
 
 /**
  * The tenant's users and API clients as pickers show them,
- * `GET /v1/access/principals` (docs/permissions.md, "Picking users and API
- * clients"). Each one's `key` (`user:<id>`, `client:<id>`) is what a
- * setting's user scope takes as `scopeId`; `id` is the user's or client's.
+ * `GET /v1/access/principals` (apps/api/src/iam/access/README.md). Each one's
+ * `key` (`user:<id>`, `client:<id>`) is what a setting's user scope takes as
+ * `scopeId`; `id` is the user's or client's.
  *
  * Who may call it: the callers who may list users or clients
  * (`AccessPolicy.open`: any of Access.manageRoles, manageUsers,

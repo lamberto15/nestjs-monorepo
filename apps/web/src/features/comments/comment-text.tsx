@@ -3,13 +3,13 @@ import { usePeopleNames } from '@/lib/people';
 const USER_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 /**
- * A comment's text with its mentions marked (docs/comments.md: `@address` or
- * `@user:<id>`). The body is plain text: it goes into React text nodes, never
- * into HTML, so nothing in it can inject markup. Only the pieces matching a
- * mention are wrapped, and the text of `@user:<id>` becomes the person's name
- * when it is known (`mentionNames`, by principal key `user:<id>`; see
- * `useMentionNames`), else (absent, or null: someone the tenant never had) the
- * raw mention stays.
+ * A comment's text with its mentions marked
+ * (apps/api/src/modules/comments/README.md: `@address` or `@user:<id>`). The
+ * body is plain text: it goes into React text nodes, never into HTML, so
+ * nothing in it can inject markup. Only the pieces matching a mention are
+ * wrapped, and the text of `@user:<id>` becomes the person's name when it is
+ * known (`mentionNames`, by principal key `user:<id>`; see `useMentionNames`),
+ * else (absent, or null: someone the tenant never had) the raw mention stays.
  */
 const MENTION = new RegExp(
   `@(?:user:${USER_ID}|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+|\\[deleted\\])`,
@@ -54,7 +54,7 @@ const MAX_MENTIONS = 20;
  * the mentions it kept (`mentionNames`); one it dropped (the author's own, or
  * a person who may not read the record) has no entry, though the person is a
  * member whom every member may look up by key (`GET /v1/people?key=`,
- * docs/permissions.md, "The people directory"): those are asked for here,
+ * apps/api/src/modules/people/README.md): those are asked for here,
  * batched and cached by `usePeopleNames`. A null entry (someone the tenant
  * never had) stays null, and a key nobody names stays without a name.
  */

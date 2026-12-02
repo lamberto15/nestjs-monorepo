@@ -46,8 +46,9 @@ export function postMultipart<T>(
 
 /**
  * The browser got no answer from the object store: a bucket with no CORS rule
- * for this origin (docs/attachments.md, "Direct uploads"), a blocked host, or
- * no network. A caller that can upload another way does (through the API).
+ * for this origin (apps/api/src/modules/attachments/README.md, "Direct
+ * uploads"), a blocked host, or no network. A caller that can upload another
+ * way does (through the API).
  */
 export class StoreUnreachableError extends Error {
   override readonly name = 'StoreUnreachableError';

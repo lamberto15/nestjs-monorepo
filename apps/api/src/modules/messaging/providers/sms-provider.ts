@@ -1,8 +1,8 @@
 /**
- * An SMS provider behind one interface (docs/notifications.md, "Push and
- * SMS"): the worker sends through it and the inbound webhook is verified and
- * read by it, so a project can swap Twilio for another provider without
- * touching the channel, the caps or the opt-out handling.
+ * An SMS provider behind one interface (modules/messaging/README.md): the
+ * worker sends through it and the inbound webhook is verified and read by it,
+ * so a project can swap Twilio for another provider without touching the
+ * channel, the caps or the opt-out handling.
  */
 export interface OutgoingSms {
   /** E.164. */

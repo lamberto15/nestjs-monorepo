@@ -1,7 +1,8 @@
-// Web Push in the service worker (docs/notifications.md, "Push and SMS").
-// Hand-written because Workbox's generated worker has no push handler; it is
-// loaded into it with `workbox.importScripts` (vite.config.ts). The payload is
-// the API's PushPayload: { id, title, body, link? }.
+// Web Push in the service worker
+// (apps/api/src/modules/notifications/README.md). Hand-written because
+// Workbox's generated worker has no push handler; it is loaded into it with
+// `workbox.importScripts` (vite.config.ts). The payload is the API's
+// PushPayload: { id, title, body, link? }.
 
 self.addEventListener('push', (event) => {
   if (!event.data) return;

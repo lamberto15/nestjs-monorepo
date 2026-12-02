@@ -38,9 +38,10 @@ import {
 } from './api';
 
 /**
- * The data-quality dashboard (docs/data-quality.md): the open findings per
- * kind of record, how fresh they are, and each finding to dismiss or check
- * again. Nothing here changes a record: people fix them where they live.
+ * The data-quality dashboard (apps/api/src/modules/data-quality/README.md): the
+ * open findings per kind of record, how fresh they are, and each finding to
+ * dismiss or check again. Nothing here changes a record: people fix them where
+ * they live.
  */
 export function DataQualityPage() {
   const { t } = useTranslation('data-quality');

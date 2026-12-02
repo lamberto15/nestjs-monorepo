@@ -28,8 +28,9 @@ const admin = {
   can: { 'Setting.read': true, 'Access.manageUsers': true },
 };
 
-// A setting as GET /v1/settings describes it (docs/settings.md): its type,
-// bounds, and what the caller may do (`canEdit`, `canSetMine`).
+// A setting as GET /v1/settings describes it
+// (apps/api/src/modules/settings/README.md): its type, bounds, and what the
+// caller may do (`canEdit`, `canSetMine`).
 const setting = (extra: object) => ({
   key: 'x.y',
   label: 'Label',

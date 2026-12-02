@@ -7,9 +7,10 @@ import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 /**
- * The custom field definitions of a subject (docs/custom-fields.md): what
- * the admin page edits and what record forms and views are built from.
- * Reading them needs only `read` on the subject.
+ * The custom field definitions of a subject
+ * (apps/api/src/modules/custom-fields/README.md): what the admin page edits and
+ * what record forms and views are built from. Reading them needs only `read` on
+ * the subject.
  */
 export type CustomField = GetResponse<'/v1/custom-fields'>['items'][number];
 export type CustomFieldType = CustomField['type'];
@@ -59,7 +60,7 @@ export const isTextual = (type: CustomFieldType) =>
 
 /**
  * The most characters a textual type takes whatever its `maxLength`
- * (docs/custom-fields.md, "How it's stored").
+ * (apps/api/src/modules/custom-fields/README.md, "Values").
  */
 export const TEXT_LIMITS = {
   text: 1000,

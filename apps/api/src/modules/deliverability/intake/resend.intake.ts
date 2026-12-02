@@ -53,7 +53,7 @@ function address(value: string): string {
 
 /**
  * Resend's webhooks at `POST /v1/webhooks/mail/resend`
- * (docs/deliverability.md, "Resend"). Resend signs through Svix: the headers
+ * (modules/deliverability/README.md). Resend signs through Svix: the headers
  * `svix-id`, `svix-timestamp` and `svix-signature` (space-separated `v1,<base64>`
  * entries, several while the secret rotates), HMAC-SHA256 of
  * `<id>.<timestamp>.<body>` keyed with the base64 after `whsec_` of the

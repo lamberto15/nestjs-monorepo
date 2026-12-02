@@ -13,7 +13,7 @@ import { useCan, useFeature } from '@/lib/features';
 import { CopyValue } from './copy-value';
 
 /**
- * SCIM provisioning (docs/auth.md, "SCIM provisioning"). The API has no
+ * SCIM provisioning (apps/api/src/iam/sso/README.md, "SCIM"). The API has no
  * route for the provisioning's state: the SCIM token is an API client's key
  * (its role holds `Access.provisionScim`), so this tab gives the endpoint to
  * hand to the identity provider and shows the API clients' keys and when

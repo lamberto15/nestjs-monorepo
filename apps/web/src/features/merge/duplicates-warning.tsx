@@ -18,10 +18,11 @@ const SETTLE_MS = 400;
 
 /**
  * A form's warning that the record it would save likely exists already
- * (the subject's `merge` capability: docs/merging.md): the form's values,
- * once they settle, go to `POST <listPath>/duplicates` (`excludeId`: the
- * record being edited), and the records the API finds among those the user
- * may read are listed, each a link to its page. It never blocks the save.
+ * (the subject's `merge` capability: apps/api/src/modules/merge/README.md): the
+ * form's values, once they settle, go to `POST <listPath>/duplicates`
+ * (`excludeId`: the record being edited), and the records the API finds among
+ * those the user may read are listed, each a link to its page. It never blocks
+ * the save.
  *
  *   <DuplicatesWarning subject="Note" listPath="/v1/notes"
  *     values={{ title }} excludeId={note?.id} />

@@ -93,7 +93,7 @@ export function toValues(field: CustomField): DefinitionValues {
   };
 }
 
-/** Which limits a type takes (docs/custom-fields.md, the types table). */
+/** Which limits a type takes (apps/api/src/modules/custom-fields/README.md, "Values"). */
 export function limitsOf(type: CustomFieldType) {
   return {
     range: type === 'number' || type === 'multiSelect',

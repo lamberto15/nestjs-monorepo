@@ -26,9 +26,9 @@ export type DecisionTarget = {
 };
 
 /**
- * The comment of a decision (docs/approvals.md, "The API"): optional to
- * approve, resubmit, cancel (the reason) and abandon (the reason); required
- * to reject and to ask for changes (the requester needs to know what).
+ * The comment of a decision (apps/api/src/modules/approvals/README.md):
+ * optional to approve, resubmit, cancel (the reason) and abandon (the reason);
+ * required to reject and to ask for changes (the requester needs to know what).
  */
 const commentRequired: readonly Decision[] = ['reject', 'requestChanges'];
 

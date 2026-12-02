@@ -29,15 +29,15 @@ import { CommentText, useMentionNames } from './comment-text';
 import { usePeople } from './users';
 import { useStaleDraftSession } from '@/lib/form';
 
-/** The API's limit (docs/comments.md): 1 to 10 000 characters. */
+/** The API's limit (apps/api/src/modules/comments/README.md): 1 to 10 000 characters. */
 const MAX_LENGTH = 10_000;
 
 /**
  * The text box: typing `@` offers the tenant's people (`GET /v1/people?q=`,
  * searched by name as the user types); choosing one writes `@Name` into the
  * box, and the body sent has `@user:<id>` in its place, which is what the API
- * reads (docs/comments.md; comment-draft.ts does the turning). The API names
- * the people mentioned (`mentionNames`).
+ * reads (apps/api/src/modules/comments/README.md; comment-draft.ts does the
+ * turning). The API names the people mentioned (`mentionNames`).
  *
  * Dice UI's input is not a controlled one: it keeps its own value, and each
  * mention's place inside, whatever the `inputValue` says. So the input is

@@ -35,7 +35,7 @@ const LOGO_MAX_BYTES = 512 * 1024;
 const START_COLOR = '#2563eb';
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-/** The tenant's colour, sender name and logo (docs/branding.md), for who manages settings. */
+/** The tenant's colour, sender name and logo (apps/api/src/modules/branding/README.md), for who manages settings. */
 export function BrandingPage() {
   const { t } = useTranslation('branding');
   const canManageDomains = useCan('Access.manageDomains');

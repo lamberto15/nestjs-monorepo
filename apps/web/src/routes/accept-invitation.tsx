@@ -21,7 +21,7 @@ import { tokenSearchSchema } from '@/lib/link-token';
 import { createSession, meQuery } from '@/lib/session';
 import { useSignOut } from '@/lib/sign-out';
 
-// An invitation's link (docs/tenancy.md, "Accounts and sessions"): a new
+// An invitation's link (apps/api/src/iam/invitations/README.md): a new
 // address chooses its name and password here; an existing account accepts
 // signed in as itself (401 `sign_in_required` otherwise).
 export const Route = createFileRoute('/accept-invitation')({

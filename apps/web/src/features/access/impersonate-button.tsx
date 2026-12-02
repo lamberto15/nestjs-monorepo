@@ -9,9 +9,9 @@ import { useCan, useFeature, useMe } from '@/lib/features';
 import { createSession } from '@/lib/session';
 
 /**
- * Act as a member (docs/auth.md, "Impersonation"): only with the switch on
- * and `Access.impersonate`, never oneself. The API asks for a recent sign-in
- * (the re-authenticate dialog answers it, lib/api.ts), refuses an
+ * Act as a member (apps/api/src/iam/impersonation/README.md): only with the
+ * switch on and `Access.impersonate`, never oneself. The API asks for a recent
+ * sign-in (the re-authenticate dialog answers it, lib/api.ts), refuses an
  * administrator, then replaces the session's cookie: like a tenant switch,
  * nothing cached belongs to the new session: it is reset (mounted components
  * refetch as the user), then on to the dashboard. The banner shows who is

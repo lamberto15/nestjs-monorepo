@@ -22,7 +22,7 @@ export interface BulkBody {
 
 export type BulkResult = NonNullable<GetResponse<'/v1/bulk/{id}'>['result']>;
 
-/** At most this many ids in one run; more is a `filter` run (docs/bulk-operations.md). */
+/** At most this many ids in one run; more is a `filter` run (apps/api/src/modules/bulk/README.md). */
 export const MAX_BULK_IDS = 500;
 
 export type BulkOutcome =

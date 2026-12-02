@@ -2,12 +2,13 @@ import { unwrap, type components } from '@nestjs-monorepo/api-client';
 import { api } from '@/lib/api';
 
 /**
- * The record panels' routes (docs/comments.md, attachments.md, tags.md,
- * revisions.md). Every feature that registers a target has the same routes
- * under its own path, with the same shapes. The API publishes those shapes as
- * named schemas (`Comment`, `Attachment`…) whether or not a feature has the
- * add-on, so the answers below are typed from them and no feature's path is
- * named here: a feature may be removed, the last one included.
+ * The record panels' routes (the comments, attachments, tags and revisions
+ * READMEs in apps/api/src/modules). Every feature that registers a target has
+ * the same routes under its own path, with the same shapes. The API publishes
+ * those shapes as named schemas (`Comment`, `Attachment`…) whether or not a
+ * feature has the add-on, so the answers below are typed from them and no
+ * feature's path is named here: a feature may be removed, the last one
+ * included.
  *
  * `base` is the record's route, `/v1/<plural>/{id}`.
  */
@@ -117,7 +118,7 @@ export const listRelated = (
     }>,
   );
 
-/** Watch the record: its owner and watchers are told of changes (docs/notifications.md). */
+/** Watch the record: its owner and watchers are told of changes (apps/api/src/modules/notifications/README.md). */
 export const watchRecord = (base: string, id: string) =>
   unwrap(
     call<Schemas['Watching']>('POST', base, '/watch', {
@@ -130,9 +131,10 @@ export const unwatchRecord = (base: string, id: string) =>
   unwrap(call<unknown>('DELETE', base, '/watch', { params: { path: { id } } }));
 
 /**
- * Asks for the record's PDF in `lang` (`POST <base>/pdf?lang=`, docs/documents.md):
- * 202 with the document's id, a worker renders it. A new `Idempotency-Key`
- * goes with every POST (the client); asking again is a new document.
+ * Asks for the record's PDF in `lang` (`POST <base>/pdf?lang=`,
+ * apps/api/src/modules/documents/README.md): 202 with the document's id, a
+ * worker renders it. A new `Idempotency-Key` goes with every POST (the client);
+ * asking again is a new document.
  */
 export const issueDocument = (base: string, id: string, lang: string) =>
   unwrap(

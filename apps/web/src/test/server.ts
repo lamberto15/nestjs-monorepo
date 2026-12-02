@@ -89,8 +89,9 @@ export const handlers = [
   // The sidebar's favorites, asked on every signed-in page: none, unless a test says so.
   http.get('/v1/favorites', () => HttpResponse.json({ items: [] })),
   // capability:favorites end
-  // The work surfaces (docs/work-surfaces.md), asked on every signed-in page
-  // and record: an empty inbox and history, nobody else on the record.
+  // The work surfaces (the inbox, revisions and presence READMEs in
+  // apps/api/src/modules), asked on every signed-in page and record: an empty
+  // inbox and history, nobody else on the record.
   http.get('/v1/inbox', () =>
     HttpResponse.json({ items: [], nextCursor: null }),
   ),
@@ -122,7 +123,8 @@ export const handlers = [
     HttpResponse.json({ items: [], nextCursor: null, total: 0 }),
   ),
   // capability:approvals end
-  // The tenant's branding (docs/branding.md), read on every signed-in page: none, unless a test says so.
+  // The tenant's branding (apps/api/src/modules/branding/README.md), read on
+  // every signed-in page: none, unless a test says so.
   http.get('/v1/branding', () =>
     HttpResponse.json({
       primaryColor: null,

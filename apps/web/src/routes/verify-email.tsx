@@ -23,7 +23,7 @@ import { meQuery } from '@/lib/session';
 
 // The sign-up's verification link: the link proves the mailbox, the
 // password proves who signed up (POST /v1/auth/email/verify { token,
-// password }; docs/auth.md, "Sign-up: verify first").
+// password }; apps/api/src/iam/account/README.md).
 export const Route = createFileRoute('/verify-email')({
   staticData: { title: 'auth.verify.title' },
   validateSearch: tokenSearchSchema,
@@ -34,7 +34,8 @@ function VerifyEmailPage() {
   const { t } = useTranslation();
   const { token } = Route.useSearch();
   // Only a signed-in, unproved user can have the link mailed again (the
-  // route needs a session; docs/auth.md): the page offers it to them.
+  // route needs a session; apps/api/src/iam/account/README.md): the page offers
+  // it to them.
   const unverified = useUnverifiedUser();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();

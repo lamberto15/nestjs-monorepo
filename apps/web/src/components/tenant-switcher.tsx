@@ -73,7 +73,8 @@ export function TenantSwitcher() {
     <>
       <div className="flex aspect-square size-8 items-center justify-center overflow-hidden rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
         {logoUrl ? (
-          // The tenant's logo (docs/branding.md); decorative, the name is beside it.
+          // The tenant's logo (apps/api/src/modules/branding/README.md);
+          // decorative, the name is beside it.
           <img src={logoUrl} alt="" className="size-full object-contain" />
         ) : (
           <GalleryVerticalEndIcon className="size-4" />

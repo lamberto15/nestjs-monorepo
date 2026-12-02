@@ -169,7 +169,7 @@ function WebPushToggle() {
 }
 
 /**
- * The SMS number (docs/notifications.md, "Push and SMS"): set it (the API
+ * The SMS number (apps/api/src/modules/messaging/README.md): set it (the API
  * texts a code), confirm the code, see its state (including STOP), remove it.
  */
 export function PhoneSection() {

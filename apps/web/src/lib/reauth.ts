@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Problem } from '@nestjs-monorepo/api-client';
 
-/** What a 403 `reauthentication_required` says (docs/auth.md, "Step-up"). */
+/** What a 403 `reauthentication_required` says (docs/identity.md, "Sign-in methods"). */
 export type ReauthProblem = Problem & {
   methods?: string[];
   mfaRequired?: boolean;

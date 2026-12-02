@@ -49,9 +49,10 @@ export const emptyOAuth2: OAuth2Values = {
 };
 
 /**
- * What the Lark and Feishu presets fill in (docs/auth.md, "Lark/Feishu (v2)").
- * The API fills the same defaults when a request names the preset; they are
- * shown here so the administrator sees and can edit them before saving.
+ * What the Lark and Feishu presets fill in
+ * (apps/api/src/iam/sso/oauth2-mapping.ts). The API fills the same defaults
+ * when a request names the preset; they are shown here so the administrator
+ * sees and can edit them before saving.
  */
 const larkLike = (accounts: string, open: string): Partial<OAuth2Values> => ({
   authorizationEndpoint: `https://${accounts}/open-apis/authen/v1/authorize`,

@@ -21,7 +21,7 @@ function SettingsPage() {
     <Page width="narrow">
       <PageHeader title={t('title')} />
       <AdminSettings />
-      {/* A bundle carries roles too: both permissions (docs/settings.md). */}
+      {/* A bundle carries roles too: both permissions (apps/api/src/modules/config-bundles/README.md). */}
       {me.can['ConfigBundle.export'] === true && <ConfigBundleCard />}
     </Page>
   );

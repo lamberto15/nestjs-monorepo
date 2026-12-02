@@ -11,7 +11,7 @@ export const Route = createFileRoute('/_app/account/privacy')({
   component: PrivacyPage,
 });
 
-/** Your data, your account's deletion, consents (docs/auth.md, `/v1/account`). */
+/** Your data, your account's deletion, consents (apps/api/src/iam/personal-data/README.md). */
 function PrivacyPage() {
   const { t } = useTranslation('privacy');
   const me = useMe();

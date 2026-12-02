@@ -4,8 +4,8 @@ import { useRefreshOnInput } from '@/lib/refresh-on-input';
 import { featuresQuery, type Features } from '@/lib/session';
 
 /**
- * The deployment's mode (`platform.mode` / `APP_MODE`, docs/settings.md,
- * "Maintenance and read-only mode"), as `GET /v1/features` carries it:
+ * The deployment's mode (`platform.mode` / `APP_MODE`,
+ * apps/api/src/modules/mode/README.md), as `GET /v1/features` carries it:
  * `normal`, `read-only` (the API refuses writes: 503 `read_only`) or
  * `maintenance` (it refuses nearly everything: 503 `maintenance`).
  */
@@ -54,8 +54,8 @@ export function useWritesPaused(): boolean {
  * asked when the user's input comes at least a minute after the last answer,
  * when the tab returns after half a minute, and at once when a request is
  * refused with 503 `read_only` or `maintenance` (lib/errors.ts). A timer
- * would defeat the idle timeout (docs/auth.md, "Session lifetime"): the API
- * counts every request, this one too, as activity, so an unattended tab
+ * would defeat the idle timeout (docs/identity.md, "Sessions and tokens"): the
+ * API counts every request, this one too, as activity, so an unattended tab
  * would stay signed in for ever. Undefined until known.
  */
 export function useModeWatch(): Mode | undefined {

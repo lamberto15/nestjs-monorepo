@@ -10,8 +10,8 @@ import { isRecordRef, refKinds, type RefSources } from '@/lib/list-refs';
 /**
  * Columns the list's own metadata asks for, so a page built on ListPage gets
  * them without declaring them: the active custom fields (`custom.<key>`,
- * docs/custom-fields.md) and the reference fields (`ref`: tags, units,
- * users), shown by name.
+ * apps/api/src/modules/custom-fields/README.md) and the reference fields
+ * (`ref`: tags, units, users), shown by name.
  */
 
 const NONE = '';

@@ -242,13 +242,13 @@ export function answersOf(
 }
 
 /**
- * A form's definition as inputs (docs/forms.md): its sections, each field
- * of its type, labelled, with its help and its error at `answers.<key>`.
- * Controlled: the caller holds the drafts. A preview in the builder and the
- * page people fill in draw it the same way; `page` draws one page of a
- * wizard (pagesOf), its conditions read from every answer. A field with an
- * option source reads its choices from the published form `formId`; in a
- * preview (no `formId`) it says where they will come from.
+ * A form's definition as inputs (apps/api/src/modules/forms/README.md): its
+ * sections, each field of its type, labelled, with its help and its error at
+ * `answers.<key>`. Controlled: the caller holds the drafts. A preview in the
+ * builder and the page people fill in draw it the same way; `page` draws one
+ * page of a wizard (pagesOf), its conditions read from every answer. A field
+ * with an option source reads its choices from the published form `formId`; in
+ * a preview (no `formId`) it says where they will come from.
  */
 export function FormRenderer(props: {
   definition: FormDefinition;

@@ -57,8 +57,9 @@ export const removeComment = (base: string, id: string, commentId: string) =>
   );
 
 /**
- * Reloads the thread on the record's `record.commented` (docs/webhooks-and-realtime.md,
- * "Record events"), while the record's panels are open.
+ * Reloads the thread on the record's `record.commented`
+ * (apps/api/src/modules/comments/README.md), while the record's panels are
+ * open.
  */
 export function useCommentsLive(subject: string, base: string, id: string) {
   const queryClient = useQueryClient();

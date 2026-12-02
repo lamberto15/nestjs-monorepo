@@ -32,12 +32,12 @@ const SAME = '__same';
 const IGNORE = '__ignore';
 
 /**
- * The file's headers against the template's columns (docs/data-transfer.md,
- * "Column mappings"): each header with a sample value, renamed to a column,
- * ignored, or kept as it is. Only what differs goes in the mapping; the
- * server checks it again against the template and the caller's fields, and
- * the dry run shows the rows as they would import. Saved mappings are the
- * tenant's, by import.
+ * The file's headers against the template's columns
+ * (apps/api/src/modules/data-transfer/README.md, "Imports"): each header with a
+ * sample value, renamed to a column, ignored, or kept as it is. Only what
+ * differs goes in the mapping; the server checks it again against the template
+ * and the caller's fields, and the dry run shows the rows as they would import.
+ * Saved mappings are the tenant's, by import.
  */
 export function ColumnMapping(props: {
   importer: string;

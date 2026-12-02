@@ -29,11 +29,11 @@ import {
 } from './queries';
 
 /**
- * Scoped recovery of a notification storm (docs/notifications.md,
- * "Recovering a backlog"): count the outbox and mail backlog of one tenant,
- * or of every tenant when asked, narrowed by outbox topic and mail
- * class; then discard or retry it. The API never discards essential mail or
- * a message being delivered; every change is audited.
+ * Scoped recovery of a notification storm (apps/api/src/modules/ops/README.md):
+ * count the outbox and mail backlog of one tenant, or of every tenant when
+ * asked, narrowed by outbox topic and mail class; then discard or retry it. The
+ * API never discards essential mail or a message being delivered; every change
+ * is audited.
  */
 export function BacklogPanel() {
   const { t } = useTranslation('ops');

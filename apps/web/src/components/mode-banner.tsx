@@ -4,10 +4,10 @@ import { useMode } from '@/lib/mode';
 
 /**
  * While the deployment is read-only (`mode: 'read-only'` in
- * `GET /v1/features`, docs/settings.md): the API refuses every write with
- * 503 `read_only`, so say so. The controls that write are disabled
- * (`useWritesPaused`). Maintenance is not here: nothing works then, and the
- * layout shows the full-page `MaintenanceNotice` instead.
+ * `GET /v1/features`, apps/api/src/modules/mode/README.md): the API refuses
+ * every write with 503 `read_only`, so say so. The controls that write are
+ * disabled (`useWritesPaused`). Maintenance is not here: nothing works then,
+ * and the layout shows the full-page `MaintenanceNotice` instead.
  */
 export function ModeBanner() {
   const { t } = useTranslation('mode');

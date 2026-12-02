@@ -29,9 +29,9 @@ export const identitiesQuery = queryOptions({
 });
 
 /**
- * The sign-in providers connected to the account (docs/auth.md, "Google,
- * Microsoft, GitHub"): list, disconnect (a recent sign-in, asked for by the
- * step-up dialog; the API refuses the last way to sign in, 409
+ * The sign-in providers connected to the account
+ * (apps/api/src/iam/account/README.md): list, disconnect (a recent sign-in,
+ * asked for by the step-up dialog; the API refuses the last way to sign in, 409
  * `last_sign_in_method`, and its problem is the toast) and connect another.
  * Connecting is the API's own flow: the browser navigates to
  * `/v1/auth/oidc/{provider}/login?link=true` and comes back to this page.

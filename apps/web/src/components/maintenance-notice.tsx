@@ -13,12 +13,12 @@ import { useSignOut } from '@/lib/sign-out';
 
 /**
  * The whole signed-in app while the deployment is in maintenance
- * (`mode: 'maintenance'`, docs/settings.md): the API refuses everything but
- * health, sign-in and the operators' routes (503 `maintenance`), so no page
- * would show anything, and the layout renders this instead of the menu and
- * the page, which then ask for nothing. The mode is asked again by itself
- * (lib/mode.ts); "Check again" asks now. Signing out stays possible, and an
- * operator who may manage settings can end the mode here, by the route the
+ * (`mode: 'maintenance'`, apps/api/src/modules/mode/README.md): the API refuses
+ * everything but health, sign-in and the operators' routes (503 `maintenance`),
+ * so no page would show anything, and the layout renders this instead of the
+ * menu and the page, which then ask for nothing. The mode is asked again by
+ * itself (lib/mode.ts); "Check again" asks now. Signing out stays possible, and
+ * an operator who may manage settings can end the mode here, by the route the
  * API keeps open for it (`DELETE /v1/settings/platform.mode/platform`), which
  * removes the stored value only. That route is the operator tenant's: an
  * operator whose session acts in another of their tenants (a sign-in starts in

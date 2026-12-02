@@ -2,10 +2,11 @@ import type { TFunction } from 'i18next';
 import type { AccessImpact, Unit } from '@/features/access/api';
 
 /**
- * What a preview says (`POST …/impact`, docs/permissions.md "Organization
- * structure"), for a confirmation: each person whose reach would change,
- * with the units they would gain or lose under "my units and below", "my
- * units and above" and "units I lead and below", one line each.
+ * What a preview says (`POST …/impact`,
+ * apps/api/src/iam/organization/README.md), for a confirmation: each person
+ * whose reach would change, with the units they would gain or lose under "my
+ * units and below", "my units and above" and "units I lead and below", one line
+ * each.
  */
 export function ImpactSummary(props: {
   impact: AccessImpact;

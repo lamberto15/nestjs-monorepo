@@ -15,7 +15,7 @@ import { endInPast, type GrantDraft } from '@/features/access/grants';
 import { useDescribedBy } from '@/lib/form';
 
 /**
- * Roles given to someone (grants, docs/permissions.md "Roles and grants"):
+ * Roles given to someone (grants, apps/api/src/iam/access/README.md):
  * each ticked role may end at a date and time (temporary access).
  */
 export function RoleGrantsPicker(props: {

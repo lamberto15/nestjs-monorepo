@@ -15,7 +15,7 @@ import { OptionSelect, TypedEditor, TypedList } from './typed-editor';
 /**
  * One stage of a policy: its name, who approves (rules), how it completes
  * (mode), when it reminds, is overdue and what happens then
- * (docs/approvals.md, "Stages, modes, time"). `errors` are the API's, for
+ * (apps/api/src/modules/approvals/README.md). `errors` are the API's, for
  * this stage's fields (`stages.0.approvers.1.role`).
  */
 export function StageEditor(props: {

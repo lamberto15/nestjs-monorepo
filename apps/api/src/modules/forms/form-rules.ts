@@ -1,10 +1,10 @@
 /**
- * A form's declarative conditions (docs/forms.md, "Conditions"): when a
- * field or a section shows (`visibleWhen`) and when a field is required
+ * A form's declarative conditions (modules/forms/README.md, "Conditions"): when
+ * a field or a section shows (`visibleWhen`) and when a field is required
  * (`requiredWhen`). A condition is data, a small tree of predicates on the
- * answers of fields **before** it, never code: no eval, no expression
- * language, no pattern from an administrator. Pure functions, without
- * imports, so a web app can mirror this file and run both on the same cases.
+ * answers of fields **before** it, never code: no eval, no expression language,
+ * no pattern from an administrator. Pure functions, without imports, so a web
+ * app can mirror this file and run both on the same cases.
  *
  * Reading only earlier fields makes a cycle impossible and lets one pass in
  * form order decide everything: a field hidden (or its section) has no

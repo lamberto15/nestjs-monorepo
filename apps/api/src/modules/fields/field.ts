@@ -266,7 +266,7 @@ export const field = {
       z.number().int(),
       z.number().int(),
     ),
-  /** An exact decimal (rates, quantities), a string end to end: never money (docs/money.md). */
+  /** An exact decimal (rates, quantities), a string end to end: never money (modules/money/README.md). */
   decimal: () =>
     plain(
       'decimal',

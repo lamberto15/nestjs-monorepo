@@ -9,8 +9,8 @@ import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { tokenSearchSchema } from '@/lib/link-token';
 
-// The deletion mail's cancel link: no sign-in needed (docs/auth.md, "Your
-// data, your account's deletion"). A click POSTs the token.
+// The deletion mail's cancel link: no sign-in needed
+// (apps/api/src/iam/personal-data/README.md). A click POSTs the token.
 export const Route = createFileRoute('/cancel-deletion')({
   staticData: { title: 'auth.cancelDeletion.title' },
   validateSearch: tokenSearchSchema,

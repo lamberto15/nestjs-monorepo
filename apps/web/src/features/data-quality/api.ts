@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-/** The open findings per subject and the last scan (docs/data-quality.md). */
+/** The open findings per subject and the last scan (apps/api/src/modules/data-quality/README.md). */
 export type DataQualitySummary = GetResponse<'/v1/data-quality'>;
 export type DataQualityScan = NonNullable<DataQualitySummary['lastScan']>;
 export type DataQualityFinding =

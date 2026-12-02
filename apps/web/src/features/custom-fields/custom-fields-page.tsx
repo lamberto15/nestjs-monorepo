@@ -41,11 +41,11 @@ import {
 import { FieldDialog } from './field-dialog';
 
 /**
- * The custom fields of one subject (docs/custom-fields.md): the active ones
- * in their order (drag the handle, or Space and the arrow keys on it, or
- * the move buttons), the deactivated ones below. Nothing is deleted:
- * deactivating keeps the stored values and the key, and a field can be
- * brought back.
+ * The custom fields of one subject
+ * (apps/api/src/modules/custom-fields/README.md): the active ones in their
+ * order (drag the handle, or Space and the arrow keys on it, or the move
+ * buttons), the deactivated ones below. Nothing is deleted: deactivating keeps
+ * the stored values and the key, and a field can be brought back.
  */
 export function CustomFieldsPage() {
   const { t } = useTranslation('custom-fields');

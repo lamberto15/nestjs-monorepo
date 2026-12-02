@@ -16,7 +16,7 @@ const TABS = ['connections', 'domains', 'policy', 'scim'] as const;
 type Tab = (typeof TABS)[number];
 
 /**
- * Enterprise single sign-on (docs/auth.md, "Enterprise SSO"): the tenant's
+ * Enterprise single sign-on (apps/api/src/iam/sso/README.md): the tenant's
  * identity-provider connections, the email domains it proves, and the SCIM
  * provisioning endpoint. Only the open tab is mounted.
  */

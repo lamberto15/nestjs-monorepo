@@ -36,7 +36,9 @@ const rich = await this.settings.enabled(NOTE_RICH_TEXT, user);  // for this pri
   settings. `flag()` is a boolean with every scope and a rollout.
 - **Flags are settings**, not a second registry: one catalog, one route set,
   one cache. `@RequireFlag()` is the guard; the module of the route imports
-  `SettingsModule.forFeature()` (it provides the guard).
+  `SettingsModule.forFeature()` (it provides the guard). Custom because
+  NestJS has no first-party flags package; `@openfeature/nestjs-sdk` was
+  weighed and not taken (AGENTS.md, Decisions).
 - **A secret** (`secret: true`, a string): stored encrypted
   (core/encryption, `DATA_ENCRYPTION_KEYS` required: the app refuses to start
   without it), never shown by the API (`value: null`, `source` says whether one is

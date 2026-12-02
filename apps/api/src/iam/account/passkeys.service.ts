@@ -585,7 +585,7 @@ export class PasskeysService implements OnModuleInit {
    * a second factor for itself), read back by `authenticationOf()`. With
    * two-factor on, the package's `issue()` still wants a code: it has no
    * way to take a verified passkey as the second factor, so `secondFactor`
-   * goes with the assertion (docs/auth.md, "Passkeys").
+   * goes with the assertion (iam/account/README.md).
    */
   async issueTokens(
     response: AuthenticationResponseJSON,

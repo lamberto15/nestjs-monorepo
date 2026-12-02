@@ -42,7 +42,8 @@ function AiRunView(props: { id: string; task: AiTask }) {
   useRealtimeEvent('ai.ready', settle);
   useRealtimeEvent('ai.failed', settle);
   // The event comes just before the answer is stored: `running` until then
-  // (docs/ai.md), so a refetch that still sees it running is polled again.
+  // (apps/api/src/modules/ai/README.md), so a refetch that still sees it
+  // running is polled again.
   const run = query.data;
 
   if (query.isError) {
@@ -123,12 +124,12 @@ function AiRunView(props: { id: string; task: AiTask }) {
 }
 
 /**
- * Summarize and Classify for a record (docs/ai.md): `source` is the name the
- * feature registered (`note`). A click asks for a run (202), then the run is
- * followed over realtime (`ai.ready`, `ai.failed`) and a slow poll. The
- * documented errors are handled here: 403 `ai_disabled` and 503
- * `ai_unavailable` replace the buttons with a notice, 409 `ai_pending` and
- * 429 `ai_quota_exceeded` are toasts. Hidden up front when the server has no
+ * Summarize and Classify for a record (apps/api/src/modules/ai/README.md):
+ * `source` is the name the feature registered (`note`). A click asks for a run
+ * (202), then the run is followed over realtime (`ai.ready`, `ai.failed`) and a
+ * slow poll. The documented errors are handled here: 403 `ai_disabled` and 503
+ * `ai_unavailable` replace the buttons with a notice, 409 `ai_pending` and 429
+ * `ai_quota_exceeded` are toasts. Hidden up front when the server has no
  * provider (`GET /v1/features` `ai`) or the tenant's `ai.enabled` is off.
  *
  *   <AiPanel source="note" recordId={note.id} />

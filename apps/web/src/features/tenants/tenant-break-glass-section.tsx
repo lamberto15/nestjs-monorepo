@@ -39,9 +39,9 @@ import {
 } from './queries';
 
 /**
- * Break-glass (docs/tenancy.md, "Break-glass"): the operator opens a tenant
- * it was never invited to, read only, for an hour at most, with a reason the
- * tenant's administrators are told. The section lists the operator's own
+ * Break-glass (apps/api/src/iam/break-glass/README.md): the operator opens a
+ * tenant it was never invited to, read only, for an hour at most, with a reason
+ * the tenant's administrators are told. The section lists the operator's own
  * grants, opens one (a recent sign-in: lib/api.ts asks and retries) and ends
  * one early. Only for the holder of `Platform.breakGlass`, and never for the
  * operator tenant itself (409 `break_glass_own_tenant`).

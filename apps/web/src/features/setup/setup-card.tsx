@@ -7,7 +7,7 @@ import { useFeatures, useMe, visible } from '@/lib/features';
 import { setupSteps } from './steps';
 
 /**
- * The organization setup checklist (docs/setup-checklist.md): the setup
+ * The organization setup checklist (steps.ts): the setup
  * screens this administrator may open, each ticked from what the tenant
  * actually has. Only permitted, enabled steps show; a person with none sees
  * no card.

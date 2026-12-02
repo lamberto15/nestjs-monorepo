@@ -197,7 +197,8 @@ describe('comments', () => {
     await user.type(box, 'thanks');
     await send(user);
     await waitFor(() => expect(calls.commented).toHaveLength(1));
-    // `@user:<id>`, what the API reads (docs/comments.md).
+    // `@user:<id>`, what the API reads
+    // (apps/api/src/modules/comments/README.md).
     expect(calls.commented[0]).toEqual({
       id: ID,
       body: { body: `Please check, @user:${MAYA.id} thanks` },

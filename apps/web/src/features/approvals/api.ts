@@ -32,7 +32,7 @@ export type PolicyBody = NonNullable<
 export const tabs = ['mine', 'requested', 'history'] as const;
 export type Tab = (typeof tabs)[number];
 
-/** What each inbox tab asks the API for (docs/approvals.md, "The API"). */
+/** What each inbox tab asks the API for (apps/api/src/modules/approvals/README.md). */
 function tabFilter(tab: Tab): Record<string, string> {
   switch (tab) {
     case 'mine':

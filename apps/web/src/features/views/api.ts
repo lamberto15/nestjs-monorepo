@@ -44,8 +44,9 @@ export function useViews(subject: string, enabled: boolean) {
 
 /**
  * A view checked again, as the list route's `params` and the visible
- * `columns` (docs/saved-views.md). The picker words the refusals (a stale
- * view is a 400, a forbidden field a 403): the global handler stays quiet.
+ * `columns` (apps/api/src/modules/views/README.md). The picker words the
+ * refusals (a stale view is a 400, a forbidden field a 403): the global handler
+ * stays quiet.
  */
 export function useApplyView() {
   return useMutation({

@@ -38,9 +38,10 @@ import {
 } from './api';
 
 /**
- * The tenant's forms (docs/forms.md): each with its status and published
- * version; editors build and publish them, people with `Form.submit` fill
- * the published ones in, `Form.readResponses` reads the answers.
+ * The tenant's forms (apps/api/src/modules/forms/README.md): each with its
+ * status and published version; editors build and publish them, people with
+ * `Form.submit` fill the published ones in, `Form.readResponses` reads the
+ * answers.
  */
 export function FormsPage() {
   const { t } = useTranslation('forms');

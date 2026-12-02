@@ -4,10 +4,10 @@ import { z } from 'zod';
  * Targeting rules of a feature flag: an ordered list, each rule a set of
  * conditions on the principal (and its tenant) and an outcome. The first
  * rule whose conditions all hold decides, before the scope's plain value
- * (docs/settings.md, "Targeting rules").
+ * (modules/settings/README.md, "Targeting rules").
  *
  * A condition has the shape of a permission's (`PermissionCondition`,
- * docs/permissions.md): a `key` naming a template of the catalog below and
+ * docs/identity.md): a `key` naming a template of the catalog below and
  * its `params`. The catalog is closed and evaluated in code, never an
  * expression language: nothing a stored rule says is executed.
  *

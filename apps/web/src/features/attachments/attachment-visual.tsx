@@ -86,7 +86,7 @@ function PreviewImage(props: {
  * The thumbnail is asked for only when `renditionStatus` says `ready` (the
  * API answers 404 before, and 409 while the malware scan runs); one that does
  * not load (the redirect's origin refused, the copy gone) falls back to the
- * icon rather than a broken image. docs/attachments.md, "Image renditions".
+ * icon rather than a broken image. apps/api/src/modules/attachments/README.md.
  */
 export function AttachmentVisual(props: { attachment: Attachment }) {
   const { t } = useTranslation('attachments');

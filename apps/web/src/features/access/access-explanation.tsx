@@ -27,10 +27,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Why a member may or may not act on a subject, or on one of its records
- * (`GET /v1/access/users/{id}/explanation`, docs/permissions.md
- * "Explaining access"): the engine's answer per action, the fields it may
- * touch, and which grant of which role reaches the record. Access.manageRoles
- * or Access.manageUsers.
+ * (`GET /v1/access/users/{id}/explanation`, apps/api/src/iam/access/README.md):
+ * the engine's answer per action, the fields it may touch, and which grant of
+ * which role reaches the record. Access.manageRoles or Access.manageUsers.
  */
 export function AccessExplanation(props: {
   memberId: string;

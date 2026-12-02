@@ -9,9 +9,9 @@ import { z } from '@/lib/zod';
 
 /**
  * A custom value as its input holds it (a draft) and back
- * (docs/custom-fields.md, "For clients"). Text types, number, date and
- * select are strings; boolean is true/false, `undefined` while untouched;
- * multiSelect is the chosen option values.
+ * (apps/api/src/modules/custom-fields/README.md, "Values"). Text types, number,
+ * date and select are strings; boolean is true/false, `undefined` while
+ * untouched; multiSelect is the chosen option values.
  */
 export type CustomDraft = string | boolean | string[] | undefined;
 export type CustomDrafts = Record<string, CustomDraft>;
@@ -185,7 +185,8 @@ export function customBody(
 
 /**
  * The API's errors on `custom.<key>` as messages by key (a 400
- * `validation_failed` names the field, docs/custom-fields.md).
+ * `validation_failed` names the field,
+ * apps/api/src/modules/custom-fields/README.md).
  * @public Used by a generated feature's pages (web-feature/templates.js).
  */
 export function serverErrors(

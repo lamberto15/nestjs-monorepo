@@ -42,7 +42,7 @@ const bodySchema = z.array(eventSchema);
 
 /**
  * SendGrid's Event Webhook at `POST /v1/webhooks/mail/sendgrid`
- * (docs/deliverability.md, "SendGrid"). Signed Event Webhook: ECDSA over
+ * (modules/deliverability/README.md). Signed Event Webhook: ECDSA over
  * SHA-256 of `timestamp + body`, the signature (base64 DER) and timestamp
  * in `X-Twilio-Email-Event-Webhook-Signature` and `-Timestamp`, verified
  * with the public key the console shows (`SENDGRID_WEBHOOK_PUBLIC_KEY`,

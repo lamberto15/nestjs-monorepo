@@ -11,7 +11,7 @@ import {
 import { api } from '@/lib/api';
 import { settingsQuery } from '@/features/settings/settings';
 
-/** A runtime form (docs/forms.md), as lists show it. */
+/** A runtime form (apps/api/src/modules/forms/README.md), as lists show it. */
 /** A form's definition: sections of typed fields. */
 export type FormDefinition = GetResponse<'/v1/forms/{id}/draft'>['definition'];
 export type FormSection = FormDefinition['sections'][number];
@@ -84,7 +84,7 @@ export const publishedQuery = (id: string) =>
       unwrap(api.GET('/v1/forms/{id}/published', { params: { path: { id } } })),
   });
 
-/** The option sources an editor may give a choice field (docs/forms.md, "Option sources"). */
+/** The option sources an editor may give a choice field (apps/api/src/modules/forms/README.md, "Option sources"). */
 export const optionSourcesQuery = queryOptions({
   queryKey: [...formsKey, 'option-sources'],
   queryFn: () => unwrap(api.GET('/v1/forms/option-sources')),
@@ -177,7 +177,7 @@ export function useSubmit(formId: string) {
   });
 }
 
-/** A form's public links (docs/forms.md, "Public forms"), for its editors. */
+/** A form's public links (apps/api/src/modules/forms/README.md, "Public forms"), for its editors. */
 export const publicLinksQuery = (id: string) =>
   queryOptions({
     queryKey: [...formsKey, id, 'public-links'],

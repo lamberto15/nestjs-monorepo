@@ -89,9 +89,10 @@ function withOperator(
 }
 
 /**
- * The visual editor of one condition (docs/forms.md, "Conditions"): rows of
- * field, operator and value, on the fields before this one only (what the
- * API takes), joined by all or any. No expression is typed anywhere.
+ * The visual editor of one condition (apps/api/src/modules/forms/README.md,
+ * "Conditions"): rows of field, operator and value, on the fields before this
+ * one only (what the API takes), joined by all or any. No expression is typed
+ * anywhere.
  */
 export function RuleEditor(props: {
   id: string;

@@ -7,8 +7,8 @@ const listRoot = ['list'] as const;
 const recordRoot = ['record'] as const;
 
 /**
- * What every feature's record pages share (the pattern docs/monorepo.md,
- * "Record pages", describes): the query keys, so a write invalidates the lists
+ * What every feature's record pages share (the pattern docs/adding-a-feature.md
+ * describes): the query keys, so a write invalidates the lists
  * and the record it changed, and the two problems pages branch on.
  *
  * `path` is the feature's list route (`/v1/<plural>`), as in ListPage.

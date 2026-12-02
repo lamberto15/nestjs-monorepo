@@ -17,7 +17,7 @@ import { signedInUser } from '@/test/server';
 import { AttachmentsPanel } from './attachments-panel';
 
 // The attachments panel's pictures: an image's thumbnail and preview
-// (renditionStatus, renditions: docs/attachments.md, "Image renditions"), a
+// (renditionStatus, renditions: apps/api/src/modules/attachments/README.md), a
 // placeholder while they are made, the file icon for the rest. jsdom loads no
 // images, so a test plays the browser's `load` and `error` events.
 const ME = `user:${signedInUser.user.id}`;

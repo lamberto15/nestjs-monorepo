@@ -26,7 +26,7 @@ import {
 
 /**
  * Amazon SES, through SNS: SES publishes bounces and complaints to a
- * topic, the topic POSTs them here (docs/deliverability.md, "Amazon SES").
+ * topic, the topic POSTs them here (modules/deliverability/README.md).
  * Every message is checked, in this order, before anything else happens:
  *
  * 1. It is SNS's JSON (400 `sns_malformed` otherwise), with a Timestamp

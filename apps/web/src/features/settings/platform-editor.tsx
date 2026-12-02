@@ -46,10 +46,11 @@ import {
 
 /**
  * The value the deployment's operators set for every tenant
- * (`PUT`/`DELETE /v1/settings/{key}/platform`, docs/settings.md): shown to
- * whoever manages the setting; editable only where the API says so
- * (`canEditPlatform`, never guessed). `enforced` is a kill switch: it beats
- * every tenant, unit and user value.
+ * (`PUT`/`DELETE /v1/settings/{key}/platform`,
+ * apps/api/src/modules/settings/README.md): shown to whoever manages the
+ * setting; editable only where the API says so (`canEditPlatform`, never
+ * guessed). `enforced` is a kill switch: it beats every tenant, unit and user
+ * value.
  */
 export function PlatformEditor({ setting }: { setting: Setting }) {
   const { t } = useTranslation('settings');

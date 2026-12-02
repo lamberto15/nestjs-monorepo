@@ -1,7 +1,7 @@
 import { DiscoveryService } from '@nestjs/core';
 
 /**
- * Why a recipient is not written to (docs/deliverability.md):
+ * Why a recipient is not written to (modules/deliverability/README.md):
  * `hard_bounce` (the mailbox doesn't exist), `soft_bounce` (it refused
  * MAIL_SOFT_BOUNCE_THRESHOLD deliveries in a row), `complaint` (the
  * person reported a mail as spam), `manual` (an administrator added it).

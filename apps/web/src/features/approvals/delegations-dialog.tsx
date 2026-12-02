@@ -34,8 +34,8 @@ function localValue(date: Date) {
 }
 
 /**
- * Out of office (docs/approvals.md, "Delegation"): who decides your approvals
- * for a while, and the delegations you give and hold. There is no
+ * Out of office (apps/api/src/modules/approvals/README.md): who decides your
+ * approvals for a while, and the delegations you give and hold. There is no
  * per-request hand-over in the API; delegating is a period.
  */
 export function DelegationsDialog(props: {

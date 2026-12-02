@@ -17,8 +17,9 @@ import { z } from '@/lib/zod';
 import { SUBJECT_PATTERN, usePlaceHold } from './api';
 
 /**
- * Place a legal hold (docs/retention.md): a permission subject, one record
- * of it (or none, to hold every record of the subject) and the reason.
+ * Place a legal hold (apps/api/src/iam/holds/README.md): a permission subject,
+ * one record of it (or none, to hold every record of the subject) and the
+ * reason.
  */
 export function PlaceHoldDialog(props: {
   open: boolean;

@@ -43,9 +43,10 @@ function typedValues(fields: NamingField[], raw: Record<string, string>) {
 }
 
 /**
- * A series' counter for the current period (docs/sequences.md): the last
- * value taken and the number the next record gets. Setting it continues the
- * numbers of another system; never below the last value taken (409).
+ * A series' counter for the current period
+ * (apps/api/src/modules/sequences/README.md): the last value taken and the
+ * number the next record gets. Setting it continues the numbers of another
+ * system; never below the last value taken (409).
  */
 export function CounterDialog(props: {
   series: NamingSeries;

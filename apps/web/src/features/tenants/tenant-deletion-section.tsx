@@ -49,7 +49,7 @@ function asFormError(error: unknown) {
 }
 
 /**
- * Deleting the tenant (docs/tenancy.md, "Deleting a tenant"): the operator
+ * Deleting the tenant (apps/api/src/iam/tenants/README.md): the operator
  * types its slug, the tenant is deactivated now and erased after the grace
  * period, and until the erase starts the deletion can be cancelled. The
  * request wants a recent sign-in (lib/api.ts asks and retries). The operator

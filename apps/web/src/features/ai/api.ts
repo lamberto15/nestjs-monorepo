@@ -3,7 +3,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { settingsQuery } from '@/features/settings/settings';
 
-/** The tasks the AI helper offers (`task` of `POST /v1/ai/runs`, docs/ai.md). */
+/** The tasks the AI helper offers (`task` of `POST /v1/ai/runs`, apps/api/src/modules/ai/README.md). */
 export const AI_TASKS = ['summarize', 'classify'] as const;
 export type AiTask = (typeof AI_TASKS)[number];
 

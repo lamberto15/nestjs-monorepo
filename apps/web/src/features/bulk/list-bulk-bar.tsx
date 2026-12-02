@@ -51,8 +51,9 @@ function BarContent<TData extends RowData>(
   };
   const total = props.total ?? ids.length;
   const filterable = Object.keys(props.filter).length > 0;
-  // A filter run needs at least one condition (docs/bulk-operations.md):
-  // without any, "all" is the ids that are chosen.
+  // A filter run needs at least one condition
+  // (apps/api/src/modules/bulk/README.md): without any, "all" is the ids that
+  // are chosen.
   const offerAll =
     total > ids.length && table.getIsAllPageRowsSelected() && filterable;
   const tooMany = !matching && ids.length > MAX_BULK_IDS;

@@ -245,8 +245,8 @@ describe('the nav badge', () => {
   describe('without a timer', () => {
     afterEach(() => vi.useRealTimers());
 
-    // A timer would keep an idle session alive (docs/auth.md, "Session
-    // lifetime"); the user's input is what the API should count.
+    // A timer would keep an idle session alive (docs/identity.md, "Sessions
+    // and tokens"); the user's input is what the API should count.
     const input = () =>
       act(async () => {
         window.dispatchEvent(new Event('pointerdown'));

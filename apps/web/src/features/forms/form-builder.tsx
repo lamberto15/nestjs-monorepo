@@ -139,12 +139,12 @@ const parseOptions = (text: string) =>
     });
 
 /**
- * A form's builder (docs/forms.md): its sections and their fields, each
- * field's type, key, label, help, required and options; fields reordered by
- * drag and drop (or the keyboard), a live preview beside them. Saving sends
- * the whole draft under the revision it was read at (409 form_conflict when
- * another editor saved since); the server's checks come back at their paths.
- * Publishing makes the saved draft the next version.
+ * A form's builder (apps/api/src/modules/forms/README.md): its sections and
+ * their fields, each field's type, key, label, help, required and options;
+ * fields reordered by drag and drop (or the keyboard), a live preview beside
+ * them. Saving sends the whole draft under the revision it was read at (409
+ * form_conflict when another editor saved since); the server's checks come back
+ * at their paths. Publishing makes the saved draft the next version.
  */
 export function FormBuilder(props: { formId: string }) {
   const { t } = useTranslation('forms');

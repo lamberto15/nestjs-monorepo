@@ -46,7 +46,7 @@ import {
   weekdayName,
 } from './schedule';
 
-/** The API's limit (docs/reports.md). */
+/** The API's limit (apps/api/src/modules/reports/README.md). */
 export const MAX_RECIPIENTS = 20;
 
 const FORMATS: TransferFormat[] = ['csv', 'xlsx'];

@@ -5,7 +5,7 @@ import type { RoleBody } from '@/features/access/api';
  * The role editor's model: `GET /v1/access/catalog` and a role's stored
  * permissions turned into what the editor shows, and back into the body of
  * `POST /v1/access/roles` / `PATCH /v1/access/roles/{id}`
- * (docs/permissions.md, "Roles and grants").
+ * (docs/identity.md).
  *
  * The API's rules this follows:
  * - A permission is one action on one subject. Its `conditions` all have to

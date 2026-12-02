@@ -33,8 +33,8 @@ import {
 
 /**
  * The retention rules features declare and the tenant's choice for each
- * (docs/retention.md): on or off, and the days. The purge runs nightly on the
- * queue; records under a legal hold are always kept.
+ * (apps/api/src/modules/retention/README.md): on or off, and the days. The
+ * purge runs nightly on the queue; records under a legal hold are always kept.
  */
 export function RetentionPage() {
   const { t } = useTranslation('retention');

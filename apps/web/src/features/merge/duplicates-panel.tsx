@@ -40,11 +40,11 @@ export const nameOf = (duplicate: Duplicate) =>
     .join(' · ') ?? duplicate.id;
 
 /**
- * The record's likely duplicates (the `merge` capability: docs/merging.md),
- * as the API finds them among those the user may read, and with
- * `canMerge` a merge of one into this record: a preview of the fields the
- * user may choose (each kept from this record unless ticked) and what moves,
- * then the merge, which sends the duplicate to the recycle bin.
+ * The record's likely duplicates (the `merge` capability:
+ * apps/api/src/modules/merge/README.md), as the API finds them among those the
+ * user may read, and with `canMerge` a merge of one into this record: a preview
+ * of the fields the user may choose (each kept from this record unless ticked)
+ * and what moves, then the merge, which sends the duplicate to the recycle bin.
  */
 export function DuplicatesPanel(props: {
   base: string;

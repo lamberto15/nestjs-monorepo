@@ -39,12 +39,11 @@ export interface JobPage<T> {
  * table the list helpers (`listQuery`, `toPage`) could page. The entries
  * expire with their jobs (JOB_INDEX_TTL_MS), so nothing has to sweep them.
  *
- * The tenant and the principal are in the key (docs/tenancy.md,
- * "Per-principal keys carry the tenant"); a reader still checks each job's
- * own `tenantId` and principal, as the single routes do. A job queued in no
- * tenant (a user's account export: the person's, across their tenants) is
- * listed under the account instead, `account:jobs:<list>:<principal key>`
- * (`tenantId` null).
+ * The tenant and the principal are in the key (core/jobs/README.md); a reader
+ * still checks each job's own `tenantId` and principal, as the single routes
+ * do. A job queued in no tenant (a user's account export: the person's, across
+ * their tenants) is listed under the account instead,
+ * `account:jobs:<list>:<principal key>` (`tenantId` null).
  */
 @Injectable()
 export class JobIndex {

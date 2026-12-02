@@ -3,8 +3,8 @@ import { problem, server } from '@/test/server';
 import type { SavedView } from '../api';
 
 // The saved-views API in memory (msw) on a test-only list (TestItem): the routes
-// docs/saved-views.md lists, recording what the picker sent. A view named
-// "Taken" is a 409 on save and rename, one named "Forbidden" a 403
+// apps/api/src/modules/views/README.md lists, recording what the picker sent. A
+// view named "Taken" is a 409 on save and rename, one named "Forbidden" a 403
 // `field_forbidden`; a view with `stale` fails to apply with a 400.
 
 export const view = (over: Partial<SavedView> = {}): SavedView => ({

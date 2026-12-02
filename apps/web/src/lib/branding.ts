@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 
 export type Branding = GetResponse<'/v1/branding'>;
 
-/** The tenant's branding (docs/branding.md): read again after a tenant switch (the session's cache is reset). */
+/** The tenant's branding (apps/api/src/modules/branding/README.md): read again after a tenant switch (the session's cache is reset). */
 export const brandingQuery = queryOptions({
   queryKey: ['branding'],
   queryFn: () => unwrap(api.GET('/v1/branding')),
@@ -15,8 +15,8 @@ export const brandingQuery = queryOptions({
 
 /**
  * The brand of the host the app is on, before sign-in: a tenant's verified
- * custom domain's (docs/branding.md, "Custom domains"); every field null on
- * the app's own host.
+ * custom domain's (apps/api/src/modules/branding/README.md); every field null
+ * on the app's own host.
  */
 export const hostBrandQuery = queryOptions({
   queryKey: ['branding', 'host'],

@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Where a browser may be sent back to after a sign-in (`redirectTo`): a path
  * of the web app, never another site (an open redirect, reachable from a
  * link the app mailed). One rule for every route that takes one, stores one
- * or answers one (docs/auth.md, `redirectTo`).
+ * or answers one (core/http/README.md).
  *
  * Custom: @nestjs/authentication applies the same rule to what it stores
  * (`safeRedirectPath`, utils/crypto.util.js) but does not export it, and it

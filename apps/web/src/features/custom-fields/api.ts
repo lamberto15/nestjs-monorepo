@@ -23,9 +23,10 @@ export type CustomFieldSubject =
 
 /**
  * `GET /v1/custom-fields/subjects`: the subjects whose fields the caller may
- * read, each with its name in the response's language (docs/custom-fields.md).
- * The app keeps no list of its own. The language is in the key because the
- * labels follow it (the request's Accept-Language is the UI's).
+ * read, each with its name in the response's language
+ * (apps/api/src/modules/custom-fields/README.md). The app keeps no list of its
+ * own. The language is in the key because the labels follow it (the request's
+ * Accept-Language is the UI's).
  */
 export const customFieldSubjectsQuery = (language: string) =>
   queryOptions({

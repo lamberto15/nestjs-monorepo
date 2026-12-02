@@ -33,7 +33,7 @@ const membersQuery = {
     ),
 } as const;
 
-/** Exempt a member from "SSO required" (docs/auth.md, "SSO required"). */
+/** Exempt a member from "SSO required" (apps/api/src/iam/sso/README.md, "SSO required"). */
 export function ExemptionDialog(props: {
   /** Members already exempted: not offered again. */
   exempted: string[];

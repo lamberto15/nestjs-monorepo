@@ -8,9 +8,10 @@ import {
 } from '@simplewebauthn/browser';
 
 // The API answers @simplewebauthn/server's options JSON and takes the JSON
-// responses @simplewebauthn/browser produces (docs/auth.md, "Passkeys"):
-// `startAuthentication()` / `startRegistration()` run the browser's
-// navigator.credentials ceremonies and do the base64url encoding.
+// responses @simplewebauthn/browser produces
+// (apps/api/src/iam/account/README.md): `startAuthentication()` /
+// `startRegistration()` run the browser's navigator.credentials ceremonies and
+// do the base64url encoding.
 
 export const passkeysSupported = () => browserSupportsWebAuthn();
 

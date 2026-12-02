@@ -13,7 +13,7 @@ export type MergePreview = Schemas['MergePreview'];
 export const duplicateKeys = (base: string, id: string) =>
   [...panelKeys.all(base, id), 'duplicates'] as const;
 
-/** A record's likely duplicates (docs/merging.md): those the user may read. */
+/** A record's likely duplicates (apps/api/src/modules/merge/README.md): those the user may read. */
 export const listDuplicates = (base: string, id: string) =>
   unwrap(
     call<Schemas['DuplicateList']>('GET', base, '/duplicates', {

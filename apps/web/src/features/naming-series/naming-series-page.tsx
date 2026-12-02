@@ -88,11 +88,11 @@ function Rules(props: { series: NamingSeries }) {
 }
 
 /**
- * The record number formats (docs/sequences.md): the series of every subject
- * that numbers its records, with the number each gives next. Create and edit a
- * pattern with a live preview, make one the default, set its counter, delete
- * it. A subject with no series numbers its records by the format in code,
- * listed under the table.
+ * The record number formats (apps/api/src/modules/sequences/README.md): the
+ * series of every subject that numbers its records, with the number each gives
+ * next. Create and edit a pattern with a live preview, make one the default,
+ * set its counter, delete it. A subject with no series numbers its records by
+ * the format in code, listed under the table.
  */
 export function NamingSeriesPage() {
   const { t } = useTranslation('naming-series');

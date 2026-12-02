@@ -13,10 +13,10 @@ import { FormAlert } from '@/lib/form';
 import { tokenSearchSchema } from '@/lib/link-token';
 
 // The "Unsubscribe" link in the footer of notification and digest mail
-// (docs/notifications.md, "Unsubscribe"): no sign-in needed. Opening the page
-// changes nothing, since mail scanners follow links; it only asks the API's
-// read-only GET what the link stops (shown above the button), and only the
-// button POSTs the token (RFC 8058's one-click body). The API answers every
+// (apps/api/src/modules/notifications/README.md): no sign-in needed. Opening
+// the page changes nothing, since mail scanners follow links; it only asks the
+// API's read-only GET what the link stops (shown above the button), and only
+// the button POSTs the token (RFC 8058's one-click body). The API answers every
 // refusal (forged, expired, account gone) with the same 400, GET and POST
 // alike, on purpose: the page can say "invalid or expired" and no more, and
 // when the description is not there it keeps to the generic text.

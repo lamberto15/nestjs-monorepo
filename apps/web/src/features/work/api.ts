@@ -14,7 +14,7 @@ import { api } from '@/lib/api';
 import { useRealtimeEvent } from '@/lib/realtime';
 // capability:presence end
 
-/** What waits on the person (docs/work-surfaces.md): `GET /v1/inbox`. */
+/** What waits on the person (apps/api/src/modules/inbox/README.md): `GET /v1/inbox`. */
 export type WorkItem = GetResponse<'/v1/inbox'>['items'][number];
 
 export const workQuery = infiniteQueryOptions({

@@ -42,10 +42,10 @@ export function ssoLoginTarget(
 
 /**
  * "Sign in with SSO": the person gives their email, the API finds the
- * connection of its domain (POST /v1/auth/sso/discover, docs/auth.md,
- * "Finding the connection by address") and the browser goes to its login
- * route, which redirects to the identity provider. The answer is the same
- * whether or not the domain has SSO, so the message for "none" doesn't say.
+ * connection of its domain (POST /v1/auth/sso/discover,
+ * apps/api/src/iam/sso/README.md) and the browser goes to its login route,
+ * which redirects to the identity provider. The answer is the same whether or
+ * not the domain has SSO, so the message for "none" doesn't say.
  */
 export function SsoSignIn(props: { redirect?: string }) {
   const { t } = useTranslation();

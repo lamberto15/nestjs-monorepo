@@ -456,7 +456,8 @@ export function panelHandlers(
     }),
     // The object store, another origin: the signed URL is the credential. jsdom
     // does what a browser does with a cross-origin PUT carrying a Content-Type:
-    // a preflight, which the bucket's CORS rules (docs/attachments.md) answer.
+    // a preflight, which the bucket's CORS rules
+    // (apps/api/src/modules/attachments/README.md) answer.
     http.options(`${STORE}/*`, () => {
       if ((options.direct?.store ?? 'ok') === 'unreachable') {
         return HttpResponse.error();

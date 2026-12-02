@@ -76,13 +76,13 @@ function Pick(props: {
 }
 
 /**
- * The targeting rules of a flag (docs/settings.md, "Targeting rules"): an
- * ordered list, each rule conditions that all must hold and an outcome (on,
- * off, or a share of the matched group); the first match decides, before the
- * scope's plain value. Dice UI's tags-input takes the lists of domains,
- * languages and tenants. `roles` (tenant scope only) are the tenant's, for
- * the role condition; without them it is not offered. `onSave` gets the
- * checked rules and may throw: the message is shown.
+ * The targeting rules of a flag (apps/api/src/modules/settings/README.md,
+ * "Targeting rules"): an ordered list, each rule conditions that all must hold
+ * and an outcome (on, off, or a share of the matched group); the first match
+ * decides, before the scope's plain value. Dice UI's tags-input takes the lists
+ * of domains, languages and tenants. `roles` (tenant scope only) are the
+ * tenant's, for the role condition; without them it is not offered. `onSave`
+ * gets the checked rules and may throw: the message is shown.
  */
 export function RulesEditor(props: {
   scope: 'tenant' | 'platform';

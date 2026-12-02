@@ -66,7 +66,7 @@ export const signInOptions = (method: string) => ({
  * possession of a key, since the package drops `hwk` (it means a second
  * factor there); the package adds `mfa` itself), when (OpenID Connect
  * `auth_time`, epoch seconds), the tenant the tokens act in (`tid`,
- * docs/tenancy.md; JwtAuth checks the membership on every request), and
+ * iam/auth/README.md; JwtAuth checks the membership on every request), and
  * the family's own id (`sid`, the registered "session ID" claim): the
  * package keeps its family id to itself (the access token doesn't carry
  * it), so revoking a family finds the realtime connections its access

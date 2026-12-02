@@ -46,10 +46,10 @@ import { ReportDialog } from './report-dialog';
 import { describeSchedule } from './schedule';
 
 /**
- * The user's scheduled reports (docs/reports.md): each an export run for them
- * on a schedule and mailed. Turn one off and on, run it now (its transfer
- * shown as it goes), edit it, delete it. A report is its owner's: nobody
- * else's are listed.
+ * The user's scheduled reports (apps/api/src/modules/reports/README.md): each
+ * an export run for them on a schedule and mailed. Turn one off and on, run it
+ * now (its transfer shown as it goes), edit it, delete it. A report is its
+ * owner's: nobody else's are listed.
  */
 export function ReportsPage() {
   const { t, i18n } = useTranslation('reports');

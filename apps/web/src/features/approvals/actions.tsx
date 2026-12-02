@@ -8,7 +8,7 @@ import { DecisionDialog, type DecisionTarget } from './decision-dialog';
 /**
  * How long an approved request's outcome may take to apply before Abandon is
  * offered: the handler runs as a step with eight attempts over about twenty
- * minutes (docs/approvals.md, "When the outcome won't apply"). The API
+ * minutes (apps/api/src/modules/approvals/README.md). The API
  * refuses a request whose workflow still runs or retries anyway.
  */
 export const APPLY_GRACE_MS = 20 * 60 * 1000;

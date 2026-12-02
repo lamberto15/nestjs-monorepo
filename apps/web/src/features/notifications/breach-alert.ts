@@ -18,9 +18,9 @@ import { useNotificationAccess } from './use-notification-access';
  * Empty while an administrator impersonates (the alert is the user's own, and
  * credentials can't be changed then). The realtime event (or a mutation)
  * invalidates the list queries. Without realtime nothing pushes, and no timer
- * asks (it would keep an idle session alive, docs/auth.md, "Session
- * lifetime"): the alert is looked for again on the window's focus and when the
- * user does something a minute after the last answer.
+ * asks (it would keep an idle session alive, docs/identity.md,
+ * "Sessions and tokens"): the alert is looked for again on the window's focus
+ * and when the user does something a minute after the last answer.
  */
 export function useBreachAlerts() {
   const { canChange, realtime } = useNotificationAccess();

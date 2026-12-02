@@ -59,8 +59,8 @@ export function reauthenticationUrl(authorizationUrl: string) {
  * tolerance. An OpenID Connect provider (`requireAuthTime`) issues an ID
  * token, and `max_age` makes the claim required in it: without one, the
  * login is refused. A plain OAuth 2.0 provider (GitHub) has no ID token,
- * so nothing says otherwise: accepted, the weaker guarantee docs/auth.md
- * describes.
+ * so nothing says otherwise: accepted, the weaker guarantee iam/sso/README.md
+ * describes for OAuth 2.0.
  */
 export function isFreshAuthentication(
   authTime: Date | undefined,

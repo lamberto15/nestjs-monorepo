@@ -1,9 +1,10 @@
 /**
- * This browser's Web Push subscription (docs/notifications.md, "Push and
- * SMS"): the service worker (vite-plugin-pwa, with public/push-sw.js) holds
- * it; the API keeps it as a device (`PUT /v1/devices`). The
- * device's id is remembered here so "Disable on this browser" removes the
- * right one: the API never returns a token to match it by.
+ * This browser's Web Push subscription
+ * (apps/api/src/modules/notifications/README.md): the service worker
+ * (vite-plugin-pwa, with public/push-sw.js) holds it; the API keeps it as a
+ * device (`PUT /v1/devices`). The device's id is remembered here so "Disable on
+ * this browser" removes the right one: the API never returns a token to match
+ * it by.
  */
 const DEVICE_KEY = 'web-push-device';
 

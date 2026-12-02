@@ -34,11 +34,11 @@ import { useUpdateConnection, type Connection } from './queries';
 type Mapping = { group: string; roleId: string };
 
 /**
- * A connection's group-to-role mappings (docs/auth.md, "Roles from the
- * IdP"): where the IdP lists the groups, and which role each group gives at
- * every sign-in. The API replaces the whole list on a save, so the dialog
- * edits a copy and sends it at once. Whoever saves must be able to grant
- * each role (403 otherwise, shown here).
+ * A connection's group-to-role mappings (apps/api/src/iam/sso/README.md): where
+ * the IdP lists the groups, and which role each group gives at every sign-in.
+ * The API replaces the whole list on a save, so the dialog edits a copy and
+ * sends it at once. Whoever saves must be able to grant each role (403
+ * otherwise, shown here).
  */
 export function RoleMappingsDialog(props: {
   connection: Connection;

@@ -1,7 +1,7 @@
 import type { PolicyBody, PolicyTypes, PolicyView } from './api';
 
 /**
- * A policy as the editor holds it (docs/approvals.md, "Policies at runtime").
+ * A policy as the editor holds it (apps/api/src/modules/approvals/README.md).
  * The API names a rule, mode or condition by `type` with its parameters
  * beside it; here the parameters are kept apart (`params`), so editing them
  * never touches `type`. Empty optional text is "not set".

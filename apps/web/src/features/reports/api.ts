@@ -10,7 +10,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-/** A scheduled report (docs/reports.md): an export run for its owner on a schedule. */
+/** A scheduled report (apps/api/src/modules/reports/README.md): an export run for its owner on a schedule. */
 export type Report = GetResponse<'/v1/reports/{id}'>;
 export type Schedule = Report['schedule'];
 export type ReportCreate = NonNullable<

@@ -12,8 +12,8 @@ import { ExemptionDialog } from './exemption-dialog';
 import { policyQuery, useRemoveExemption, useSetPolicy } from './queries';
 
 /**
- * "SSO required" (docs/auth.md, "SSO required"): members act in the
- * workspace only through one of its connections, except the exempted
+ * "SSO required" (apps/api/src/iam/sso/README.md, "SSO required"): members act
+ * in the workspace only through one of its connections, except the exempted
  * (break-glass) members, whom this page lists, releases and grants.
  */
 export function PolicySection() {

@@ -57,7 +57,7 @@ function asFormError(error: unknown) {
 }
 
 /**
- * Deleting the account (docs/auth.md, "Your data, your account's deletion"):
+ * Deleting the account (apps/api/src/iam/personal-data/README.md):
  * `POST /v1/account/deletion { password? }` schedules it after the grace
  * period, wants a recent sign-in (the re-authenticate dialog, lib/api.ts)
  * and the password again when the account has one; a mail says when, with

@@ -11,8 +11,8 @@ import { peopleKey, unitsKey } from '@/lib/people';
 import { meQuery } from '@/lib/session';
 
 /**
- * The access API (docs/permissions.md, docs/tenancy.md "Accounts and
- * sessions"), typed by the client: the shapes below are its answers.
+ * The access API (apps/api/src/iam/access/README.md, docs/identity.md), typed
+ * by the client: the shapes below are its answers.
  *
  * Who may call what (AccessPolicy):
  * - GET catalog, roles, users, units, principals: `open` (any of
@@ -287,7 +287,7 @@ export async function changeUnitMember(
 /**
  * Who would gain or lose reach (my units and below, units I lead and below)
  * if a unit changed, or a member's role did: a dry run, nothing changes
- * (docs/permissions.md, "Organization structure").
+ * (apps/api/src/iam/organization/README.md).
  */
 export async function previewUnitChange(
   id: string,
@@ -316,7 +316,7 @@ export async function previewUnitMemberChange(
 
 export type AccessImpact = Awaited<ReturnType<typeof previewUnitChange>>;
 
-/** Why a member may or may not act on a subject or one of its records (docs/permissions.md, "Explaining access"). */
+/** Why a member may or may not act on a subject or one of its records (apps/api/src/iam/access/README.md). */
 export type Explanation = GetResponse<'/v1/access/users/{id}/explanation'>;
 
 export function explanationQuery(

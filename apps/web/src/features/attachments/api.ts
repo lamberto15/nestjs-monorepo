@@ -35,10 +35,12 @@ export const downloadUrl = (attachmentId: string) =>
   `/v1/attachments/${attachmentId}/download`;
 
 /**
- * An image's smaller copy (`thumb` 256 px, `preview` 1600 px, WebP: docs/attachments.md,
- * "Image renditions"). Like the download, it redirects to a signed link, which an
- * `<img>` follows only to an origin the page may load images from (the dev proxy,
- * Caddy's `img-src`: docs/attachments.md). 404 while the image is not `ready`.
+ * An image's smaller copy (`thumb` 256 px, `preview` 1600 px, WebP:
+ * apps/api/src/modules/attachments/README.md). Like the download, it redirects
+ * to a signed link, which an `<img>` follows only to an origin the page may
+ * load images from (the dev proxy, Caddy's `img-src`:
+ * apps/api/src/modules/attachments/README.md). 404 while the image is not
+ * `ready`.
  */
 export const renditionUrl = (
   attachmentId: string,
@@ -53,7 +55,8 @@ export const removeAttachment = (attachmentId: string) =>
   );
 
 /**
- * Uploads one file with progress for the dropzone (docs/attachments.md).
+ * Uploads one file with progress for the dropzone
+ * (apps/api/src/modules/attachments/README.md).
  *
  * `direct` (`GET /v1/features`: `presignedUploads`, `STORAGE_DRIVER=s3`): the
  * file goes straight to the object store, which spares the API its bytes:
@@ -121,12 +124,12 @@ async function uploadDirect(
 /**
  * Reloads the files on the record's `record.attachments.changed`, while the
  * record's panels are open. An upload the malware scan flagged is deleted,
- * not marked (docs/attachments.md): its uploader is told why here (the API's
- * notification, in their language) while a record of the subject is open;
- * the bell has it anywhere else. The notification also reloads the list:
- * the `removed` event goes to the record's watchers only, and the uploader
- * may not be one. It names no record, so the open one is read again (a rare
- * event, one cheap read).
+ * not marked (apps/api/src/modules/attachments/README.md): its uploader is told
+ * why here (the API's notification, in their language) while a record of the
+ * subject is open; the bell has it anywhere else. The notification also reloads
+ * the list: the `removed` event goes to the record's watchers only, and the
+ * uploader may not be one. It names no record, so the open one is read again (a
+ * rare event, one cheap read).
  */
 export function useAttachmentsLive(subject: string, base: string, id: string) {
   const queryClient = useQueryClient();

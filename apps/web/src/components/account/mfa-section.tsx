@@ -42,7 +42,8 @@ export const mfaQuery = queryOptions({
  * Two-factor (TOTP): set up (a QR code of the `otpauth://` URI, Dice UI's
  * qr-code), confirm with a code (the recovery codes, shown once), new
  * recovery codes, off. Setting up is the `mfa` switch's; an account that has
- * it keeps the rest when the switch is off (docs/auth.md, "Switches").
+ * it keeps the rest when the switch is off
+ * (apps/api/src/iam/account/account.config.ts, AUTH_MFA).
  */
 export function MfaSection() {
   const { t } = useTranslation();

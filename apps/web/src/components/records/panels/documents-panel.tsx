@@ -102,11 +102,12 @@ function DocumentRow(props: { document: RecordDocument }) {
 }
 
 /**
- * The record's PDF documents (docs/documents.md, `GET <base>/{id}/documents`):
- * each with its state (queued, rendering, failed and why, issued with a
- * download), newest first, and a button to issue another in a language.
- * Refetched on the record's `document.ready`/`document.failed` and polled
- * while one runs (slower with a socket, as a safety net).
+ * The record's PDF documents (apps/api/src/modules/documents/README.md,
+ * `GET <base>/{id}/documents`): each with its state (queued, rendering, failed
+ * and why, issued with a download), newest first, and a button to issue
+ * another in a language. Refetched on the record's
+ * `document.ready`/`document.failed` and polled while one runs (slower with a
+ * socket, as a safety net).
  * 503 `documents_unavailable` (the feature is off or Gotenberg is down)
  * hides the button and says so.
  */

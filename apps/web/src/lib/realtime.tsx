@@ -48,8 +48,8 @@ export function connectionKey(me: NonNullable<ReturnType<typeof useMe>>) {
 }
 
 /**
- * One socket per signed-in session (docs/webhooks-and-realtime.md,
- * "Realtime"), only when the deployment has `realtime` on. Mounted inside
+ * One socket per signed-in session (apps/api/src/modules/realtime/README.md,
+ * "Connecting"), only when the deployment has `realtime` on. Mounted inside
  * the `_app` layout, so it ends with the session. On every reconnect the
  * notifications and the record panels' queries are refetched: events sent
  * while offline are lost.

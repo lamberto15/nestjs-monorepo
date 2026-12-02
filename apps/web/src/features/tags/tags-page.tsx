@@ -41,10 +41,10 @@ import { TagDialog } from './tag-dialog';
 const ALL = '*';
 
 /**
- * The tags of every subject (docs/tags.md): rename, recolour, describe and
- * delete them. Tags are made where records are tagged (a record's tag editor),
- * so this page only manages the existing ones. Filter by subject, or by part of
- * a name.
+ * The tags of every subject (apps/api/src/modules/tags/README.md): rename,
+ * recolour, describe and delete them. Tags are made where records are tagged (a
+ * record's tag editor), so this page only manages the existing ones. Filter by
+ * subject, or by part of a name.
  */
 export function TagsPage() {
   const { t } = useTranslation('tags');

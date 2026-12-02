@@ -27,8 +27,8 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * the subject (a click, or typing a name); a name that is no tag yet is
  * created inline when the user holds `Access.manageTags` (POST /v1/tags),
  * otherwise it is refused. Saving replaces the whole set
- * (`PUT …/tags { tagIds }`, docs/tags.md) and refreshes the record and the
- * lists.
+ * (`PUT …/tags { tagIds }`, apps/api/src/modules/tags/README.md) and refreshes
+ * the record and the lists.
  */
 export function TagsPanel(props: {
   subject: string;

@@ -12,10 +12,10 @@ const AFTER = '(?![\\p{L}\\p{N}_@]|[.+-][\\p{L}\\p{N}])';
 
 /**
  * A comment box shows a mention as the person's name (`@Maya Patel`); the API
- * reads `@user:<id>` (docs/comments.md). `Picked` says whom each label in the
- * box stands for: principal key (`user:<id>`) to the label written for them.
- * The box's text turns into the API's with `toBody`, and an existing body
- * into the box's with `toDraft`.
+ * reads `@user:<id>` (apps/api/src/modules/comments/README.md). `Picked` says
+ * whom each label in the box stands for: principal key (`user:<id>`) to the
+ * label written for them. The box's text turns into the API's with `toBody`,
+ * and an existing body into the box's with `toDraft`.
  */
 export type Picked = Readonly<Record<string, string>>;
 

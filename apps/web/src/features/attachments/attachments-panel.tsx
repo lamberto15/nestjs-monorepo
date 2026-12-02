@@ -53,15 +53,15 @@ function typeLabel(contentType: string) {
 
 /**
  * A file whose malware scan has not finished (`scanStatus` `pending`,
- * docs/attachments.md): the API answers its download with 409
- * `attachment_scan_pending`, so it is not offered.
+ * apps/api/src/modules/attachments/README.md): the API answers its download
+ * with 409 `attachment_scan_pending`, so it is not offered.
  */
 const isScanning = (attachment: Pick<Attachment, 'scanStatus'>) =>
   attachment.scanStatus === 'pending';
 
 /**
  * An image whose thumbnail and preview are still being made
- * (`renditionStatus` `pending`, docs/attachments.md, "Image renditions"):
+ * (`renditionStatus` `pending`, apps/api/src/modules/attachments/README.md):
  * the original can be downloaded, and the row shows a placeholder.
  */
 const isProcessing = (attachment: Pick<Attachment, 'renditionStatus'>) =>

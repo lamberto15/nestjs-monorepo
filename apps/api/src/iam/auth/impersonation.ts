@@ -31,7 +31,7 @@ export interface Impersonation {
   authentication?: AuthenticationMetadata;
   startedAt: string;
   endsAt: string;
-  /** The tenant it was started in: it never acts in another (docs/tenancy.md). */
+  /** The tenant it was started in: it never acts in another (iam/impersonation/README.md). */
   tenantId: string;
 }
 

@@ -45,7 +45,7 @@ class CapHit extends Error {
 }
 
 /**
- * The toll-fraud caps of SMS (docs/notifications.md, "Push and SMS"), checked
+ * The toll-fraud caps of SMS (modules/messaging/README.md), checked
  * by the worker just before each send, in the job's tenant:
  *
  * - the destination must start with an allowed prefix (SMS_ALLOWED_PREFIXES);

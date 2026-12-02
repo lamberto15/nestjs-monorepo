@@ -328,10 +328,11 @@ function ConditionsEditor(props: {
 }
 
 /**
- * Create a series (no `series`) or change one (docs/sequences.md): its
- * pattern, label, and, on creation, whether it is the subject's default.
- * Only what changed is sent. A pattern the subject already has is a 409 shown
- * on the field; an invalid one a 400 with the field's message.
+ * Create a series (no `series`) or change one
+ * (apps/api/src/modules/sequences/README.md): its pattern, label, and, on
+ * creation, whether it is the subject's default. Only what changed is sent. A
+ * pattern the subject already has is a 409 shown on the field; an invalid one a
+ * 400 with the field's message.
  */
 export function SeriesDialog(props: {
   series?: NamingSeries;

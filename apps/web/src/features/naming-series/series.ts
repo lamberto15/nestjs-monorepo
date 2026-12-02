@@ -7,9 +7,10 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 /**
- * Naming series (docs/sequences.md): the number formats administrators define
- * per subject (`INV-.YYYY.-.#####`). Read here by the admin page and by the
- * record forms that let the user pick the series of a new record.
+ * Naming series (apps/api/src/modules/sequences/README.md): the number formats
+ * administrators define per subject (`INV-.YYYY.-.#####`). Read here by the
+ * admin page and by the record forms that let the user pick the series of a new
+ * record.
  */
 export type NamingSeries = GetResponse<'/v1/naming-series'>['items'][number];
 export type NumberedSubject =
@@ -66,7 +67,7 @@ export const namingVariablesQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
-/** The date parts of a pattern (docs/sequences.md), in the app time zone. */
+/** The date parts of a pattern (apps/api/src/modules/sequences/README.md), in the app time zone. */
 export const DATE_PARTS = ['YYYY', 'YY', 'MM', 'DD', 'JJJ', 'WW'] as const;
 
 /**

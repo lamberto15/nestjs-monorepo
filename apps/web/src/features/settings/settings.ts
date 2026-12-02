@@ -157,7 +157,7 @@ export function overrideBody(input: {
   };
 }
 
-/** A targeting rule as the API stores it (docs/settings.md, "Targeting rules"). */
+/** A targeting rule as the API stores it (apps/api/src/modules/settings/README.md, "Targeting rules"). */
 export type Rule = Override['rules'][number];
 export type RuleKey = Rule['conditions'][number]['key'];
 

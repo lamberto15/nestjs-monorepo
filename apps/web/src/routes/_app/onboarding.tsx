@@ -8,8 +8,8 @@ import { PasskeysSection } from '@/components/account/passkeys-section';
 import { PasswordSection } from '@/components/account/password-section';
 import { Feature, useMe } from '@/lib/features';
 
-// The first administrator's blocking step (docs/auth.md, "Administrator
-// onboarding"): `_app` sends the user here while `me.onboardingRequired`
+// The first administrator's blocking step (apps/api/src/iam/access/README.md,
+// "First start"): `_app` sends the user here while `me.onboardingRequired`
 // is set (the API answers 403 `onboarding_required` elsewhere). Two-factor
 // is offered here too: with `auth.requireMfa` it is required, and this page
 // must not send the user away to enrol (the two redirects would loop).

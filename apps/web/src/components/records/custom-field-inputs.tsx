@@ -23,11 +23,12 @@ import type { CustomDraft, CustomDrafts } from '@/lib/custom-values';
 import { useDescribedBy } from '@/lib/form';
 
 /**
- * The inputs of a subject's active custom fields (docs/custom-fields.md),
- * one per definition: typed (text, long text, number, switch, date, select,
- * multi-select, email, url) and labelled as the administrators named them.
- * Controlled: the caller holds the drafts (lib/custom-values.ts), runs
- * `draftErrors` on submit and passes the messages back as `errors`.
+ * The inputs of a subject's active custom fields
+ * (apps/api/src/modules/custom-fields/README.md), one per definition: typed
+ * (text, long text, number, switch, date, select, multi-select, email, url) and
+ * labelled as the administrators named them. Controlled: the caller holds the
+ * drafts (lib/custom-values.ts), runs `draftErrors` on submit and passes the
+ * messages back as `errors`.
  */
 export function CustomFieldInputs(props: {
   fields: readonly CustomField[];

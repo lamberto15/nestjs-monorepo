@@ -51,14 +51,16 @@ import { RelatedPanel } from './related-panel';
  * `GET /v1/lists/{subject}`: their `ref` fields), each relation's newest,
  * as their own list shows them to the user.
  *
- * The duplicates tab (the subject's `merge` capability: docs/merging.md)
- * lists the records the API finds alike, and merges one into this record.
+ * The duplicates tab (the subject's `merge` capability:
+ * apps/api/src/modules/merge/README.md) lists the records the API finds alike,
+ * and merges one into this record.
  *
- * The documents tab (a PDF of the record: docs/documents.md) needs the
- * subject's `pdf` capability and the `documents` feature.
+ * The documents tab (a PDF of the record:
+ * apps/api/src/modules/documents/README.md) needs the subject's `pdf`
+ * capability and the `documents` feature.
  *
  * Each panel's module reloads its panel on the record's realtime events
- * (its `use…Live` hook, docs/webhooks-and-realtime.md, "Record events").
+ * (its `use…Live` hook, apps/api/src/modules/realtime/README.md).
  */
 export function RecordPanels(props: {
   subject: string;

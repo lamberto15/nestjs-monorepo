@@ -63,10 +63,10 @@ function contextOf<TData extends RowData>(
 }
 
 /**
- * The saved views of a list (docs/saved-views.md): choose one to apply it to
- * the table (its filter, search, sort and columns), save the table as a new
- * one (private, a unit's, or the tenant's), rename or delete the chosen one.
- * The views are read when the menu opens.
+ * The saved views of a list (apps/api/src/modules/views/README.md): choose one
+ * to apply it to the table (its filter, search, sort and columns), save the
+ * table as a new one (private, a unit's, or the tenant's), rename or delete the
+ * chosen one. The views are read when the menu opens.
  */
 export function ViewsPicker<TData extends RowData>(props: {
   subject: string;

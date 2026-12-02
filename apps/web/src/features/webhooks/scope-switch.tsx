@@ -12,9 +12,10 @@ import { toast } from 'sonner';
 import { scopeQuery, useSetScope } from './queries';
 
 /**
- * The client's subscriber scope (docs/webhooks-and-realtime.md, "Subscriber
- * scope"): off, only its own records' events; on, also its tenant's records
- * it may read, without the fields it may not.
+ * The client's subscriber scope (apps/api/src/modules/webhooks/README.md,
+ * "Which records' events a client receives"): off, only its own records'
+ * events; on, also its tenant's records it may read, without the fields it may
+ * not.
  */
 export function ScopeSwitch(props: { clientId: string }) {
   const { t } = useTranslation('webhooks');
