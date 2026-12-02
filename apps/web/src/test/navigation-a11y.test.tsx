@@ -5,6 +5,7 @@ import i18next from 'i18next';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { describe, expect, it } from 'vitest';
 import { LanguageDirection } from '@/app';
+import common from '@/locales/en/common.json';
 import { pageTitleKey } from '@/components/route-accessibility';
 import { peopleHandler } from '@/test/people';
 import { renderApp } from '@/test/render-app';
@@ -12,19 +13,22 @@ import { server } from '@/test/server';
 import { useSignedIn } from '@/test/signed-in';
 
 describe('the page title', () => {
+  // The app's name from its catalog: renaming the app (getting-started.md) changes no test.
+  const app = common.app.name;
+
   it('names the page, then the app, and follows the navigation', async () => {
     useSignedIn([]);
     server.use(peopleHandler([]));
     const { router } = await renderApp('/');
-    await waitFor(() => expect(document.title).toBe('Dashboard · App'));
+    await waitFor(() => expect(document.title).toBe(`Dashboard · ${app}`));
 
     await act(() => router.navigate({ to: '/account/profile' }));
-    await waitFor(() => expect(document.title).toBe('Profile · App'));
+    await waitFor(() => expect(document.title).toBe(`Profile · ${app}`));
   });
 
   it('names a signed-out page by its own title', async () => {
     await renderApp('/sign-in');
-    await waitFor(() => expect(document.title).toBe('Sign in · App'));
+    await waitFor(() => expect(document.title).toBe(`Sign in · ${app}`));
   });
 
   it("names a record's page by its section in the menu", () => {
