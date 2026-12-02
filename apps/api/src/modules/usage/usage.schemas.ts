@@ -50,3 +50,15 @@ export const clientQuotaSchema = z.object({
       'Requests a day (UTC); past it the client gets 429 quota_exceeded until midnight. null removes the quota.',
     ),
 });
+
+/** One meter's count on one UTC day. */
+export const meterDaySchema = z.object({
+  id: z.uuid(),
+  meter: z.string().describe('The meter’s key: `documents.generated`.'),
+  label: z
+    .string()
+    .nullable()
+    .describe('What it counts; null for a meter no longer declared.'),
+  day: z.iso.date(),
+  count: z.number().int(),
+});

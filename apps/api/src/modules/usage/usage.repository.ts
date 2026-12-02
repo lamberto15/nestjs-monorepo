@@ -2,8 +2,16 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import type { ListQuery } from '../../core/http/list-query.js';
+import {
+  afterCursor,
+  countPage,
+  pageOffset,
+  pageOrder,
+} from '../../core/http/pagination.js';
 import { apiClients } from '../../iam/auth/auth.tables.js';
-import { apiClientQuotas, apiUsage } from './usage.tables.js';
+import { METER_DAY_LIST } from './usage.lists.js';
+import { apiClientQuotas, apiUsage, usageMeters } from './usage.tables.js';
 
 /**
  * The usage queries: the rolled-up rows and the clients' quotas, in the
@@ -92,7 +100,46 @@ export class UsageRepository {
     }
   }
 
+  /** The rolled-up rows and the meters' counts of the days before `day`. */
   async deleteBefore(day: string) {
     await this.db.delete(apiUsage).where(lt(apiUsage.day, day));
+    await this.db.delete(usageMeters).where(lt(usageMeters.day, day));
+  }
+
+  /**
+   * Adds to a meter's count of a day in one statement: the first insert
+   * makes the row, a concurrent one waits on the unique index and adds.
+   */
+  async addToMeter(meter: string, day: string, amount: number) {
+    await this.db
+      .insert(usageMeters)
+      .values({ meter, day, count: amount })
+      .onConflictDoUpdate({
+        target: [usageMeters.tenantId, usageMeters.meter, usageMeters.day],
+        set: {
+          count: sql`${usageMeters.count} + excluded.count`,
+          updatedAt: new Date(),
+        },
+      });
+  }
+
+  /** A page of the meters' counts per day, and the total when asked. */
+  meterPage(query: ListQuery) {
+    const where = METER_DAY_LIST.where(query);
+    return Promise.all([
+      this.db
+        .select({
+          id: usageMeters.id,
+          meter: usageMeters.meter,
+          day: usageMeters.day,
+          count: usageMeters.count,
+        })
+        .from(usageMeters)
+        .where(and(where, afterCursor(usageMeters.id, query)))
+        .orderBy(...pageOrder(usageMeters.id, query))
+        .limit(query.limit + 1)
+        .offset(pageOffset(query)),
+      countPage(this.db, usageMeters, where, query),
+    ]);
   }
 }

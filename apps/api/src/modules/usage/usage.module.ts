@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type DynamicModule, Module } from '@nestjs/common';
 import { UsageClientQuota } from './usage.client-quota.js';
 import { ConfigModule } from '@nestjs/config';
 import { APP_INTERCEPTOR } from '@nestjs/core';
@@ -10,6 +10,11 @@ import { UsageCounters } from './usage.counters.js';
 import { usageConfig } from './usage.config.js';
 import { UsageController } from './usage.controller.js';
 import { UsageInterceptor } from './usage.interceptor.js';
+import {
+  type Meter,
+  MeterRegistration,
+  UsageMetersModule,
+} from './usage.meters.js';
 import { USAGE_PERMISSIONS } from './usage.permissions.js';
 import { UsagePolicy } from './usage.policy.js';
 import { UsageRepository } from './usage.repository.js';
@@ -28,6 +33,7 @@ import { UsageRollupJob } from './usage-rollup.job.js';
     ConfigModule.forFeature(redisConfig),
     AccessModule.forFeature(USAGE_PERMISSIONS),
     AuditModule,
+    UsageMetersModule,
   ],
   controllers: [UsageController],
   providers: [
@@ -46,4 +52,27 @@ import { UsageRollupJob } from './usage-rollup.job.js';
   ],
   exports: [UsageService],
 })
-export class UsageModule {}
+export class UsageModule {
+  /**
+   * The meters a module counts (`defineMeter()`). Brings `UsageMeters`
+   * (`increment()`), not UsageModule itself: AppModule lists that.
+   *
+   * ```ts
+   * @Module({ imports: [UsageModule.forFeature(DOCUMENTS_GENERATED)], … })
+   * ```
+   */
+  static forFeature(...meters: Meter[]): DynamicModule {
+    return {
+      module: MeterFeatureModule,
+      imports: [UsageMetersModule],
+      providers: [
+        { provide: MeterRegistration, useValue: new MeterRegistration(meters) },
+      ],
+      exports: [UsageMetersModule],
+    };
+  }
+}
+
+/** The host of one `UsageModule.forFeature()` registration. */
+@Module({})
+class MeterFeatureModule {}

@@ -221,6 +221,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/usage/meters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tenant's meters per UTC day
+         * @description What the modules count (`defineMeter()`), one item per meter and day with a count; today’s grows as it is counted. `?meter=`, `?day.gte=&day.lte=`, `?sort=-day`; cursor pages. Kept USAGE_RETENTION_DAYS.
+         */
+        get: operations["UsageController_meterDays_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/clients/{id}/usage": {
         parameters: {
             query?: never;
@@ -9407,6 +9427,102 @@ export interface operations {
             };
             /** @description Not allowed by your permissions. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UsageController_meterDays_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description `nextCursor` of the previous page (the same `sort`). */
+                cursor?: string;
+                /** @description Pages by number instead of cursor: 1 for the first, `limit` rows a page. Example: `page=3&limit=20&count=true`. */
+                page?: number;
+                /** @description true: add `total` (counted up to a cap; `totalCapped`). */
+                count?: "true" | "false";
+                lang?: string;
+                /** @description Filter: meter = */
+                meter?: string;
+                /** @description Filter: meter in */
+                "meter.in"?: string;
+                /** @description Filter: day = */
+                day?: string;
+                /** @description Filter: day gte */
+                "day.gte"?: string;
+                /** @description Filter: day lte */
+                "day.lte"?: string;
+                /** @description Filter: day between */
+                "day.between"?: string;
+                /** @description Conditions in and/or groups, JSON: a condition { field, op, value } or a group { "and": [...] } / { "or": [...] }, 3 groups deep and 30 conditions at most. Example: {"or":[{"field":"meter","op":"eq","value":…},{…}]}. Fields and operators: meter (eq, in); day (eq, gte, lte, between). */
+                filter?: string;
+                /** @description The order: fields comma-separated, - for descending; the newest first on ties. Example: -day. Sortable: day. */
+                sort?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @description The meter’s key: `documents.generated`. */
+                            meter: string;
+                            /** @description What it counts; null for a meter no longer declared. */
+                            label: string | null;
+                            /** Format: date */
+                            day: string;
+                            count: number;
+                        }[];
+                        /** @description Pass it as `cursor` for the next page; null: no more (and with `page`). */
+                        nextCursor: string | null;
+                        /** @description With `page`: this page. */
+                        page?: number;
+                        /** @description With `page`: the next page; null: no more. */
+                        nextPage?: number | null;
+                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        pageCount?: number;
+                        /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
+                        total?: number;
+                        /** @description true: there are more than `total` (show "10,000+"). */
+                        totalCapped?: boolean;
+                    };
+                };
+            };
+            /** @description An unknown filter or sort. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description feature_off: USAGE=off in this deployment. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

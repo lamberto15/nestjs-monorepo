@@ -1,9 +1,9 @@
 {
   "permissions": {
     "usage": {
-      "label": "API usage",
+      "label": "Usage",
       "actions": {
-        "read": "Read an API client's requests per day and route",
+        "read": "Read API clients' requests per day and route, and the tenant's meters per day",
         "setClientQuota": "Set or remove an API client's daily request quota"
       }
     }

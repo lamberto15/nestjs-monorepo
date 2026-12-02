@@ -26,7 +26,8 @@ export const MAILS = defineQuota({ key: 'mail.perDay', label: 'mails a day', kin
   `GET|PUT /v1/tenants/{id}/quotas { plan?, limits? }` (null removes a tenant limit; audited `tenant.quotas-changed` in both
   tenants), `GET /v1/quotas/plans`, `PUT|DELETE /v1/quotas/plans/{name}` (audited).
 
-An API client's daily request quota is `modules/usage`. No variables.
+An API client's daily request quota is `modules/usage`, and so are meters: counts per tenant and day kept for plans
+and billing, which limit nothing (`defineMeter()`). No variables.
 
 Remove: `pnpm module:remove quotas` ([removing-a-module](../../../../../docs/removing-a-module.md)).
 

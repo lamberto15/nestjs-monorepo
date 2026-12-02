@@ -119,7 +119,8 @@ Some modules also take registrations through a static method of their own
 module: `AccessModule.forFeature()` (permissions), `SettingsModule.forFeature()`,
 `QuotasModule.forFeature()`, `WebhooksModule.forFeature()`,
 `NotificationsModule.forFeature()`, `RetentionModule.forFeature()`,
-`SequencesModule.forFeature()` and `ChoicesModule.forFeature()`. A feature lists
+`SequencesModule.forFeature()`, `ChoicesModule.forFeature()` and
+`UsageModule.forFeature()` (meters). A feature lists
 them in its own module.
 
 **Domain events.** A module that would import one that already depends on it

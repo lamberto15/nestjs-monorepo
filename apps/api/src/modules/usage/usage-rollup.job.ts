@@ -27,7 +27,7 @@ type UsageKey = {
 /**
  * Copies API clients' daily counters from Redis into `api_usage`, every
  * night at 00:20 UTC on one instance, then deletes the copied counters and
- * the rows older than USAGE_RETENTION_DAYS. Copying sets each row to its
+ * the rows (the meters' days too) older than USAGE_RETENTION_DAYS. Copying sets each row to its
  * counter's value, so an interrupted run can run again, and a day rolled up
  * early (today) is overwritten by the next run. Each counter's key names its
  * tenant: its rows are written in that tenant's scope, one tenant at a time.
