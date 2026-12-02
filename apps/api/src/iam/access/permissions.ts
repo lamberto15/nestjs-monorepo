@@ -15,7 +15,9 @@ import { principalKey, type Principal } from '../auth/principal.js';
 /**
  * What conditions may read besides the principal, loaded with its
  * permissions: its organizational units (current memberships only; the
- * organization module provides them). Empty for API clients and the system.
+ * organization module provides them). An API client limited to a unit
+ * (iam/api-clients) is in that unit alone; other clients and the system
+ * are in none.
  */
 export interface AccessContext {
   /** The units it is a current member (or lead) of. */
@@ -26,6 +28,12 @@ export interface AccessContext {
   unitIdsAndAbove: readonly string[];
   /** The units it currently leads, and every unit below them. */
   ledUnitIdsAndBelow: readonly string[];
+  /**
+   * An API client limited to its unit: each of its permissions on a subject
+   * with units (one declaring `inMyUnits`) holds only where that condition
+   * does too.
+   */
+  limitedToUnit?: boolean;
 }
 
 /** The context of a principal with no units. */

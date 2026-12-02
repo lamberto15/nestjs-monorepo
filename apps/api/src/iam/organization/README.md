@@ -10,8 +10,10 @@ history), and the routes under `/v1/access/organizational-units`
   `inMyUnitsAndAbove(column)` (what a parent unit holds reaches the members
   of the units below it), `inUnitsILeadAndBelow(column)`, or all of them
   with `unitConditions(column)` (`unit-conditions.ts`). They read the
-  units loaded with the principal's permissions; API clients and system
-  jobs have none.
+  units loaded with the principal's permissions; system jobs have none,
+  and API clients none unless one is limited to a unit (iam/api-clients):
+  it is then in that unit alone, and each of its permissions on a subject
+  with units holds there only.
 - **What access reads** of the units comes from `OrganizationUnitDirectory`
   (`@UnitDirectory()`): access never imports this module.
 - **Units the IdP manages** (SCIM groups, iam/sso): the module that

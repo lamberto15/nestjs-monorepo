@@ -93,6 +93,7 @@ export class RecordsModule {
         RecordsModule,
         AccessModule,
         AuditModule,
+        // Its @UnitDirectory(): the creators' units (AccessService.unitContext()).
         OrganizationModule,
         HoldsModule,
         ...(quota ? [QuotasModule.forFeature(quota)] : []),

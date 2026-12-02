@@ -96,7 +96,7 @@ export function record(c) {
     "noun: '" + t.noun + "'",
     "table: '" + t.table + "'",
     'softDelete: ' + c.softDelete,
-    'unit: ' + c.unit,
+    'unit: ' + (c.unit === 'fromRequest' ? "'fromRequest'" : c.unit),
     ...(c.clientAccess ? ["clientAccess: 'own'"] : []),
     ...(c.grants === 'none' ? ["grants: 'none'"] : []),
     ...(c.idempotency ? ["idempotency: '" + c.idempotency + "'"] : []),
@@ -871,6 +871,11 @@ export function readme(c) {
         : ' (editors their own, viewers all' +
           (c.unit ? ", unit leads their units'" : '') +
           ')'),
+    ...(c.unit === 'fromRequest'
+      ? [
+          "- A create may name its organizational unit (`unitId`): one of the tenant's the caller may create in (the create permission's unit conditions), else 422 `unit_not_found`.",
+        ]
+      : []),
     '',
   ];
   if (c.addons.length) {

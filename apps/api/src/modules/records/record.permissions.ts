@@ -40,7 +40,8 @@ export const recordActions = (declaration: RecordDeclaration) => [
 /**
  * A record's permissions (definePermissions, iam/access), from its
  * declaration: the condition `mine` (and with units `inMyUnits`,
- * `inMyUnitsAndBelow`, `inMyUnitsAndAbove`, `inUnitsILeadAndBelow`), each written once as column
+ * `inMyUnitsAndBelow`, `inMyUnitsAndAbove`, `inUnitsILeadAndBelow`, which
+ * `create` takes too with `unit: 'fromRequest'`), each written once as column
  * and value; the actions read, create, update, delete (and restore with a
  * recycle bin); the recycle bin's `deletedAt`; with `clientAccess: 'own'`
  * an API client's own records; the seed roles' grants (`grants`). Register
@@ -73,7 +74,8 @@ export function recordPermissions(
       [subject]: {
         actions: {
           read,
-          create: [],
+          // Who may create where: only when the create names its unit.
+          create: declaration.unit === 'fromRequest' ? UNIT_CONDITION_KEYS : [],
           update: ['mine'],
           delete: ['mine'],
           ...(declaration.softDelete && { restore: read }),

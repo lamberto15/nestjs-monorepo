@@ -318,7 +318,8 @@ export class PermissionCatalog implements OnModuleInit {
    * What a stored permission's conditions compare, for this principal:
    * every comparison must hold. `null` when a condition is no longer
    * declared (renamed, removed): the permission then grants nothing, rather
-   * than failing every check of the role's members.
+   * than failing every check of the role's members. A unit-limited API
+   * client's (`limitedToUnit`) also hold in its unit, on a subject with units.
    */
   comparisons(
     principal: Principal,
@@ -345,6 +346,14 @@ export class PermissionCatalog implements OnModuleInit {
       )) {
         out.push({ field: fieldOf(column), column, values: valuesOf(value) });
       }
+    }
+    // A unit-limited API client: the subject's own `inMyUnits`, whatever
+    // the permission says, so the limit is that one condition (rule 5).
+    const limit = context.limitedToUnit && subject?.conditions.inMyUnits;
+    for (const [column, value] of limit
+      ? limit.where(principal, undefined, context)
+      : []) {
+      out.push({ field: fieldOf(column), column, values: valuesOf(value) });
     }
     return out;
   }

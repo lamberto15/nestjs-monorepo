@@ -402,6 +402,11 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     return this.decide(ability, action, subject, record);
   }
 
+  /** The principal's units, as the unit conditions read them (AccessContext). */
+  async unitContext(principal: Principal): Promise<AccessContext> {
+    return (await this.load(principal)).context;
+  }
+
   /** The principal's permissions, as stored (an administrator's is ALL). */
   async permissions(principal: Principal): Promise<PermissionInput[]> {
     return (await this.load(principal)).permissions;
@@ -581,9 +586,7 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     hidden: string[] = [],
   ): Promise<Explanation> {
     const now = new Date();
-    // One after the other: the caller may be in a transaction (one connection).
-    const { held } = await this.loadPermissions(principal, now);
-    const { context } = await this.loadContext(principal, now);
+    const { held, context } = await this.loadAll(principal, now);
     const ability = abilityOf(
       this.catalog,
       principal,
@@ -729,10 +732,10 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     key: string,
     version: string,
   ): Promise<Loaded> {
-    const now = new Date();
-    // One after the other: the caller may be in a transaction (one connection).
-    const { held, nextExpiry } = await this.loadPermissions(principal, now);
-    const { context, nextChange } = await this.loadContext(principal, now);
+    const { held, nextExpiry, context, nextChange } = await this.loadAll(
+      principal,
+      new Date(),
+    );
     const permissions = held.map((grant) => grant.permission);
     const loaded: Loaded = {
       version,
@@ -754,6 +757,27 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
       });
     }
     return loaded;
+  }
+
+  /**
+   * Its permissions and units, as load() and explain() build the ability
+   * from them. A unit-limited client's ALL becomes every action of the
+   * catalog, so the limit reaches them too (`comparisons()`).
+   */
+  private async loadAll(principal: Principal, now: Date) {
+    // One after the other: the caller may be in a transaction (one connection).
+    const permissions = await this.loadPermissions(principal, now);
+    const units = await this.loadContext(principal, now);
+    const held = units.context.limitedToUnit
+      ? permissions.held.flatMap((grant) =>
+          isAll(grant.permission)
+            ? this.catalog
+                .breakGlassPermissions()
+                .map((permission) => ({ ...grant, permission }))
+            : [grant],
+        )
+      : permissions.held;
+    return { ...permissions, ...units, held };
   }
 
   /** What the principal holds now, by grant, and when the first of its grants ends. */
@@ -816,17 +840,31 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
-  /** The principal's units (users in a tenant only), as the unit conditions read them. */
+  /**
+   * The principal's units, as the unit conditions read them: a user's in
+   * a tenant, an API client's one unit when it is limited to one.
+   */
   private async loadContext(
     principal: Principal,
     now: Date,
   ): Promise<{ context: AccessContext; nextChange?: number }> {
-    if (
-      principal.kind !== 'user' ||
-      principal.breakGlass ||
-      !currentTenantScope()?.tenantId ||
-      !this.units
-    ) {
+    if (!currentTenantScope()?.tenantId) return { context: NO_UNITS };
+    if (principal.kind === 'client') {
+      const unitId = await this.repository.unitOfClient(principal.id);
+      if (!unitId) return { context: NO_UNITS };
+      // In its unit alone: the limit (inMyUnits) leaves nothing above or below it.
+      const unit = [unitId];
+      return {
+        context: {
+          directUnitIds: unit,
+          unitIdsAndBelow: unit,
+          unitIdsAndAbove: unit,
+          ledUnitIdsAndBelow: [],
+          limitedToUnit: true,
+        },
+      };
+    }
+    if (principal.kind !== 'user' || principal.breakGlass || !this.units) {
       return { context: NO_UNITS };
     }
     return this.units.context(principal.id, now);

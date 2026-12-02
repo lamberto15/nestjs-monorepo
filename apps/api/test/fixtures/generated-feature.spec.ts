@@ -159,6 +159,25 @@ describe('the feature schematic', () => {
     ).toContain('team.admin.headers');
   });
 
+  it('takes the unit a create names: `--unit fromRequest`', async () => {
+    const tree = await runner.runSchematic(
+      'feature',
+      {
+        name: 'tickets',
+        fields: 'title:string',
+        unit: 'fromRequest',
+        skipImport: true,
+      },
+      empty(),
+    );
+    expect(
+      tree.readContent('/src/features/tickets/ticket.record.ts'),
+    ).toContain("unit: 'fromRequest'");
+    expect(tree.readContent('/src/features/tickets/README.md')).toContain(
+      '`unitId`',
+    );
+  });
+
   it('keeps a field unique within another: `!unique(<field>)`', async () => {
     const tree = await runner.runSchematic(
       'feature',

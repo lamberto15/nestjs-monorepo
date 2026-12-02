@@ -14,7 +14,8 @@ export const TEST_ITEM = defineRecord({
   noun: 'test item',
   table: 'test_record_items',
   softDelete: true,
-  unit: true,
+  // The creator's unit, or the one a create names (unitId).
+  unit: 'fromRequest',
   // The tests act as an API client on test items too.
   clientAccess: 'own',
   grants: 'standard',

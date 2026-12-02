@@ -68,7 +68,7 @@ export function context(options) {
     sourceRoot,
     webRoot,
     softDelete: options.softDelete !== false,
-    unit: options.unit === true,
+    unit: options.unit === 'fromRequest' ? 'fromRequest' : options.unit === true,
     clientAccess: options.clientAccess === true,
     grants: options.grants ?? 'standard',
     idempotency: options.idempotency || undefined,

@@ -17,12 +17,19 @@ last-used tracking) is iam/auth's; the tables are auth's (`api_clients`,
   `AccessPolicy.open`. You may act on a client only if you hold, without
   conditions, every permission its roles give (403 `authority_required`).
   Roles follow the grant rule of RolesService and may end at a date.
+- **A unit** (`unitId` on `POST /clients` and `PATCH /clients/{id}`, null
+  to lift it): one of the tenant's organizational units, else 422
+  `unit_not_found`. Its keys then reach only that unit's rows of subjects
+  with units (iam/access), its administrator role included, and its creates
+  land there; subjects without units are as its roles say. A change needs a
+  recent sign-in, as roles do. No key to the units' table (its module
+  imports auth's): a client whose unit is deleted reaches no rows with units.
 - **Quota at create:** `dailyQuota` on `POST /clients` is set in the
   create's transaction by the provider marked `@ClientQuota()`
   (modules/usage, `Usage.setClientQuota`: 403 without it); without one, 400.
 - **Switch:** `API_CLIENTS` (iam/auth): off, the routes answer 404.
 - **Audit:** `client.created`, `.revoked`, `.activated`,
-  `.allowlist-changed`, `.roles-changed`, `.key-rotated`,
+  `.allowlist-changed`, `.roles-changed`, `.unit-changed`, `.key-rotated`,
   `.key-revoked`, `.deleted`.
 - **Events** (api-clients.events.ts, after the commit; modules/realtime ends
   the sockets): `access.client-revoked { clientId, tenantId }` (deleted or

@@ -13,6 +13,13 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
 ## Writing a feature
 
 1. **`<item>.record.ts`**: `defineRecord({ subject, path, noun, table, softDelete, recycleBinDays, unit, clientAccess, grants, idempotency, apiTag, views, readThrough, fields })`.
+   `unit`: `true`, records carry their creator's organizational unit (when
+   in exactly one; a unit-limited API client's, its unit);
+   `'fromRequest'`, the same unless the create's body names one (`unitId`),
+   which must be the tenant's and one the caller may create in: `create`
+   then takes the unit conditions (`inMyUnits` on a role's create: only in
+   one's own units). Else 422 `unit_not_found`, the same for a missing
+   unit, another tenant's and one refused.
    Fields come from `field.*` (modules/fields): `.searchable()`, `.unique()`,
    `.optional()`, `.readOnly()` (set by the service only; a body's value is
    dropped, as unknown keys are). A reference:
@@ -371,7 +378,8 @@ it('tags a record', async () => {
 - Test items have: `title` (searchable), `body` (searchable, a field-level
   grant), `publishedAt`, `code` (unique), `status` (`draft|done`), `words`
   (read-only), `parentId` and `linkedId` (references to test items), a
-  recycle bin and units. The marks add-on's `lastMark` column is on the
+  recycle bin and units (`unit: 'fromRequest'`: a create may name its
+  unit). The marks add-on's `lastMark` column is on the
   table; a column your add-on needs that the table lacks is a change to the
   fixture: ask for it.
 - The recycle bin's purge: `app.get(RecycleBinPurgeJob).run()` after setting

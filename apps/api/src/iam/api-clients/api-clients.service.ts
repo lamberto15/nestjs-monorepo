@@ -7,6 +7,7 @@ import {
   NotFoundException,
   type OnModuleInit,
   Optional,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -43,6 +44,7 @@ export interface ClientInput {
   keyExpiresAt?: string;
   /** Set with the client by the usage module (ClientQuota). */
   dailyQuota?: number;
+  unitId?: string | null;
 }
 
 export interface ClientChanges {
@@ -50,6 +52,7 @@ export interface ClientChanges {
   allowedCidrs?: string[];
   roleIds?: string[];
   roleExpiresAt?: Record<string, string>;
+  unitId?: string | null;
 }
 
 /**
@@ -103,6 +106,8 @@ export class ApiClientsService implements OnModuleInit {
     await this.roles.checkRoleGrant(actor, roleIds);
     const { expiries } = regrant(new Map(), roleIds, input.roleExpiresAt);
     const allowedCidrs = normalizeCidrs(input.allowedCidrs ?? []);
+    const unitId = input.unitId ?? null;
+    if (unitId) await this.assertUnit(unitId);
     const quota = input.dailyQuota;
     if (quota !== undefined) {
       if (!this.quota) {
@@ -120,7 +125,7 @@ export class ApiClientsService implements OnModuleInit {
     }
     const { id, key } = await this.txHost.withTransaction(async () => {
       const client = await this.repository
-        .insert({ name: input.name, allowedCidrs })
+        .insert({ name: input.name, allowedCidrs, unitId })
         .catch(nameTaken);
       const created = await this.addKey(client.id, input.keyExpiresAt);
       await this.writeRoles(client.id, roleIds, expiries);
@@ -136,6 +141,7 @@ export class ApiClientsService implements OnModuleInit {
           keyId: apiKeyId(created),
           roleIds,
           ...(allowedCidrs.length > 0 && { allowedCidrs }),
+          ...(unitId && { unitId }),
         },
         ip,
       });
@@ -163,6 +169,9 @@ export class ApiClientsService implements OnModuleInit {
     }
     const allowedCidrs =
       changes.allowedCidrs && normalizeCidrs(changes.allowedCidrs);
+    const unitChanged =
+      changes.unitId !== undefined && changes.unitId !== before.unitId;
+    if (unitChanged && changes.unitId) await this.assertUnit(changes.unitId);
     await this.txHost.withTransaction(async () => {
       if (changes.active !== undefined && changes.active !== before.active) {
         await this.repository.update(id, { active: changes.active });
@@ -183,6 +192,16 @@ export class ApiClientsService implements OnModuleInit {
           details: {
             allowedCidrs: { from: before.allowedCidrs, to: allowedCidrs },
           },
+          ip,
+        });
+      }
+      if (unitChanged) {
+        await this.repository.update(id, { unitId: changes.unitId! });
+        await this.audit.record(actor, {
+          action: 'client.unit-changed',
+          targetType: 'client',
+          targetId: id,
+          details: { unitId: { from: before.unitId, to: changes.unitId } },
           ip,
         });
       }
@@ -363,6 +382,17 @@ export class ApiClientsService implements OnModuleInit {
     }
   }
 
+  /** A unit the client may be limited to: the tenant's, else a 422 `unit_not_found`. */
+  private async assertUnit(unitId: string) {
+    if (!(await this.repository.unitExists(unitId))) {
+      throw new UnprocessableEntityException({
+        code: 'unit_not_found',
+        message: `unitId: no organizational unit ${unitId} here.`,
+        field: 'unitId',
+      });
+    }
+  }
+
   private async addKey(clientId: string, expiresAt?: string) {
     if (expiresAt && Date.parse(expiresAt) <= Date.now()) {
       throw new BadRequestException('A key can’t end in the past.');
@@ -419,6 +449,7 @@ export class ApiClientsService implements OnModuleInit {
       name: client.name,
       active: client.active,
       allowedCidrs: client.allowedCidrs,
+      unitId: client.unitId,
       createdAt: client.createdAt,
       updatedAt: client.updatedAt,
       keys: keys

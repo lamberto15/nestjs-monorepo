@@ -26,7 +26,8 @@ export const recordCanSchema = (softDelete: boolean) =>
 
 /**
  * A record's API schemas, from its declaration: `create` (POST's body,
- * without read-only fields), `update` (PATCH's: only what is sent),
+ * without read-only fields; with `unit: 'fromRequest'` an optional
+ * `unitId`), `update` (PATCH's: only what is sent),
  * `response` (id, owner, unit, the fields (each left out when the reader
  * may not see it), dates, the recycle bin's, `can` with `?include=can`;
  * never the tenant). `response` takes what the
@@ -56,7 +57,9 @@ export function recordSchemas<
         .uuid()
         .nullable()
         .describe(
-          "The creator's organizational unit, when they were in exactly one.",
+          declaration.unit === 'fromRequest'
+            ? "The organizational unit its create named, else its creator's when they were in exactly one."
+            : "The creator's organizational unit, when they were in exactly one.",
         ),
     }),
     // A field the reader may not see (field-level permissions) is left out.
@@ -87,14 +90,28 @@ export function recordSchemas<
     }),
     can: recordCanSchema(declaration.softDelete),
   });
+  // `unit: 'fromRequest'`: the create may name its unit, which the store
+  // reads from the body (typed as the fields alone: no feature code reads it).
+  const create = (
+    declaration.unit === 'fromRequest'
+      ? fields.create.extend({
+          unitId: z
+            .uuid()
+            .optional()
+            .describe(
+              "Its organizational unit: one of the tenant's that you may create it in (else 422 `unit_not_found`). Left out: yours, when you are in exactly one.",
+            ),
+        })
+      : fields.create
+  ) as typeof fields.create;
   if (!body) {
-    return { create: fields.create, update: fields.update, response };
+    return { create, update: fields.update, response };
   }
   // What add-ons take in the bodies (`customFields`, `namingSeriesId`):
   // optional on create, and on update only what is sent.
   const extra = z.object(body).partial().shape;
   return {
-    create: fields.create.extend(extra),
+    create: create.extend(extra),
     update: fields.update.extend(extra),
     response,
   };

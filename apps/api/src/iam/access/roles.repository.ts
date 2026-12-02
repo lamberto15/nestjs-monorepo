@@ -2,7 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
-import { memberships, users } from '../auth/auth.tables.js';
+import { apiClients, memberships, users } from '../auth/auth.tables.js';
 import {
   apiClientRoles,
   liveGrant,
@@ -178,6 +178,15 @@ export class RolesRepository {
           or(isNull(grants.expiresAt), gt(grants.expiresAt, now)),
         ),
       );
+  }
+
+  /** The unit an API client is limited to (iam/api-clients), or null. */
+  async unitOfClient(clientId: string) {
+    const [client] = await this.db
+      .select({ unitId: apiClients.unitId })
+      .from(apiClients)
+      .where(eq(apiClients.id, clientId));
+    return client?.unitId ?? null;
   }
 
   /** The user's roles, by name, with each grant's end. */

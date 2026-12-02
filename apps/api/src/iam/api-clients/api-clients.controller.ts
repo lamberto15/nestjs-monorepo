@@ -129,16 +129,21 @@ export class ApiClientsController {
 
   @Patch(':id')
   @Can(ApiClientPolicy, 'manageClients')
-  // Roles are privileges; reactivating brings its keys back (revoking isn't asked).
+  // Roles and the unit are privileges; reactivating brings its keys back (revoking isn't asked).
   @RecentAuthentication({
     when: ({ body }) => {
-      const sent = body as { roleIds?: unknown; active?: unknown } | undefined;
-      return sent?.roleIds !== undefined || sent?.active === true;
+      const sent = body as
+        { roleIds?: unknown; active?: unknown; unitId?: unknown } | undefined;
+      return (
+        sent?.roleIds !== undefined ||
+        sent?.unitId !== undefined ||
+        sent?.active === true
+      );
     },
   })
   @ApiOperation({
     summary:
-      'Revoke (active: false) or reactivate a client; change its roles or IP allowlist',
+      'Revoke (active: false) or reactivate a client; change its roles, unit or IP allowlist',
   })
   @ApiOkResponse({ standardSchema: clientViewSchema })
   @ApiNotFoundResponse()

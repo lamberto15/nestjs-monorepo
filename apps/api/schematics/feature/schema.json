@@ -56,10 +56,21 @@
       "x-prompt": "A recycle bin (deleted records restorable)?"
     },
     "unit": {
-      "type": "boolean",
+      "enum": [false, true, "fromRequest"],
       "default": false,
-      "description": "Records carry their creator's organizational unit (unit leads read their units').",
-      "x-prompt": "Organizational units (unit leads see their units' records)?"
+      "description": "Records carry an organizational unit (unit leads read their units'): true, their creator's; fromRequest, the one a create names (unitId), else their creator's.",
+      "x-prompt": {
+        "message": "Organizational units (unit leads see their units' records)?",
+        "type": "list",
+        "items": [
+          { "value": false, "label": "No" },
+          { "value": true, "label": "Yes: the creator's unit" },
+          {
+            "value": "fromRequest",
+            "label": "Yes: the unit a create names, else the creator's"
+          }
+        ]
+      }
     },
     "clientAccess": {
       "type": "boolean",

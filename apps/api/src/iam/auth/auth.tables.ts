@@ -136,6 +136,13 @@ export const apiClients = tenantTable(
     active: boolean('active').notNull().default(true),
     /** CIDRs (normalizeCidr()) its keys may be used from; empty: any address. */
     allowedCidrs: text('allowed_cidrs').array().notNull().default([]),
+    /**
+     * The organizational unit its keys are limited to (iam/api-clients):
+     * null for none. No key to organizational_units, whose module imports
+     * this one: the service checks it, and a deleted unit's client reaches
+     * nothing with units.
+     */
+    unitId: uuid('unit_id'),
     ...timestamps(),
   },
   (t) => [uniqueIndex('api_clients_tenant_name_idx').on(t.tenantId, t.name)],
