@@ -493,8 +493,7 @@ export const rowLevelSecurity: TenantIsolation = {
   async connect({ app, acrossTenants }) {
     const pool = new TenantPool(
       app,
-      // A few connections: maintenance runs one sweep at a time.
-      acrossTenants && new pg.Pool({ ...acrossTenants, max: 3 }),
+      acrossTenants && new pg.Pool(acrossTenants),
     );
     try {
       await assertBoundByPolicies(pool);

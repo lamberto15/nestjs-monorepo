@@ -55,6 +55,14 @@ true)`; a query outside a transaction in a tenant's scope gets a
   declaration (an `ALTER POLICY` by hand, a table with `tenant_id` made
   without `tenantTable()`). Cross-tenant work runs as the maintenance role
   (BYPASSRLS), whose pool only exists where DATABASE_MAINTENANCE_URL is set.
+  It holds DATABASE_MAINTENANCE_POOL_MAX connections (3), shared by every
+  job of the process that works across tenants (retention, digests,
+  reports). A pool is a process's: work across tenants that must not wait
+  on those jobs (a module's long reads) runs in a process of its own, such
+  as a worker given only its queue (WORKER_QUEUES, SCHEDULER=off), with a
+  pool of its own. No second named
+  pool: the scope can't tell whose sweep a query is, and a process already
+  draws that line.
 - **Read only** (`readOnly` on the scope: `enter(tenantId, { readOnly: true })`,
   an operator's break-glass request): every transaction begins with `set
 transaction read only` before its setting, so PostgreSQL refuses any write
