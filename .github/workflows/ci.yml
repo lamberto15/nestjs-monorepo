@@ -76,6 +76,9 @@ jobs:
       - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
       - run: pnpm build
       - run: pnpm lint
+      # Every package's types, the API's tests and fixtures included (its
+      # build leaves test/ out).
+      - run: pnpm typecheck
       # No raw SQL where Drizzle's query builder works (AGENTS.md, "No raw
       # SQL"): the files that hold it are listed with a reason in
       # tools/ci/raw-sql.allow.json.

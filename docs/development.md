@@ -82,7 +82,7 @@ Run from the root. Turborepo runs a script in every package that has it
 | `pnpm dev`                                  | The API (`nest start --watch -b swc --type-check`) and the web app (Vite). |
 | `pnpm build`                                | Builds every package.                                                   |
 | `pnpm lint`                                 | oxlint in each package (type-aware); the browser tests also type-check. |
-| `pnpm typecheck`                            | Type-checks the packages that have the script.                          |
+| `pnpm typecheck`                            | Type-checks every package: the API's tests and fixtures too, which its build leaves out. |
 | `pnpm test`                                 | Unit tests (Vitest) in each package.                                    |
 | `pnpm test:e2e`                             | The API's e2e tests: needs the services.                                |
 | `pnpm test:e2e:web`                         | The browser tests of the web app ([below](#browser-tests)).             |
