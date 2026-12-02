@@ -22,6 +22,16 @@ export class WebhookCatalog {
     return this.events().has(type);
   }
 
+  /** One declaration, by its type. */
+  find(type: string): WebhookEvent | undefined {
+    return this.events().get(type);
+  }
+
+  /** Every declaration: what another module builds on the same catalog (modules/feed). */
+  all(): WebhookEvent[] {
+    return [...this.events().values()];
+  }
+
   /** By group (a type's first segment, the module that owns it), each sorted. */
   groups() {
     const groups = new Map<

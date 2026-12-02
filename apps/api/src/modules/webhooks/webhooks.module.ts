@@ -150,7 +150,7 @@ import { WebhooksService } from './webhooks.service.js';
       'Webhook endpoints and their deliveries (`/v1/webhook-endpoints`).',
     ),
   ],
-  exports: [WebhookPublisher],
+  exports: [WebhookPublisher, WebhookCatalog],
 })
 export class WebhooksModule {
   /**

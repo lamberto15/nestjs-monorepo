@@ -39,6 +39,27 @@ export interface WebhookEvent<P = unknown> {
   to?: (payload: never) => string | undefined;
 }
 
+/**
+ * The event's public `data`: its payload (a record event's `record`) parsed
+ * with the declaration's `data`, or undefined when it doesn't match.
+ */
+export function publicData(definition: WebhookEvent, payload: unknown) {
+  const parsed = definition.data.safeParse(
+    definition.record ? (payload as { record: unknown }).record : payload,
+  );
+  return parsed.success ? (parsed.data as Record<string, unknown>) : undefined;
+}
+
+/**
+ * What a reader's right to `read` the subject is checked against: the
+ * data, and a record's as it was before a deletion (the bin hides it from
+ * everyone), so a deletion reaches who could read the record.
+ */
+export const readableAs = (
+  definition: WebhookEvent,
+  data: Record<string, unknown>,
+) => (definition.record ? { ...data, deletedAt: null } : data);
+
 /** The webhook events a provider of `forFeature()` carries: how the catalog finds them. */
 export const WebhookEvents =
   DiscoveryService.createDecorator<readonly WebhookEvent<unknown>[]>();

@@ -14,7 +14,7 @@ import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { ClientPrincipal } from '../../iam/auth/principal.js';
-import type { WebhookEvent } from './webhook-events.js';
+import { publicData, readableAs, type WebhookEvent } from './webhook-events.js';
 import { WebhooksRepository } from './webhooks.repository.js';
 
 /**
@@ -46,15 +46,12 @@ export class WebhookPublisher {
     if (!tenantId) return;
     const type = definition.event.type;
     const source = this.encryption.withoutEncrypted(payload);
-    const parsed = definition.data.safeParse(
-      definition.record ? (source as { record: unknown }).record : source,
-    );
-    if (!parsed.success) {
+    const data = publicData(definition, source);
+    if (!data) {
       throw new NonRetryableMessageError(
         `The payload of ${type} doesn't match its webhook's data schema.`,
       );
     }
-    const data = parsed.data as Record<string, unknown>;
     const messages: NewWebhookMessage[] = [];
     const addressee = (
       definition.to as ((payload: unknown) => string | undefined) | undefined
@@ -91,14 +88,12 @@ export class WebhookPublisher {
         ...client,
         tenantId,
       };
-      // A deleted record is read as it was before: the bin hides it from everyone.
-      const readable = definition.record ? { ...data, deletedAt: null } : data;
       if (
         !(await this.access.can(
           principal,
           'read',
           definition.subject,
-          readable,
+          readableAs(definition, data),
         ))
       )
         continue;
