@@ -33,6 +33,9 @@ RUN GIT_SHA=${GIT_SHA} pnpm --filter 'api...' --filter '@nestjs-monorepo/web...'
 # The API as a package of its own: its package.json, the files it lists (dist,
 # drizzle) and a node_modules of its production dependencies only.
 RUN pnpm --filter api deploy --prod /deploy/api
+# node-gyp and its tar only build re2 at install time (re2 loads its compiled
+# re2.node): dropped so the image does not carry tar 7's advisories.
+RUN rm -rf /deploy/api/node_modules/.pnpm/node-gyp@* /deploy/api/node_modules/.pnpm/tar@*
 
 FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
 # The app runs on node alone: drop the npm CLI the base image bundles. Nothing
