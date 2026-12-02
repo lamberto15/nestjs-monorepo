@@ -28295,6 +28295,72 @@
         ]
       }
     },
+    "/v1/feed": {
+      "get": {
+        "description": "The event types of `GET /v1/webhook-event-types`, in the order they reached the feed, about a second after their change committed. An event appears after the cursor, never before it: a client that keeps `nextCursor` and reads from it misses none. Only events whose subject you may read are listed, without the fields you may not read; `nextCursor` moves past the others too. Events are kept FEED_RETENTION_DAYS (14 by default).",
+        "operationId": "FeedController_read_v1",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` of the previous page, or the `cursor` of the last item handled. Left out: from the oldest event kept.",
+            "schema": {
+              "description": "`nextCursor` of the previous page, or the `cursor` of the last item handled. Left out: from the oldest event kept.",
+              "type": "string",
+              "pattern": "^\\d{1,15}$"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed cursor (validation_failed), or one past the end of this feed (feed_cursor_unknown)."
+          },
+          "401": {
+            "description": "No valid API key or session."
+          },
+          "410": {
+            "description": "Events after the cursor are no longer kept (feed_cursor_expired): reload, then read without a cursor."
+          }
+        },
+        "security": [
+          {
+            "user-session": []
+          },
+          {
+            "user-token": []
+          },
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "The events after a cursor, oldest first",
+        "tags": [
+          "feed"
+        ]
+      }
+    },
     "/v1/webhooks/mail/{provider}": {
       "post": {
         "description": "`postmark`: a Bounce, SpamComplaint or Delivery webhook (JSON) carrying POSTMARK_WEBHOOK_SECRET as the Basic Auth password or in X-Postmark-Webhook-Secret. `resend`: a Svix-signed webhook (`email.bounced`, `email.complained`, `email.delivered`), verified with RESEND_WEBHOOK_SECRET. `sendgrid`: the signed Event Webhook (a JSON array), verified with SENDGRID_WEBHOOK_PUBLIC_KEY. `ses`: an SNS HTTP(S) notification (JSON, sent as text/plain) from one of SES_SNS_TOPIC_ARNS, signed by SNS (SignatureVersion 1 or 2). A `SubscriptionConfirmation` from an allowed topic is confirmed; a `Notification` carrying SES bounces, complaints or deliveries is queued for the suppression list. Nothing is written in the request.",
@@ -64781,6 +64847,73 @@
           "received",
           "duplicate",
           "handled"
+        ],
+        "additionalProperties": false
+      },
+      "FeedPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedEvent"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Never null: where to read from next, even when the page holds nothing you may read."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "true: the page was full, read again at once; false: caught up, poll later."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "hasMore"
+        ],
+        "additionalProperties": false
+      },
+      "FeedEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "cursor": {
+            "type": "string",
+            "example": "42",
+            "description": "Where this event is in the feed: pass it as `cursor` to read what follows."
+          },
+          "type": {
+            "type": "string",
+            "example": "invoice.created"
+          },
+          "subject": {
+            "type": "string",
+            "example": "Invoice"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The public data of the event type (`GET /v1/webhook-event-types`), without the fields you may not read."
+          }
+        },
+        "required": [
+          "id",
+          "cursor",
+          "type",
+          "subject",
+          "occurredAt",
+          "data"
         ],
         "additionalProperties": false
       },

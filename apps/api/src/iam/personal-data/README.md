@@ -57,6 +57,8 @@ transaction ages out of the background stores, each by its own setting:
 - **Finished workflow instances**, with their journals, within
   WORKFLOWS_RETENTION_DAYS (core/workflows). An erased tenant's unfinished
   approval workflows are deleted after the commit (modules/approvals).
+- **Event feed** entries about an erased account's records within
+  FEED_RETENTION_DAYS (modules/feed); an erased tenant's go with it.
 
 So everything is gone within the longest of these: 14 days with the
 defaults. Lengthen one of them and the window grows with it.
