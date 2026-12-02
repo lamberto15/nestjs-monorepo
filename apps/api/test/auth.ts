@@ -156,13 +156,22 @@ export async function apiClient(
     name = `client-${randomUUID().slice(0, 8)}`,
     allowedCidrs = [],
     expiresAt = null,
-  }: { name?: string; allowedCidrs?: string[]; expiresAt?: Date | null } = {},
+    rateLimitPerMinute = null,
+  }: {
+    name?: string;
+    allowedCidrs?: string[];
+    expiresAt?: Date | null;
+    rateLimitPerMinute?: number | null;
+  } = {},
 ) {
   const db = database(app);
   const [client] = await app
     .get(Tenancy)
     .run(tenantId, () =>
-      db.insert(apiClients).values({ name, allowedCidrs }).returning(),
+      db
+        .insert(apiClients)
+        .values({ name, allowedCidrs, rateLimitPerMinute })
+        .returning(),
     );
   const key = generateApiKey();
   await db.insert(apiKeys).values({

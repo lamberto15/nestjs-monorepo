@@ -3,6 +3,7 @@ import {
   type AnyPgColumn,
   boolean,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -136,6 +137,8 @@ export const apiClients = tenantTable(
     active: boolean('active').notNull().default(true),
     /** CIDRs (normalizeCidr()) its keys may be used from; empty: any address. */
     allowedCidrs: text('allowed_cidrs').array().notNull().default([]),
+    /** Requests a minute to one route (UserThrottlerGuard); null: RATE_LIMIT_PER_CALLER. */
+    rateLimitPerMinute: integer('rate_limit_per_minute'),
     ...timestamps(),
   },
   (t) => [uniqueIndex('api_clients_tenant_name_idx').on(t.tenantId, t.name)],

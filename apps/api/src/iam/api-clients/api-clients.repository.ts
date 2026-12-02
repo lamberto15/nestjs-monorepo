@@ -34,7 +34,11 @@ export class ApiClientsRepository {
     return client;
   }
 
-  async insert(values: { name: string; allowedCidrs: string[] }) {
+  async insert(values: {
+    name: string;
+    allowedCidrs: string[];
+    rateLimitPerMinute: number | null;
+  }) {
     const [client] = await this.db
       .insert(apiClients)
       .values(values)
@@ -44,7 +48,10 @@ export class ApiClientsRepository {
 
   async update(
     id: string,
-    values: { active: boolean } | { allowedCidrs: string[] },
+    values:
+      | { active: boolean }
+      | { allowedCidrs: string[] }
+      | { rateLimitPerMinute: number | null },
   ) {
     await this.db.update(apiClients).set(values).where(eq(apiClients.id, id));
   }

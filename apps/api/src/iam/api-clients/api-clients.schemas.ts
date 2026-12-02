@@ -17,9 +17,22 @@ const allowedCidrs = z
     'IPv4/IPv6 CIDRs (a bare address is /32 or /128) the client’s keys may be used from; a request from elsewhere gets 403 client_ip_not_allowed. Empty: any address. A malformed one: 400 invalid_cidr.',
   );
 
+/** The client's own rate limit; null (or left out at create): the deployment's RATE_LIMIT_PER_CALLER. */
+const rateLimitPerMinute = z
+  .number()
+  .int()
+  .min(1)
+  .max(1_000_000)
+  .nullable()
+  .optional()
+  .describe(
+    'Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first.',
+  );
+
 export const createClientSchema = z.object({
   name: z.string().trim().min(1).max(80),
   allowedCidrs,
+  rateLimitPerMinute,
   roleIds: z
     .array(z.uuid())
     .default([])
@@ -45,6 +58,7 @@ export const clientChangesSchema = z.object({
     .optional()
     .describe('false: every key is refused from the next request.'),
   allowedCidrs,
+  rateLimitPerMinute,
   roleIds: z.array(z.uuid()).optional(),
   roleExpiresAt,
 });
@@ -90,6 +104,13 @@ export const clientViewSchema = z.object({
   allowedCidrs: z
     .array(z.string())
     .describe('CIDRs its keys may be used from; empty: any address.'),
+  rateLimitPerMinute: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Requests a minute to one route from this client; null: the deployment’s default per caller.',
+    ),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   keys: z

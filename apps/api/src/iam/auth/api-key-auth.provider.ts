@@ -45,7 +45,11 @@ export class ApiKeyAuth extends ApiKeyProvider<RequestPrincipal> {
   /** What findKey read with the principal it returned, read back by authenticate (the same object). */
   private readonly found = new WeakMap<
     object,
-    { allowedCidrs: string[]; lastUsedAt: Date | null }
+    {
+      allowedCidrs: string[];
+      lastUsedAt: Date | null;
+      rateLimitPerMinute: number | null;
+    }
   >();
 
   constructor(
@@ -92,10 +96,19 @@ export class ApiKeyAuth extends ApiKeyProvider<RequestPrincipal> {
     this.found.set(user, {
       allowedCidrs: client.allowedCidrs,
       lastUsedAt: key.key.lastUsedAt,
+      rateLimitPerMinute: client.rateLimitPerMinute,
     });
     // On the session too (ApiKeySession.expiresAt): a socket opened with
     // the key ends at it.
     return { hash: key.key.keyHash, user, expiresAt: key.key.expiresAt };
+  }
+
+  /**
+   * The client's own limit per route a minute (UserThrottlerGuard), as read
+   * with the principal this request authenticated as; null: the default.
+   */
+  rateLimitOf(client: ClientPrincipal): number | null {
+    return this.found.get(client)?.rateLimitPerMinute ?? null;
   }
 
   /** After the package verified the secret: check the address, record the use. */

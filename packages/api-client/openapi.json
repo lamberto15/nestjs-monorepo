@@ -12777,6 +12777,13 @@
                             },
                             "description": "CIDRs its keys may be used from; empty: any address."
                           },
+                          "rateLimitPerMinute": {
+                            "nullable": true,
+                            "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time",
@@ -12868,6 +12875,7 @@
                           "name",
                           "active",
                           "allowedCidrs",
+                          "rateLimitPerMinute",
                           "createdAt",
                           "updatedAt",
                           "keys",
@@ -12934,6 +12942,13 @@
                       "maxLength": 64
                     }
                   },
+                  "rateLimitPerMinute": {
+                    "description": "Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first.",
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
                   "roleIds": {
                     "default": [],
                     "description": "Roles on top of what every client may do (clientAccess).",
@@ -12998,6 +13013,13 @@
                         "type": "string"
                       },
                       "description": "CIDRs its keys may be used from; empty: any address."
+                    },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "createdAt": {
                       "type": "string",
@@ -13094,6 +13116,7 @@
                     "name",
                     "active",
                     "allowedCidrs",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
@@ -13171,6 +13194,13 @@
                       },
                       "description": "CIDRs its keys may be used from; empty: any address."
                     },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time",
@@ -13262,6 +13292,7 @@
                     "name",
                     "active",
                     "allowedCidrs",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
@@ -13328,6 +13359,13 @@
                       "maxLength": 64
                     }
                   },
+                  "rateLimitPerMinute": {
+                    "description": "Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first.",
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
                   "roleIds": {
                     "type": "array",
                     "items": {
@@ -13375,6 +13413,13 @@
                         "type": "string"
                       },
                       "description": "CIDRs its keys may be used from; empty: any address."
+                    },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "createdAt": {
                       "type": "string",
@@ -13467,6 +13512,7 @@
                     "name",
                     "active",
                     "allowedCidrs",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
@@ -13495,7 +13541,7 @@
             "user-session": []
           }
         ],
-        "summary": "Revoke (active: false) or reactivate a client; change its roles or IP allowlist",
+        "summary": "Revoke (active: false) or reactivate a client; change its roles, IP allowlist or rate limit",
         "tags": [
           "access"
         ]
@@ -13605,6 +13651,13 @@
                       },
                       "description": "CIDRs its keys may be used from; empty: any address."
                     },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time",
@@ -13700,6 +13753,7 @@
                     "name",
                     "active",
                     "allowedCidrs",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",

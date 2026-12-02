@@ -138,7 +138,7 @@ export class ApiClientsController {
   })
   @ApiOperation({
     summary:
-      'Revoke (active: false) or reactivate a client; change its roles or IP allowlist',
+      'Revoke (active: false) or reactivate a client; change its roles, IP allowlist or rate limit',
   })
   @ApiOkResponse({ standardSchema: clientViewSchema })
   @ApiNotFoundResponse()

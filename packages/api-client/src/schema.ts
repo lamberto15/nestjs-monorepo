@@ -1592,7 +1592,7 @@ export interface paths {
         delete: operations["ApiClientsController_remove_v1"];
         options?: never;
         head?: never;
-        /** Revoke (active: false) or reactivate a client; change its roles or IP allowlist */
+        /** Revoke (active: false) or reactivate a client; change its roles, IP allowlist or rate limit */
         patch: operations["ApiClientsController_update_v1"];
         trace?: never;
     };
@@ -14285,6 +14285,8 @@ export interface operations {
                             active: boolean;
                             /** @description CIDRs its keys may be used from; empty: any address. */
                             allowedCidrs: string[];
+                            /** @description Requests a minute to one route from this client; null: the deployment’s default per caller. */
+                            rateLimitPerMinute: number | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -14353,6 +14355,8 @@ export interface operations {
                     name: string;
                     /** @description IPv4/IPv6 CIDRs (a bare address is /32 or /128) the client’s keys may be used from; a request from elsewhere gets 403 client_ip_not_allowed. Empty: any address. A malformed one: 400 invalid_cidr. */
                     allowedCidrs?: string[];
+                    /** @description Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first. */
+                    rateLimitPerMinute?: number | null;
                     /**
                      * @description Roles on top of what every client may do (clientAccess).
                      * @default []
@@ -14385,6 +14389,8 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /** @description Requests a minute to one route from this client; null: the deployment’s default per caller. */
+                        rateLimitPerMinute: number | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -14471,6 +14477,8 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /** @description Requests a minute to one route from this client; null: the deployment’s default per caller. */
+                        rateLimitPerMinute: number | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -14579,6 +14587,8 @@ export interface operations {
                     active?: boolean;
                     /** @description IPv4/IPv6 CIDRs (a bare address is /32 or /128) the client’s keys may be used from; a request from elsewhere gets 403 client_ip_not_allowed. Empty: any address. A malformed one: 400 invalid_cidr. */
                     allowedCidrs?: string[];
+                    /** @description Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first. */
+                    rateLimitPerMinute?: number | null;
                     roleIds?: string[];
                     /** @description When each grant ends, by role id (temporary access); the others never do. */
                     roleExpiresAt?: {
@@ -14600,6 +14610,8 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /** @description Requests a minute to one route from this client; null: the deployment’s default per caller. */
+                        rateLimitPerMinute: number | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -14691,6 +14703,8 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /** @description Requests a minute to one route from this client; null: the deployment’s default per caller. */
+                        rateLimitPerMinute: number | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */

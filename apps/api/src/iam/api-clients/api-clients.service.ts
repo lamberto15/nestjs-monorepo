@@ -38,6 +38,8 @@ import {
 export interface ClientInput {
   name: string;
   allowedCidrs?: string[];
+  /** Its own limit a minute per route (iam/auth's UserThrottlerGuard); null or absent: the default. */
+  rateLimitPerMinute?: number | null;
   roleIds?: string[];
   roleExpiresAt?: Record<string, string>;
   keyExpiresAt?: string;
@@ -48,6 +50,7 @@ export interface ClientInput {
 export interface ClientChanges {
   active?: boolean;
   allowedCidrs?: string[];
+  rateLimitPerMinute?: number | null;
   roleIds?: string[];
   roleExpiresAt?: Record<string, string>;
 }
@@ -103,6 +106,7 @@ export class ApiClientsService implements OnModuleInit {
     await this.roles.checkRoleGrant(actor, roleIds);
     const { expiries } = regrant(new Map(), roleIds, input.roleExpiresAt);
     const allowedCidrs = normalizeCidrs(input.allowedCidrs ?? []);
+    const rateLimitPerMinute = input.rateLimitPerMinute ?? null;
     const quota = input.dailyQuota;
     if (quota !== undefined) {
       if (!this.quota) {
@@ -120,7 +124,7 @@ export class ApiClientsService implements OnModuleInit {
     }
     const { id, key } = await this.txHost.withTransaction(async () => {
       const client = await this.repository
-        .insert({ name: input.name, allowedCidrs })
+        .insert({ name: input.name, allowedCidrs, rateLimitPerMinute })
         .catch(nameTaken);
       const created = await this.addKey(client.id, input.keyExpiresAt);
       await this.writeRoles(client.id, roleIds, expiries);
@@ -136,6 +140,7 @@ export class ApiClientsService implements OnModuleInit {
           keyId: apiKeyId(created),
           roleIds,
           ...(allowedCidrs.length > 0 && { allowedCidrs }),
+          ...(rateLimitPerMinute !== null && { rateLimitPerMinute }),
         },
         ip,
       });
@@ -145,7 +150,7 @@ export class ApiClientsService implements OnModuleInit {
     return { ...(await this.get(id)), key };
   }
 
-  /** Revokes or reactivates a client, replaces its allowlist and roles. */
+  /** Revokes or reactivates a client, replaces its allowlist, rate limit and roles. */
   async update(
     actor: UserPrincipal,
     id: string,
@@ -182,6 +187,26 @@ export class ApiClientsService implements OnModuleInit {
           targetId: id,
           details: {
             allowedCidrs: { from: before.allowedCidrs, to: allowedCidrs },
+          },
+          ip,
+        });
+      }
+      if (
+        changes.rateLimitPerMinute !== undefined &&
+        changes.rateLimitPerMinute !== before.rateLimitPerMinute
+      ) {
+        await this.repository.update(id, {
+          rateLimitPerMinute: changes.rateLimitPerMinute,
+        });
+        await this.audit.record(actor, {
+          action: 'client.rate-limit-changed',
+          targetType: 'client',
+          targetId: id,
+          details: {
+            rateLimitPerMinute: {
+              from: before.rateLimitPerMinute,
+              to: changes.rateLimitPerMinute,
+            },
           },
           ip,
         });
@@ -419,6 +444,7 @@ export class ApiClientsService implements OnModuleInit {
       name: client.name,
       active: client.active,
       allowedCidrs: client.allowedCidrs,
+      rateLimitPerMinute: client.rateLimitPerMinute,
       createdAt: client.createdAt,
       updatedAt: client.updatedAt,
       keys: keys

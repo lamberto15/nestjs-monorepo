@@ -1,0 +1,1 @@
+ALTER TABLE "api_clients" ADD COLUMN "rate_limit_per_minute" integer;
