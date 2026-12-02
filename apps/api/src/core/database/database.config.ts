@@ -48,6 +48,9 @@ export const schema = z.object({
   DATABASE_POOL_MAX: integer(10, { min: 1, max: 500 }).describe(
     'Connections this process may hold: replicas × this must stay under max_connections.',
   ),
+  DATABASE_MAINTENANCE_POOL_MAX: integer(3, { min: 1, max: 500 }).describe(
+    'Connections this process may hold as the maintenance role, on top of DATABASE_POOL_MAX, shared by every job of the process that works across tenants (core/tenancy/README.md).',
+  ),
   DATABASE_POOL_TIMEOUT_MS: integer(5000, { min: 100, max: 60_000 }).describe(
     'How long a query waits for a free connection before it fails: never hang.',
   ),
@@ -98,6 +101,7 @@ export const databaseConfig = registerAs('database', () => {
     ownerUrl,
     maintenanceUrl,
     poolMax: env.DATABASE_POOL_MAX,
+    maintenancePoolMax: env.DATABASE_MAINTENANCE_POOL_MAX,
     poolTimeoutMs: env.DATABASE_POOL_TIMEOUT_MS,
     statementTimeoutMs: env.DATABASE_STATEMENT_TIMEOUT_MS,
     idleTxTimeoutMs: env.DATABASE_IDLE_TX_TIMEOUT_MS,

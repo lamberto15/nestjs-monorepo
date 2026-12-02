@@ -62,6 +62,7 @@ import { migrateAll } from './migrations.js';
             ? {
                 ...limits,
                 connectionString: config.maintenanceUrl,
+                max: config.maintenancePoolMax,
                 application_name: `${config.applicationName}:maintenance`,
               }
             : undefined,

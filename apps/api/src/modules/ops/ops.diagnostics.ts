@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   NotFoundException,
   Optional,
@@ -9,10 +10,9 @@ import { t } from '@nestjs/i18n';
 import { MailTransport, SmtpTransport } from '@nestjs/mail';
 import { ResilienceTimeoutError, TimeoutPolicy } from '@nestjs/resilience';
 import { logRedaction } from '../../core/logging/redaction.js';
-import {
-  ReadinessCheck,
-  type ReadinessIndicator,
-} from '../../core/health/readiness.js';
+import type { ConfigType } from '@nestjs/config';
+import { readinessChecks } from '../../core/health/readiness.js';
+import { queuesConfig } from '../../core/queues/queues.config.js';
 import { OpsService } from './ops.service.js';
 
 /**
@@ -118,19 +118,19 @@ export class MailDiagnostic implements DiagnosticProbe {
 /** What the operators see of the integrations, and the safe test of each. */
 @Injectable()
 export class OpsDiagnostics {
-  constructor(private readonly discovery: DiscoveryService) {}
+  constructor(
+    private readonly discovery: DiscoveryService,
+    @Inject(queuesConfig.KEY)
+    private readonly queues: ConfigType<typeof queuesConfig>,
+  ) {}
 
-  /** The diagnostics and the readiness checks of this app, by name. */
+  /** The diagnostics and the readiness checks of this process, by name. */
   private entries(): Entry[] {
     const found = new Map<string, Entry>();
-    for (const wrapper of this.discovery.getProviders({
-      metadataKey: ReadinessCheck.KEY,
-    })) {
-      const name = this.discovery.getMetadataByDecorator(
-        ReadinessCheck,
-        wrapper,
-      )!;
-      const indicator = wrapper.instance as ReadinessIndicator;
+    for (const { name, indicator } of readinessChecks(
+      this.discovery,
+      this.queues.role,
+    )) {
       found.set(name, {
         name,
         onDemand: false,

@@ -31,7 +31,7 @@ export const schema = z.object({
   S3_FORCE_PATH_STYLE: flag('off'),
   /**
    * `on` when STORAGE_ROOT is one disk every process mounts (a shared
-   * volume): what a split deployment (APP_ROLE `api` and `worker`, in
+   * volume): what a split deployment (APP_ROLE `api`, `worker` or a module's, in
    * production) needs to use the local driver, or the worker would not find the API's uploads.
    */
   STORAGE_SHARED: flag('off'),
@@ -48,7 +48,8 @@ export const storageConfig = registerAs('storage', () => {
   // In development the API and `dev:worker` share one machine, so one disk.
   const split =
     env.NODE_ENV === 'production' &&
-    (env.APP_ROLE === 'api' || env.APP_ROLE === 'worker');
+    env.APP_ROLE !== undefined &&
+    env.APP_ROLE !== 'all';
   if (env.STORAGE_DRIVER === 'local' && split && !env.STORAGE_SHARED) {
     throw new Error(
       `Invalid environment:\nSTORAGE_DRIVER: local with APP_ROLE=${env.APP_ROLE} needs STORAGE_SHARED=on (STORAGE_ROOT on a volume every process mounts), or STORAGE_DRIVER=s3`,

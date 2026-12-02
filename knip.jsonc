@@ -29,6 +29,9 @@
         // An add-on's part of the feature generator: found by glob
         // (schematics/feature/addons.js), not imported.
         "src/modules/*/*.addon.js",
+        // An outside reader's declaration: found by glob at migrate
+        // (core/database/readers.ts), not imported.
+        "src/**/*.readers.ts",
         // Started as a worker_threads thread by the module that owns it (a
         // URL, not an import).
         "src/**/*.worker.ts",

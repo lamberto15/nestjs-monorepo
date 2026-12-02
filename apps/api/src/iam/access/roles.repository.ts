@@ -1,6 +1,16 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+} from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { apiClients, memberships, users } from '../auth/auth.tables.js';
 import {
@@ -55,6 +65,26 @@ export class RolesRepository {
 
   async delete(id: string) {
     await this.db.delete(roles).where(eq(roles.id, id));
+  }
+
+  /**
+   * The seed roles no administrator has saved since they were made, locked
+   * until the transaction ends: a key, not built in, and `updated_at` still
+   * its `created_at` (every save through the access API rewrites the row,
+   * `$onUpdate`; nothing else updates it).
+   */
+  untouchedSeedRoles() {
+    return this.db
+      .select({ id: roles.id, key: roles.key })
+      .from(roles)
+      .where(
+        and(
+          isNotNull(roles.key),
+          eq(roles.system, false),
+          eq(roles.updatedAt, roles.createdAt),
+        ),
+      )
+      .for('update');
   }
 
   /** Locks the role's row until the transaction ends. */

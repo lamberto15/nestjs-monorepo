@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
 import { TerminusModule } from '@nestjs/terminus';
+import { queuesConfig } from '../queues/queues.config.js';
 import { healthConfig } from './health.config.js';
 import { HealthController } from './health.controller.js';
 
@@ -16,6 +17,7 @@ import { HealthController } from './health.controller.js';
       }),
     }),
     DiscoveryModule,
+    ConfigModule.forFeature(queuesConfig),
   ],
   controllers: [HealthController],
 })

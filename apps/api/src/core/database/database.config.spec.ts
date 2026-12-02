@@ -30,3 +30,17 @@ describe('the database roles outside production', () => {
     });
   });
 });
+
+describe('the maintenance pool', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('holds 3 connections unless DATABASE_MAINTENANCE_POOL_MAX says', () => {
+    vi.stubEnv('DATABASE_URL', 'postgres://app_runtime:secret@db:5432/app');
+    vi.stubEnv('DATABASE_MAINTENANCE_POOL_MAX', '');
+    expect(databaseConfig().maintenancePoolMax).toBe(3);
+    vi.stubEnv('DATABASE_MAINTENANCE_POOL_MAX', '8');
+    expect(databaseConfig().maintenancePoolMax).toBe(8);
+    vi.stubEnv('DATABASE_MAINTENANCE_POOL_MAX', '0');
+    expect(() => databaseConfig()).toThrow(/DATABASE_MAINTENANCE_POOL_MAX/);
+  });
+});

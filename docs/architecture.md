@@ -49,6 +49,9 @@ and these files:
 
 - `<name>.tables.ts`: its tables. `drizzle.config.ts` finds them by glob
   (`src/**/*.tables.ts`), so no schema file lists them.
+- `<name>.readers.ts`, when an outside reader reads its views: the
+  read-only role the migration makes for it, found by glob too
+  ([`core/database`](../apps/api/src/core/database/README.md)).
 - `<name>.config.ts`: its environment variables, checked at start. Nothing else
   reads `process.env`. `apps/api/env.example` is generated from these files
   ([`core/config`](../apps/api/src/core/config/README.md)).
@@ -75,6 +78,7 @@ sibling) module implements it.
 | Decorator                               | Defined in                                          | What a provider gives                                |
 | --------------------------------------- | --------------------------------------------------- | ---------------------------------------------------- |
 | `@ReadinessCheck(name)`                 | `core/health/readiness.ts`                          | A check of `GET /health`.                            |
+| `@ProcessRole(name)`                    | `core/queues/process-role.ts`                       | An APP_ROLE value of its own.                        |
 | `@Feature(shape)`                       | `core/http/feature.ts`                              | A switch of `GET /v1/features`.                      |
 | `@EncryptedColumns()`                   | `core/encryption/encrypted-columns.ts`              | The encrypted columns it owns.                       |
 | `@MailBrand()`                          | `core/mail/mail-brand.ts`                           | The tenant's mail brand.                             |
@@ -170,7 +174,9 @@ One build, four entry points in `apps/api/src`:
 
 `APP_ROLE` (`all`, `api` or `worker`, default `all`) decides whether a process
 runs the queue workers and scheduled jobs. `worker.ts` sets `worker`, `cli.ts`
-sets `api`. With `all`, one process does both, which suits development and small
+sets `api`. A module declares a role of its own with `@ProcessRole()` for its
+own long-running work (`node dist/worker <role>`: the worker's probes, no
+queue workers). With `all`, one process does both, which suits development and small
 deployments ([`core/queues`](../apps/api/src/core/queues/README.md)). `main.ts`
 starts tracing first, builds the app with the HTTP adapter, applies the HTTP
 conventions (`setupHttp`), attaches sockets (`setupRealtime`), serves the

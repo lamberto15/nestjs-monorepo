@@ -15,6 +15,13 @@ export type DatabaseUrls = {
 
 type Credentials = { role: string; password: string; database: string };
 
+/** A declared outside reader (readers.ts) with its password: SELECT on these views alone. */
+export type ReaderRole = {
+  role: string;
+  password: string;
+  views: { schema: string; name: string }[];
+};
+
 const INSUFFICIENT_PRIVILEGE = '42501';
 const DUPLICATE_OBJECT = '42710';
 const INVALID_PASSWORD = '28P01';
@@ -31,6 +38,10 @@ const INVALID_PASSWORD = '28P01';
  * (the tenant wall, core/tenancy) runs in the same transaction, and
  * nothing commits unless all of it holds.
  *
+ * The declared readers (`readers`, readers.ts) are made the same way, as
+ * neither superuser nor BYPASSRLS, with SELECT on their views and on
+ * nothing else of those schemas.
+ *
  * Idempotent. An existing role's attributes are checked, never changed: a
  * role someone made a superuser is refused with the statement that fixes
  * it. Code, not a migration: drizzle-kit emits no GRANT, and the roles'
@@ -43,6 +54,7 @@ export async function ensureRoles(
   urls: DatabaseUrls,
   secure: (owner: ClientBase, log: (line: string) => void) => Promise<void>,
   log: (line: string) => void = () => {},
+  readerRoles: ReaderRole[] = [],
 ) {
   const owner = credentials(urls.ownerUrl, 'DATABASE_OWNER_URL');
   const app = credentials(urls.appUrl, 'DATABASE_URL');
@@ -58,6 +70,21 @@ export async function ensureRoles(
     throw new Error(
       `DATABASE_MAINTENANCE_URL connects as "${maintenance.role}", the role of DATABASE_URL or DATABASE_OWNER_URL: the maintenance role must be one of its own.`,
     );
+  }
+  const readers = readerRoles.map((reader) => ({
+    ...reader,
+    credentials: { ...reader, database: owner.database },
+    url: withCredentials(urls.ownerUrl, reader),
+  }));
+  for (const reader of readers) {
+    if (
+      [app.role, owner.role, maintenance?.role].includes(reader.role) ||
+      readers.filter((other) => other.role === reader.role).length > 1
+    ) {
+      throw new Error(
+        `Reader "${reader.role}" is another role of the app, or declared twice: a reader is a role of its own.`,
+      );
+    }
   }
   const client = new Client({
     connectionString: urls.ownerUrl,
@@ -85,9 +112,19 @@ export async function ensureRoles(
         await grantSchema(client, owner.role, role.credentials.role, schema);
       }
     }
+    for (const reader of readers) {
+      if (await ensureRole(client, reader.credentials, false, log)) {
+        created.add(reader.role);
+      }
+      await grantConnect(client, reader.credentials, log);
+      await grantViews(client, reader.role, schemas, reader.views);
+    }
     await secure(client, log);
     for (const role of roles) {
       await assertFit(client, role.credentials.role, schemas);
+    }
+    for (const reader of readers) {
+      await assertFit(client, reader.role, schemas, { writes: false });
     }
     await client.query('commit');
   } catch (error) {
@@ -101,6 +138,7 @@ export async function ensureRoles(
     for (const [role, url] of [
       [app, urls.appUrl],
       ...(maintenance ? [[maintenance, urls.maintenanceUrl!] as const] : []),
+      ...readers.map((reader) => [reader.credentials, reader.url] as const),
     ] as const) {
       const isNew = created.has(role.role);
       const set = await ensurePassword(client, role, url, isNew);
@@ -111,6 +149,14 @@ export async function ensureRoles(
   } finally {
     await client.end().catch(() => undefined);
   }
+}
+
+/** `url` as another role: the same server and database. */
+function withCredentials(url: string, { role, password }: ReaderRole) {
+  const next = new URL(url);
+  next.username = encodeURIComponent(role);
+  next.password = encodeURIComponent(password);
+  return next.toString();
 }
 
 /** The role, password and database of a postgres:// URL. */
@@ -268,11 +314,42 @@ async function grantSchema(
 }
 
 /**
+ * A reader's grants: SELECT on its views, and nothing else on the tables
+ * and views of the app's schemas, so a view taken out of its declaration
+ * (or a grant made by hand) is taken back.
+ */
+async function grantViews(
+  client: ClientBase,
+  role: string,
+  schemas: string[],
+  views: ReaderRole['views'],
+) {
+  const r = escapeIdentifier(role);
+  for (const schema of schemas) {
+    await client.query(
+      `revoke all on all tables in schema ${escapeIdentifier(schema)} from ${r}`,
+    );
+  }
+  for (const view of views) {
+    const s = escapeIdentifier(view.schema);
+    await client.query(`grant usage on schema ${s} to ${r}`);
+    await client.query(
+      `grant select on ${s}.${escapeIdentifier(view.name)} to ${r}`,
+    );
+  }
+}
+
+/**
  * The role fits before anything commits. Membership is the escalation the
  * flags don't show: `GRANT owner TO app` gives the app the owner's rights,
  * every row past the wall included, so the role may be a member of nothing.
  */
-async function assertFit(client: ClientBase, role: string, schemas: string[]) {
+async function assertFit(
+  client: ClientBase,
+  role: string,
+  schemas: string[],
+  { writes = true } = {},
+) {
   const problems: string[] = [];
   const { rows: memberships } = await client.query<{ rolname: string }>(
     `select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
@@ -319,8 +396,21 @@ async function assertFit(client: ClientBase, role: string, schemas: string[]) {
   if (database[0]?.create) {
     problems.push('may CREATE schemas in the database');
   }
+  // A reader uses its views alone (grantViews()).
+  if (writes) {
+    problems.push(...(await unusable(client, role, schemas)));
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `Role "${role}" is not fit for the app: ${problems.join('; ')}. Nothing was changed.`,
+    );
+  }
+}
+
+/** The tables and sequences of the app's schemas the role can't use. */
+async function unusable(client: ClientBase, role: string, schemas: string[]) {
   // One privilege per call: with a list, has_table_privilege is true when ANY is held.
-  const { rows: unusable } = await client.query<{ name: string }>(
+  const { rows } = await client.query<{ name: string }>(
     `select n.nspname || '.' || c.relname as name
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = any($2::text[])
@@ -333,14 +423,9 @@ async function assertFit(client: ClientBase, role: string, schemas: string[]) {
      order by 1`,
     [role, schemas],
   );
-  if (unusable.length > 0) {
-    problems.push(`can't use ${unusable.map((row) => row.name).join(', ')}`);
-  }
-  if (problems.length > 0) {
-    throw new Error(
-      `Role "${role}" is not fit for the app: ${problems.join('; ')}. Nothing was changed.`,
-    );
-  }
+  return rows.length > 0
+    ? [`can't use ${rows.map((row) => row.name).join(', ')}`]
+    : [];
 }
 
 /** Connects as the role once; a password that fails is set from its URL (a rotated one) and tried again. */

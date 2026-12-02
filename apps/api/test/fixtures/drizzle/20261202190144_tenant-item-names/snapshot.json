@@ -1,0 +1,45 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5dd251c7-c8ac-4f00-8bc6-3c740e5b4235",
+  "prevIds": [
+    "95af0203-6103-4434-81a9-5801aa84bfa9"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_view",
+      "statementTarget": [
+        "view",
+        "public",
+        "test_tenant_item_names"
+      ],
+      "writes": [
+        "s|view|public.test_tenant_item_names",
+        "n|view|public.test_tenant_item_names",
+        "e|view|public.test_tenant_item_names",
+        "n|rel|public.test_tenant_item_names",
+        "n|type|public.test_tenant_item_names"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "test_tenant_item_names",
+        "definition": "select \"id\", \"tenant_id\", \"name\" from \"test_tenant_items\"",
+        "with": null,
+        "withNoData": null,
+        "using": null,
+        "tablespace": null,
+        "materialized": false,
+        "entityType": "views"
+      }
+    }
+  ]
+}

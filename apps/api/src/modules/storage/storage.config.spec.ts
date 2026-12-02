@@ -10,6 +10,8 @@ describe('storageConfig', () => {
     vi.stubEnv('STORAGE_DRIVER', 'local');
     vi.stubEnv('APP_ROLE', 'api');
     expect(() => storageConfig()).toThrow(/STORAGE_SHARED=on/);
+    vi.stubEnv('APP_ROLE', 'connector'); // a module's process role
+    expect(() => storageConfig()).toThrow(/STORAGE_SHARED=on/);
     vi.stubEnv('STORAGE_SHARED', 'on');
     expect(storageConfig().driver).toBe('local');
   });

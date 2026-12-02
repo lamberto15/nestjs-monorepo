@@ -1,4 +1,4 @@
-import { index, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { index, pgView, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { timestamps, uuidPk } from '../../src/core/database/columns.js';
 import {
   tenantReference,
@@ -27,4 +27,20 @@ export const tenantItems = tenantTable(
     ),
   ],
   { referenced: true },
+);
+
+/**
+ * A view an outside reader reads (core/database/readers.ts): owned by the
+ * tables' owner, so the reader needs no grant on the table, and still
+ * bound by the table's wall (row-level security is forced, the owner's
+ * reads included).
+ */
+export const tenantItemNames = pgView('test_tenant_item_names').as((qb) =>
+  qb
+    .select({
+      id: tenantItems.id,
+      tenantId: tenantItems.tenantId,
+      name: tenantItems.name,
+    })
+    .from(tenantItems),
 );

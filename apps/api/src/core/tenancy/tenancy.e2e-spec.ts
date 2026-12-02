@@ -51,10 +51,12 @@ describe('tenancy (e2e)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_POOL_MAX = '1';
+    process.env.DATABASE_MAINTENANCE_POOL_MAX = '2';
     try {
       app = await bootModules(DatabaseModule, TenancyModule, TenantItemsModule);
     } finally {
       delete process.env.DATABASE_POOL_MAX;
+      delete process.env.DATABASE_MAINTENANCE_POOL_MAX;
     }
     tenancy = app.get(Tenancy);
     items = app.get(TenantItemsService);
@@ -456,6 +458,23 @@ describe('tenancy (e2e)', () => {
       expect(error).toBeInstanceOf(TenantRunsFailed);
       expect((error as Error).message).toMatch(/a \(boom\)/);
       expect(ran).toEqual(['a', 'b']);
+    });
+
+    it('holds at most DATABASE_MAINTENANCE_POOL_MAX connections across tenants', async () => {
+      // Three sweeps at once on a pool of two: each counts this database's
+      // maintenance connections while it holds one.
+      const held = await Promise.all(
+        [1, 2, 3].map(() =>
+          tenancy.acrossTenants('test-pool', async () => {
+            const { rows } = await db.execute<{ open: number }>(
+              sql`select count(*)::int as open, pg_sleep(0.2) from pg_stat_activity
+                  where datname = current_database() and usename = current_user`,
+            );
+            return rows[0]!.open;
+          }),
+        ),
+      );
+      expect(Math.max(...held)).toBe(2);
     });
 
     it("logs a job's first run across every tenant, and its repeats at debug", async () => {

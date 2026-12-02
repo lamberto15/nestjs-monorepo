@@ -6,6 +6,11 @@ import type { MigrationConfig } from 'drizzle-orm/migrator';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { isolation } from '../tenancy/tenant-isolation.js';
+import {
+  type DatabaseReader,
+  findDatabaseReaders,
+  readerRoles,
+} from './readers.js';
 import { type DatabaseUrls, ensureRoles } from './roles.js';
 
 /**
@@ -72,18 +77,21 @@ export async function migrateDatabase(
 
 /**
  * Brings the database up to this version, as its owner: every migration
- * folder (drizzle/ by default), then the app's roles and the tenant wall
- * (roles.ts), which stop it when they don't hold. What `node dist/migrate`
- * and MIGRATE_ON_START run, and the e2e tests' template.
+ * folder (drizzle/ by default), then the app's roles, the declared
+ * readers' (readers.ts: every `*.readers.ts` by default) and the tenant
+ * wall (roles.ts), which stop it when they don't hold. What `node
+ * dist/migrate` and MIGRATE_ON_START run, and the e2e tests' template.
  */
 export async function migrateAll(
   urls: Partial<DatabaseUrls> & { appUrl: string },
   {
     migrations = [{ migrationsFolder: MIGRATIONS_FOLDER }],
     log = () => {},
+    readers,
   }: {
     migrations?: MigrationConfig[];
     log?: (line: string) => void;
+    readers?: DatabaseReader[];
   } = {},
 ) {
   const { ownerUrl } = urls;
@@ -99,5 +107,6 @@ export async function migrateAll(
     { ...urls, ownerUrl },
     (owner, write) => isolation.secure(owner, write),
     log,
+    readerRoles(readers ?? (await findDatabaseReaders()), log),
   );
 }

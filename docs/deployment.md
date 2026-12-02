@@ -63,6 +63,12 @@ Three roles on one database
 | `DATABASE_OWNER_URL`       | the owner: runs migrations, makes the other roles   | the migration only |
 | `DATABASE_MAINTENANCE_URL` | BYPASSRLS, for work across every tenant             | workers only       |
 
+A module may also declare a read-only role for an outside reader (a BI
+tool, a reporting service) with SELECT on its views alone; the migration
+makes it when its password variable is set
+([core/database](../apps/api/src/core/database/README.md), "Outside
+readers").
+
 The migration makes the app role from its URL if it is missing. A superuser or
 BYPASSRLS app role is refused at start. Only a superuser can create the
 maintenance role: elsewhere make it once by hand, as the error says. Outside
@@ -156,7 +162,11 @@ the queue workers and scheduled jobs, `all` does both (the default;
 development and small deployments). `node dist/worker` sets `worker` itself.
 In production run API and worker containers of the same image so a heavy job
 never slows a request, and scale each on its own. `WORKER_QUEUES` lets a
-worker take only some queues. See [Background work](background-work.md).
+worker take only some queues. A module may declare a role of its own for
+long-running work of its own (a connector): `node dist/worker <role>` runs
+it, with the worker's probes and nothing else
+([core/queues](../apps/api/src/core/queues/README.md)). See
+[Background work](background-work.md).
 
 On SIGTERM both processes shut down gracefully: `/health/ready` answers 503
 for `SHUTDOWN_DRAIN_MS` (5 s) so the load balancer stops sending traffic,
@@ -184,7 +194,9 @@ Run several API instances and several workers freely. What they share:
   (`RATE_LIMIT_STORE=redis`, the default), locks and the realtime fan-out.
   `memory` for the rate limits is for one instance and tests only.
 - **The database.** Each process holds up to `DATABASE_POOL_MAX` connections
-  (10): replicas times this must stay under PostgreSQL's `max_connections`.
+  (10), and a worker with `DATABASE_MAINTENANCE_URL` up to
+  `DATABASE_MAINTENANCE_POOL_MAX` more (3) as the maintenance role:
+  replicas times both must stay under PostgreSQL's `max_connections`.
 - **Keys.** Secrets the app makes for itself (the access tokens' signing key,
   the cursor key, the idempotency and signed-URL keys, and others) are kept
   once in the database (`app_secrets`), so every instance reads the same

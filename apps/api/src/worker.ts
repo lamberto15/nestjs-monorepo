@@ -7,11 +7,14 @@ import { NestFactory } from '@nestjs/core';
  * application context (no API routes). It runs the queue workers and the
  * scheduled jobs, and answers its probes, `/health/live` and `/health/ready`,
  * on PORT; API instances (APP_ROLE=api) run none of it, so a heavy
- * job never slows a request down, and each side scales on its own.
+ * job never slows a request down, and each side scales on its own. With a
+ * role a module declares (`@ProcessRole()`, core/queues), the process runs
+ * that module's work instead, with the same probes.
  *
  *   node dist/worker
+ *   node dist/worker <role>
  */
-process.env.APP_ROLE = 'worker';
+process.env.APP_ROLE = process.argv[2] ?? 'worker';
 // Before the app: it loads .env, which the instrument below reads.
 await import('./core/observability/instrument.js');
 // After the role is set: AppModule is not loaded before this line.

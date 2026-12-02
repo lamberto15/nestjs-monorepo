@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { queuesConfig } from '../../core/queues/queues.config.js';
 import { DiscoveryModule } from '@nestjs/core';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { AuditModule } from '../audit/audit.module.js';
@@ -39,6 +40,7 @@ import { SystemContext } from './system-context.js';
     DiscoveryModule,
     AuditModule,
     ConfigModule.forFeature(accessConfig),
+    ConfigModule.forFeature(queuesConfig),
   ],
   controllers: [AccessController],
   providers: [
