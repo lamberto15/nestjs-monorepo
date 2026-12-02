@@ -41,7 +41,10 @@ const permissionKey = ({
     action,
     conditions
       .map(({ key, params }) =>
-        JSON.stringify([key, Object.entries(params ?? {}).sort()]),
+        JSON.stringify([
+          key,
+          Object.entries(params ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+        ]),
       )
       .sort(),
     fields ? [...fields].sort() : null,

@@ -130,8 +130,7 @@ describe('API clients (e2e)', () => {
   });
 
   it('refuses a key that ends in the past', async () => {
-    const { tenantId, admin } = await tenantWithAdmin(app);
-    void tenantId;
+    const { admin } = await tenantWithAdmin(app);
     const response = await call('POST', URL, admin.headers, {
       name: 'late',
       keyExpiresAt: '2020-01-01T00:00:00Z',
