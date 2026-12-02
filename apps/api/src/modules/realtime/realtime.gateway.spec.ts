@@ -1,13 +1,14 @@
 import type { WsAuthenticator } from '@nestjs/authentication';
 import type { Namespace, Socket } from 'socket.io';
 import type { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
+import { DelegatedPrincipalTypes } from '../../iam/auth/delegated-principal.js';
 import type { DrizzleAuthenticationStore } from '../../iam/auth/drizzle-authentication.store.js';
 import type { JwtAuth } from '../../iam/auth/jwt-auth.provider.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import type { SessionAuth } from '../../iam/auth/session-auth.provider.js';
 import { SessionLifetime } from '../../iam/auth/session-lifetime.js';
 import { RealtimeGateway } from './realtime.gateway.js';
-import { tokenRoom } from './realtime.rooms.js';
+import { principalRoom, tenantRoom, tokenRoom } from './realtime.rooms.js';
 
 describe('RealtimeGateway and token families', () => {
   const principal = {
@@ -29,6 +30,7 @@ describe('RealtimeGateway and token families', () => {
       {} as DrizzleAuthenticationStore,
       {} as SessionLifetime,
       {} as SessionAuth,
+      {} as DelegatedPrincipalTypes,
     );
     let middleware:
       ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
@@ -170,6 +172,7 @@ describe('RealtimeGateway and browser sessions', () => {
       { getSession } as unknown as DrizzleAuthenticationStore,
       lifetime,
       { revalidate } as unknown as SessionAuth,
+      {} as DelegatedPrincipalTypes,
     );
     let middleware:
       ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
@@ -273,5 +276,66 @@ describe('RealtimeGateway and browser sessions', () => {
     );
     await vi.advanceTimersByTimeAsync(IDLE_MS);
     expect(disconnect).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('RealtimeGateway and delegated principals', () => {
+  const kiosk = {
+    kind: 'delegated',
+    type: 'kiosk',
+    id: 'kiosk:k1',
+    name: 'Kiosk 1',
+    tenantId: 't1',
+    clientId: 'c1',
+  } as const;
+
+  /** The rooms a kiosk's socket joins when its type is declared so. */
+  async function roomsOf(declaration: { type: string; tenantRoom?: boolean }) {
+    const types = new DelegatedPrincipalTypes(
+      {
+        getProviders: () => [{}],
+        getMetadataByDecorator: () => declaration,
+      } as never,
+      {} as never,
+    );
+    types.onModuleInit();
+    const gateway = new RealtimeGateway(
+      {
+        authenticateConnection: vi.fn().mockResolvedValue({ user: kiosk }),
+      } as unknown as WsAuthenticator,
+      {} as JwtAuth,
+      {} as ApiKeyAuth,
+      {} as DrizzleAuthenticationStore,
+      {} as SessionLifetime,
+      {} as SessionAuth,
+      types,
+    );
+    let middleware:
+      ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
+    gateway.afterInit({
+      use: (fn: typeof middleware) => (middleware = fn),
+    } as unknown as Namespace);
+    const join = vi.fn();
+    const socket = {
+      handshake: { auth: {}, headers: {} },
+      data: {},
+      join,
+    } as unknown as Socket;
+    await new Promise((resolve) => middleware!(socket, resolve));
+    gateway.handleConnection(socket);
+    return join.mock.calls[0]?.[0] as string[];
+  }
+
+  it("keeps a delegated principal out of its tenant's room by default", async () => {
+    expect(await roomsOf({ type: 'kiosk' })).toEqual([
+      principalRoom(kiosk, 't1'),
+    ]);
+  });
+
+  it('puts it in the tenant room when its declaration says so', async () => {
+    expect(await roomsOf({ type: 'kiosk', tenantRoom: true })).toEqual([
+      tenantRoom('t1'),
+      principalRoom(kiosk, 't1'),
+    ]);
   });
 });

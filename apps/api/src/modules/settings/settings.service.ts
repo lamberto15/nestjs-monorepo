@@ -272,14 +272,20 @@ export class SettingsService {
    * What the targeting rules are evaluated against: the principal's kind,
    * verified email, language, the roles it holds and its tenant. Each part
    * is read only when a rule names it. None for the system principal (a
-   * job) and a guest: no rule matches them (fail closed).
+   * job), a delegated principal (no account, no roles) and a guest: no rule
+   * matches them (fail closed).
    */
   private async ruleAttributes(
     principal: Principal | null,
     ruleSets: readonly (readonly FlagRule[])[],
   ): Promise<RuleAttributes | null> {
     const rules = ruleSets.flat();
-    if (!rules.length || !principal || principal.kind === 'system') {
+    if (
+      !rules.length ||
+      !principal ||
+      principal.kind === 'system' ||
+      principal.kind === 'delegated'
+    ) {
       return null;
     }
     const attributes: RuleAttributes = {

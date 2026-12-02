@@ -792,6 +792,10 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
             : [],
       };
     }
+    if (principal.kind === 'delegated') {
+      // No account, so no role: its module's own policies decide for it.
+      return { held: [] };
+    }
     const rows = await this.repository.grantedPermissions(
       principal.kind,
       principal.id,

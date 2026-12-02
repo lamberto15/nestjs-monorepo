@@ -48,6 +48,45 @@ export interface ClientPrincipal {
   tenantId: string;
 }
 
+/**
+ * A caller the app keeps no account for (a customer's end user, a kiosk, a
+ * device), with a short-lived token a module issued on behalf of an API
+ * client. Declared by that module with its verifier
+ * (`@DelegatedPrincipals()`, delegated-principal.ts): it reaches only the
+ * routes that name its type (`@AllowDelegated()`), holds no role
+ * (AccessService gives it nothing; its module's policies decide) and joins
+ * no tenant-wide realtime room, unless its declaration says otherwise.
+ * Make one with `delegatedPrincipal()`.
+ */
+export interface DelegatedPrincipal {
+  kind: 'delegated';
+  /** The declared type (`kiosk`). */
+  type: string;
+  /** `<type>:<subject>`, so `principalKey()` (`delegated:kiosk:<subject>`) never meets another type's. */
+  id: string;
+  /** How the audit log shows it. */
+  name: string;
+  /** The tenant of the API client it acts for, and the only one it acts in. */
+  tenantId: string;
+  /** The API client the token was issued on behalf of. */
+  clientId: string;
+}
+
+/** A delegated principal of `type`: its id is made from the type and the subject. */
+export const delegatedPrincipal = (
+  type: string,
+  principal: Omit<DelegatedPrincipal, 'kind' | 'type' | 'id'> & {
+    subject: string;
+  },
+): DelegatedPrincipal => ({
+  kind: 'delegated',
+  type,
+  id: `${type}:${principal.subject}`,
+  name: principal.name,
+  tenantId: principal.tenantId,
+  clientId: principal.clientId,
+});
+
 /** Marks a system principal made in code (`systemPrincipal()`): data (JSON, a token, a job payload) can't carry it. */
 const SYSTEM = Symbol('system-principal');
 
@@ -67,7 +106,8 @@ export interface SystemPrincipal {
 }
 
 /** Who a request or a socket acts as: what authentication can produce. `null` is a guest. */
-export type RequestPrincipal = UserPrincipal | ClientPrincipal;
+export type RequestPrincipal =
+  UserPrincipal | ClientPrincipal | DelegatedPrincipal;
 
 /** Who acts: a request's principal, or the system running a job. */
 export type Principal = RequestPrincipal | SystemPrincipal;
@@ -94,8 +134,9 @@ export const isSystemPrincipal = (
   (principal as Partial<SystemPrincipal>)[SYSTEM] === true;
 
 /**
- * The principal as one string, `user:<id>`, `client:<id>` or
- * `system:<job>`: an owner, a scope, an audit actor.
+ * The principal as one string, `user:<id>`, `client:<id>`,
+ * `delegated:<type>:<subject>` or `system:<job>`: an owner, a scope, an
+ * audit actor.
  */
 export const principalKey = (principal: Pick<Principal, 'kind' | 'id'>) =>
   `${principal.kind}:${principal.id}`;
@@ -106,18 +147,26 @@ export const principalKey = (principal: Pick<Principal, 'kind' | 'id'>) =>
  */
 export const actorOf = (principal: Principal | null) =>
   principal
-    ? {
-        actor: principalKey(principal),
-        actorLabel:
-          principal.kind === 'user'
-            ? principal.impersonator
-              ? `${principal.impersonator.email} as ${principal.email}`
-              : principal.breakGlass
-                ? `${principal.email} (break-glass)`
-                : principal.email
-            : principal.name,
-      }
+    ? { actor: principalKey(principal), actorLabel: labelOf(principal) }
     : { actor: 'anonymous', actorLabel: 'anonymous' };
+
+function labelOf(principal: Principal): string {
+  switch (principal.kind) {
+    case 'user':
+      return principal.impersonator
+        ? `${principal.impersonator.email} as ${principal.email}`
+        : principal.breakGlass
+          ? `${principal.email} (break-glass)`
+          : principal.email;
+    case 'delegated':
+      return `${principal.name} (for client:${principal.clientId})`;
+    case 'client':
+    case 'system':
+      return principal.name;
+    default:
+      return principal satisfies never;
+  }
+}
 
 /**
  * Refuses the system principal where only a request's principal belongs
@@ -130,7 +179,7 @@ export function assertRequestPrincipal(
 ): asserts principal is RequestPrincipal {
   if (principal.kind === 'system') {
     throw new Error(
-      `${where} takes a user or an API client, not the system principal (${principalKey(principal)}).`,
+      `${where} takes a request principal, not the system principal (${principalKey(principal)}).`,
     );
   }
 }

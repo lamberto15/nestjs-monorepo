@@ -83,6 +83,13 @@ Work without a user runs through `SystemContext.run(JOB, work, { tenantId })`
 as `system:<key>`, with only the permissions its `defineSystemJob()`
 declares (listed in `systemJobs` of a `forFeature()` declaration).
 
+## Delegated principals
+
+A delegated principal (iam/auth, a caller with no account) holds no
+permission here: no role, nothing built in, so `can()` is false and
+`sqlFilter()` matches nothing for it. Its module's own policies decide for
+it, on the routes that name its type.
+
 ## Break-glass
 
 A principal with `breakGlass` set (an operator reading another tenant,

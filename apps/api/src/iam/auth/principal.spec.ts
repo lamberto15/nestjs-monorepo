@@ -36,7 +36,7 @@ describe('the system principal', () => {
     expect(() =>
       assertRequestPrincipal(systemPrincipal(job), 'A queued transfer'),
     ).toThrow(
-      'A queued transfer takes a user or an API client, not the system principal (system:account-deletion).',
+      'A queued transfer takes a request principal, not the system principal (system:account-deletion).',
     );
     const client: Principal = {
       kind: 'client',

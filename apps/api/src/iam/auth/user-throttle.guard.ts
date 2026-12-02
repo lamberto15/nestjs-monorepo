@@ -43,15 +43,16 @@ export const UserThrottle = (options: UserThrottleOptions) =>
   SetMetadata(USER_THROTTLE, options);
 
 /**
- * The limit per signed-in user or API client on every route, on top of the
+ * The limit per signed-in caller on every route, on top of the
  * global guard's per address (core/throttling), so many callers behind one
  * address don't share one counter and one caller from many addresses
  * doesn't escape it (the nestjs-production skill: per-user limits need the
  * guard after authentication). An API client with a limit of its own
  * (`rateLimitPerMinute`, set through the api-clients routes) counts against
  * that instead of the default, so a bulk import is sized for it alone; a
- * route's `@UserThrottle()` still wins. Global, registered after the
- * principal's guard (AuthModule). Counted per route in the same storage (Redis), under
+ * route's `@UserThrottle()` still wins. A delegated principal is counted
+ * on its own, at the default. Global, registered after the principal's
+ * guard (AuthModule). Counted per route in the same storage (Redis), under
  * the throttler name `user`; past the limit, 429 `rate_limited` with
  * `Retry-After-user`. `@SkipThrottle()` skips it too.
  *
@@ -81,6 +82,7 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
       case 'client':
         return this.apiKeys.rateLimitOf(caller) ?? this.perCaller;
       case 'user':
+      case 'delegated':
         return this.perCaller;
       default:
         return caller satisfies never;
