@@ -20,7 +20,7 @@ export const schema = z.object({
    * signed-in caller (RATE_LIMIT_PER_CALLER) is the one that bites.
    */
   RATE_LIMIT_PER_IP: integer(1200, { min: 1 }),
-  /** Requests a minute to one route from one signed-in user or API client (iam/auth); a route's `@UserThrottle()` changes it. */
+  /** Requests a minute to one route from one signed-in caller (iam/auth); a route's `@UserThrottle()` changes it, an API client's own `rateLimitPerMinute` replaces it for that client. */
   RATE_LIMIT_PER_CALLER: integer(600, { min: 1 }),
   NODE_ENV: optional().describe(
     '`production` in a deployment: RATE_LIMIT_MULTIPLIER above 1 is then refused unless APP_ENV=loadtest.',

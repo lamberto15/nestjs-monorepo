@@ -2,8 +2,9 @@
 
 Who is calling. Sign-in with a password, the session cookie, access tokens
 (JWT) and API keys, built on @nestjs/authentication. Every request gets one
-principal (`principal.ts`): a user, an API client, or none; the system
-principal is for jobs only and the guard refuses it on a request.
+principal (`principal.ts`): a user, an API client, a delegated principal a
+module declares, or none; the system principal is for jobs only and the
+guard refuses it on a request.
 
 ## In a module
 
@@ -16,7 +17,7 @@ principal is for jobs only and the guard refuses it on a request.
   operators' tenant), `@RequiresSwitch('auth.impersonation',
 'IMPERSONATION')` (404 `feature_off`), `@UserThrottle()` (this route's
   limit per caller, in place of RATE_LIMIT_PER_CALLER a minute, which every
-  route has),
+  route has, or of an API client's own `rateLimitPerMinute`),
   `@AddressThrottle()`, `@DuringOnboarding()`, `@DuringMfaEnrollment()`.
 - **A session checked outside a request** (a realtime socket's, at its
   deadline): `SessionLifetime.endsAt(session, user)` is when it ends unless
@@ -32,6 +33,46 @@ const app = await bootModules(...authModules(), NotesModule);
 const { headers } = await signedInUser(app);
 await app.inject({ method: 'GET', url: '/v1/notes', headers });
 ```
+
+## Delegated principals
+
+A caller the app keeps no account for (a customer's end user, a kiosk, a
+device), with a short-lived token a module issues on behalf of an API
+client (`delegated-principal.ts`). The module brings its own verifier, an
+@nestjs/authentication `AuthenticationProvider` registered with
+`AuthenticationRegistry` (an `order` of its own, after 2), that returns
+`delegatedPrincipal(type, { subject, name, tenantId, clientId })`, and
+declares the type on it:
+
+```ts
+@Injectable()
+@DelegatedPrincipals({ type: 'kiosk' }) // anyone?: false, tenantRoom?: false
+export class KioskTokenAuth extends AuthenticationProvider<RequestPrincipal> { … }
+
+@Get('menu')
+@AllowDelegated('kiosk')
+@Can(KioskPolicy, 'read') // the module's own policy decides
+menu(@CurrentUser() kiosk: RequestPrincipal) { … }
+```
+
+- **Reaches** only the routes that name its type (`@AllowDelegated()`):
+  PrincipalGuard answers 403 `delegated_principal_refused` anywhere else,
+  `@Can.Anyone()` routes included, before any policy runs. `anyone: true`
+  in the declaration opens `@Can.Anyone()` routes too (never another
+  module's `@Can()` route). A type nobody declares, or an id not
+  `<type>:<subject>`, is a 401 `delegated_principal_undeclared`.
+- **Holds no role:** AccessService gives it no permission (every list
+  filter matches nothing); settings' targeting rules match nobody; it is
+  never an operator.
+- **Its tenant** is its client's: the request enters it as for anyone.
+- **Audit:** the actor is `delegated:<type>:<subject>`, labelled
+  `<name> (for client:<id>)`.
+- **Rate limit:** per caller, as a user's (RATE_LIMIT_PER_CALLER).
+- **Realtime:** a socket it opens joins its own room, not the tenant's,
+  unless the declaration says `tenantRoom: true` (modules/realtime).
+- **The module's job:** issuing the token, keeping it short-lived, and
+  refusing it once the client is inactive (the verifier runs on every
+  request). `test/fixtures/delegated` is a working example.
 
 ## Extending it (no registry, no forRoot options)
 
@@ -118,7 +159,9 @@ means nobody is an operator).
 
 ## Tests
 
-Unit specs next to the code; `auth.e2e-spec.ts`,
+Unit specs next to the code; `auth.e2e-spec.ts`, `user-throttle.e2e-spec.ts`
+(the limit per caller, an API client's own),
+`test/fixtures/delegated/test-kiosks.e2e-spec.ts` (delegated principals),
 `drizzle-authentication.store.e2e-spec.ts` (the package's store contract,
 the prune job),
 `single-tenant.e2e-spec.ts`.

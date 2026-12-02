@@ -27,9 +27,13 @@ last-used tracking) is iam/auth's; the tables are auth's (`api_clients`,
 - **Quota at create:** `dailyQuota` on `POST /clients` is set in the
   create's transaction by the provider marked `@ClientQuota()`
   (modules/usage, `Usage.setClientQuota`: 403 without it); without one, 400.
+- **Rate limit:** `rateLimitPerMinute` on `POST /clients` and `PATCH
+/clients/{id}`: the client's requests a minute to one route, in place of
+  RATE_LIMIT_PER_CALLER (iam/auth's UserThrottlerGuard counts it); `null`
+  is the default again. It takes effect on the client's next request.
 - **Switch:** `API_CLIENTS` (iam/auth): off, the routes answer 404.
 - **Audit:** `client.created`, `.revoked`, `.activated`,
-  `.allowlist-changed`, `.roles-changed`, `.unit-changed`, `.key-rotated`,
+  `.allowlist-changed`, `.rate-limit-changed`, `.roles-changed`, `.unit-changed`, `.key-rotated`,
   `.key-revoked`, `.deleted`.
 - **Events** (api-clients.events.ts, after the commit; modules/realtime ends
   the sockets): `access.client-revoked { clientId, tenantId }` (deleted or

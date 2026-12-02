@@ -80,7 +80,26 @@ at `/v1/access/clients`
 ([iam/api-clients](../apps/api/src/iam/api-clients/README.md)). A client holds one or more keys
 (`sk_<id>_<secret>`), shown once, with rotation and a grace period. The
 `API_CLIENTS` switch turns the routes off. What lets a key in is
-[iam/auth](../apps/api/src/iam/auth/README.md).
+[iam/auth](../apps/api/src/iam/auth/README.md). A client may have a rate
+limit of its own (`rateLimitPerMinute`), in place of the default per caller
+([API conventions](api-conventions.md#rate-limits)).
+
+## Delegated principals
+
+A caller the app keeps no account for (a customer's end user, a kiosk, a
+device) acts with a short-lived token a module issues on behalf of an API
+client: a **delegated principal** (`kind: 'delegated'`, its `type` the
+module's, its key `delegated:<type>:<subject>`). The template ships the seam,
+not such a module. The module declares the type on its own verifier, an
+@nestjs/authentication provider (`@DelegatedPrincipals({ type })`), and
+names the type on its own routes (`@AllowDelegated(type)`), where its own
+policies decide. By default the principal reaches no other route (403
+`delegated_principal_refused`, `@Can.Anyone()` ones included), holds no
+role, joins no tenant-wide realtime room and is no operator; its
+declaration opts in to `@Can.Anyone()` routes (`anyone: true`) and the
+tenant room (`tenantRoom: true`). It is audited as itself, labelled with
+its client, and rate limited per caller like anyone else
+([iam/auth](../apps/api/src/iam/auth/README.md)).
 
 ## Roles, permissions, conditions, field permissions
 

@@ -11,7 +11,8 @@ included (it publishes through `@socket.io/redis-emitter`).
   API client: `auth: { token: 'sk_…' }`. Anyone else: `connect_error`
   `unauthorized` (not retried); a failure of ours: `unavailable`.
 - Rooms, joined before the client hears it is connected: the tenant's
-  (`tenant:<id>`), the principal's in its tenant, the user's account room
+  (`tenant:<id>`; a delegated principal only if its declaration says
+  `tenantRoom: true`, iam/auth), the principal's in its tenant, the user's account room
   (`principal:user:<id>`, not for an impersonating administrator), and a
   private one for the session, the token family (`sid`) or the API key.
   `socket.emitWithAck('whoami')` answers who and which rooms.

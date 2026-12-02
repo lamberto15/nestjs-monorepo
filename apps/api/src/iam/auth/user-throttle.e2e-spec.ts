@@ -2,7 +2,7 @@ import { Controller, Get, Module, VERSION_NEUTRAL } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Can } from '@nestjs/authorization';
-import { authModules, signedInUser } from '../../../test/auth.js';
+import { apiClient, authModules, signedInUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 
 // Read when the module loads: before the imports run.
@@ -58,6 +58,21 @@ describe('the default limit per signed-in caller (e2e)', () => {
     // Another user from the same address has a counter of their own.
     const other = await signedInUser(app);
     expect((await hit(other.headers)).statusCode).toBe(200);
+  });
+
+  it("counts an API client against its own limit when it has one, the default's otherwise", async () => {
+    const { tenantId } = await signedInUser(app);
+    const own = await apiClient(app, tenantId, { rateLimitPerMinute: 4 });
+    const plain = await apiClient(app, tenantId);
+    const hit = (headers: Record<string, string>) =>
+      app.inject({ method: 'GET', url: '/probe/plain', headers });
+    for (let i = 0; i < 4; i++) {
+      expect((await hit(own.headers)).statusCode).toBe(200);
+    }
+    expect((await hit(own.headers)).statusCode).toBe(429);
+    expect((await hit(plain.headers)).statusCode).toBe(200);
+    expect((await hit(plain.headers)).statusCode).toBe(200);
+    expect((await hit(plain.headers)).statusCode).toBe(429);
   });
 
   it.each(['/probe/skipped', '/probe/user-skipped'])(

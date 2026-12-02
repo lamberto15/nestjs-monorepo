@@ -11,6 +11,7 @@
     "onboardingRequired": "Replace the placeholder email address and the generated password first.",
     "passwordTooShort": "Use at least {min} characters: your organization asks for it.",
     "unsupportedLocale": "This language isn't available here.",
-    "breakGlassInvalid": "Break-glass is for a signed-in operator, with a grant of theirs that is open."
+    "breakGlassInvalid": "Break-glass is for a signed-in operator, with a grant of theirs that is open.",
+    "delegatedPrincipalRefused": "This token does not open this route."
   }
 }

@@ -20,6 +20,7 @@ import { ClsServiceManager } from 'nestjs-cls';
 import type { Namespace, Socket } from 'socket.io';
 import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
 import { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
+import { DelegatedPrincipalTypes } from '../../iam/auth/delegated-principal.js';
 import { DrizzleAuthenticationStore } from '../../iam/auth/drizzle-authentication.store.js';
 import { JwtAuth } from '../../iam/auth/jwt-auth.provider.js';
 import { principalKey, type Principal } from '../../iam/auth/principal.js';
@@ -87,6 +88,7 @@ export class RealtimeGateway
     private readonly sessions: DrizzleAuthenticationStore,
     private readonly lifetime: SessionLifetime,
     private readonly sessionAuth: SessionAuth,
+    private readonly delegated: DelegatedPrincipalTypes,
   ) {}
 
   afterInit(server: Namespace) {
@@ -194,10 +196,13 @@ export class RealtimeGateway
     if (!user || user.kind === 'system') {
       return;
     }
+    // A delegated principal hears the tenant's room only if its module says so.
+    const inTenantRoom =
+      user.kind !== 'delegated' ||
+      this.delegated.declarationOf(user)?.tenantRoom === true;
     const rooms = [
-      ...(user.tenantId
-        ? [tenantRoom(user.tenantId), principalRoom(user, user.tenantId)]
-        : []),
+      ...(user.tenantId && inTenantRoom ? [tenantRoom(user.tenantId)] : []),
+      ...(user.tenantId ? [principalRoom(user, user.tenantId)] : []),
       // The account room (the person's own events, across tenants): never
       // for an administrator acting as them in one tenant.
       ...(user.kind === 'user' && !user.impersonator

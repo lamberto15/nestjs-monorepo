@@ -44,10 +44,13 @@ export class OperatorGuard implements CanActivate {
     return true;
   }
 
-  /** Whether the principal acts in the operators' tenant, an active one. */
+  /**
+   * Whether the principal acts in the operators' tenant, an active one: a
+   * user or an API client there. A delegated principal never does (no
+   * account), nor the system.
+   */
   async actsAsOperator(principal: Principal | null): Promise<boolean> {
-    const tenantId =
-      principal && principal.kind !== 'system' ? principal.tenantId : null;
+    const tenantId = principal ? operatorTenantOf(principal) : null;
     const tenant = tenantId ? await this.tenancy.find(tenantId) : undefined;
     if (!tenant?.active) {
       return false;
@@ -84,3 +87,17 @@ export const OperatorOnly = () =>
         "operator_required: the caller does not act in the operators' tenant.",
     }),
   );
+
+/** The tenant in which the principal could be an operator, or null. */
+function operatorTenantOf(principal: Principal): string | null {
+  switch (principal.kind) {
+    case 'user':
+    case 'client':
+      return principal.tenantId;
+    case 'delegated':
+    case 'system':
+      return null;
+    default:
+      return principal satisfies never;
+  }
+}

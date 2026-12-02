@@ -15,6 +15,7 @@ import {
 } from '@nestjs/throttler';
 import { ScaledThrottlerGuard } from '../../core/throttling/scaled-throttler.guard.js';
 import { throttlingConfig } from '../../core/throttling/throttling.config.js';
+import { ApiKeyAuth } from './api-key-auth.provider.js';
 import { principalKey, type RequestPrincipal } from './principal.js';
 
 /**
@@ -34,19 +35,23 @@ const USER_THROTTLE = Symbol('user-throttle');
 
 /**
  * A route's own limit per signed-in caller, in place of the default
- * (RATE_LIMIT_PER_CALLER a minute): for a route that takes no email (the
- * user is known from the credential), so guessing one account's password
- * from many addresses is limited too.
+ * (RATE_LIMIT_PER_CALLER a minute, or an API client's own): for a route
+ * that takes no email (the user is known from the credential), so
+ * guessing one account's password from many addresses is limited too.
  */
 export const UserThrottle = (options: UserThrottleOptions) =>
   SetMetadata(USER_THROTTLE, options);
 
 /**
- * The limit per signed-in user or API client on every route, on top of the
+ * The limit per signed-in caller on every route, on top of the
  * global guard's per address (core/throttling), so many callers behind one
  * address don't share one counter and one caller from many addresses
  * doesn't escape it (the nestjs-production skill: per-user limits need the
- * guard after authentication). Global, registered after the principal's
+ * guard after authentication). An API client with a limit of its own
+ * (`rateLimitPerMinute`, set through the api-clients routes) counts against
+ * that instead of the default, so a bulk import is sized for it alone; a
+ * route's `@UserThrottle()` still wins. A delegated principal is counted
+ * on its own, at the default. Global, registered after the principal's
  * guard (AuthModule). Counted per route in the same storage (Redis), under
  * the throttler name `user`; past the limit, 429 `rate_limited` with
  * `Retry-After-user`. `@SkipThrottle()` skips it too.
@@ -65,9 +70,23 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
     reflector: Reflector,
     @Inject(throttlingConfig.KEY)
     config: ConfigType<typeof throttlingConfig>,
+    private readonly apiKeys: ApiKeyAuth,
   ) {
     super(options, storage, reflector, config);
     this.perCaller = config.perCaller;
+  }
+
+  /** The caller's limit a minute where the route sets none. */
+  private defaultLimitOf(caller: RequestPrincipal): number {
+    switch (caller.kind) {
+      case 'client':
+        return this.apiKeys.rateLimitOf(caller) ?? this.perCaller;
+      case 'user':
+      case 'delegated':
+        return this.perCaller;
+      default:
+        return caller satisfies never;
+    }
   }
 
   override async canActivate(context: ExecutionContext) {
@@ -80,14 +99,17 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
     ) {
       return true;
     }
-    const options = this.reflector.getAllAndOverride<
-      UserThrottleOptions | undefined
-    >(USER_THROTTLE, targets) ?? { limit: this.perCaller, ttl: minutes(1) };
     const { req } = this.getRequestResponse(context);
     const caller = (req as { user?: RequestPrincipal | null }).user;
-    if (caller?.kind !== 'user' && caller?.kind !== 'client') {
+    if (!caller) {
       return true; // nobody signed in: the address's limit is the one
     }
+    const options = this.reflector.getAllAndOverride<
+      UserThrottleOptions | undefined
+    >(USER_THROTTLE, targets) ?? {
+      limit: this.defaultLimitOf(caller),
+      ttl: minutes(1),
+    };
     return this.handleRequest({
       context,
       limit: options.limit,

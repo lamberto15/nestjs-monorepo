@@ -26,9 +26,22 @@ const unitId = z
     "An organizational unit of the tenant: its keys then reach only that unit's records (of subjects with units), and create there. null: none.",
   );
 
+/** The client's own rate limit; null (or left out at create): the deployment's RATE_LIMIT_PER_CALLER. */
+const rateLimitPerMinute = z
+  .number()
+  .int()
+  .min(1)
+  .max(1_000_000)
+  .nullable()
+  .optional()
+  .describe(
+    'Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first.',
+  );
+
 export const createClientSchema = z.object({
   name: z.string().trim().min(1).max(80),
   allowedCidrs,
+  rateLimitPerMinute,
   roleIds: z
     .array(z.uuid())
     .default([])
@@ -55,6 +68,7 @@ export const clientChangesSchema = z.object({
     .optional()
     .describe('false: every key is refused from the next request.'),
   allowedCidrs,
+  rateLimitPerMinute,
   roleIds: z.array(z.uuid()).optional(),
   roleExpiresAt,
   unitId,
@@ -105,6 +119,13 @@ export const clientViewSchema = z.object({
     .uuid()
     .nullable()
     .describe('The organizational unit its keys are limited to; null: none.'),
+  rateLimitPerMinute: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      'Requests a minute to one route from this client; null: the deployment’s default per caller.',
+    ),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   keys: z

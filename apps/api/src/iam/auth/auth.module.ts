@@ -18,6 +18,7 @@ import { authConfig } from './auth.config.js';
 import { AuthController } from './auth.controller.js';
 import { AuthPolicy } from './auth-policy.js';
 import { withOptionParts } from './authentication-options.js';
+import { DelegatedPrincipalTypes } from './delegated-principal.js';
 import { DrizzleAuthenticationStore } from './drizzle-authentication.store.js';
 import { JwtAuth } from './jwt-auth.provider.js';
 import { MfaEnrollmentGuard } from './mfa-enrollment.guard.js';
@@ -144,6 +145,7 @@ const JWT_KEY_SECRET = 'jwt-signing-key';
     OperatorGuard,
     WhoAmIParts,
     SessionPruneJob,
+    DelegatedPrincipalTypes,
     PrincipalGuard,
     { provide: APP_GUARD, useExisting: PrincipalGuard },
     // After the principal's: the limit per signed-in caller.
@@ -169,6 +171,7 @@ const JWT_KEY_SECRET = 'jwt-signing-key';
     PasswordSignIn,
     SignInGates,
     RecentAuthenticationCheck,
+    DelegatedPrincipalTypes,
   ],
 })
 export class AuthModule {}

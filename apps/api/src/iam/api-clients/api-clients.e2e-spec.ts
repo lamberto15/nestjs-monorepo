@@ -260,6 +260,32 @@ describe('API clients (e2e)', () => {
     );
   });
 
+  it('keeps a rate limit of its own, set at create and changed or cleared later', async () => {
+    const { tenantId, admin, id } = await made({ rateLimitPerMinute: 5000 });
+    const read = () => call('GET', `${URL}/${id}`, admin.headers);
+    expect((await read()).json().rateLimitPerMinute).toBe(5000);
+    const bad = await call('PATCH', `${URL}/${id}`, admin.headers, {
+      rateLimitPerMinute: 0,
+    });
+    expect(bad.statusCode).toBe(400);
+    const changed = await call('PATCH', `${URL}/${id}`, admin.headers, {
+      rateLimitPerMinute: 50,
+    });
+    expect(changed.json().rateLimitPerMinute).toBe(50);
+    await call('PATCH', `${URL}/${id}`, admin.headers, {
+      rateLimitPerMinute: null,
+    });
+    expect((await read()).json().rateLimitPerMinute).toBeNull();
+
+    const changes = (await audit(tenantId))
+      .filter((row) => row.action === 'client.rate-limit-changed')
+      .map((row) => row.details);
+    expect(changes).toEqual([
+      { rateLimitPerMinute: { from: 5000, to: 50 } },
+      { rateLimitPerMinute: { from: 50, to: null } },
+    ]);
+  });
+
   it('gives a client roles, with an end, and replaces them', async () => {
     const { tenantId, admin, id } = await made();
     const [editor] = await roleIds(app, tenantId, 'editor');

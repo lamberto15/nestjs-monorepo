@@ -39,6 +39,7 @@ export class ApiClientsRepository {
     name: string;
     allowedCidrs: string[];
     unitId: string | null;
+    rateLimitPerMinute: number | null;
   }) {
     const [client] = await this.db
       .insert(apiClients)
@@ -52,7 +53,8 @@ export class ApiClientsRepository {
     values:
       | { active: boolean }
       | { allowedCidrs: string[] }
-      | { unitId: string | null },
+      | { unitId: string | null }
+      | { rateLimitPerMinute: number | null },
   ) {
     await this.db.update(apiClients).set(values).where(eq(apiClients.id, id));
   }

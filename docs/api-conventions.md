@@ -146,8 +146,12 @@ missing key is a 400 `IDEMPOTENCY_KEY_REQUIRED` when `IDEMPOTENCY=required`
 
 Every route is limited twice, counted in Redis so the limits hold across
 instances: per client address before sign-in (`RATE_LIMIT_PER_IP`, 1200 a
-minute), then per signed-in user or API client (`RATE_LIMIT_PER_CALLER`,
-600 a minute), so callers behind one address don't share a counter. Over
+minute), then per signed-in user, API client or delegated principal
+(`RATE_LIMIT_PER_CALLER`, 600 a minute), so callers behind one address don't
+share a counter. An API client may have its own limit in place of that
+default (`rateLimitPerMinute`, set with `POST`/`PATCH /v1/access/clients`;
+`null` for the default), so an integration's bulk import is sized for it
+alone; the limit per address still applies first. Over
 either: 429 `rate_limited` with `Retry-After` (`Retry-After-user` for the
 second). A route tightens the first with `@Throttle()`, changes the second
 with `@UserThrottle()`, or opts out of both with `@SkipThrottle()`; sign-in
@@ -222,5 +226,9 @@ accepted ([iam/auth](../apps/api/src/iam/auth/README.md)):
   `POST /v1/auth/token/refresh`.
 - **API key** for systems: `Authorization: Bearer sk_<id>_<secret>`, made
   under `/v1/access/clients` ([iam/api-clients](../apps/api/src/iam/api-clients/README.md)).
+
+A module may add a fourth: its own token, for a caller the app keeps no
+account for, which reaches only the routes that module opens to it
+([delegated principals](identity.md#delegated-principals)).
 
 Who may do what is a separate question: see [identity](identity.md).

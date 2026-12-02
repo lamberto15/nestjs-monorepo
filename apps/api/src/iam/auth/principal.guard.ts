@@ -20,19 +20,31 @@ import {
   BreakGlassGrantSource,
   type BreakGlassGrants,
 } from './break-glass-session.js';
+import { DelegatedPrincipalTypes } from './delegated-principal.js';
 import { discoverOne } from './discover.js';
-import type { UserPrincipal } from './principal.js';
+import type { DelegatedPrincipal, UserPrincipal } from './principal.js';
 
 /** The refusal's code (Nest's `errorCode`, the problem's `code`). */
 export const SYSTEM_PRINCIPAL_REFUSED = 'system_principal_refused';
 
+/** A delegated principal of a type no module declares, or with an id not of its type (401). */
+export const DELEGATED_PRINCIPAL_UNDECLARED = 'delegated_principal_undeclared';
+
+/** A delegated principal on a route that doesn't admit its type (403). */
+export const DELEGATED_PRINCIPAL_REFUSED = 'delegated_principal_refused';
+
 /**
  * @nestjs/authentication's guard (every route needs a principal unless
- * `@Public()`), and two rules on top:
+ * `@Public()`), and these rules on top:
  *
  * - whatever a credential provider returns, the system principal never acts
  *   for a request or a socket message (401 `system_principal_refused`): the
  *   line a future provider can't cross by mistake;
+ * - a delegated principal (principal.ts) reaches only the routes that
+ *   admit its type (`@AllowDelegated()`, or `@Can.Anyone()` when its
+ *   declaration says `anyone`): 403 `delegated_principal_refused`
+ *   elsewhere, before any policy runs; one of an undeclared type is refused
+ *   as the system principal is;
  * - the request enters its principal's tenant (`Tenancy.enter()`) before
  *   anything after this guard queries. A guest, or a user without a tenant,
  *   enters none: tenant tables are out of reach.
@@ -62,6 +74,7 @@ export class PrincipalGuard
     registry: AuthenticationRegistry,
     private readonly tenancy: Tenancy,
     private readonly discovery: DiscoveryService,
+    private readonly delegated: DelegatedPrincipalTypes,
   ) {
     super(reflector, adapterHost, registry);
   }
@@ -80,22 +93,14 @@ export class PrincipalGuard
     const user = carrier?.user as
       { kind?: string; tenantId?: string | null } | null | undefined;
     if (user?.kind === 'system') {
-      // As the package's own refusals do: a socket keeps no principal it was refused.
-      carrier!.user = null;
-      this.logger.error(
-        'A credential provider returned the system principal: refused.',
-      );
-      const body = {
-        statusCode: 401,
+      this.refuseUnknown(context, carrier, {
+        code: SYSTEM_PRINCIPAL_REFUSED,
         message: 'The system principal cannot authenticate a request.',
-        errorCode: SYSTEM_PRINCIPAL_REFUSED,
-      };
-      throw context.getType() === 'ws'
-        ? new WsException({ status: 'error', ...body })
-        : new UnauthorizedException({
-            code: SYSTEM_PRINCIPAL_REFUSED,
-            message: body.message,
-          });
+        log: 'A credential provider returned the system principal: refused.',
+      });
+    }
+    if (user?.kind === 'delegated') {
+      this.checkDelegated(user as DelegatedPrincipal, context, carrier);
     }
     const grantId = breakGlassGrantOf(context);
     if (grantId !== undefined) {
@@ -106,6 +111,53 @@ export class PrincipalGuard
       this.tenancy.enter(user.tenantId);
     }
     return allowed;
+  }
+
+  /** 401, logged: a credential provider returned what no request may act as. */
+  private refuseUnknown(
+    context: ExecutionContext,
+    carrier: { user?: unknown } | undefined,
+    { code, message, log }: { code: string; message: string; log: string },
+  ): never {
+    // As the package's own refusals do: a socket keeps no principal it was refused.
+    carrier!.user = null;
+    this.logger.error(log);
+    throw context.getType() === 'ws'
+      ? new WsException({
+          status: 'error',
+          statusCode: 401,
+          message,
+          errorCode: code,
+        })
+      : new UnauthorizedException({ code, message });
+  }
+
+  /** A delegated principal: declared, and on a route that admits its type. */
+  private checkDelegated(
+    user: DelegatedPrincipal,
+    context: ExecutionContext,
+    carrier: { user?: unknown } | undefined,
+  ) {
+    const declaration = this.delegated.declarationOf(user);
+    if (!declaration) {
+      this.refuseUnknown(context, carrier, {
+        code: DELEGATED_PRINCIPAL_UNDECLARED,
+        message: 'This principal cannot authenticate a request.',
+        log: `A credential provider returned a delegated principal of an undeclared type, or an id not of its type (${user.type}): refused (@DelegatedPrincipals()).`,
+      });
+    }
+    if (this.delegated.admits(user, declaration, context)) {
+      return;
+    }
+    const message = t('auth.delegatedPrincipalRefused');
+    throw context.getType() === 'ws'
+      ? new WsException({
+          status: 'error',
+          statusCode: 403,
+          message,
+          errorCode: DELEGATED_PRINCIPAL_REFUSED,
+        })
+      : new ForbiddenException({ code: DELEGATED_PRINCIPAL_REFUSED, message });
   }
 
   /**

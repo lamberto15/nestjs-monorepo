@@ -13058,6 +13058,13 @@
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
+                          "rateLimitPerMinute": {
+                            "nullable": true,
+                            "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time",
@@ -13150,6 +13157,7 @@
                           "active",
                           "allowedCidrs",
                           "unitId",
+                          "rateLimitPerMinute",
                           "createdAt",
                           "updatedAt",
                           "keys",
@@ -13215,6 +13223,13 @@
                       "minLength": 1,
                       "maxLength": 64
                     }
+                  },
+                  "rateLimitPerMinute": {
+                    "description": "Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first.",
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
                   },
                   "roleIds": {
                     "default": [],
@@ -13294,6 +13309,13 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "createdAt": {
                       "type": "string",
@@ -13391,6 +13413,7 @@
                     "active",
                     "allowedCidrs",
                     "unitId",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
@@ -13475,6 +13498,13 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time",
@@ -13567,6 +13597,7 @@
                     "active",
                     "allowedCidrs",
                     "unitId",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
@@ -13633,6 +13664,13 @@
                       "maxLength": 64
                     }
                   },
+                  "rateLimitPerMinute": {
+                    "description": "Requests a minute to one route from this client, in place of the deployment’s default per caller (RATE_LIMIT_PER_CALLER); null: the default. The limit per address (RATE_LIMIT_PER_IP) still applies first.",
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
                   "roleIds": {
                     "type": "array",
                     "items": {
@@ -13694,6 +13732,13 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "createdAt": {
                       "type": "string",
@@ -13787,6 +13832,7 @@
                     "active",
                     "allowedCidrs",
                     "unitId",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
@@ -13815,7 +13861,7 @@
             "user-session": []
           }
         ],
-        "summary": "Revoke (active: false) or reactivate a client; change its roles, unit or IP allowlist",
+        "summary": "Revoke (active: false) or reactivate a client; change its roles, unit, IP allowlist or rate limit",
         "tags": [
           "access"
         ]
@@ -13932,6 +13978,13 @@
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
+                    "rateLimitPerMinute": {
+                      "nullable": true,
+                      "description": "Requests a minute to one route from this client; null: the deployment’s default per caller.",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time",
@@ -14028,6 +14081,7 @@
                     "active",
                     "allowedCidrs",
                     "unitId",
+                    "rateLimitPerMinute",
                     "createdAt",
                     "updatedAt",
                     "keys",
