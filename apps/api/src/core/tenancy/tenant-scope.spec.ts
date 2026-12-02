@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { uuid } from 'drizzle-orm/pg-core';
-import { ClsService, ClsServiceManager } from 'nestjs-cls';
+import { CLS_REQ, ClsService, ClsServiceManager } from 'nestjs-cls';
 import { bindingStatement } from './row-level-security.js';
 import { globalTable, tenantTable, tenantTables } from './tenant-tables.js';
 import { inTenantOf, withTenant } from './tenant-job.js';
@@ -30,6 +30,31 @@ describe('the tenant scope', () => {
         "select set_config('app.tenant_id', '', true)",
       );
     }
+  });
+
+  it('binds work outside every scope and request to a value the policies refuse, when asked', () => {
+    const cls = new ClsService(new AsyncLocalStorage());
+    vi.spyOn(ClsServiceManager, 'getClsService').mockReturnValue(cls);
+    const unscoped =
+      "select set_config('app.tenant_id', 'tenant_required', true)";
+    expect(bindingStatement(undefined, true)).toBe(unscoped);
+    expect(bindingStatement(undefined)).toBe(
+      "select set_config('app.tenant_id', '', true)",
+    );
+    cls.run(() => {
+      // Tenancy.run(null, …): no tenant on purpose.
+      cls.set(TENANT_SCOPE, NO_TENANT);
+      expect(bindingStatement(NO_TENANT, true)).toBe(
+        "select set_config('app.tenant_id', '', true)",
+      );
+    });
+    cls.run(() => {
+      // A request (a guest's, or before its guard entered a tenant).
+      cls.set(CLS_REQ, {});
+      expect(bindingStatement(undefined, true)).toBe(
+        "select set_config('app.tenant_id', '', true)",
+      );
+    });
   });
 
   it('binds a read-only scope’s transaction read only, before its setting', () => {

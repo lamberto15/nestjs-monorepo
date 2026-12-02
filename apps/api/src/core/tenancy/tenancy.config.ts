@@ -17,9 +17,22 @@ export const schema = z.object({
    * fill a database the app has not started on yet.
    */
   FIRST_START_SEED: flag('on'),
+  /**
+   * A query of a tenant table from work that never entered a scope (no
+   * request, no Tenancy.run(), no job of a tenant): `empty` sees no row and
+   * raises nothing, as with no tenant; `fail` refuses it with
+   * TenantScopeMissingError, so a job or a listener that forgot its tenant
+   * fails instead of finding nothing. Requests, and work in
+   * Tenancy.run(null, …), are unchanged.
+   */
+  UNSCOPED_TENANT_READS: choice(['empty', 'fail'], 'empty'),
 });
 
 export const tenancyConfig = registerAs('tenancy', () => {
   const env = readEnv(schema);
-  return { mode: env.TENANCY, seed: env.FIRST_START_SEED };
+  return {
+    mode: env.TENANCY,
+    seed: env.FIRST_START_SEED,
+    unscopedReads: env.UNSCOPED_TENANT_READS,
+  };
 });

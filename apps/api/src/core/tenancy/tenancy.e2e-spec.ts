@@ -510,6 +510,55 @@ describe('tenancy (e2e)', () => {
   });
 });
 
+describe('a tenant table read outside every scope, UNSCOPED_TENANT_READS=fail (e2e)', () => {
+  let app: NestNodeApplication;
+  let tenancy: Tenancy;
+  let items: TenantItemsService;
+  let db: Database;
+  let a: string;
+
+  beforeAll(async () => {
+    process.env.UNSCOPED_TENANT_READS = 'fail';
+    try {
+      app = await bootModules(DatabaseModule, TenancyModule, TenantItemsModule);
+    } finally {
+      delete process.env.UNSCOPED_TENANT_READS;
+    }
+    tenancy = app.get(Tenancy);
+    items = app.get(TenantItemsService);
+    db = app.get(getDrizzleToken());
+    a = (await tenancy.create({ slug: 'strict-a', name: 'A' })).id;
+    await tenancy.run(a, () => items.add('a1'));
+  });
+  afterAll(() => app.close());
+
+  /** The error as tenancy-errors.ts reads it: Drizzle wraps the pool's in `cause`. */
+  const missing = (error: unknown) =>
+    error instanceof TenantScopeMissingError ||
+    (error as { cause?: unknown } | undefined)?.cause instanceof
+      TenantScopeMissingError;
+
+  it('fails instead of finding nothing, in a query and in a transaction', async () => {
+    expect(missing(await caught(items.names()))).toBe(true);
+    expect(
+      missing(
+        await caught(db.transaction((tx) => tx.select().from(tenantItems))),
+      ),
+    ).toBe(true);
+  });
+
+  it('reads as before in a tenant, with no tenant on purpose, in a request, and from a global table', async () => {
+    expect(await tenancy.run(a, () => items.names())).toEqual(['a1']);
+    expect(await tenancy.run(null, () => items.names())).toEqual([]);
+    const guest = await app.inject({ method: 'GET', url: '/v1/tenant-items' });
+    expect(guest.statusCode).toBe(200);
+    expect(guest.json()).toEqual({ names: [] });
+    expect(
+      (await db.select().from(tenants).where(eq(tenants.id, a))).length,
+    ).toBe(1);
+  });
+});
+
 // Each test migrates a database of its own, several times.
 describe('the wall at migrate (e2e)', { timeout: 60_000 }, () => {
   async function migrated() {

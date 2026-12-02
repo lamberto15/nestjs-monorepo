@@ -14,9 +14,12 @@ what to do.
   ([`core/database`](../apps/api/src/core/database/README.md)).
 - **Work returned unawaited from a tenant scope runs without the tenant.**
   A Drizzle query runs when it is awaited, in the awaiter's context. A callback
-  that returns the query without awaiting it leaves the scope before it runs,
-  and the query fails with 403 `tenant_required`. `Tenancy.run()` awaits the work
-  inside its scope; any other code that opens a context for a query must too.
+  that returns the query without awaiting it leaves the scope before it runs:
+  an insert fails with 403 `tenant_required`, but a read of a tenant table
+  raises nothing and finds no row. `Tenancy.run()` awaits the work inside its
+  scope; any other code that opens a context for a query must too. To make a
+  background read without a scope fail as well, set
+  `UNSCOPED_TENANT_READS=fail` ([`core/tenancy`](../apps/api/src/core/tenancy/README.md)).
 - **A tenant table made with `pgTable`.** A table with a `tenant_id` that is not
   declared with `tenantTable()` or `globalTable()` has no row-level security
   policies, and the migration refuses to finish. Use `tenantTable()`, lead its

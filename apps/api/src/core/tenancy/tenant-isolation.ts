@@ -36,6 +36,12 @@ export interface TenantIsolation {
   connect(settings: {
     app: PoolConfig;
     acrossTenants?: PoolConfig;
+    /**
+     * A tenant table read by work outside every scope and every request:
+     * `empty` sees no row (as with no tenant), `fail` throws
+     * TenantScopeMissingError (UNSCOPED_TENANT_READS).
+     */
+    unscopedReads?: 'empty' | 'fail';
   }): Promise<Pool>;
 
   /**

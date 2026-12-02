@@ -9,17 +9,51 @@ import {
   pgTable,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { CLS_REQ, ClsServiceManager } from 'nestjs-cls';
 import pg, { type ClientBase, escapeIdentifier } from 'pg';
 import {
   assertTenantId,
   currentTenantScope,
   type TenantScope,
+  TenantScopeMissingError,
 } from './tenant-scope.js';
 import type { TenantIsolation, TenantRows } from './tenant-isolation.js';
 import { tenants } from './tenancy.tables.js';
 
 /** The transaction-local setting the policies read. */
 const SETTING = 'app.tenant_id';
+
+/**
+ * The setting of work that never entered a scope, with
+ * UNSCOPED_TENANT_READS=fail: not a UUID, so the policies' cast raises
+ * (22P02, naming it) on the first row of a tenant table they check, and
+ * the pool answers TenantScopeMissingError. A global table checks no
+ * tenant and is read as before.
+ */
+const UNSCOPED = 'tenant_required';
+
+/** Work outside every scope and every request: a job or a listener that never entered its tenant. */
+function unscoped() {
+  if (currentTenantScope()) return false;
+  const cls = ClsServiceManager.getClsService();
+  return !(cls.isActive() && cls.get(CLS_REQ));
+}
+
+/** The policies' refusal of UNSCOPED, as the error a missing tenant gives. */
+function unscopedError(error: unknown) {
+  const { code, message } = (error ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  return code === '22P02' &&
+    typeof message === 'string' &&
+    message.includes(`"${UNSCOPED}"`)
+    ? new TenantScopeMissingError(
+        'A tenant table was read outside every tenant scope (UNSCOPED_TENANT_READS=fail): run the work in its tenant (Tenancy.run(), a job queued with its tenant), or in Tenancy.run(null, …) to read no tenant on purpose.',
+        { cause: error },
+      )
+    : error;
+}
 
 /** The scope's tenant, null when unset or empty; read once per statement (an InitPlan). */
 const currentTenant = sql.raw(
@@ -82,9 +116,13 @@ function tenantPolicies(
  * cache to go stale. Turning read only after the setting is allowed;
  * turning back is not.
  */
-export function bindingStatement(scope: TenantScope | undefined) {
+export function bindingStatement(
+  scope: TenantScope | undefined,
+  failUnscoped = false,
+) {
   const tenantId = scope?.tenantId ? assertTenantId(scope.tenantId) : '';
-  const bind = `select set_config('${SETTING}', '${tenantId}', true)`;
+  const value = !tenantId && failUnscoped && unscoped() ? UNSCOPED : tenantId;
+  const bind = `select set_config('${SETTING}', '${value}', true)`;
   return `${scope?.readOnly ? 'set transaction read only; ' : ''}${bind}${
     tenantId && !scope?.readOnly ? `; ${frozenCheck(tenantId)}` : ''
   }`;
@@ -139,8 +177,18 @@ function fail(error: Error, values: unknown, callback: unknown) {
  * read-only scope, a statement outside a transaction is refused: only a
  * transaction can be made read only.
  */
-function bindTransactions(client: pg.PoolClient) {
-  const query = client.query.bind(client) as (...args: QueryArgs) => unknown;
+function bindTransactions(client: pg.PoolClient, failUnscoped: boolean) {
+  const send = client.query.bind(client) as (...args: QueryArgs) => unknown;
+  const query = failUnscoped
+    ? (...args: QueryArgs) => {
+        const result = send(...args);
+        return result instanceof Promise
+          ? result.catch((error: unknown) => {
+              throw unscopedError(error);
+            })
+          : result;
+      }
+    : send;
   (client as { query: unknown }).query = (...args: QueryArgs) => {
     const [config, values, callback] = args;
     const text =
@@ -174,7 +222,7 @@ function bindTransactions(client: pg.PoolClient) {
         callback,
       );
     }
-    const bound = `${text.replace(/;\s*$/, '')}; ${bindingStatement(currentTenantScope())}`;
+    const bound = `${text.replace(/;\s*$/, '')}; ${bindingStatement(currentTenantScope(), failUnscoped)}`;
     return query(
       typeof config === 'string'
         ? bound
@@ -212,9 +260,10 @@ class TenantPool extends pg.Pool {
   constructor(
     config: pg.PoolConfig,
     private readonly acrossTenants?: pg.Pool,
+    private readonly failUnscoped = false,
   ) {
     super(config);
-    this.on('connect', bindTransactions);
+    this.on('connect', (client) => bindTransactions(client, failUnscoped));
     this.on('release', (_error, client) => {
       if (insideTransaction(client)) {
         void client.end();
@@ -250,7 +299,9 @@ class TenantPool extends pg.Pool {
       ) as never;
     }
     if (
-      (!scope?.tenantId && !scope?.readOnly) ||
+      (!scope?.tenantId &&
+        !scope?.readOnly &&
+        !(this.failUnscoped && unscoped())) ||
       typeof values === 'function' ||
       typeof callback === 'function'
     ) {
@@ -490,11 +541,12 @@ async function assertWall(client: ClientBase) {
 export const rowLevelSecurity: TenantIsolation = {
   tableWall: tenantPolicies,
 
-  async connect({ app, acrossTenants }) {
+  async connect({ app, acrossTenants, unscopedReads = 'empty' }) {
     const pool = new TenantPool(
       app,
       // A few connections: maintenance runs one sweep at a time.
       acrossTenants && new pg.Pool({ ...acrossTenants, max: 3 }),
+      unscopedReads === 'fail',
     );
     try {
       await assertBoundByPolicies(pool);

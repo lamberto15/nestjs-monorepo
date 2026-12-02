@@ -45,7 +45,13 @@ written only in its scope. Modules never know how the wall is built.
   every `begin` with `set_config('app.tenant_id', <scope's tenant or ''>,
 true)`; a query outside a transaction in a tenant's scope gets a
   transaction of its own; without a tenant it runs unbound, so it sees no
-  row and writes none. A connection given back inside a transaction is
+  row and writes none: an insert fails (`TenantScopeMissingError`), a read
+  raises nothing. With `UNSCOPED_TENANT_READS=fail`, a read of a tenant table
+  by work outside every scope and every request (a job or a listener that
+  never entered its tenant) fails too: its transaction is bound to a value
+  that is no UUID, the policies' cast refuses it, and the pool answers
+  `TenantScopeMissingError`. Requests and `Tenancy.run(null, …)` still read
+  no row. A connection given back inside a transaction is
   closed. The scope lives in nestjs-cls (AsyncLocalStorage); every request
   has a context of its own (the CLS middleware).
 - Roles (core/database/README.md, "Roles"): the app's role is no superuser,

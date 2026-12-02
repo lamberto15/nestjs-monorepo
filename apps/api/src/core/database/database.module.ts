@@ -5,6 +5,7 @@ import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { DrizzleModule, getDrizzleToken } from '@nestjs/drizzle';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { ClsModule } from 'nestjs-cls';
+import { tenancyConfig } from '../tenancy/tenancy.config.js';
 import { databaseConfig } from './database.config.js';
 import { DatabaseReadiness } from './database.readiness.js';
 import type { Database } from './database.js';
@@ -23,11 +24,17 @@ import { migrateAll } from './migrations.js';
 @Module({
   imports: [
     DrizzleModule.forRootAsync({
-      imports: [ConfigModule.forFeature(databaseConfig)],
-      inject: [databaseConfig.KEY],
+      imports: [
+        ConfigModule.forFeature(databaseConfig),
+        ConfigModule.forFeature(tenancyConfig),
+      ],
+      inject: [databaseConfig.KEY, tenancyConfig.KEY],
       // Nest creates nothing that injects the database before this resolves,
       // so pending migrations are applied before the first query.
-      useFactory: async (config: ConfigType<typeof databaseConfig>) => {
+      useFactory: async (
+        config: ConfigType<typeof databaseConfig>,
+        tenancy: ConfigType<typeof tenancyConfig>,
+      ) => {
         if (config.migrateOnStart) {
           await migrateAll({
             ownerUrl: config.ownerUrl,
@@ -58,6 +65,7 @@ import { migrateAll } from './migrations.js';
                 application_name: `${config.applicationName}:maintenance`,
               }
             : undefined,
+          unscopedReads: tenancy.unscopedReads,
         });
         return { db: drizzle({ client: pool }) };
       },
