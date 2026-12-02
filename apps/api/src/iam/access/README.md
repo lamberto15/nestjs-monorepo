@@ -77,6 +77,23 @@ roles, and its administrator from ADMIN_EMAIL and ADMIN_PASSWORD (generated
 and logged once when unset). ADMIN_ONBOARDING (on): a placeholder address or
 a generated password must be replaced at the first sign-in.
 
+## Seed roles in existing tenants
+
+A tenant gets the seed roles when it is made; a permission a later release
+adds to a seed role's declaration reaches the tenants that already exist
+too. Each start of a process that runs workers (APP_ROLE `worker` or
+`all`), in the background, walks every tenant as `system:seed`
+(`AccessSeeder.reconcileSeedRoles()`, `RolesService.reconcileSeedRoles()`)
+and adds to each seed role what its declarations hold and it lacks,
+audited `role.seed-permissions-added` per role. It only adds, never
+removes, and only to a seed role no administrator has saved: a seed role
+whose row was never rewritten (`updated_at` still `created_at`; every save
+through the access API rewrites it). Once an administrator saves a seed
+role, even only to rename it, the role is theirs and a release never
+changes it again, so a permission they took away stays away. A seed role a
+tenant lacks is not made: one an administrator deleted looks the same.
+Idempotent; two processes at once wait on the roles' lock.
+
 ## The system principal
 
 Work without a user runs through `SystemContext.run(JOB, work, { tenantId })`
@@ -119,5 +136,5 @@ nothing is written.
 
 ## Tests
 
-`test/access.ts`: `accessModules()`, `member(app, tenantId, ['editor'])`,
+`seed-roles.e2e-spec.ts` (seed roles in existing tenants). `test/access.ts`: `accessModules()`, `member(app, tenantId, ['editor'])`,
 `tenantWithAdmin(app)`, `seededAdmin(app)`, `roleIds()`.

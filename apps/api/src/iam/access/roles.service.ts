@@ -29,6 +29,24 @@ export interface RoleInput {
 // Where it was first written: the repositories of other modules import it from here.
 export { liveGrant } from './access.tables.js';
 
+/** A permission as one comparable string: its conditions in any order, its fields too. */
+const permissionKey = ({
+  subject,
+  action,
+  conditions,
+  fields,
+}: PermissionInput) =>
+  JSON.stringify([
+    subject,
+    action,
+    conditions
+      .map(({ key, params }) =>
+        JSON.stringify([key, Object.entries(params ?? {}).sort()]),
+      )
+      .sort(),
+    fields ? [...fields].sort() : null,
+  ]);
+
 /** A role's name taken: 409. */
 const nameTaken = (error: unknown) => {
   throw databaseErrorKind(error) === 'unique_violation'
@@ -187,6 +205,55 @@ export class RolesService {
       await this.writePermissions(roleId, seed.permissions);
     }
     return { administratorId: adminId };
+  }
+
+  /**
+   * Gives the current tenant's seed roles the permissions their
+   * declarations gained since the roles were made (a later release), and
+   * never takes one away. Only roles no administrator has saved: an edited
+   * role is the administrator's, so a permission they removed stays
+   * removed. A seed role the tenant lacks is not made (one an
+   * administrator deleted looks the same). Audited per role it changes,
+   * as `actor`; idempotent, and two runs at once wait on the roles' lock.
+   */
+  async reconcileSeedRoles(actor: Principal) {
+    const added = await this.txHost.withTransaction(async () => {
+      const untouched = await this.repository.untouchedSeedRoles();
+      if (!untouched.length) return [];
+      const held = await this.repository.permissionRowsOf(
+        untouched.map((role) => role.id),
+      );
+      const changes: { key: string; permissions: PermissionInput[] }[] = [];
+      for (const role of untouched) {
+        const has = new Set(
+          held
+            .filter((permission) => permission.roleId === role.id)
+            .map(permissionKey),
+        );
+        const missing = (
+          this.catalog.seedRoles.find((seed) => seed.key === role.key)
+            ?.permissions ?? []
+        ).filter((permission) => {
+          const key = permissionKey(permission);
+          // Two declarations may give a seed role the same permission.
+          return !has.has(key) && has.add(key);
+        });
+        if (!missing.length) continue;
+        await this.writePermissions(role.id, missing);
+        await this.audit.record(actor, {
+          action: 'role.seed-permissions-added',
+          targetType: 'role',
+          targetId: role.id,
+          details: { key: role.key, permissions: missing },
+        });
+        changes.push({ key: role.key!, permissions: missing });
+      }
+      return changes;
+    });
+    if (added.length) {
+      this.access.invalidate(currentTenantScope()?.tenantId ?? null);
+    }
+    return added;
   }
 
   /** The keys of the declared seed roles, in order. */

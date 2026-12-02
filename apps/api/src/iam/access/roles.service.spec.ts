@@ -28,11 +28,15 @@ describe('RolesService', () => {
     roleIdsOfUser: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    untouchedSeedRoles: vi.fn(),
+    insertPermissions: vi.fn(),
   };
   const access = { permissions: vi.fn(), invalidate: vi.fn() };
   const catalog = {
     validate: vi.fn((permission: object) => ({ ok: true, value: permission })),
+    seedRoles: [] as { key: string; permissions: object[] }[],
   };
+  const audit = { record: vi.fn() };
   const actor = { kind: 'user', id: 'me' } as UserPrincipal;
   const note = { subject: 'Note', action: 'read', conditions: [] };
   let service: RolesService;
@@ -45,7 +49,7 @@ describe('RolesService', () => {
         { provide: RolesRepository, useValue: repository },
         { provide: AccessService, useValue: access },
         { provide: PermissionCatalog, useValue: catalog },
-        { provide: AuditService, useValue: { record: vi.fn() } },
+        { provide: AuditService, useValue: audit },
         {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },
@@ -117,5 +121,58 @@ describe('RolesService', () => {
     ).rejects.toMatchObject({ status: 412 });
     expect(repository.lock).toHaveBeenCalledWith('r1');
     expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  describe('reconcileSeedRoles', () => {
+    const scoped = {
+      subject: 'Note',
+      action: 'read',
+      conditions: [{ key: 'named', params: { a: 1, b: 2 } }],
+      fields: ['title', 'body'],
+    };
+    const system = { kind: 'system', id: 'seed' } as never;
+
+    it('adds what an untouched seed role lacks, once, and audits it', async () => {
+      catalog.seedRoles = [
+        { key: 'editor', permissions: [note, scoped, note] },
+        { key: 'viewer', permissions: [note] },
+      ];
+      repository.untouchedSeedRoles.mockResolvedValue([
+        { id: 'e', key: 'editor' },
+        { id: 'v', key: 'viewer' },
+      ]);
+      // Stored as the database gives it back: keys and lists reordered.
+      repository.permissionRowsOf.mockResolvedValue([
+        {
+          roleId: 'e',
+          ...scoped,
+          conditions: [{ params: { b: 2, a: 1 }, key: 'named' }],
+          fields: ['body', 'title'],
+        },
+        { roleId: 'v', ...note, fields: null },
+      ]);
+      expect(await service.reconcileSeedRoles(system)).toEqual([
+        { key: 'editor', permissions: [note] },
+      ]);
+      expect(repository.insertPermissions).toHaveBeenCalledExactlyOnceWith(
+        'e',
+        [note],
+      );
+      expect(audit.record).toHaveBeenCalledWith(system, {
+        action: 'role.seed-permissions-added',
+        targetType: 'role',
+        targetId: 'e',
+        details: { key: 'editor', permissions: [note] },
+      });
+      expect(access.invalidate).toHaveBeenCalled();
+    });
+
+    it('changes nothing when no seed role is untouched', async () => {
+      catalog.seedRoles = [{ key: 'editor', permissions: [note] }];
+      repository.untouchedSeedRoles.mockResolvedValue([]);
+      expect(await service.reconcileSeedRoles(system)).toEqual([]);
+      expect(repository.insertPermissions).not.toHaveBeenCalled();
+      expect(access.invalidate).not.toHaveBeenCalled();
+    });
   });
 });

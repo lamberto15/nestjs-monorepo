@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  type BeforeApplicationShutdown,
   Inject,
   Injectable,
   Logger,
@@ -8,6 +9,7 @@ import {
 import { PasswordHasher } from '@nestjs/authentication';
 import type { ConfigType } from '@nestjs/config';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
+import { queuesConfig, runsWorkers } from '../../core/queues/queues.config.js';
 import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import type { Tenant } from '../../core/tenancy/tenancy.tables.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -31,10 +33,18 @@ import { SystemContext } from './system-context.js';
  * starts change nothing but one thing: an administrator still on the
  * placeholder ADMIN_EMAIL is flagged for onboarding. Nothing where
  * FIRST_START_SEED is off (the operator CLI).
+ *
+ * Then, where workers run, every tenant's untouched seed roles get the
+ * permissions a later release added to their declarations
+ * (`RolesService.reconcileSeedRoles()`), in the background: a start
+ * doesn't wait on a walk of every tenant.
  */
 @Injectable()
-export class AccessSeeder implements OnApplicationBootstrap {
+export class AccessSeeder
+  implements OnApplicationBootstrap, BeforeApplicationShutdown
+{
   private readonly logger = new Logger('Access');
+  private reconciling?: Promise<void>;
 
   constructor(
     private readonly repository: AccessSeederRepository,
@@ -49,14 +59,51 @@ export class AccessSeeder implements OnApplicationBootstrap {
     private readonly auth: ConfigType<typeof authConfig>,
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
+    @Inject(queuesConfig.KEY)
+    private readonly queues: ConfigType<typeof queuesConfig>,
   ) {}
 
   async onApplicationBootstrap() {
     // The operator CLI is no first start (FIRST_START_SEED off): a fresh
     // database stays empty for `tenant:import`.
-    if (!this.tenancyMode.seed) {
-      return;
+    if (this.tenancyMode.seed) {
+      await this.firstStart();
     }
+    if (runsWorkers(this.queues.role)) {
+      this.reconciling = this.reconcileSeedRoles().catch((error: unknown) =>
+        this.logger.error(
+          `Seed roles not brought up to date: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+    }
+  }
+
+  /** The walk finishes before the pool closes. */
+  async beforeApplicationShutdown() {
+    await this.reconciling;
+  }
+
+  /** In every tenant, as `system:seed`: the seed permissions its untouched seed roles lack. */
+  async reconcileSeedRoles() {
+    const added = await this.tenancy.forEachTenant(
+      'access:seed-roles',
+      (tenant) =>
+        this.system.run(
+          SEED_JOB,
+          (system) => this.roles.reconcileSeedRoles(system),
+          { tenantId: tenant.id, transaction: false },
+        ),
+      { includeInactive: true },
+    );
+    const changed = [...added.values()].filter((roles) => roles.length).length;
+    if (changed > 0) {
+      this.logger.log(
+        `Seed roles brought up to date in ${changed} tenant(s): the permissions a release added to them.`,
+      );
+    }
+  }
+
+  private async firstStart() {
     if (await this.anyUser()) {
       await this.requirePlaceholderOnboarding();
       return;
