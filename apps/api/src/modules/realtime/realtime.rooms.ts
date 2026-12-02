@@ -34,3 +34,25 @@ export const tokenRoom = (tokenSessionId: string) => `token:${tokenSessionId}`;
 
 /** A private room for the API key that opened a socket: its public id (`sk_<id>_…`). */
 export const keyRoom = (keyId: string) => `key:${keyId}`;
+
+/**
+ * A module's room (`@RealtimeRoom(kind)`, realtime-room.ts) in a tenant: who
+ * joined `key` of that kind and passed its check. Always in a tenant, the
+ * joiner's own, so the same key in two tenants is two rooms.
+ */
+export const moduleRoom = (tenantId: string, kind: string, key: string) =>
+  `tenant:${tenantId}:room:${kind}:${key}`;
+
+/** The kind and key of one of the tenant's module rooms, or undefined for any other room. */
+export function parseModuleRoom(room: string, tenantId: string) {
+  const prefix = `tenant:${tenantId}:room:`;
+  if (!room.startsWith(prefix)) {
+    return undefined;
+  }
+  const rest = room.slice(prefix.length);
+  // A kind has no colon (ROOM_KIND, realtime-room.ts): the first one ends it.
+  const colon = rest.indexOf(':');
+  return colon > 0
+    ? { kind: rest.slice(0, colon), key: rest.slice(colon + 1) }
+    : undefined;
+}
