@@ -49,6 +49,9 @@ and these files:
 
 - `<name>.tables.ts`: its tables. `drizzle.config.ts` finds them by glob
   (`src/**/*.tables.ts`), so no schema file lists them.
+- `<name>.readers.ts`, when an outside reader reads its views: the
+  read-only role the migration makes for it, found by glob too
+  ([`core/database`](../apps/api/src/core/database/README.md)).
 - `<name>.config.ts`: its environment variables, checked at start. Nothing else
   reads `process.env`. `apps/api/env.example` is generated from these files
   ([`core/config`](../apps/api/src/core/config/README.md)).

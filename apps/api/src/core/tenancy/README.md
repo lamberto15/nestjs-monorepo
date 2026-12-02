@@ -73,7 +73,9 @@ transaction read only` before its setting, so PostgreSQL refuses any write
   `enter()`), and `acrossTenants()` is refused.
 - What it does not stop: SQL injected into a request runs as the app role and
   may set `app.tenant_id` itself. The wall is against bugs in correct
-  queries; parameters are against injection.
+  queries; parameters are against injection. An outside reader's role
+  (core/database, "Outside readers") is bound the same way: it reads the
+  tenant it names.
 
 ## Other isolation modes
 

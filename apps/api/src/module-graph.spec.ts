@@ -80,6 +80,8 @@ const MAY_QUERY: Record<string, string> = {
     'a key-paging helper over any table, for tenant export and move',
   'core/database/migrations.ts':
     'applies the migrations on a connection of its own',
+  'core/database/readers.ts':
+    "reads an outside reader's views' names at migrate; no query",
   'core/database/database.readiness.ts': "the pool's readiness probe",
   'core/database/database.ts': 'the Database type over the driver',
   'core/database/columns.ts': 'column builders for every tables file',

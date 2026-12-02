@@ -1,0 +1,1 @@
+CREATE VIEW "test_tenant_item_names" AS (select "id", "tenant_id", "name" from "test_tenant_items");

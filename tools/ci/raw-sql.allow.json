@@ -12,8 +12,8 @@
     "why": "keep: SET LOCAL statement_timeout and the migration advisory lock (no Drizzle API)"
   },
   "apps/api/src/core/database/roles.ts": {
-    "count": 21,
-    "why": "keep: runtime roles, grants and ownership checks (catalogs, CREATE/ALTER ROLE, GRANT: drizzle-kit cannot emit them)"
+    "count": 24,
+    "why": "keep: runtime and outside readers' roles, grants and ownership checks (catalogs, CREATE/ALTER ROLE, GRANT/REVOKE: drizzle-kit cannot emit them)"
   },
   "apps/api/src/core/tenancy/row-level-security.ts": {
     "count": 13,

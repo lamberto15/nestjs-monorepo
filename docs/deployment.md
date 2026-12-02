@@ -63,6 +63,12 @@ Three roles on one database
 | `DATABASE_OWNER_URL`       | the owner: runs migrations, makes the other roles   | the migration only |
 | `DATABASE_MAINTENANCE_URL` | BYPASSRLS, for work across every tenant             | workers only       |
 
+A module may also declare a read-only role for an outside reader (a BI
+tool, a reporting service) with SELECT on its views alone; the migration
+makes it when its password variable is set
+([core/database](../apps/api/src/core/database/README.md), "Outside
+readers").
+
 The migration makes the app role from its URL if it is missing. A superuser or
 BYPASSRLS app role is refused at start. Only a superuser can create the
 maintenance role: elsewhere make it once by hand, as the error says. Outside
