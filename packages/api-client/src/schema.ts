@@ -1592,7 +1592,7 @@ export interface paths {
         delete: operations["ApiClientsController_remove_v1"];
         options?: never;
         head?: never;
-        /** Revoke (active: false) or reactivate a client; change its roles or IP allowlist */
+        /** Revoke (active: false) or reactivate a client; change its roles, unit or IP allowlist */
         patch: operations["ApiClientsController_update_v1"];
         trace?: never;
     };
@@ -14285,6 +14285,11 @@ export interface operations {
                             active: boolean;
                             /** @description CIDRs its keys may be used from; empty: any address. */
                             allowedCidrs: string[];
+                            /**
+                             * Format: uuid
+                             * @description The organizational unit its keys are limited to; null: none.
+                             */
+                            unitId: string | null;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -14369,6 +14374,11 @@ export interface operations {
                     keyExpiresAt?: string;
                     /** @description Requests a day (UTC), set in the same transaction (the usage module; `Usage.setClientQuota`). Leave out for none. */
                     dailyQuota?: number;
+                    /**
+                     * Format: uuid
+                     * @description An organizational unit of the tenant: its keys then reach only that unit's records (of subjects with units), and create there. null: none.
+                     */
+                    unitId?: string | null;
                 };
             };
         };
@@ -14385,6 +14395,11 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /**
+                         * Format: uuid
+                         * @description The organizational unit its keys are limited to; null: none.
+                         */
+                        unitId: string | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -14471,6 +14486,11 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /**
+                         * Format: uuid
+                         * @description The organizational unit its keys are limited to; null: none.
+                         */
+                        unitId: string | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -14584,6 +14604,11 @@ export interface operations {
                     roleExpiresAt?: {
                         [key: string]: string;
                     };
+                    /**
+                     * Format: uuid
+                     * @description An organizational unit of the tenant: its keys then reach only that unit's records (of subjects with units), and create there. null: none.
+                     */
+                    unitId?: string | null;
                 };
             };
         };
@@ -14600,6 +14625,11 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /**
+                         * Format: uuid
+                         * @description The organizational unit its keys are limited to; null: none.
+                         */
+                        unitId: string | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -14691,6 +14721,11 @@ export interface operations {
                         active: boolean;
                         /** @description CIDRs its keys may be used from; empty: any address. */
                         allowedCidrs: string[];
+                        /**
+                         * Format: uuid
+                         * @description The organizational unit its keys are limited to; null: none.
+                         */
+                        unitId: string | null;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */

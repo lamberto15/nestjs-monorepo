@@ -48,6 +48,12 @@ export class NotePolicy {
   SQL filter of a list are both derived from it.
 - **One record:** `access.can(principal, action, subject, row)`. **A list:**
   `and(list.where(q), await access.sqlFilter(principal, subject, action))`.
+- **A unit-limited API client** (iam/api-clients): its context is its
+  one unit, and the subject's own `inMyUnits` is added to each of its
+  permissions on a subject that declares it (`comparisons()`; an
+  administrator role's ALL is first spread to every action), so it reads
+  and writes that unit's rows only. Subjects without units are as its
+  roles say. `unitContext(principal)` gives the units a principal is in.
 - **Fields:** `redact()`, `redactAll()`, `forbiddenFields()`,
   `assertQueryFields()` (403 `field_forbidden`).
 - **Soft delete:** `deletedAt` on the subject: a deleted record can only be

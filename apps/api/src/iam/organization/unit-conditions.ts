@@ -13,9 +13,11 @@ const unitCondition =
  * Conditions on records whose `column` holds an organizational unit, for
  * a subject's `conditions`. They read the units loaded with the
  * principal's permissions (the organization module's @UnitDirectory()),
- * so a record and a list are checked against the same ids. API clients
- * and system jobs have none: these match nothing for them. A unit's type
- * grants nothing: only membership and leading do.
+ * so a record and a list are checked against the same ids. System jobs
+ * and API clients have none (these match nothing for them), except a
+ * client limited to a unit (iam/api-clients): it is in that unit alone,
+ * and `inMyUnits` holds on each of its permissions on the subject. A
+ * unit's type grants nothing: only membership and leading do.
  *
  * ```ts
  * conditions: { inMyUnits: inMyUnits(notes.unitId) }

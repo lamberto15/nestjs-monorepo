@@ -74,7 +74,9 @@ credentials are described in [API conventions](api-conventions.md#credentials).
 ## API clients and keys
 
 A system that calls the API is an **API client**: a tenant's, with roles and
-an optional address allowlist, managed at `/v1/access/clients`
+an optional address allowlist and an optional organizational unit it is
+limited to (a reseller's key that sees only its customer's records), managed
+at `/v1/access/clients`
 ([iam/api-clients](../apps/api/src/iam/api-clients/README.md)). A client holds one or more keys
 (`sk_<id>_<secret>`), shown once, with rotation and a grace period. The
 `API_CLIENTS` switch turns the routes off. What lets a key in is
@@ -109,7 +111,8 @@ A tenant's tree of divisions, departments and teams, with dated memberships:
 [iam/organization](../apps/api/src/iam/organization/README.md), `/v1/access/organizational-units`.
 The unit conditions (`inMyUnits`, `inMyUnitsAndBelow`, `inMyUnitsAndAbove`,
 `inUnitsILeadAndBelow`) let a permission apply to records of the caller's
-units. Units the identity provider manages through SCIM cannot be changed by
+units. An API client limited to a unit reads and writes that unit's
+records only. Units the identity provider manages through SCIM cannot be changed by
 hand. [modules/people](../apps/api/src/modules/people/README.md) lists people and units for
 pickers.
 

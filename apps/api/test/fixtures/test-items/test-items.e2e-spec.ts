@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq, inArray } from 'drizzle-orm';
-import { member, tenantWithAdmin } from '../../access.js';
+import { member, roleIds, tenantWithAdmin } from '../../access.js';
 import { apiClient } from '../../auth.js';
 import { bootModules } from '../../boot.js';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../../records.js';
 import type { Database } from '../../../src/core/database/database.js';
 import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
+import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
 import { RecycleBinPurgeJob } from '../../../src/modules/records/recycle-bin.job.js';
 import { testRecordMarks, testRecordSeen } from './marks/marks.tables.js';
@@ -347,6 +348,75 @@ describe('records: test items (e2e)', () => {
       await call('GET', `/v1/test-items?unitId=${unitId}`, lead.headers)
     ).json();
     expect(listed.items.map((i: { id: string }) => i.id)).toEqual([item.id]);
+  });
+
+  describe('units', () => {
+    /** A unit of the tenant, with these members. */
+    const unitOf = async (members: Member[], admin_ = admin) => {
+      const unit = await call(
+        'POST',
+        '/v1/access/organizational-units',
+        admin_.headers,
+        { type: 'team', name: `Team ${randomUUID().slice(0, 6)}` },
+      );
+      expect(unit.statusCode).toBe(201);
+      const unitId = unit.json<{ id: string }>().id;
+      for (const { id } of members) {
+        const added = await call(
+          'POST',
+          `/v1/access/organizational-units/${unitId}/members`,
+          admin_.headers,
+          { userId: id, role: 'member' },
+        );
+        expect(added.statusCode).toBeLessThan(300);
+      }
+      return unitId;
+    };
+
+    it("limits an API client of a unit to that unit's records, an administrator's role included", async () => {
+      const [worker, stranger] = [
+        await member(app, tenantId, ['editor']),
+        await member(app, tenantId, ['editor']),
+      ];
+      const unitId = await unitOf([worker]);
+      await unitOf([stranger]);
+      const inUnit = await create(worker.headers);
+      const outside = await create(stranger.headers);
+      const client = await apiClient(app, tenantId, { unitId });
+      const [administrator] = await roleIds(app, tenantId, 'administrator');
+      await inTenant(() =>
+        db()
+          .insert(apiClientRoles)
+          .values({ clientId: client.client.id, roleId: administrator! }),
+      );
+
+      const own = await create(client.headers);
+      expect(own.unitId).toBe(unitId);
+      const listed = (
+        await call('GET', '/v1/test-items', client.headers)
+      ).json();
+      expect(listed.items.map((i: { id: string }) => i.id).sort()).toEqual(
+        [inUnit.id, own.id].sort(),
+      );
+      expect(
+        (await call('GET', `/v1/test-items/${outside.id}`, client.headers))
+          .statusCode,
+      ).toBe(404);
+      expect(
+        (
+          await call('PATCH', `/v1/test-items/${inUnit.id}`, client.headers, {
+            title: 'Changed by the key',
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await call('PATCH', `/v1/test-items/${outside.id}`, client.headers, {
+            title: 'Not mine to change',
+          })
+        ).statusCode,
+      ).toBe(404);
+    });
   });
 
   it('lets an API client work on its own records only', async () => {

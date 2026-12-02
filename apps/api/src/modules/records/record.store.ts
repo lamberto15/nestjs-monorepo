@@ -1,7 +1,6 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   ConflictException,
-  Inject,
   Injectable,
   NotFoundException,
   Optional,
@@ -27,7 +26,6 @@ import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
-import { OrganizationService } from '../../iam/organization/organization.service.js';
 import { QuotasService } from '../quotas/quotas.service.js';
 import { refuseBroadRank } from './full-text.js';
 import { recordKey, type RecordRow, recordView } from './record.js';
@@ -80,8 +78,6 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     private readonly catalog: PermissionCatalog,
     private readonly audit: AuditService,
     private readonly events: Events,
-    @Inject(OrganizationService)
-    private readonly organization: OrganizationService,
     private readonly holds: LegalHoldsService,
     // Only with forFeature({ quota }), which imports QuotasModule.
     @Optional() private readonly quotas?: QuotasService,
@@ -194,10 +190,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     { by = owner, input = {} }: { by?: Principal; input?: object } = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;
-    const unitId =
-      this.declaration.unit && owner.kind === 'user'
-        ? await this.onlyUnitOf(owner.id)
-        : null;
+    const unitId = this.declaration.unit ? await this.onlyUnitOf(owner) : null;
     return this.txHost.withTransaction(async () => {
       // The last place: the quota locks its own row until the commit.
       if (this.feature.quota) await this.quotas!.assertRoom(this.feature.quota);
@@ -212,11 +205,12 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         if (added) all = { ...all, ...added };
       }
       await this.assertReferences(by, all);
+      const ownerId = principalKey(owner);
       const [row] = (await this.db
         .insert(this.table as unknown as PgTable)
         .values({
           ...all,
-          ownerId: principalKey(owner),
+          ownerId,
           ...(this.declaration.unit && { unitId }),
         })
         .returning()
@@ -516,10 +510,13 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     return row as Row;
   }
 
-  /** A user's only current unit, else none (none or several). */
-  private async onlyUnitOf(userId: string) {
-    const units = await this.organization.unitsOf(userId);
-    return units.length === 1 ? units[0]! : null;
+  /**
+   * The owner's only current unit, else none (none or several): a user's,
+   * a unit-limited API client's; none for other clients and the system.
+   */
+  private async onlyUnitOf(owner: Principal) {
+    const { directUnitIds } = await this.access.unitContext(owner);
+    return directUnitIds.length === 1 ? directUnitIds[0]! : null;
   }
 
   /** The audit entry and the domain event of a change, in its transaction. */

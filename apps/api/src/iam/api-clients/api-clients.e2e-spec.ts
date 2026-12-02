@@ -279,6 +279,61 @@ describe('API clients (e2e)', () => {
     expect(cleared.json().roles).toEqual([]);
   });
 
+  it("limits a client to one of the tenant's units, changes and lifts it, never to another tenant's", async () => {
+    const unit = async (headers: Headers, name = 'North') => {
+      const created = await call(
+        'POST',
+        '/v1/access/organizational-units',
+        headers,
+        { type: 'team', name },
+      );
+      expect(created.statusCode).toBe(201);
+      return created.json<{ id: string }>().id;
+    };
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const [first, second] = [
+      await unit(admin.headers),
+      await unit(admin.headers, 'South'),
+    ];
+    const created = await call('POST', URL, admin.headers, {
+      name: 'reseller',
+      unitId: first,
+    });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json();
+    expect(created.json().unitId).toBe(first);
+
+    const moved = await call('PATCH', `${URL}/${id}`, admin.headers, {
+      unitId: second,
+    });
+    expect(moved.json().unitId).toBe(second);
+
+    const elsewhere = await tenantWithAdmin(app);
+    const foreign = await unit(elsewhere.admin.headers);
+    for (const response of [
+      await call('PATCH', `${URL}/${id}`, admin.headers, { unitId: foreign }),
+      await call('POST', URL, admin.headers, {
+        name: 'stray',
+        unitId: foreign,
+      }),
+    ]) {
+      expect(response.statusCode).toBe(422);
+      expect(response.json().code).toBe('unit_not_found');
+    }
+
+    const lifted = await call('PATCH', `${URL}/${id}`, admin.headers, {
+      unitId: null,
+    });
+    expect(lifted.json().unitId).toBeNull();
+    const changes = (await audit(tenantId))
+      .filter((row) => row.action === 'client.unit-changed')
+      .map((row) => row.details);
+    expect(changes).toEqual([
+      { unitId: { from: first, to: second } },
+      { unitId: { from: second, to: null } },
+    ]);
+  });
+
   it('deletes a client for good: its keys stop, and it is gone', async () => {
     const { tenantId, admin, id, key } = await made();
     expect(

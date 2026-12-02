@@ -17,6 +17,15 @@ const allowedCidrs = z
     'IPv4/IPv6 CIDRs (a bare address is /32 or /128) the client’s keys may be used from; a request from elsewhere gets 403 client_ip_not_allowed. Empty: any address. A malformed one: 400 invalid_cidr.',
   );
 
+/** The unit its keys are limited to; the service checks it is the tenant's (422 unit_not_found). */
+const unitId = z
+  .uuid()
+  .nullable()
+  .optional()
+  .describe(
+    "An organizational unit of the tenant: its keys then reach only that unit's records (of subjects with units), and create there. null: none.",
+  );
+
 export const createClientSchema = z.object({
   name: z.string().trim().min(1).max(80),
   allowedCidrs,
@@ -37,6 +46,7 @@ export const createClientSchema = z.object({
     .describe(
       'Requests a day (UTC), set in the same transaction (the usage module; `Usage.setClientQuota`). Leave out for none.',
     ),
+  unitId,
 });
 
 export const clientChangesSchema = z.object({
@@ -47,6 +57,7 @@ export const clientChangesSchema = z.object({
   allowedCidrs,
   roleIds: z.array(z.uuid()).optional(),
   roleExpiresAt,
+  unitId,
 });
 
 // No body at all is fine: rotate with the defaults.
@@ -90,6 +101,10 @@ export const clientViewSchema = z.object({
   allowedCidrs: z
     .array(z.string())
     .describe('CIDRs its keys may be used from; empty: any address.'),
+  unitId: z
+    .uuid()
+    .nullable()
+    .describe('The organizational unit its keys are limited to; null: none.'),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   keys: z

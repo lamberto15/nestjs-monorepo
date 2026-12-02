@@ -6,6 +6,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { apiClientRoles } from '../access/access.tables.js';
 import { liveGrant } from '../access/roles.service.js';
 import { apiClients, apiKeys } from '../auth/auth.tables.js';
+import { organizationalUnits } from '../organization/organization.tables.js';
 
 export type ApiClient = typeof apiClients.$inferSelect;
 
@@ -34,7 +35,11 @@ export class ApiClientsRepository {
     return client;
   }
 
-  async insert(values: { name: string; allowedCidrs: string[] }) {
+  async insert(values: {
+    name: string;
+    allowedCidrs: string[];
+    unitId: string | null;
+  }) {
     const [client] = await this.db
       .insert(apiClients)
       .values(values)
@@ -44,9 +49,21 @@ export class ApiClientsRepository {
 
   async update(
     id: string,
-    values: { active: boolean } | { allowedCidrs: string[] },
+    values:
+      | { active: boolean }
+      | { allowedCidrs: string[] }
+      | { unitId: string | null },
   ) {
     await this.db.update(apiClients).set(values).where(eq(apiClients.id, id));
+  }
+
+  /** Whether the tenant has this organizational unit. */
+  async unitExists(unitId: string) {
+    const [unit] = await this.db
+      .select({ id: organizationalUnits.id })
+      .from(organizationalUnits)
+      .where(eq(organizationalUnits.id, unitId));
+    return unit !== undefined;
   }
 
   async delete(id: string) {
