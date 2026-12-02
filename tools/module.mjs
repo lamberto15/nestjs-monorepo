@@ -140,10 +140,16 @@ const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
  * entry points and commands (src/cli, src/demo, main.ts…), tests, and the
  * feature generator, which names its add-ons by path.
  */
-export function apiDependents(root, target, graph, addons) {
+export function apiDependents(
+  root,
+  target,
+  graph,
+  addons,
+  edges = graph.moduleGraph(path.join(root, SRC)),
+) {
   const src = path.join(root, SRC);
   const found = [];
-  for (const [from, targets] of graph.moduleGraph(src)) {
+  for (const [from, targets] of edges) {
     if (targets.has(target.id)) found.push({ kind: 'module', by: from });
   }
   const owned = [path.join(src, target.id), path.join(root, fixtureOf(target))];
@@ -281,6 +287,34 @@ export function unmark(text, name) {
   return { text: kept.join('\n'), blocks, problem };
 }
 
+/** The names `text` exports by declaration (`export function x`, `export const x`…). */
+const exportedNames = (text) =>
+  [
+    ...text.matchAll(
+      /^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|type|interface|enum)\s+(\w+)/gm,
+    ),
+  ].map(([, n]) => n);
+
+/** `import { a, b as c, type d } from 'x'`: each import's names and specifier. */
+const namedImports = (text) =>
+  [
+    ...text.matchAll(
+      /import\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g,
+    ),
+  ].map(([, names, spec]) => ({
+    spec,
+    names: names
+      .split(',')
+      .map(
+        (n) =>
+          n
+            .trim()
+            .replace(/^type\s+/, '')
+            .split(/\s+as\s+/)[0],
+      )
+      .filter(Boolean),
+  }));
+
 /**
  * The module's part of the web app, by its conventions: a feature folder
  * `apps/web/src/features/<f>` named after the module or its route
@@ -362,33 +396,70 @@ export function webPart(root, target, routes, LEVELS) {
   );
   const marked = [];
   const blockers = [];
+  const shared = [];
   for (const file of [...all, ...browser]) {
     if (remove.has(file) || ownTests.includes(file)) continue;
-    const { text, blocks, problem } = unmark(read(root, file), target.name);
+    const original = read(root, file);
+    const { text, blocks, problem } = unmark(original, target.name);
     if (problem) {
       blockers.push({
         kind: 'web',
         by: file,
         why: `capability:${target.name} markers: ${problem}`,
       });
-      continue;
+    } else if (blocks && text.trim() === '') {
+      // Every line of it is the module's: the file goes.
+      remove.add(file);
+    } else {
+      if (blocks) marked.push({ file, blocks, text, original });
+      shared.push({ file, text });
     }
-    if (blocks) marked.push({ file, blocks, text });
+  }
+  // What a marked block exports is gone with it: a file still importing it
+  // would not build.
+  const gone = marked.map(({ file, text, original }) => ({
+    file,
+    names: exportedNames(original).filter(
+      (n) => !exportedNames(text).includes(n),
+    ),
+  }));
+  for (const { file, text } of shared) {
     const why = [];
+    for (const { names, spec } of namedImports(text)) {
+      const to = spec.startsWith('@/')
+        ? `${WEB}/${spec.slice(2)}`
+        : spec.startsWith('.')
+          ? rel(root, path.resolve(root, path.dirname(file), spec))
+          : undefined;
+      const from = gone.find(
+        (g) =>
+          to &&
+          g.file !== file &&
+          (g.file.startsWith(`${to}.`) || g.file.startsWith(`${to}/index.`)),
+      );
+      const lost = from && names.filter((n) => from.names.includes(n));
+      if (lost?.length) {
+        why.push(
+          `imports ${lost.join(', ')}, which a capability:${target.name} block of ${from.file} removes`,
+        );
+      }
+    }
     const imported = featureImports(text).filter((f) => folders.includes(f));
     if (imported.length) why.push(`imports features/${imported[0]}`);
     const named = pathsIn(text).find((p) => paths.has(p));
     if (named) why.push(`calls ${named}`);
-    const relative = [...text.matchAll(/from '(\.\.?\/[^']+)'/g)]
+    const relative = [...text.matchAll(/from '((?:\.\.?|@)\/[^']+)'/g)]
       .map(([, spec]) =>
-        rel(root, path.resolve(root, path.dirname(file), spec)),
+        spec.startsWith('@/')
+          ? `${WEB}/${spec.slice(2)}`
+          : rel(root, path.resolve(root, path.dirname(file), spec)),
       )
       .find((to) =>
         [...remove].some(
           (r) => r === to || r.startsWith(`${to}.`) || r.startsWith(`${to}/`),
         ),
       );
-    if (relative) why.push(`imports ${relative}`);
+    if (relative && !imported.length) why.push(`imports ${relative}`);
     const texts = folders.find((f) =>
       new RegExp(`['"\`]${f}:|useTranslation\\(\\s*\\[?['"]${f}['"]`).test(
         text,
@@ -618,6 +689,205 @@ export function rawSqlEntries(root, target) {
 }
 
 /**
+ * The modules that use it, directly or through another, each before what it
+ * uses: an order they can be removed in, the refusal's hint.
+ */
+export function removalOrder(edges, id) {
+  const order = [];
+  const seen = new Set();
+  const visit = (module) => {
+    for (const [from, targets] of edges) {
+      if (targets.has(module) && !seen.has(from)) {
+        seen.add(from);
+        visit(from);
+        order.push(from);
+      }
+    }
+  };
+  visit(id);
+  return order;
+}
+
+/**
+ * The lines of `text` the ranges are on, removed: each range with the comma
+ * after it, to the end of its line. A range sharing its line with other code
+ * stays, returned for the caller to report.
+ */
+function dropLines(text, ranges) {
+  const lineStart = (pos) => text.lastIndexOf('\n', pos - 1) + 1;
+  const lineEnd = (pos) => {
+    const end = text.indexOf('\n', pos);
+    return end < 0 ? text.length : end + 1;
+  };
+  const whole = [];
+  const shared = [];
+  for (const [start, stop] of ranges) {
+    const end = text[stop] === ',' ? stop + 1 : stop;
+    if (
+      text.slice(lineStart(start), start).trim() === '' &&
+      text.slice(end, lineEnd(end)).trim() === ''
+    ) {
+      whole.push([lineStart(start), lineEnd(end)]);
+    } else {
+      shared.push(text.slice(start, stop));
+    }
+  }
+  let next = text;
+  for (const [from, to] of whole.sort((a, b) => b[0] - a[0])) {
+    next = next.slice(0, from) + next.slice(to);
+  }
+  return { text: next, shared };
+}
+
+/**
+ * The dependency rule's spec keeps allowlists by file and by module
+ * (`MAY_QUERY`, `QUERY_ENGINES`) and fails on an entry whose file is gone:
+ * the module's entries, and the spec without them.
+ */
+const GRAPH_SPEC = `${SRC}/module-graph.spec.ts`;
+
+export function graphSpecEdit(ts, text, target) {
+  const file = ts.createSourceFile(
+    'module-graph.spec.ts',
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const found = [];
+  const visit = (node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isStringLiteral(node.name) &&
+      under(node.name.text, target.id)
+    ) {
+      found.push(node);
+    } else {
+      ts.forEachChild(node, visit);
+    }
+  };
+  visit(file);
+  return {
+    entries: found.map((n) => n.name.text),
+    ...dropLines(
+      text,
+      found.map((n) => [n.getStart(file), n.getEnd()]),
+    ),
+  };
+}
+
+const KNIP = 'knip.jsonc';
+
+/**
+ * knip.jsonc's `entry`, `project` and `ignore` patterns that match files now
+ * and would match none once the `gone` ones are (knip reports a pattern
+ * matching nothing): the patterns, and the file without their lines.
+ */
+export function knipEdit(ts, root, text, gone) {
+  const file = ts.parseJsonText(KNIP, text);
+  const prop = (object, name) =>
+    object?.properties?.find((p) => p.name?.text === name)?.initializer;
+  const found = [];
+  const workspaces = prop(file.statements[0]?.expression, 'workspaces');
+  for (const workspace of workspaces?.properties ?? []) {
+    for (const key of ['entry', 'project', 'ignore']) {
+      for (const element of prop(workspace.initializer, key)?.elements ?? []) {
+        if (!ts.isStringLiteral(element) || element.text.startsWith('!')) {
+          continue;
+        }
+        const matched = files(root, element.text, workspace.name.text);
+        if (matched.length && matched.every(gone)) found.push(element);
+      }
+    }
+  }
+  return {
+    entries: found.map((e) => e.text),
+    ...dropLines(
+      text,
+      found.map((e) => [e.getStart(file), e.getEnd()]),
+    ),
+  };
+}
+
+const CODE = '**/*.{ts,tsx,mts,cts,js,mjs,cjs,jsx,css}';
+
+/** The npm package a bare specifier names (`a/b` is `a`, `@s/a/b` is `@s/a`; `@/…` is the web app's alias). */
+const packageOf = (spec) =>
+  /^(@[\w.-]+\/)?[\w.-]+/.test(spec) && !/^(@\/|node:|\.)/.test(spec)
+    ? spec
+        .split('/')
+        .slice(0, spec.startsWith('@') ? 2 : 1)
+        .join('/')
+    : undefined;
+
+const packagesIn = (text) =>
+  [
+    ...text.matchAll(
+      /(?:from|import|require|resolve|mock)\s*\(?\s*['"]([^'"\s]+)['"]/g,
+    ),
+  ]
+    .map(([, spec]) => packageOf(spec))
+    .filter(Boolean);
+
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+/**
+ * The npm dependencies only the removed files used, by workspace: a package
+ * a removed file (or block) imports that nothing left in its workspace
+ * imports, requires, resolves or mocks, nor tools/ (a tool may load a
+ * workspace's package with createRequire), and that neither its
+ * package.json scripts nor its JSON configs name; with its `@types/`
+ * package. Read from the imports, not guessed from names.
+ */
+export function dependenciesOf(root, p, gone) {
+  const changed = new Map(p.marked.map((m) => [m.file, m]));
+  const tools = files(root, CODE, 'tools').flatMap((f) =>
+    packagesIn(read(root, f)),
+  );
+  const found = [];
+  for (const manifest of files(root, '{apps,packages}/*/package.json')) {
+    const dir = path.dirname(manifest);
+    const pkg = JSON.parse(read(root, manifest));
+    const declared = { ...pkg.dependencies, ...pkg.devDependencies };
+    const code = files(root, CODE, dir);
+    const candidates = new Set(
+      code
+        .filter((f) => gone(f) || changed.has(f))
+        .flatMap((f) => packagesIn(changed.get(f)?.original ?? read(root, f)))
+        .filter((name) => name in declared),
+    );
+    if (candidates.size === 0) continue;
+    const used = new Set([
+      ...code
+        .filter((f) => !gone(f))
+        .flatMap((f) => packagesIn(changed.get(f)?.text ?? read(root, f))),
+      ...tools,
+    ]);
+    const scripts = Object.values(pkg.scripts ?? {}).join('\n');
+    const configs = files(root, '*.{json,jsonc}', dir)
+      .filter((f) => f !== manifest)
+      .map((f) => read(root, f))
+      .join('\n');
+    const unused = [...candidates].filter(
+      (name) =>
+        !used.has(name) &&
+        !new RegExp(`(?<![\\w@/.-])${escape(name)}(?![\\w.-])`).test(scripts) &&
+        !new RegExp(`"${escape(name)}[/"]`).test(configs),
+    );
+    const types = unused
+      .map((name) => `@types/${name.replace(/^@/, '').replace('/', '__')}`)
+      .filter((name) => name in declared);
+    if (unused.length) {
+      found.push({
+        workspace: dir,
+        name: pkg.name,
+        packages: [...unused, ...types].sort(),
+      });
+    }
+  }
+  return found;
+}
+
+/**
  * What its README says about removing it (apps/api/AGENTS.md: a README says
  * "how to remove it"): the paragraph starting `Remove…:`, or the one under a
  * `## Remov…` heading. It may name a step no command does.
@@ -644,16 +914,41 @@ export async function plan(root, name) {
   const target = resolveName(root, name, graph.LEVELS);
   const routes = routesOf(root, target);
   const web = webPart(root, target, routes, graph.LEVELS);
-  return {
+  const edges = graph.moduleGraph(path.join(root, SRC));
+  const fixtures = existsSync(path.join(root, fixtureOf(target)))
+    ? fixtureOf(target)
+    : undefined;
+  // An add-on's part is in the fixture generated with every add-on.
+  const generated =
+    target.id === `modules/${target.name}` &&
+    existsSync(path.join(root, target.dir, `${target.name}.addon.js`)) &&
+    existsSync(path.join(root, GENERATED_OPTIONS));
+  // What is deleted (the generated fixture is written again from templates
+  // the scans below still read).
+  const removed = [
+    target.dir,
+    ...(fixtures ? [fixtures] : []),
+    ...(generated ? [GENERATED] : []),
+    ...web.remove,
+  ];
+  const gone = (file) => removed.some((r) => under(file, r));
+  const p = {
     target,
     files: files(root, '**/*', target.dir).filter((f) =>
       statSync(path.join(root, f)).isFile(),
     ),
     dependents: [
-      ...apiDependents(root, target, graph, await loadAddons(root)),
+      ...apiDependents(root, target, graph, await loadAddons(root), edges),
       ...web.blockers,
     ],
+    removeFirst: removalOrder(edges, target.id),
     appModule: appModuleEdit(ts, read(root, `${SRC}/app.module.ts`), target),
+    graphSpec: existsSync(path.join(root, GRAPH_SPEC))
+      ? graphSpecEdit(ts, read(root, GRAPH_SPEC), target)
+      : undefined,
+    knip: existsSync(path.join(root, KNIP))
+      ? knipEdit(ts, root, read(root, KNIP), gone)
+      : undefined,
     tables: tablesOf(root, target),
     env: envOf(root, target),
     routes,
@@ -662,15 +957,11 @@ export async function plan(root, name) {
     docs: docsOf(root, target),
     rawSql: rawSqlEntries(root, target),
     note: removalNote(root, target),
-    fixtures: existsSync(path.join(root, fixtureOf(target)))
-      ? fixtureOf(target)
-      : undefined,
-    // An add-on's part is in the fixture generated with every add-on.
-    generated:
-      target.id === `modules/${target.name}` &&
-      existsSync(path.join(root, target.dir, `${target.name}.addon.js`)) &&
-      existsSync(path.join(root, GENERATED_OPTIONS)),
+    fixtures,
+    generated,
   };
+  p.dependencies = dependenciesOf(root, p, gone);
+  return p;
 }
 
 const KINDS = {
@@ -681,6 +972,26 @@ const KINDS = {
   web: 'web app',
   'web-e2e': 'browser test',
 };
+
+/** A refusal's way out: one line for each kind of place that uses the module. */
+function hints(p) {
+  const { id, name } = p.target;
+  // A place inside a module removed first goes with it.
+  const left = p.dependents.filter(
+    (d) => !p.removeFirst.some((m) => under(d.by, `${SRC}/${m}`)),
+  );
+  const kinds = new Set(left.map((d) => d.kind));
+  return [
+    p.removeFirst.length &&
+      `The modules that use it go first, in this order (each one's own tests go with it): pnpm module:remove ${p.removeFirst.join(' --apply, then ')} --apply. Or change them so they no longer import ${id}.`,
+    (kinds.has('web') || kinds.has('web-e2e')) &&
+      `A web file: put the part of it that only ${name} needs between \`// capability:${name} begin\` and \`// capability:${name} end\` (\`{/* … */}\` in JSX), so it goes with the module (a file marked whole goes too); change what the app needs without ${name} so it no longer uses it.`,
+    kinds.has('test') &&
+      `A test outside its folder: move what tests ${name} into ${p.target.dir}, or change the test so it no longer imports it.`,
+    (kinds.has('app') || kinds.has('generator')) &&
+      `App code or the feature generator: change it so it no longer imports ${id}.`,
+  ].filter(Boolean);
+}
 
 /** The dry run's text (and the first half of --apply's). */
 export function describe(p) {
@@ -696,7 +1007,8 @@ export function describe(p) {
       ...p.dependents.map(
         (d) => `  ${KINDS[d.kind]}: ${d.by}${d.why ? ` (${d.why})` : ''}`,
       ),
-      `\nRemove those first (pnpm module:remove <it>), or change them so they no longer use ${p.target.id}, then run this again.`,
+      '\nWhat to do, then run this again:',
+      ...hints(p).map((h) => `  - ${h}`),
     );
     return out.join('\n');
   }
@@ -748,6 +1060,15 @@ export function describe(p) {
     p.marked.map((m) => `${m.file} (${m.blocks})`),
   );
   list('Raw SQL allowlist entries removed:', p.rawSql);
+  list(`${GRAPH_SPEC} allowlist entries removed:`, p.graphSpec?.entries ?? []);
+  list(
+    `${KNIP} patterns removed (they match only its files):`,
+    p.knip?.entries ?? [],
+  );
+  list(
+    'npm dependencies only it used, removed (pnpm remove):',
+    p.dependencies.map((d) => `${d.name}: ${d.packages.join(', ')}`),
+  );
   list(
     'Docs linking to it:',
     p.docs.links.map(
@@ -803,6 +1124,10 @@ export function applyEdits(root, p) {
     for (const key of p.rawSql) delete allowed[key];
     writeFileSync(file, `${JSON.stringify(allowed, null, 2)}\n`);
   }
+  if (p.graphSpec?.entries.length) {
+    writeFileSync(inside(root, GRAPH_SPEC), p.graphSpec.text);
+  }
+  if (p.knip?.entries.length) writeFileSync(inside(root, KNIP), p.knip.text);
 }
 
 function run(root, command, args) {
@@ -818,6 +1143,23 @@ function run(root, command, args) {
       `${command} ${args.join(' ')} failed (${result.status ?? result.signal}). The files are already removed: fix the cause and run it, and the steps after it, by hand.`,
     );
   }
+}
+
+/**
+ * What knip still reports once the module is gone: mostly what only it used
+ * (an export of a shared file, a file it alone imported). Reported, not
+ * removed: whether such an export is dead or kept for other callers
+ * (`@public`) is the developer's call, and `knip --fix` removes only the
+ * `export` keyword, which leaves unused code the lint then fails on.
+ */
+function knipAfter(root) {
+  console.log('\n$ pnpm knip');
+  return (
+    spawnSync('pnpm', ['knip'], {
+      cwd: root,
+      stdio: ['ignore', 'inherit', 'inherit'],
+    }).status === 0
+  );
 }
 
 /**
@@ -876,6 +1218,9 @@ async function remove(root, name, apply) {
   }
   applyEdits(root, p);
   console.log(`\nRemoved ${p.target.dir} and its lines.`);
+  for (const { name, packages } of p.dependencies) {
+    run(root, 'pnpm', ['--filter', name, 'remove', ...packages]);
+  }
   const before = files(root, '*/migration.sql', `${API}/drizzle`);
   if (p.tables.some((t) => t.names.length)) {
     run(root, 'pnpm', [
@@ -902,6 +1247,7 @@ async function remove(root, name, apply) {
   run(root, 'pnpm', ['env:example']);
   run(root, 'pnpm', ['client:generate']);
   if (p.web.length || p.marked.length) await regenerateRouteTree(root);
+  const knipClean = knipAfter(root);
   const migrations = newMigrations(root, before);
   const bar = '!'.repeat(72);
   console.log(`\nDone. Still to check:`);
@@ -918,7 +1264,11 @@ async function remove(root, name, apply) {
     p.docs.porting.length && 'PORTING.md: the lines naming it (listed above).',
     p.note &&
       `its README's note (above): a step it names that this tool did not take is yours.`,
-    'pnpm build && pnpm lint && pnpm test && pnpm test:e2e, then commit the removal with what was regenerated.',
+    [...(p.graphSpec?.shared ?? []), ...(p.knip?.shared ?? [])].length &&
+      `${GRAPH_SPEC} or ${KNIP}: an entry for it shares its line with another; remove it by hand.`,
+    !knipClean &&
+      `knip: what it reports (above), most likely what only ${p.target.id} used. Delete it, or tag an export kept for other callers \`@public\` with the reason.`,
+    'pnpm build && pnpm lint && pnpm knip && pnpm test && pnpm test:e2e, then commit the removal with what was regenerated.',
   ].filter(Boolean)) {
     console.log(`  - ${line}`);
   }

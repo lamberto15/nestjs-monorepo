@@ -17,6 +17,7 @@ import {
   describe as describePlan,
   list,
   plan,
+  removalOrder,
   resolveName,
   unmark,
 } from './module.mjs';
@@ -40,7 +41,23 @@ function fixture() {
     path.join(REPO, 'apps/api/test/module-graph.ts'),
     path.join(root, 'apps/api/test/module-graph.ts'),
   );
-  put('apps/api/package.json', '{ "type": "module" }\n');
+  put(
+    'apps/api/package.json',
+    JSON.stringify({
+      name: 'api',
+      type: 'module',
+      scripts: { start: 'node dist/main' },
+      dependencies: { 'notes-lib': '1.0.0', 'shared-lib': '1.0.0' },
+      devDependencies: { '@types/notes-lib': '1.0.0' },
+    }),
+  );
+  put(
+    'apps/web/package.json',
+    JSON.stringify({
+      name: '@x/web',
+      dependencies: { 'notes-web': '1.0.0', 'shared-lib': '1.0.0' },
+    }),
+  );
   // The compiler, from the real API: its own node_modules.
   mkdirSync(path.join(root, 'apps/api/node_modules'), { recursive: true });
   cpSync(
@@ -77,11 +94,11 @@ export class AppModule {}
   );
   put(
     'apps/api/src/modules/labels/labels.module.ts',
-    'export class LabelsModule {}\n',
+    "import { b } from 'shared-lib';\nexport class LabelsModule {}\n",
   );
   put(
     'apps/api/src/modules/notes/notes.module.ts',
-    "import { LabelsModule } from '../labels/labels.module.js';\nexport class NotesModule {}\n",
+    "import { LabelsModule } from '../labels/labels.module.js';\nimport { a } from 'notes-lib/sub';\nimport { b } from 'shared-lib';\nexport class NotesModule {}\n",
   );
   put(
     'apps/api/src/modules/notes/notes.controller.ts',
@@ -139,8 +156,49 @@ export class AppModule {}
   );
   put('apps/web/src/locales/en/notes.json', '{}\n');
   put(
+    'apps/web/src/features/work/api.ts',
+    'export const work = 1;\n// capability:notes begin\nexport function useNotes() {}\n// capability:notes end\n',
+  );
+  // Every line the module's: the file goes.
+  put(
+    'apps/web/src/features/work/notes-badge.tsx',
+    "// capability:notes begin\nimport { useNotes } from './api';\nimport { Badge } from 'notes-web';\nexport const NotesBadge = () => useNotes();\n// capability:notes end\n",
+  );
+  put(
+    'apps/api/src/module-graph.spec.ts',
+    `const QUERY_ENGINES = {
+  'modules/notes': 'the notes engine',
+};
+
+const MAY_QUERY = {
+  // modules
+  'modules/labels/labels.list.ts': 'a list',
+  'modules/notes/notes.list.ts':
+    'a list, its declaration',
+  'modules/notesy/x.ts': 'another module',
+};
+`,
+  );
+  put(
+    'knip.jsonc',
+    `// knip
+{
+  "workspaces": {
+    "apps/web": {
+      // Pages only generated features import.
+      "entry": [
+        "src/features/notes/api.ts",
+        "src/features/*/api.ts",
+      ],
+      "ignore": ["src/test/**"],
+    },
+  },
+}
+`,
+  );
+  put(
     'apps/web/src/test/server.ts',
-    "export const handlers = [\n  // capability:notes begin\n  http.get('/v1/notes', () => ok),\n  // capability:notes end\n  http.get('/v1/labels', () => ok),\n];\n",
+    "import { x } from 'shared-lib';\n// capability:notes begin\nimport { y } from 'notes-web';\n// capability:notes end\nexport const handlers = [\n  // capability:notes begin\n  http.get('/v1/notes', () => ok),\n  // capability:notes end\n  http.get('/v1/labels', () => ok),\n];\n",
   );
   put(
     'docs/identity.md',
@@ -205,7 +263,10 @@ describe('module', () => {
     );
     const text = describePlan(p);
     assert.match(text, /REFUSED: 2 place\(s\) use modules\/labels/);
-    assert.match(text, /Remove those first/);
+    assert.match(
+      text,
+      /The modules that use it go first, in this order \(each one's own tests go with it\): pnpm module:remove modules\/notes --apply\./,
+    );
     assert.doesNotMatch(text, /Tables dropped/);
   });
 
@@ -219,6 +280,30 @@ describe('module', () => {
         ['features/invoices', 0],
       ],
     );
+  });
+
+  it('refuses while a web file imports what a marked block removes, with a hint', async () => {
+    const user = path.join(root, 'apps/web/src/features/work/work-page.tsx');
+    writeFileSync(
+      user,
+      "import { useNotes, work } from '@/features/work/api';\n",
+    );
+    try {
+      const p = await plan(root, 'notes');
+      assert.deepEqual(p.dependents, [
+        {
+          kind: 'web',
+          by: 'apps/web/src/features/work/work-page.tsx',
+          why: 'imports useNotes, which a capability:notes block of apps/web/src/features/work/api.ts removes',
+        },
+      ]);
+      assert.match(
+        describePlan(p),
+        /A web file: put the part of it that only notes needs between `\/\/ capability:notes begin`/,
+      );
+    } finally {
+      rmSync(user);
+    }
   });
 
   it('dry run: says what goes, and changes nothing', async () => {
@@ -242,7 +327,13 @@ describe('module', () => {
       'apps/web/src/features/notes/api.ts',
       'apps/web/src/routes/_app/notes.tsx',
       'apps/web/src/locales/en/notes.json',
-      'apps/web/src/test/server.ts (1)',
+      'apps/web/src/test/server.ts (2)',
+      'apps/web/src/features/work/api.ts (1)',
+      'apps/web/src/features/work/notes-badge.tsx',
+      'modules/notes/notes.list.ts',
+      'src/features/notes/api.ts',
+      'api: @types/notes-lib, notes-lib',
+      '@x/web: notes-web',
       'apps/api/src/modules/notes/notes.service.ts',
       'docs/identity.md:3 (removed: a line that is only the link)',
       'docs/identity.md:4 (rewrite it)',
@@ -252,6 +343,8 @@ describe('module', () => {
       assert.ok(text.includes(expected), `missing: ${expected}\n${text}`);
     }
     assert.doesNotMatch(text, /PORTING.md:2/);
+    // Kept: a package another file imports, a pattern other files match.
+    assert.doesNotMatch(text, /shared-lib|notesy|\*\/api\.ts/);
     assert.equal(
       readFileSync(path.join(root, 'apps/api/src/app.module.ts'), 'utf8'),
       before,
@@ -299,7 +392,39 @@ export class AppModule {}
     );
     assert.equal(
       read('apps/web/src/test/server.ts'),
-      "export const handlers = [\n  http.get('/v1/labels', () => ok),\n];\n",
+      "import { x } from 'shared-lib';\nexport const handlers = [\n  http.get('/v1/labels', () => ok),\n];\n",
+    );
+    assert.equal(
+      existsSync(path.join(root, 'apps/web/src/features/work/notes-badge.tsx')),
+      false,
+    );
+    assert.equal(
+      read('apps/api/src/module-graph.spec.ts'),
+      `const QUERY_ENGINES = {
+};
+
+const MAY_QUERY = {
+  // modules
+  'modules/labels/labels.list.ts': 'a list',
+  'modules/notesy/x.ts': 'another module',
+};
+`,
+    );
+    assert.equal(
+      read('knip.jsonc'),
+      `// knip
+{
+  "workspaces": {
+    "apps/web": {
+      // Pages only generated features import.
+      "entry": [
+        "src/features/*/api.ts",
+      ],
+      "ignore": ["src/test/**"],
+    },
+  },
+}
+`,
     );
     assert.equal(
       read('docs/identity.md'),
@@ -359,5 +484,21 @@ describe('unmark', () => {
       unmark('x\n// capability:ai end', 'ai').problem,
       /without its begin/,
     );
+  });
+});
+
+describe('removalOrder', () => {
+  it('puts every module that uses it, directly or not, before what it uses', () => {
+    const edges = new Map([
+      ['modules/tags', new Set(['modules/automations'])],
+      ['modules/automations', new Set(['modules/expressions'])],
+      ['modules/computed', new Set(['modules/expressions', 'modules/tags'])],
+      ['modules/other', new Set(['modules/records'])],
+    ]);
+    assert.deepEqual(removalOrder(edges, 'modules/expressions'), [
+      'modules/computed',
+      'modules/tags',
+      'modules/automations',
+    ]);
   });
 });
