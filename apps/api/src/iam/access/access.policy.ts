@@ -2,7 +2,10 @@ import { Policy } from '@nestjs/authorization';
 import type { Principal, UserPrincipal } from '../auth/principal.js';
 import { AccessService } from './access.service.js';
 
-/** For abilities only users may hold, whatever an API client's permissions say. */
+/**
+ * For abilities only users may hold, whatever an API client's permissions say.
+ * @public A policy condition for any module (automations uses it): it stays when automations is removed.
+ */
 export const userOnly = (user: Principal | null): user is UserPrincipal =>
   user?.kind === 'user';
 
