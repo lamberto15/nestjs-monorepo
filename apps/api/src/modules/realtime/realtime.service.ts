@@ -15,7 +15,7 @@ import {
 import type { Principal } from '../../iam/auth/principal.js';
 import { channelKey, REALTIME_NAMESPACE } from './realtime.adapter.js';
 import { payloadProblem, type RealtimeEvent } from './realtime.events.js';
-import { principalRoom, tenantRoom } from './realtime.rooms.js';
+import { moduleRoom, principalRoom, tenantRoom } from './realtime.rooms.js';
 
 type PrincipalRef = Pick<Principal, 'kind' | 'id'>;
 
@@ -78,6 +78,24 @@ export class Realtime implements BeforeApplicationShutdown {
   toTenant<S extends z.ZodType>(event: RealtimeEvent<S>, data: z.infer<S>) {
     this.emit(
       [tenantRoom(requireTenantId('Realtime.toTenant()'))],
+      event,
+      data,
+    );
+  }
+
+  /**
+   * To every connection in the current context's tenant that joined `key`
+   * of a room kind this module declared (`@RealtimeRoom(kind)`) and still
+   * passes its check.
+   */
+  toRoom<S extends z.ZodType>(
+    kind: string,
+    key: string,
+    event: RealtimeEvent<S>,
+    data: z.infer<S>,
+  ) {
+    this.emit(
+      [moduleRoom(requireTenantId('Realtime.toRoom()'), kind, key)],
       event,
       data,
     );

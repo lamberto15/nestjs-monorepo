@@ -16,6 +16,7 @@ import {
   WebSocketGateway,
 } from '@nestjs/websockets';
 import { SkipThrottle } from '@nestjs/throttler';
+import { ClsServiceManager } from 'nestjs-cls';
 import type { Namespace, Socket } from 'socket.io';
 import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
 import { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
@@ -90,6 +91,16 @@ export class RealtimeGateway
 
   afterInit(server: Namespace) {
     this.server = server;
+    // Each message in a context of its own, as each request has (the CLS
+    // middleware): PrincipalGuard enters the principal's tenant in it, so a
+    // handler and its @Can() policy read that tenant's rows. socket.io
+    // dispatches the message in a process.nextTick, which keeps the context.
+    server.use((socket, next) => {
+      socket.use((_packet, dispatch) =>
+        ClsServiceManager.getClsService().run(() => dispatch()),
+      );
+      next();
+    });
     server.use((socket, next) => {
       void this.authenticate(socket).then(
         (user) =>
@@ -345,7 +356,8 @@ export class RealtimeGateway
    * (who may act as whom) may no longer hold, so this instance's
    * impersonation sockets are checked now, as at their deadline. Other
    * sockets carry no rights of their own: what reaches them is decided when
-   * it is pushed, and each message is authorised as it comes.
+   * it is pushed (a module's rooms are checked again by
+   * RealtimeRoomsGateway), and each message is authorised as it comes.
    */
   @OnEvent(ACCESS_EVENTS.abilitiesChanged)
   recheckImpersonations() {

@@ -65,6 +65,49 @@ async push({ noteId, watcherKeys }: NoteCommented) {
 }
 ```
 
+## A module's rooms
+
+When the audience is "whoever may read it" rather than people the module
+can name (only principals with `Invoice.read` hear invoice events), the
+module declares a kind of room with its check, and sockets ask to join:
+
+```ts
+// invoices.room.ts, in the module's providers (it imports RealtimeModule)
+@Injectable()
+@RealtimeRoom('invoice') // realtime-room.ts: lowercase, no colon
+export class InvoiceRoom implements RealtimeRoomCheck {
+  constructor(private readonly access: AccessService) {}
+  // In the principal's tenant: a record looked up by `key` is that tenant's or none.
+  mayJoin(principal: RequestPrincipal, key: string) {
+    return this.access.can(principal, 'read', 'Invoice');
+  }
+}
+
+// where it changes (a request, an event handler in the worker), in the tenant
+this.realtime.toRoom('invoice', invoice.id, invoiceChanged, { id: invoice.id });
+```
+
+- **Client:** `socket.emitWithAck('join', { kind: 'invoice', key })` answers
+  `{ joined }` (false for a check that says no, an unknown kind, a malformed
+  request); `'leave'` the same way. The typed client's `realtime.join(room)`
+  asks again after each reconnection (a new connection is in no module's
+  room).
+- **The check** runs in the principal's tenant before the join, again right
+  after it (an access change in between found the socket outside the room),
+  and, on every instance, whenever a tenant's roles, grants or units change
+  (`access.abilities-changed` for that tenant): a socket that no longer
+  passes leaves the room, and stays connected. A check that throws is a no.
+- **The room** is `tenant:<the joiner's tenant>:room:<kind>:<key>`: a key
+  named in another tenant is another room, and `toRoom()` pushes to the
+  current context's tenant's only.
+
+## Messages
+
+Each message runs in a context of its own, in its principal's tenant, as a
+request does (PrincipalGuard enters it): a handler's queries see that
+tenant's rows and a `@Can()` policy reads its roles. The global guards
+authenticate and authorise every message.
+
 ## Events that end sockets
 
 `@OnEvent` listeners (realtime.listeners.ts), emitted by the owner after
@@ -76,13 +119,17 @@ the change commits: `auth.session-ended` `{ sessionId }`,
 (iam/tenants). An account deactivated or erased has its sessions and
 token families ended, so the first two close its sockets.
 `access.abilities-changed` (iam/access, on every instance) is the
-gateway's own: a re-check of this instance's impersonation sockets.
+gateways' own: a re-check of this instance's impersonation sockets, and of
+the module rooms its sockets of that tenant are in.
 
 ## Wiring
 
 `setupRealtime(app)` in main.ts before `listen()` (the adapter; an app
 without it serves no gateway). No environment variables. Messages are not
-rate limited (the limit is HTTP's); a message handler that queries tenant
-data needs `ClsInterceptor` for its context.
+rate limited (the limit is HTTP's).
+
+Tests: `realtime.e2e-spec.ts` (connections, pushes, sockets that end),
+`realtime-rooms.e2e-spec.ts` (module rooms on two instances: a permission
+revoked mid-subscription, the same key in two tenants, a `@Can()` message).
 
 Remove: `pnpm module:remove realtime` ([removing-a-module](../../../../../docs/removing-a-module.md)). It refuses while `setupRealtime` and the modules that push use it.

@@ -109,7 +109,7 @@ nothing is written.
   reactivates an account its deprovisioning deactivated),
   `access.abilities-changed` (no payload, `emit()` on every instance when
   `invalidate()` drops the cache there: modules/realtime re-checks its
-  impersonation sockets).
+  impersonation sockets and the module rooms its sockets joined).
 - `GET /v1/access/roles` and `GET /v1/access/users` also answer whoever
   holds `Access.manageSso` (`openForSso`: the SSO page's pickers).
 

@@ -36,6 +36,21 @@ export interface RealtimeRequests {
       rooms: string[];
     }) => void,
   ) => void;
+  /** Into a room a module of the API declares (`kind`), if its check lets this connection in. */
+  join: (
+    room: RealtimeRoom,
+    ack: (answer: { joined: boolean }) => void,
+  ) => void;
+  leave: (
+    room: RealtimeRoom,
+    ack: (answer: { joined: boolean }) => void,
+  ) => void;
+}
+
+/** A module's room: its kind (`invoice`) and which one (`key`, an invoice's id). */
+export interface RealtimeRoom {
+  kind: string;
+  key: string;
 }
 
 export type RealtimeSocket = Socket<RealtimeEvents, RealtimeRequests>;
@@ -67,6 +82,13 @@ export interface Realtime {
   /** Resolves once connected; rejects when the API refuses the connection. */
   connected(): Promise<void>;
   whoami(): Promise<{ kind: 'user' | 'client'; id: string; rooms: string[] }>;
+  /**
+   * Hears a module's room from now on, if its check lets this connection
+   * in (false when not); asked again on every reconnection, until `leave()`.
+   * The API may take it out later, when the permission goes.
+   */
+  join(room: RealtimeRoom): Promise<boolean>;
+  leave(room: RealtimeRoom): Promise<void>;
   close(): void;
 }
 
@@ -108,6 +130,17 @@ export function createRealtime(options: RealtimeOptions): Realtime {
       ...options.socket,
     },
   );
+  /** The rooms join() was asked for, by `kind:key`. */
+  const rooms = new Map<string, RealtimeRoom>();
+  const ask = async (room: RealtimeRoom) => {
+    const { joined } = await socket.emitWithAck('join', room);
+    if (!joined) rooms.delete(`${room.kind}:${room.key}`);
+    return joined;
+  };
+  // A new connection is in no module's room: they are asked for again.
+  socket.on('connect', () => {
+    for (const room of rooms.values()) void ask(room).catch(() => undefined);
+  });
 
   return {
     socket,
@@ -137,6 +170,14 @@ export function createRealtime(options: RealtimeOptions): Realtime {
     },
     whoami() {
       return socket.emitWithAck('whoami');
+    },
+    join(room) {
+      rooms.set(`${room.kind}:${room.key}`, room);
+      return ask(room);
+    },
+    async leave(room) {
+      rooms.delete(`${room.kind}:${room.key}`);
+      await socket.emitWithAck('leave', room);
     },
     close() {
       socket.close();

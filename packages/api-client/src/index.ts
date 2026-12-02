@@ -37,6 +37,7 @@ export {
   type RealtimeEvents,
   type RealtimeOptions,
   type RealtimeRequests,
+  type RealtimeRoom,
   type RealtimeSocket,
   type UnreadCount,
 } from './realtime.js';

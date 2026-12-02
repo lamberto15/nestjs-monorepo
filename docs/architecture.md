@@ -99,6 +99,7 @@ sibling) module implements it.
 | `@PersonalData(options)`                | `iam/personal-data/personal-data.ts`                | A section of the personal data export.               |
 | `@RecordExtension()`                    | `modules/records/record-extension.ts`               | Hooks into a record's writes, views and lists.       |
 | `@RecordPurge()`                        | `modules/retention/record-purge.ts`                 | Data to forget when records are deleted for good.    |
+| `@RealtimeRoom(kind)`                   | `modules/realtime/realtime-room.ts`                 | Who may join a kind of realtime room.                |
 | `@ChoiceSource()`                       | `modules/choices/choices.registry.ts`               | A provider of dropdown choices.                      |
 | `@SearchSource(subject)`                | `modules/search/search.source.ts`                   | A source of `GET /v1/search`.                        |
 | `@InboxSourceOf(name)`                  | `modules/inbox/inbox.source.ts`                     | A source of the inbox.                               |
