@@ -40,7 +40,10 @@ export function UserAvatar({
   );
 }
 
-/** The avatar of a principal key (`user:<id>`) of the tenant, its picture fetched with the people's names. */
+/**
+ * The avatar of a principal key (`user:<id>`) of the tenant, its picture fetched with the people's names.
+ * @public Shared (comments uses it): it stays when comments is removed.
+ */
 export function PersonAvatar({
   value,
   name,

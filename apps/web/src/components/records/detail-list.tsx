@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 
-/** A record's fields as a definition list. */
+/**
+ * A record's fields as a definition list.
+ * @public Used by a generated feature's pages (web-feature/templates.js).
+ */
 export function DetailList(props: { children: ReactNode }) {
   return (
     <dl className="grid max-w-2xl gap-x-6 gap-y-4 sm:grid-cols-[10rem_1fr]">

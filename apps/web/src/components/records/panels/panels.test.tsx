@@ -21,9 +21,11 @@ import { createFakeRealtime, type FakeRealtime } from '@/test/fake-realtime';
 // capability:comments begin
 import { MAYA } from '@/test/panels-api';
 // capability:comments end
+// capability:revisions begin
+import { sampleRevisions } from '@/test/panels-api';
+// capability:revisions end
 import {
   TEST_RECORD,
-  sampleRevisions,
   panelsDescription,
   usePanelsApi,
 } from '@/test/panels-api';

@@ -21,7 +21,10 @@ export const unitsKey = ['units'] as const;
 /** The longest `q` the route takes (a longer one is a 400). */
 const MAX_TERM = 100;
 
-/** The user id in a person's key (`user:<id>`). */
+/**
+ * The user id in a person's key (`user:<id>`).
+ * @public Shared (approvals uses it): it stays when approvals is removed.
+ */
 export function personUserId(key: string): string {
   return key.startsWith('user:') ? key.slice('user:'.length) : key;
 }
