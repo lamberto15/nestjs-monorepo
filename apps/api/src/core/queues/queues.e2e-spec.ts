@@ -1,9 +1,10 @@
 import { BullModule, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Module } from '@nestjs/common';
+import { Injectable, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Job, Queue } from 'bullmq';
 import { recordMetrics } from '../../../test/metrics.js';
 import { MetricsModule } from '../metrics/metrics.module.js';
+import { ProcessRole } from './process-role.js';
 import { QueuesModule } from './queues.module.js';
 
 const QUEUE = 'e2e-jobs';
@@ -24,6 +25,14 @@ class TestProcessor extends WorkerHost {
 })
 class TestJobsModule {}
 
+/** A module's own process role: its provider runs the module's work there. */
+@ProcessRole('connector')
+@Injectable()
+class TestConnector {}
+
+@Module({ providers: [TestConnector] })
+class TestConnectorModule {}
+
 describe('queues', () => {
   const prefix = `test-queues-${process.pid}`;
 
@@ -40,7 +49,12 @@ describe('queues', () => {
 
   async function start() {
     const moduleRef = await Test.createTestingModule({
-      imports: [QueuesModule, MetricsModule, TestJobsModule],
+      imports: [
+        QueuesModule,
+        MetricsModule,
+        TestJobsModule,
+        TestConnectorModule,
+      ],
     }).compile();
     await moduleRef.init();
     const queue = moduleRef.get<Queue>(`BullQueue_${QUEUE}`);
@@ -98,5 +112,25 @@ describe('queues', () => {
       await moduleRef.close();
       await recorded.stop();
     }
+  });
+
+  it("runs no queue worker in a module's process role", async () => {
+    process.env.APP_ROLE = 'connector';
+    const { moduleRef, queue } = await start();
+    try {
+      await queue.add('work', { id: 'd' });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(handled).toEqual([]);
+    } finally {
+      await queue.obliterate({ force: true });
+      await moduleRef.close();
+    }
+  });
+
+  it('refuses to start as a role no module declares', async () => {
+    process.env.APP_ROLE = 'conector';
+    await expect(start()).rejects.toThrow(
+      /APP_ROLE: "conector" is none of all, api, worker, connector/,
+    );
   });
 });

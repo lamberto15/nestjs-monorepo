@@ -156,7 +156,11 @@ the queue workers and scheduled jobs, `all` does both (the default;
 development and small deployments). `node dist/worker` sets `worker` itself.
 In production run API and worker containers of the same image so a heavy job
 never slows a request, and scale each on its own. `WORKER_QUEUES` lets a
-worker take only some queues. See [Background work](background-work.md).
+worker take only some queues. A module may declare a role of its own for
+long-running work of its own (a connector): `node dist/worker <role>` runs
+it, with the worker's probes and nothing else
+([core/queues](../apps/api/src/core/queues/README.md)). See
+[Background work](background-work.md).
 
 On SIGTERM both processes shut down gracefully: `/health/ready` answers 503
 for `SHUTDOWN_DRAIN_MS` (5 s) so the load balancer stops sending traffic,

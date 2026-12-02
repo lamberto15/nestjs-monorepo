@@ -5,7 +5,7 @@ import {
   queueConcurrencyVariable,
   workerConnection,
 } from './queues.js';
-import { consumesQueue } from './queues.config.js';
+import { consumesQueue, queuesConfig, runsWorkers } from './queues.config.js';
 import { producerRedisOptions } from '../redis/redis.js';
 
 const worker = (name: string, concurrency: number) => ({ name, concurrency });
@@ -108,5 +108,27 @@ describe('closing a producer queue with Redis down', () => {
     };
     closeWhenRedisIsDown(queue as never);
     await expect(queue.close()).rejects.toThrow('boom');
+  });
+});
+
+describe('APP_ROLE', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("takes a module's role, a lowercase word, besides the built-in ones", () => {
+    vi.stubEnv('APP_ROLE', '');
+    expect(queuesConfig().role).toBe('all');
+    vi.stubEnv('APP_ROLE', 'connector');
+    expect(queuesConfig().role).toBe('connector');
+    vi.stubEnv('APP_ROLE', 'Connector Two');
+    expect(() => queuesConfig()).toThrow(/APP_ROLE/);
+  });
+
+  it('runs the workers and scheduled jobs in `all` and `worker` only', () => {
+    expect(['all', 'worker', 'api', 'connector'].map(runsWorkers)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

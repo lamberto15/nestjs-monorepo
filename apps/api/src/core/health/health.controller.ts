@@ -1,4 +1,5 @@
-import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
+import { Controller, Get, Inject, VERSION_NEUTRAL } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import { DiscoveryService } from '@nestjs/core';
 import { ApiExcludeController } from '@nestjs/swagger';
 import {
@@ -9,7 +10,8 @@ import {
 import { Public } from '@nestjs/authentication';
 import { SkipThrottle } from '@nestjs/throttler';
 import { AllowInMaintenance } from '../http/maintenance.js';
-import { ReadinessCheck, type ReadinessIndicator } from './readiness.js';
+import { queuesConfig } from '../queues/queues.config.js';
+import { readinessChecks } from './readiness.js';
 
 /**
  * For load balancers and orchestrators:
@@ -31,17 +33,14 @@ export class HealthController {
     private readonly health: HealthCheckService,
     private readonly indicator: HealthIndicatorService,
     private readonly discovery: DiscoveryService,
+    @Inject(queuesConfig.KEY)
+    private readonly queues: ConfigType<typeof queuesConfig>,
   ) {}
 
   @Get(['', 'ready'])
   @HealthCheck()
   ready() {
-    const checks = this.discovery
-      .getProviders({ metadataKey: ReadinessCheck.KEY })
-      .map((provider) => ({
-        name: this.discovery.getMetadataByDecorator(ReadinessCheck, provider)!,
-        indicator: provider.instance as ReadinessIndicator,
-      }));
+    const checks = readinessChecks(this.discovery, this.queues.role);
     return this.health.check(
       checks.map(
         ({ name, indicator }) =>

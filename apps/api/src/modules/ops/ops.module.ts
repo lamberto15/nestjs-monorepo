@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
+import { queuesConfig } from '../../core/queues/queues.config.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import { OpsActions } from './ops.actions.js';
@@ -27,6 +29,7 @@ import { OpsService } from './ops.service.js';
     AccessModule.forFeature(OPS_PERMISSIONS),
     AuditModule,
     DiscoveryModule,
+    ConfigModule.forFeature(queuesConfig),
   ],
   controllers: [OpsController],
   providers: [

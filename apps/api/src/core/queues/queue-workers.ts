@@ -12,8 +12,10 @@ import { ConfigService } from '@nestjs/config';
 import { DiscoveryService } from '@nestjs/core';
 import { QueueBase, type Worker } from 'bullmq';
 import { RedisService } from '../redis/redis.service.js';
+import { ProcessRole } from './process-role.js';
 import { applyQueueConcurrency, closeWhenRedisIsDown } from './queues.js';
 import {
+  BUILT_IN_ROLES,
   consumesQueue,
   queuesConfig,
   runsWorkers,
@@ -40,6 +42,7 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
   ) {}
 
   onModuleInit() {
+    this.assertKnownRole();
     for (const queue of this.clients().others) {
       closeWhenRedisIsDown(queue);
     }
@@ -102,6 +105,25 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
       ]),
       setTimeout(2000, undefined, { ref: false }),
     ]);
+  }
+
+  /** APP_ROLE is built in or declared by a module of the app (`@ProcessRole()`): a typo never starts a process that runs nothing. */
+  private assertKnownRole() {
+    const declared = this.discovery
+      .getProviders({ metadataKey: ProcessRole.KEY })
+      .map((provider) =>
+        this.discovery.getMetadataByDecorator(ProcessRole, provider),
+      );
+    const clash = declared.find((role) => BUILT_IN_ROLES.includes(role!));
+    if (clash) {
+      throw new Error(`@ProcessRole('${clash}') is a built-in role.`);
+    }
+    const known = [...BUILT_IN_ROLES, ...declared];
+    if (!known.includes(this.settings.role)) {
+      throw new Error(
+        `Invalid environment:\nAPP_ROLE: "${this.settings.role}" is none of ${known.join(', ')} (a module declares a role with @ProcessRole()).`,
+      );
+    }
   }
 
   /** The running workers, and the queues and queue-event listeners. */
