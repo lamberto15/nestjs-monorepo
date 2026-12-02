@@ -76,6 +76,8 @@ export class NotesModule {}
 
 The service publishes the event as usual (`events.publish(noteCreated, …)`
 in its transaction); the outbox relays it to the subscribed clients.
+The same declaration puts the event in the event feed (modules/feed), where
+signed-in callers read it after a cursor under the same read check.
 
 ### A record's events as webhooks
 

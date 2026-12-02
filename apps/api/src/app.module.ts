@@ -87,6 +87,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
 import { UsageModule } from './modules/usage/usage.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
+import { FeedModule } from './modules/feed/feed.module.js';
 
 /**
  * Every module of the app, listed here and nowhere else. A module owns its
@@ -173,6 +174,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
     NotificationsModule,
     InboxModule,
     WebhooksModule,
+    FeedModule,
     DeliverabilityModule,
     MessagingModule,
     MoneyModule,

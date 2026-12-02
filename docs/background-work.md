@@ -97,6 +97,11 @@ Examples: `apps/api/src/modules/merge/merge.events.ts` defines events, and
 `iam/api-clients` publishes. Realtime pushes from an event the same way
 ([modules/realtime](../apps/api/src/modules/realtime/README.md)).
 
+The events a module makes public (`WebhooksModule.forFeature()`/`forRecord()`)
+are also kept, numbered per tenant without a gap, in a feed a client reads after
+its last cursor to catch up (`GET /v1/feed`,
+[modules/feed](../apps/api/src/modules/feed/README.md)).
+
 The outbox and workflow tables (`nest_outbox`, `nest_workflows`) are created
 by the `background-stores` migration, run as the database owner, because the
 app's role may not create tables.

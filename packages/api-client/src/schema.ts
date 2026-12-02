@@ -3322,6 +3322,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The events after a cursor, oldest first
+         * @description The event types of `GET /v1/webhook-event-types`, in the order they reached the feed, about a second after their change committed. An event appears after the cursor, never before it: a client that keeps `nextCursor` and reads from it misses none. Only events whose subject you may read are listed, without the fields you may not read; `nextCursor` moves past the others too. Events are kept FEED_RETENTION_DAYS (14 by default).
+         */
+        get: operations["FeedController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/webhooks/mail/{provider}": {
         parameters: {
             query?: never;
@@ -6781,6 +6801,32 @@ export interface components {
             duplicate: boolean;
             /** @description false: no handler is registered for the event type (acknowledged and ignored, so the sender does not retry). */
             handled: boolean;
+        };
+        FeedPage: {
+            items: components["schemas"]["FeedEvent"][];
+            /** @description Never null: where to read from next, even when the page holds nothing you may read. */
+            nextCursor: string;
+            /** @description true: the page was full, read again at once; false: caught up, poll later. */
+            hasMore: boolean;
+        };
+        FeedEvent: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Where this event is in the feed: pass it as `cursor` to read what follows.
+             * @example 42
+             */
+            cursor: string;
+            /** @example invoice.created */
+            type: string;
+            /** @example Invoice */
+            subject: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** @description The public data of the event type (`GET /v1/webhook-event-types`), without the fields you may not read. */
+            data: {
+                [key: string]: unknown;
+            };
         };
         Money: {
             /** @description The amount in major units, with exactly the currency’s decimals: "12.30", "1200" (JPY), "1.250" (KWD). */
@@ -21722,6 +21768,50 @@ export interface operations {
             };
             /** @description Not an item of yours. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    FeedController_read_v1: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page, or the `cursor` of the last item handled. Left out: from the oldest event kept. */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedPage"];
+                };
+            };
+            /** @description A malformed cursor (validation_failed), or one past the end of this feed (feed_cursor_unknown). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Events after the cursor are no longer kept (feed_cursor_expired): reload, then read without a cursor. */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
