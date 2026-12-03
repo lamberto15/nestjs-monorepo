@@ -32,7 +32,13 @@ import { organizationalUnits } from '../../iam/organization/organization.tables.
 import { referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
 import { refuseBroadRank } from './full-text.js';
-import { aNoun, recordKey, type RecordRow, recordView } from './record.js';
+import {
+  aNoun,
+  recordBaseKeys,
+  recordKey,
+  type RecordRow,
+  recordView,
+} from './record.js';
 import type { RecordHooks } from './record-extension.js';
 import {
   emptyReferences,
@@ -554,20 +560,30 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     }
   }
 
-  /** Public view of `row` for audit/events: declared fields + add-on shows, never secret/encrypted or extra table columns. */
+  /**
+   * The record as the audit entry and the domain event carry it: the engine's
+   * columns, the declared fields and what add-ons show. A column a feature or
+   * add-on put on the table only for itself (a ciphertext, a blind index,
+   * internal state) stays out, and so does any secret or encrypted column.
+   */
   private publicView(row: Row): Record<string, unknown> {
-    const shows = this.hooks.flatMap((hook) => hook.shows ?? []);
-    const view = recordView(this.declaration, row, {
-      include: shows,
-    }) as Record<string, unknown>;
-    const secrets = secretColumnsOf(this.table as unknown as PgTable);
-    const encrypted = this.encryption?.properties();
-    for (const key of Object.keys(view)) {
-      if (secrets.has(key) || encrypted?.has(key)) {
-        delete view[key];
-      }
+    const allowed = new Set([
+      ...recordBaseKeys(this.declaration),
+      ...Object.keys(this.declaration.fields),
+      ...this.hooks.flatMap((hook) => hook.shows ?? []),
+    ]);
+    for (const key of secretColumnsOf(this.table as unknown as PgTable)) {
+      allowed.delete(key);
     }
-    return view;
+    for (const column of this.encryption?.columns() ?? []) {
+      if (column.table !== (this.table as unknown)) continue;
+      allowed.delete(column.key);
+      if (column.blindIndex) allowed.delete(column.blindIndex.key);
+    }
+    const view = recordView(this.declaration, row) as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(view).filter(([key]) => allowed.has(key)),
+    );
   }
 
   /** The audit entry and the domain event of a change, in its transaction. */
@@ -602,11 +618,9 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     const from = this.publicView(before);
     const to = this.publicView(after);
     const changes: Record<string, { from: unknown; to: unknown }> = {};
-    // The fields and the columns add-ons added; not the engine's own.
-    const names = Object.keys(to).filter(
-      (name) =>
-        !['id', 'ownerId', 'unitId', 'createdAt', 'updatedAt'].includes(name),
-    );
+    // The fields and what add-ons show; not the engine's own columns.
+    const engine = recordBaseKeys(this.declaration);
+    const names = Object.keys(to).filter((name) => !engine.includes(name));
     for (const name of names) {
       if (JSON.stringify(from[name]) === JSON.stringify(to[name])) continue;
       changes[name] = sensitive.includes(name)

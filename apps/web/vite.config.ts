@@ -121,6 +121,9 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         // capability:messaging end
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        // The precache route would answer `/` (the start_url) with the cached
+        // index.html before the NetworkOnly navigation route below sees it.
+        directoryIndex: '',
         globIgnores: [
           // Only `en` (the fallback) is in the entry. The other languages are
           // not precached: nearly everybody uses one, and precaching all four

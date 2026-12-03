@@ -35,7 +35,7 @@ export const DOCUMENTS_GENERATED = defineMeter({ key: 'documents.generated', lab
 // in a service: await this.meters.increment(DOCUMENTS_GENERATED, amount = 1, day?)  (UsageMeters)
 ```
 
-- **Counting**: `increment(meter, amount = 1, day?)` adds to the meter's row of the UTC day (today by default, or an explicit `Date` / `'YYYY-MM-DD'` for work crossing midnight) in `usage_meters` in one upsert
+- **Counting**: `increment(meter, amount = 1, day?)` adds to the meter's row of the UTC day (today by default, or an explicit `Date` / `'YYYY-MM-DD'` for work crossing midnight; a day after today is refused) in `usage_meters` in one upsert
   (`count = count + excluded.count`), so concurrent increments add up exactly, the first of the day included.
   It runs in the caller's transaction and tenant: counted only if the change commits, and the day's row stays
   locked until then (keep it near the end of a long transaction). A meter not registered, or an amount that

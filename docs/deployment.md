@@ -22,12 +22,11 @@ its own origin: one image, one origin
 ([core/web](../apps/api/src/core/web/README.md)). `/app/.data` is the only
 writable path (local files and the mail directory); mount a volume on it or
 use S3 and an SMTP or mail API instead. The image's `HEALTHCHECK` calls
-`/health/live` on `WORKER_HEALTH_PORT` (or `PORT`). A `worker` container serves
-its probes on `WORKER_HEALTH_HOST` (`127.0.0.1` by default; set `0.0.0.0` if an
-orchestrator probes the pod IP) and `WORKER_HEALTH_PORT` (falling back to
-`PORT`, set a distinct port when the API and worker share one host)
+`/health/live` on `PORT`. A `worker` container serves its probes there too
 (`/health/live` and `/health/ready`, nothing else), so the same check works
-for it. Set `SECURITY_CONTACT` to publish `/.well-known/security.txt`. A
+for it. An API and a worker on one host with one environment: set
+`WORKER_HEALTH_PORT`, so the worker never takes the API's port while the
+API restarts (`WORKER_HEALTH_HOST` narrows where its probes listen). Set `SECURITY_CONTACT` to publish `/.well-known/security.txt`. A
 static page while the app is down (a deploy, an outage) is the host's: the
 load balancer or proxy in front serves it; `APP_MODE=maintenance` covers a
 running app.
@@ -168,7 +167,9 @@ never slows a request, and scale each on its own. `WORKER_QUEUES` lets a
 worker take only some queues. A module may declare a role of its own for
 long-running work of its own (a connector): `node dist/worker <role>` runs
 it, with the worker's probes and nothing else
-([core/queues](../apps/api/src/core/queues/README.md)). See
+([core/queues](../apps/api/src/core/queues/README.md)). A role started with
+the wrong entry point stops at start: `node dist/main` refuses `worker` and a
+module's role, `node dist/worker` refuses `api` and `all`. See
 [Background work](background-work.md).
 
 On SIGTERM both processes shut down gracefully: `/health/ready` answers 503

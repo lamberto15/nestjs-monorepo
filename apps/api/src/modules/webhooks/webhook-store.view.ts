@@ -43,15 +43,6 @@ export const storeEndpoints = store.table('endpoints', {
 export const storeMessages = store.table('messages', {
   id: text('id').primaryKey(),
   tenant: text('tenant'),
-  body: text('body').notNull(),
-  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
-});
-
-/** Delivery attempt logs stored by `@nestjs/webhooks`. */
-export const storeDeliveryAttempts = store.table('delivery_attempts', {
-  seq: bigint('seq', { mode: 'number' }).primaryKey(),
-  deliveryId: text('delivery_id').notNull(),
-  response: text('response'),
 });
 
 /** The delivery columns as the package's `WebhookDelivery` names them (no lease). */

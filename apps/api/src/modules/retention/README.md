@@ -30,10 +30,13 @@ RetentionModule.forFeature({
   written once.
 - `where` limits which rows are ever due (a closed record, say).
 - `unitColumn` (e.g. `notes.unitId`) lets a tenant override the rule per
-  organizational unit. `forRecord()` fills it in automatically when the record
-  has `unit: true | 'fromRequest'`. Overridden units follow their own policy
-  (or are spared when `enabled: false`); the tenant's default rule applies only
-  to rows outside overridden units.
+  organizational unit: the unit itself, not its sub-units (a row of a
+  sub-unit falls under the tenant's rule, or its own unit's override).
+  `forRecord()` fills it in automatically when the record has
+  `unit: true | 'fromRequest'`. Overridden units follow their own policy (or
+  are spared when `enabled: false`); the tenant's default rule applies only
+  to rows outside overridden units, and a preview of a unit without an
+  override uses its days.
 - `files: [notes.fileKey]` names the text columns holding the key of a
   stored file (modules/storage). A file goes once no row of the table names
   it any more, whether purged or anonymised by a `set` that empties the

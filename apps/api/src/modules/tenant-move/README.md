@@ -87,7 +87,9 @@ export refuses a tenant that is not frozen; the command freezes it first
 - `import(actor, dir, key)`: the rows in one transaction, in the order of
   their keys (rows pointing at each other, parents first); then the files,
   each read back and checked; then every table's count. Audited
-  `tenant.imported` in no tenant. Run again it inserts nothing: a tenant
+  `tenant.imported` in no tenant, and the `tenant.imported` domain event
+  (`tenantImported`, tenant-move.events.ts: `{ tenantId, slug }`) published
+  with it, for a module to set the arrived tenant up. Run again it inserts nothing: a tenant
   already here is checked against the archive, missing or different files
   are copied again, and a tenant that changed since is refused.
 - `finish(system, tenantId, details, { eraseAccounts })`: on the source,

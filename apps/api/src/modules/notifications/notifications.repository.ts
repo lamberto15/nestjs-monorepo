@@ -24,7 +24,7 @@ import {
   pageOrder,
 } from '../../core/http/pagination.js';
 import { apiClients } from '../../iam/auth/auth.tables.js';
-import { outboxMessages } from '../ops/outbox-store.view.js';
+import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import { notificationStored } from './notifications.events.js';
 import {
   notificationPreferences,

@@ -108,7 +108,7 @@ function resolveDay(day?: Date | string): string {
     if (Number.isNaN(day.getTime())) {
       throw new TypeError('Meter day must be a valid Date.');
     }
-    return utcDay(day);
+    return notAhead(utcDay(day));
   }
   const parsed = ISO_DATE.safeParse(day);
   if (!parsed.success) {
@@ -116,7 +116,15 @@ function resolveDay(day?: Date | string): string {
       `Meter day must be an ISO calendar date (YYYY-MM-DD): ${day}.`,
     );
   }
-  return parsed.data;
+  return notAhead(parsed.data);
+}
+
+/** A day after today (UTC) counts work not done yet: refused. ISO dates compare as strings. */
+function notAhead(day: string) {
+  if (day > utcDay()) {
+    throw new TypeError(`Meter day is after today (UTC): ${day}.`);
+  }
+  return day;
 }
 
 /**

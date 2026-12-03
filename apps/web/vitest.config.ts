@@ -59,6 +59,5 @@ export default defineConfig({
     // left 3×. Paired with Testing Library's asyncUtilTimeout in
     // src/test/setup.ts.
     testTimeout: 15_000,
-    hookTimeout: 15_000,
   },
 });

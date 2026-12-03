@@ -193,8 +193,19 @@ describe('outside readers (e2e)', () => {
     } finally {
       await appClient.end();
     }
-    // Restore single-reader state.
+    // Every migrate drops the copies first (a migration may change a column
+    // they read); with no cross-tenant reader left they stay gone.
     await migrate([reader]);
+    const owner = new Client({ connectionString: urls.ownerUrl });
+    await owner.connect();
+    try {
+      const { rows } = await owner.query(
+        `select 1 from pg_namespace where nspname = 'reader_across_tenants'`,
+      );
+      expect(rows).toEqual([]);
+    } finally {
+      await owner.end();
+    }
   });
 
   it('can withhold declared columns from the runtime app role while keeping other columns usable', async () => {

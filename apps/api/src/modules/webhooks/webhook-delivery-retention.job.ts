@@ -26,23 +26,19 @@ export class WebhookDeliveryRetentionJob {
     private readonly repository: WebhooksRepository,
   ) {}
 
-  /** Returns how many deliveries, recorded requests and expired payloads were pruned or redacted. */
+  /** Returns how many deliveries and recorded requests were deleted. */
   @Cron('35 3 * * *', { name: 'webhook-delivery-retention', timeZone: 'UTC' })
   @OnOneInstance({ key: 'webhooks:delivery-retention' })
   @WithoutOverlapping()
-  async run(now = new Date()) {
+  async run() {
     const days = this.config.retentionDays;
-    const payloadDays = this.config.payloadRetentionDays;
     const deliveries = await this.deliveries.prune(`${days}d`);
     // After the package: a request row outlives its delivery by a night at most.
     // A nightly job has no ambient transaction: the delete commits on its own.
     const requests = await this.repository.deleteOrphanRequests();
-    const redacted = await this.repository.redactFinishedPayloads(
-      now.getTime() - payloadDays * 86_400_000,
-    );
     this.logger.log(
-      `Old webhook deliveries deleted: ${deliveries} deliveries, ${requests} recorded requests (${days} days); redacted ${redacted.messages} message bodies (${payloadDays} days).`,
+      `Old webhook deliveries deleted: ${deliveries} deliveries, ${requests} recorded requests (${days} days).`,
     );
-    return { deliveries, requests, redacted };
+    return { deliveries, requests };
   }
 }

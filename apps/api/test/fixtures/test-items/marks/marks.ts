@@ -126,7 +126,7 @@ export class MarksService {
 @RecordExtension()
 @Injectable()
 export class MarksExtension implements RecordHooks {
-  readonly shows = ['marks', 'lastMark'];
+  readonly shows = ['marks'];
   readonly capability = 'marks';
   readonly include = {
     name: 'marked',

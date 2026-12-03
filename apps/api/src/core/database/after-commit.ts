@@ -18,6 +18,14 @@ const logger = new Logger('AfterCommit');
  * outside the committed transaction while keeping the caller's tenant scope.
  * Errors thrown by a callback are logged and reported rather than rejecting
  * an already-committed transaction or skipping later callbacks.
+ *
+ * Not durable: a process that dies after the commit never runs them, so
+ * what must happen goes through the outbox (core/outbox, `Events`). The
+ * caller of `withTransaction()` waits for them. Under
+ * `Propagation.NotSupported` or `withoutTransaction()` inside a transaction
+ * they wait for that outer commit (the CLS context is inherited); a raw
+ * `db.transaction()` bypasses the adapter: they run at once, or at an outer
+ * transaction's commit.
  */
 export async function afterCommit(fn: AfterCommitCallback): Promise<void> {
   const cls = ClsServiceManager.getClsService();

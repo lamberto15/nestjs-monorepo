@@ -65,18 +65,17 @@ export interface WebhookEvent<P = unknown> {
 export function publicData(
   definition: WebhookEvent,
   payload: unknown,
-  meta?: WebhookEventMeta,
+  meta: WebhookEventMeta,
 ) {
   const raw = definition.record
     ? (payload as { record: unknown }).record
     : payload;
-  const input =
-    definition.build && meta
-      ? (definition.build as (p: unknown, m: WebhookEventMeta) => unknown)(
-          raw,
-          meta,
-        )
-      : raw;
+  const input = definition.build
+    ? (definition.build as (p: unknown, m: WebhookEventMeta) => unknown)(
+        raw,
+        meta,
+      )
+    : raw;
   const parsed = definition.data.safeParse(input);
   return parsed.success ? (parsed.data as Record<string, unknown>) : undefined;
 }

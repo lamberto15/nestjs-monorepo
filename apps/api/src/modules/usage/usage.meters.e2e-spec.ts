@@ -120,6 +120,9 @@ describe('usage meters (e2e)', () => {
       { day: yesterday, count: 4 },
       { day: twoDaysAgo, count: 2 },
     ]);
+    await expect(
+      inTenant(tenantId, () => meters.increment(SENT, 1, addDays(utcDay(), 1))),
+    ).rejects.toThrow('after today');
   });
 
   it('lists days in the API’s list conventions, and drops those past USAGE_RETENTION_DAYS', async () => {

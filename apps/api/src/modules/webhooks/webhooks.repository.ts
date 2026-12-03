@@ -1,6 +1,6 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNotNull, lt, ne, notExists } from 'drizzle-orm';
+import { and, eq, inArray, notExists } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
@@ -15,7 +15,6 @@ import {
   DELIVERY_LIST,
   deliveryColumns,
   storeDeliveries,
-  storeDeliveryAttempts,
   storeEndpoints,
   storeMessages,
 } from './webhook-store.view.js';
@@ -158,98 +157,23 @@ export class WebhooksRepository {
   }
 
   /**
-   * Purges all stored webhook deliveries, attempt logs, messages and recorded
-   * requests for erased tenants' API clients so payloads do not linger.
+   * Deletes the stored deliveries (their attempt logs cascade), recorded
+   * requests and messages of an erased tenant's API clients.
    */
   async purgeClientsData(clientIds: readonly string[]) {
-    if (clientIds.length === 0) return { deliveries: 0, messages: 0 };
-    const deliveries = await this.db
+    if (clientIds.length === 0) return;
+    const deliveries = this.db
       .select({ id: storeDeliveries.id })
       .from(storeDeliveries)
       .where(inArray(storeDeliveries.tenant, [...clientIds]));
-    const deliveryIds = deliveries.map((row) => row.id);
-    if (deliveryIds.length > 0) {
-      await this.db
-        .delete(webhookDeliveryRequests)
-        .where(inArray(webhookDeliveryRequests.deliveryId, deliveryIds));
-      await this.db
-        .delete(storeDeliveries)
-        .where(inArray(storeDeliveries.id, deliveryIds));
-    }
-    const messages = await this.db
+    await this.db
+      .delete(webhookDeliveryRequests)
+      .where(inArray(webhookDeliveryRequests.deliveryId, deliveries));
+    await this.db
+      .delete(storeDeliveries)
+      .where(inArray(storeDeliveries.tenant, [...clientIds]));
+    await this.db
       .delete(storeMessages)
-      .where(inArray(storeMessages.tenant, [...clientIds]))
-      .returning({ id: storeMessages.id });
-    return { deliveries: deliveryIds.length, messages: messages.length };
-  }
-
-  /**
-   * Redacts message bodies, attempt responses and recorded request bodies for
-   * finished deliveries completed before `beforeMs`, while keeping delivery
-   * metadata until `WEBHOOKS_DELIVERY_RETENTION_DAYS`.
-   */
-  async redactFinishedPayloads(beforeMs: number) {
-    const finished = await this.db
-      .select({
-        id: storeDeliveries.id,
-        messageId: storeDeliveries.messageId,
-      })
-      .from(storeDeliveries)
-      .where(
-        and(
-          ne(storeDeliveries.status, 'pending'),
-          isNotNull(storeDeliveries.completedAt),
-          lt(storeDeliveries.completedAt, beforeMs),
-        ),
-      );
-    if (finished.length === 0) {
-      return { messages: 0, attempts: 0, requests: 0 };
-    }
-    const deliveryIds = finished.map((row) => row.id);
-    const messageIds = [...new Set(finished.map((row) => row.messageId))];
-
-    const [requests, attempts, messages] = await Promise.all([
-      this.db
-        .delete(webhookDeliveryRequests)
-        .where(inArray(webhookDeliveryRequests.deliveryId, deliveryIds))
-        .returning({ id: webhookDeliveryRequests.deliveryId }),
-      this.db
-        .update(storeDeliveryAttempts)
-        .set({ response: null })
-        .where(
-          and(
-            inArray(storeDeliveryAttempts.deliveryId, deliveryIds),
-            isNotNull(storeDeliveryAttempts.response),
-          ),
-        )
-        .returning({ seq: storeDeliveryAttempts.seq }),
-      // Only redact a message when no pending delivery still needs its body.
-      this.db
-        .update(storeMessages)
-        .set({ body: '{"redacted":true}' })
-        .where(
-          and(
-            inArray(storeMessages.id, messageIds),
-            ne(storeMessages.body, '{"redacted":true}'),
-            notExists(
-              this.db
-                .select({ id: storeDeliveries.id })
-                .from(storeDeliveries)
-                .where(
-                  and(
-                    eq(storeDeliveries.messageId, storeMessages.id),
-                    eq(storeDeliveries.status, 'pending'),
-                  ),
-                ),
-            ),
-          ),
-        )
-        .returning({ id: storeMessages.id }),
-    ]);
-    return {
-      messages: messages.length,
-      attempts: attempts.length,
-      requests: requests.length,
-    };
+      .where(inArray(storeMessages.tenant, [...clientIds]));
   }
 }

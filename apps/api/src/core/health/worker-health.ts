@@ -18,7 +18,7 @@ import { HealthController } from './health.controller.js';
 export function serveWorkerHealth(
   app: INestApplicationContext,
   port: number,
-  host = '127.0.0.1',
+  host?: string,
 ) {
   const health = app.get(HealthController);
   const server = createServer(async (request, response) => {
@@ -49,7 +49,7 @@ export function serveWorkerHealth(
   });
   server.on('error', (error) =>
     new Logger('WorkerHealth').warn(
-      `No probes on ${host}:${port}: ${error.message}. Set WORKER_HEALTH_PORT to a free one for the worker.`,
+      `No probes on ${host ?? '*'}:${port}: ${error.message}. Set WORKER_HEALTH_PORT to a free one for the worker.`,
     ),
   );
   server.listen(port, host).unref();

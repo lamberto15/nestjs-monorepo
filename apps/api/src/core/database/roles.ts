@@ -49,13 +49,17 @@ const INVALID_AUTH_SPEC = '28000';
  * security; the maintenance role must. Columns declared with
  * `withholdColumns()` are withheld from the app role via column-level
  * grants. Then `secure` (the tenant wall, core/tenancy) runs in the same
- * transaction, and nothing commits unless all of it holds.
+ * transaction, and none of that transaction commits unless all of it holds.
+ * Before it, the cross-tenant copies (and the maintenance role they need)
+ * are made in transactions of their own, which stay committed if it fails;
+ * after it, the passwords are checked and set.
  *
  * The declared readers (`readers`, readers.ts) are made the same way, as
- * neither superuser nor BYPASSRLS, with no TEMP privilege, and SELECT on
- * their `security_barrier` views alone. A reader with `acrossTenants: true`
- * reads mirror views owned by the maintenance role in `reader_across_tenants`
- * (kept invisible to the app role).
+ * neither superuser nor BYPASSRLS, with no TEMP privilege (PUBLIC's is
+ * revoked once one is declared), and SELECT on their `security_barrier`
+ * views alone. A reader with `acrossTenants: true` reads mirror views owned
+ * by the maintenance role in `reader_across_tenants` (kept invisible to the
+ * app role).
  */
 export async function ensureRoles(
   urls: DatabaseUrls,
@@ -123,16 +127,18 @@ export async function ensureRoles(
       (acrossTenantsReaders.length > 0 ||
         (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)));
     if (needsMirrorSync && maintenance) {
-      if (acrossTenantsReaders.length > 0) {
-        await prepareCrossTenantStage(
-          client,
-          owner,
-          maintenance,
-          readers,
-          created,
-          log,
-        );
-      }
+      const definitions =
+        acrossTenantsReaders.length > 0
+          ? await prepareCrossTenantStage(
+              client,
+              owner,
+              maintenance,
+              readers,
+              crossTenantViews,
+              created,
+              log,
+            )
+          : new Map<string, string>();
       await ensurePassword(
         client,
         maintenance,
@@ -141,9 +147,8 @@ export async function ensureRoles(
         { tolerateHba: false, log },
       );
       await syncCrossTenantViews(
-        client,
         urls.maintenanceUrl!,
-        crossTenantViews,
+        definitions,
         acrossTenantsReaders,
       );
     }
@@ -154,7 +159,9 @@ export async function ensureRoles(
       `select pg_advisory_xact_lock(hashtext('nestjs-monorepo:roles'))`,
     );
     const schemas = await applicationSchemas(client, owner.role);
-    await revokePublicTemp(client, owner.database, log);
+    if (readers.length > 0) {
+      await revokePublicTemp(client, owner, log);
+    }
     for (const role of roles) {
       if (await ensureRole(client, role.credentials, role.bypassRls, log)) {
         created.add(role.credentials.role);
@@ -219,7 +226,7 @@ export async function ensureRoles(
       await assertFit(client, reader.role, schemas, {
         writes: false,
         checkCreateSchemas: allCheckedSchemas,
-        forbidTemp: true,
+        forbidTemp: owner,
         requireBarrierViews: grantedViews,
       });
     }
@@ -255,6 +262,20 @@ export async function ensureRoles(
   }
 }
 
+/**
+ * Drops `reader_across_tenants`, with the copies and grants in it, as the
+ * owner, before the migrations: a copy depends on the columns it reads, so
+ * a migration dropping or altering one would fail. The owner owns the
+ * schema, so it may drop the maintenance role's views in it. ensureRoles()
+ * makes them again from the readers declared then; with none, or no
+ * DATABASE_MAINTENANCE_URL any more, they stay gone.
+ */
+export async function dropCrossTenantViews(client: ClientBase) {
+  await client.query(
+    `drop schema if exists ${escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA)} cascade`,
+  );
+}
+
 type CrossTenantView = {
   sourceSchema: string;
   sourceName: string;
@@ -288,6 +309,7 @@ async function prepareCrossTenantStage(
   owner: Credentials,
   maintenance: Credentials,
   readers: readonly (ReaderRole & { credentials: Credentials })[],
+  views: readonly CrossTenantView[],
   created: Set<string>,
   log: (line: string) => void,
 ) {
@@ -296,6 +318,26 @@ async function prepareCrossTenantStage(
     await client.query(
       `select pg_advisory_xact_lock(hashtext('nestjs-monorepo:roles'))`,
     );
+    // pg_get_viewdef() leaves a name unqualified when it is on the search
+    // path: with pg_catalog alone, every other name is written with its
+    // schema, so the copies read the same tables whatever the maintenance
+    // role's search_path.
+    await client.query('set local search_path to pg_catalog');
+    const definitions = new Map<string, string>();
+    for (const view of views) {
+      const { rows } = await client.query<{ def: string }>(
+        `select pg_get_viewdef(c.oid, true) as def
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = $1 and c.relname = $2 and c.relkind = 'v'`,
+        [view.sourceSchema, view.sourceName],
+      );
+      if (!rows[0]?.def) {
+        throw new Error(
+          `Cross-tenant view "${view.sourceSchema}.${view.sourceName}" does not exist.`,
+        );
+      }
+      definitions.set(view.mirrorName, rows[0].def);
+    }
     const schemas = await applicationSchemas(client, owner.role);
     if (await ensureRole(client, maintenance, true, log)) {
       created.add(maintenance.role);
@@ -318,34 +360,19 @@ async function prepareCrossTenantStage(
       `grant usage, create on schema ${s} to ${escapeIdentifier(maintenance.role)}`,
     );
     await client.query('commit');
+    return definitions;
   } catch (error) {
     await client.query('rollback').catch(() => undefined);
     throw error;
   }
 }
 
+/** The copies, made again from `definitions` (mirror name → SELECT) as the maintenance role, which owns them. */
 async function syncCrossTenantViews(
-  ownerClient: ClientBase,
   maintenanceUrl: string,
-  views: readonly CrossTenantView[],
+  definitions: ReadonlyMap<string, string>,
   readers: readonly ReaderRole[],
 ) {
-  const definitions = new Map<string, string>();
-  for (const view of views) {
-    const { rows } = await ownerClient.query<{ def: string }>(
-      `select pg_get_viewdef(c.oid, true) as def
-       from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = $1 and c.relname = $2 and c.relkind = 'v'`,
-      [view.sourceSchema, view.sourceName],
-    );
-    if (!rows[0]?.def) {
-      throw new Error(
-        `Cross-tenant view "${view.sourceSchema}.${view.sourceName}" does not exist.`,
-      );
-    }
-    definitions.set(view.mirrorName, rows[0].def);
-  }
-
   const maintClient = new Client({
     connectionString: maintenanceUrl,
     application_name: 'migrate:reader-views',
@@ -353,6 +380,9 @@ async function syncCrossTenantViews(
   await maintClient.connect();
   try {
     await maintClient.query('begin');
+    await maintClient.query(
+      `select pg_advisory_xact_lock(hashtext('nestjs-monorepo:roles'))`,
+    );
     const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
     const { rows: existing } = await maintClient.query<{ relname: string }>(
       `select c.relname
@@ -365,9 +395,8 @@ async function syncCrossTenantViews(
         `drop view if exists ${s}.${escapeIdentifier(relname)} cascade`,
       );
     }
-    for (const view of views) {
-      const def = definitions.get(view.mirrorName)!;
-      const v = `${s}.${escapeIdentifier(view.mirrorName)}`;
+    for (const [name, def] of definitions) {
+      const v = `${s}.${escapeIdentifier(name)}`;
       await maintClient.query(
         `create view ${v} with (security_barrier = true) as ${def}`,
       );
@@ -539,16 +568,21 @@ async function grantConnect(
   }
 }
 
-/** Revokes PUBLIC's default TEMP privilege on the database so outside readers cannot create temporary tables or functions. */
+/**
+ * Revokes PUBLIC's default TEMP privilege on the database so outside readers
+ * cannot create temporary tables or functions. Only the database's owner
+ * may: for any other owner role PostgreSQL only warns, and the reader's
+ * check (assertFit) says what to run by hand.
+ */
 async function revokePublicTemp(
   client: ClientBase,
-  database: string,
+  owner: Credentials,
   log: (line: string) => void,
 ) {
   try {
     await client.query('savepoint revoke_temp');
     await client.query(
-      `revoke temp on database ${escapeIdentifier(database)} from public`,
+      `revoke temp on database ${escapeIdentifier(owner.database)} from public`,
     );
     await client.query('release savepoint revoke_temp');
   } catch (error) {
@@ -557,10 +591,14 @@ async function revokePublicTemp(
     }
     await client.query('rollback to savepoint revoke_temp');
     log(
-      `The owner may not revoke TEMP on "${database}" from PUBLIC; revoke it as a superuser if outside readers are used.`,
+      `The owner may not revoke TEMP on "${owner.database}" from PUBLIC: ${publicTempFix(owner)}`,
     );
   }
 }
+
+/** What the database's owner runs when the owner role can't revoke PUBLIC's TEMP: the owner role keeps its own, which the tenant wall's check needs (core/tenancy). */
+const publicTempFix = ({ role, database }: Credentials) =>
+  `as the database's owner or a superuser, run REVOKE TEMP ON DATABASE ${escapeIdentifier(database)} FROM PUBLIC; GRANT TEMP ON DATABASE ${escapeIdentifier(database)} TO ${escapeIdentifier(role)}`;
 
 async function revokeRoleTemp(
   client: ClientBase,
@@ -692,7 +730,8 @@ async function assertFit(
     checkCreateSchemas = schemas,
     withheld = [] as readonly WithheldColumnRule[],
     allowedOwnedCrossTenantViews = [] as readonly string[],
-    forbidTemp = false,
+    /** The owner, named in the fix when the role may create TEMP tables. */
+    forbidTemp = undefined as Credentials | undefined,
     requireBarrierViews = [] as readonly { schema: string; name: string }[],
   } = {},
 ) {
@@ -751,7 +790,7 @@ async function assertFit(
   }
   if (forbidTemp && database[0]?.temp) {
     problems.push(
-      'may create TEMP tables in the database (REVOKE TEMP ON DATABASE … FROM PUBLIC)',
+      `may create TEMP tables in the database (${publicTempFix(forbidTemp)})`,
     );
   }
   for (const view of requireBarrierViews) {

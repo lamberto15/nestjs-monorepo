@@ -57,8 +57,10 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
    `findPage`, `update(by, id, changes, { check, input: dto })`,
    `delete(by, id, { check })`: `assertWritableFields` on a create;
    `findOne(id, { visibleTo })` first (a 404 for a record the caller may not
-   read); the policy, `assertWritableFields` and `assertUnchanged`
-   (If-Match, 412) in `check`, on the locked row. It returns what the route
+   read; `{ forUpdate: true }` also locks the row until the transaction
+   ends, and throws outside one: `@Transactional()`); the policy,
+   `assertWritableFields` and `assertUnchanged` (If-Match, 412) in `check`,
+   on the locked row. It returns what the route
    answers (`presenter.one`/`page`).
    `input` is the validated body: the add-ons' hooks read their keys from it.
    Logic that must hold for every write (a derived read-only column) is not
@@ -94,7 +96,10 @@ What every record gets from the engine, in the write's transaction:
 - audit `<item>.created|updated|deleted|restored` (an update's changes
   field by field, sensitive ones redacted), `records.purged`;
 - domain events `<item>.created|updated|deleted|restored` (`recordEvents(ITEM)`,
-  core/outbox), payload `{ subject, id, by, record }`;
+  core/outbox), payload `{ subject, id, by, record }`. Both carry the
+  engine's columns, the declared fields and an add-on's `shows`; another
+  column on the table (a ciphertext, a blind index, an add-on's own state)
+  stays out, though responses still show it;
 - 409 `<item>_taken` for a unique value taken (on create, update, restore);
 - 409 `legal_hold` on a delete of a held record (iam/holds);
 - relations: 422 `reference_not_found` (a reference to a record that is

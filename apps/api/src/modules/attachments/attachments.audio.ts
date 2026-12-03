@@ -38,22 +38,23 @@ export function readAudioDuration(
   head: Buffer,
   contentType: string,
   totalBytes: number,
-  tail?: Buffer,
+  /** Ogg: the file's last bytes. MP3: the bytes from where an ID3 tag longer than the head ends. */
+  more?: Buffer,
 ): AudioDurationResult {
   const type = essence(contentType);
   let seconds: number | undefined;
   switch (type) {
     case 'audio/wav':
-      seconds = wavDuration(head);
+      seconds = wavDuration(head, totalBytes);
       break;
     case 'audio/flac':
       seconds = flacDuration(head);
       break;
     case 'audio/ogg':
-      seconds = oggDuration(head, tail ?? head);
+      seconds = oggDuration(head, more ?? head);
       break;
     case 'audio/mpeg':
-      seconds = mp3Duration(head, totalBytes);
+      seconds = mp3Duration(head, totalBytes, more);
       break;
     default:
       return { status: 'unreadable' };
@@ -68,9 +69,12 @@ export function readAudioDuration(
 }
 
 /**
- * Reads the stored audio file's header (and tail for Ogg) and enforces both
- * the anti-overflow ceiling (`MAX_AUDIO_DURATION_SECONDS`) and any configured
- * `maxSeconds` limit (`ATTACHMENT_MAX_AUDIO_SECONDS`).
+ * Reads the stored audio file's header (and the tail for Ogg, the first
+ * frame past a long ID3 tag for MP3) and enforces both the anti-overflow
+ * ceiling (`MAX_AUDIO_DURATION_SECONDS`) and any configured `maxSeconds`
+ * limit (`ATTACHMENT_MAX_AUDIO_SECONDS`). Returns the duration in whole
+ * seconds, rounded up; undefined for a file that isn't audio, or whose
+ * duration can't be read when no limit is set.
  */
 export async function assertAudioDuration(
   disk: StorageDisk,
@@ -86,12 +90,26 @@ export async function assertAudioDuration(
     0,
     Math.min(size, ATTACHMENT_SAMPLE_BYTES),
   );
-  let tail: Buffer | undefined;
+  let more: Buffer | undefined;
+  const tagEnd = id3TagEnd(head);
   if (essence(contentType) === 'audio/ogg' && size > ATTACHMENT_SAMPLE_BYTES) {
     const start = Math.max(0, size - ATTACHMENT_SAMPLE_BYTES);
-    tail = await readRange(disk, key, start, size - start);
+    more = await readRange(disk, key, start, size - start);
+  } else if (
+    essence(contentType) === 'audio/mpeg' &&
+    tagEnd > 0 &&
+    tagEnd + MPEG_PROBE_BYTES > head.length &&
+    tagEnd < size
+  ) {
+    // An ID3 tag with cover art outgrows the head: the first frame is past it.
+    more = await readRange(
+      disk,
+      key,
+      tagEnd,
+      Math.min(MPEG_PROBE_BYTES, size - tagEnd),
+    );
   }
-  const result = readAudioDuration(head, contentType, size, tail);
+  const result = readAudioDuration(head, contentType, size, more);
   if (result.status === 'overflow') {
     throw new UnprocessableEntityException({
       code: 'attachment_audio_too_long',
@@ -129,7 +147,12 @@ async function readRange(
   return buffer(body);
 }
 
-function wavDuration(bytes: Buffer): number | undefined {
+/**
+ * The data chunk's declared size is believed only up to the bytes the file
+ * has: a streaming recorder writes 0xFFFFFFFF, and a crafted header may
+ * claim hours in a few bytes.
+ */
+function wavDuration(bytes: Buffer, totalBytes: number): number | undefined {
   if (
     bytes.length < 12 ||
     bytes.toString('ascii', 0, 4) !== 'RIFF' ||
@@ -139,6 +162,7 @@ function wavDuration(bytes: Buffer): number | undefined {
   }
   let byteRate: number | undefined;
   let dataSize: number | undefined;
+  let dataStart = 0;
   let offset = 12;
   while (offset + 8 <= bytes.length) {
     const id = bytes.toString('ascii', offset, offset + 4);
@@ -148,6 +172,7 @@ function wavDuration(bytes: Buffer): number | undefined {
       byteRate = bytes.readUInt32LE(body + 8);
     } else if (id === 'data') {
       dataSize = size;
+      dataStart = body;
       break;
     }
     const next = body + size + (size % 2);
@@ -157,7 +182,7 @@ function wavDuration(bytes: Buffer): number | undefined {
   if (!byteRate || byteRate <= 0 || dataSize === undefined) {
     return undefined;
   }
-  return dataSize / byteRate;
+  return Math.min(dataSize, Math.max(0, totalBytes - dataStart)) / byteRate;
 }
 
 function flacDuration(bytes: Buffer): number | undefined {
@@ -246,21 +271,41 @@ const SAMPLE_RATES: Record<number, readonly number[]> = {
   0: [11_025, 12_000, 8_000], // MPEG 2.5
 };
 
-function mp3Duration(bytes: Buffer, totalBytes: number): number | undefined {
-  let offset = 0;
+/** How much is read past an ID3 tag the head doesn't hold, to find the first frame (and its Xing header). */
+const MPEG_PROBE_BYTES = 4096;
+
+/** Where an ID3v2 tag at the start of the file ends (10 header bytes and its syncsafe size), 0 without one. */
+function id3TagEnd(bytes: Buffer): number {
   if (
-    bytes.length >= 10 &&
-    bytes[0] === 0x49 &&
-    bytes[1] === 0x44 &&
-    bytes[2] === 0x33
+    bytes.length < 10 ||
+    bytes[0] !== 0x49 ||
+    bytes[1] !== 0x44 ||
+    bytes[2] !== 0x33
   ) {
-    const tagSize =
-      ((bytes[6]! & 0x7f) << 21) |
+    return 0;
+  }
+  return (
+    10 +
+    (((bytes[6]! & 0x7f) << 21) |
       ((bytes[7]! & 0x7f) << 14) |
       ((bytes[8]! & 0x7f) << 7) |
-      (bytes[9]! & 0x7f);
-    offset = 10 + tagSize;
-  }
+      (bytes[9]! & 0x7f))
+  );
+}
+
+/**
+ * `afterTag`: the bytes from the end of an ID3 tag the head doesn't hold
+ * whole, so frame offsets in it start at the tag's end.
+ */
+function mp3Duration(
+  head: Buffer,
+  totalBytes: number,
+  afterTag?: Buffer,
+): number | undefined {
+  const tagEnd = id3TagEnd(head);
+  const bytes = afterTag ?? head;
+  const base = afterTag ? tagEnd : 0;
+  let offset = afterTag ? 0 : tagEnd;
   while (offset + 4 <= bytes.length && !isMpegFrameSync(bytes, offset)) {
     offset++;
   }
@@ -316,6 +361,6 @@ function mp3Duration(bytes: Buffer, totalBytes: number): number | undefined {
           : MPEG2_L3_BITRATES;
   const kbps = table[bitrateIdx];
   if (!kbps) return undefined;
-  const audioBytes = Math.max(0, totalBytes - offset);
+  const audioBytes = Math.max(0, totalBytes - base - offset);
   return (audioBytes * 8) / (kbps * 1000);
 }

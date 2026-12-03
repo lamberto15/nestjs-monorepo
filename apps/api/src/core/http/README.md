@@ -25,7 +25,8 @@ says how a route uses them.
   the OpenAPI entry so it is written once. Not checked: `?fields=` and
   `?include=` responses (built from declared names only).
 - **The app** (`createHttpAdapter()`, `setupHttp(app)`, called by main.ts and
-  the e2e tests): request ids, the JSON body limit (100 KB, `body-limit.ts`),
+  the e2e tests): request ids, the JSON body limit (100 KB, `body-limit.ts`;
+  `@JsonBodyLimit()` sets another for a controller or route),
   security headers, gzip, CORS, CSRF, URI versioning (`/v1`; version-neutral
   routes with `VERSION_NEUTRAL`), proxy trust and the path-parameter limit.
 - **Lists**: `listQuery()` (filters, `filter=`, `sort=`, `fields=`),

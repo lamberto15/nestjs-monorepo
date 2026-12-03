@@ -44,7 +44,7 @@ const subscribed = new Set<string>();
 /** The tenant an event was published in, in the outbox message's headers. */
 export const TENANT_HEADER = 'tenantId';
 
-/** Optional opaque subject key (`externalSubjectKey()`), used to redact messages on erasure. */
+/** The subject a message is about, if the publisher named one: `PersonalDataService.subjectKey()`. */
 export const SUBJECT_HEADER = 'subject';
 
 /** What `Events.publish()` returns when at least one consumer subscribes to the event. */
@@ -69,9 +69,9 @@ export class Events {
   /**
    * `key` orders events: those with the same key are delivered one at a
    * time, in the order they were published (a record's id keeps its events in order).
-   * Pass `id` to reuse an existing event id; pass `subject` (an opaque key,
-   * never raw PII) so `OutboxRedaction.redactSubject()` can scrub pending or
-   * dead-lettered messages if that subject is erased.
+   * `subject` (an opaque key, never raw personal data:
+   * `PersonalDataService.subjectKey()`) lets the subject's erasure delete the
+   * message while it is pending or a dead letter.
    *
    * Returns `{ id, occurredAt }` when the event was queued, or `undefined`
    * when no consumer subscribes to it.
@@ -79,7 +79,7 @@ export class Events {
   async publish<P>(
     event: DomainEvent<P>,
     payload: P,
-    { key, id, subject }: { key?: string; id?: string; subject?: string } = {},
+    { key, subject }: { key?: string; subject?: string } = {},
   ): Promise<PublishedEvent | undefined> {
     // The outbox refuses the database itself (its write would commit alone),
     // but only with its own message: say what to do.
@@ -96,7 +96,6 @@ export class Events {
     if (tenantId) headers[TENANT_HEADER] = tenantId;
     if (subject) headers[SUBJECT_HEADER] = subject;
     const message = await this.outbox.add(this.txHost.tx, {
-      id,
       topic: event.type,
       payload,
       key,

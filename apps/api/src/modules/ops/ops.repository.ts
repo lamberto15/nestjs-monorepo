@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, count, eq, inArray, isNull, lt, not, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lt, not, or } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import type { BacklogScope } from './ops.schemas.js';
-import { outboxDeadLetters, outboxMessages } from './outbox-store.view.js';
+import {
+  ofTenant,
+  outboxDeadLetters,
+  outboxMessages,
+} from '../../core/outbox/outbox-store.view.js';
 
 type OutboxColumns = Pick<
   typeof outboxMessages | typeof outboxDeadLetters,
@@ -17,9 +21,7 @@ const notLeased = (now: number) =>
 /** The outbox rows of a scope. The tenant is in the message's headers. */
 const inScope = (columns: OutboxColumns, scope: BacklogScope) =>
   and(
-    scope.tenantId
-      ? eq(sql`${columns.headers}->>'tenantId'`, scope.tenantId)
-      : undefined,
+    scope.tenantId ? ofTenant(columns.headers, scope.tenantId) : undefined,
     scope.topic ? eq(columns.topic, scope.topic) : undefined,
     scope.before ? lt(columns.createdAt, scope.before.getTime()) : undefined,
   );

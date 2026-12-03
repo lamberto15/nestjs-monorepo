@@ -38,6 +38,7 @@ import {
   tenantRoom,
   tokenRoom,
 } from './realtime.rooms.js';
+import { SocketTimers } from './realtime.timers.js';
 
 /**
  * How often an API key's socket asks whether its key still works (revoked,
@@ -45,9 +46,6 @@ import {
  * the end of a rotation's grace period, ends it within this long.
  */
 export const KEY_RECHECK_MS = 10 * 60_000;
-
-/** setTimeout's longest delay (2^31 - 1 ms, about 24.8 days); a longer one is armed in steps. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** What the credential's session is, whichever provider made it. */
 interface ConnectionSession {
@@ -101,7 +99,7 @@ export class RealtimeGateway
 {
   private readonly logger = new Logger('Realtime');
   /** Each socket's pending end (or key check): cleared on disconnect. */
-  private readonly timers = new WeakMap<Socket, NodeJS.Timeout>();
+  private readonly timers = new SocketTimers();
   /** This instance's sockets of the namespace. */
   private server?: Namespace;
 
@@ -260,7 +258,7 @@ export class RealtimeGateway
       this.recheckDelegated(client, user);
     }
     if (typeof client.data.tokenExpiresAt === 'number') {
-      this.schedule(client, client.data.tokenExpiresAt, () =>
+      this.timers.schedule(client, client.data.tokenExpiresAt, () =>
         client.disconnect(true),
       );
     }
@@ -273,7 +271,7 @@ export class RealtimeGateway
       typeof client.data.sessionEndsAt === 'number'
     ) {
       const sessionId = client.data.sessionId;
-      this.schedule(client, client.data.sessionEndsAt, () =>
+      this.timers.schedule(client, client.data.sessionEndsAt, () =>
         this.recheckSession(client, sessionId),
       );
     }
@@ -281,36 +279,7 @@ export class RealtimeGateway
 
   /** A socket that ends has nothing left to time. */
   handleDisconnect(client: Socket) {
-    clearTimeout(this.timers.get(client));
-    this.timers.delete(client);
-  }
-
-  /**
-   * Runs `due` at `at` (epoch ms) for this socket, replacing what was
-   * pending for it. socket.io has no expiry of its own for a connection's
-   * credential ("Handling session expiration" in its how-to on sessions):
-   * its way is a timer per socket.
-   */
-  private schedule(client: Socket, at: number, due: () => void) {
-    clearTimeout(this.timers.get(client));
-    const delay = at - Date.now();
-    if (delay <= 0) {
-      this.timers.delete(client);
-      due();
-      return;
-    }
-    const timer = setTimeout(
-      () => {
-        this.timers.delete(client);
-        if (client.connected) {
-          this.schedule(client, at, due); // due now, or the next step of a long delay
-        }
-      },
-      Math.min(delay, MAX_TIMER_MS),
-    );
-    // Never what keeps the process alive at shutdown.
-    timer.unref();
-    this.timers.set(client, timer);
+    this.timers.clear(client);
   }
 
   /**
@@ -359,9 +328,13 @@ export class RealtimeGateway
         const next = Date.now() + KEY_RECHECK_MS;
         const expiresAt = record.expiresAt?.getTime();
         if (expiresAt !== undefined && expiresAt <= next) {
-          this.schedule(client, expiresAt, () => client.disconnect(true));
+          this.timers.schedule(client, expiresAt, () =>
+            client.disconnect(true),
+          );
         } else {
-          this.schedule(client, next, () => this.watchKey(client, keyId));
+          this.timers.schedule(client, next, () =>
+            this.watchKey(client, keyId),
+          );
         }
       },
       (error: unknown) => {
@@ -404,7 +377,7 @@ export class RealtimeGateway
           client.disconnect(true);
           return;
         }
-        this.schedule(client, endsAt, () =>
+        this.timers.schedule(client, endsAt, () =>
           this.recheckSession(client, sessionId),
         );
       },

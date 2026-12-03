@@ -1,9 +1,11 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { Events } from '../../core/outbox/events.js';
 import { OutboxRedaction } from '../../core/outbox/outbox-redaction.service.js';
+import { Secrets } from '../../core/secrets/secrets.service.js';
 import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -13,7 +15,6 @@ import {
   type ExternalPersonalDataOptions,
   type ExternalPersonalDataSection,
   type ExternalPersonalDataSubject,
-  externalSubjectKey,
   PersonalData,
   type PersonalDataOptions,
   type PersonalDataSection,
@@ -27,6 +28,8 @@ interface Found {
   options: PersonalDataOptions;
   section: PersonalDataSection;
 }
+
+const SUBJECT_KEY_SECRET = 'personal-data-subject-key';
 
 interface FoundExternal {
   options: ExternalPersonalDataOptions;
@@ -55,14 +58,38 @@ export class PersonalDataService implements OnModuleInit {
     private readonly discovery: DiscoveryService,
     private readonly tenancy: Tenancy,
     private readonly repository: PersonalDataRepository,
-    @Optional()
-    private readonly txHost?: TransactionHost<DatabaseTransactions>,
-    @Optional() private readonly audit?: AuditService,
-    @Optional() private readonly events?: Events,
-    @Optional() private readonly outboxRedaction?: OutboxRedaction,
+    private readonly txHost: TransactionHost<DatabaseTransactions>,
+    private readonly audit: AuditService,
+    private readonly events: Events,
+    private readonly outboxRedaction: OutboxRedaction,
+    private readonly secrets: Secrets,
   ) {}
 
-  onModuleInit() {
+  /** The HMAC key of subjectKey(), its own secret in core/secrets. */
+  private subjectSecret!: Buffer;
+
+  /**
+   * The opaque key of a non-account subject (`phone`, `+15551234`): an HMAC
+   * under a secret of this server, so a key in the audit log or an outbox
+   * header can't be reversed by trying every phone number. Publishers tag
+   * events with it (`Events.publish(…, { subject })`) and eraseSubject()
+   * finds them by it: both must pass the value normalised the same way.
+   */
+  subjectKey(kind: string, value: string) {
+    const digest = createHmac('sha256', this.subjectSecret)
+      .update(`${kind}\0${value}`)
+      .digest('hex')
+      .slice(0, 32);
+    return `${kind}:${digest}`;
+  }
+
+  async onModuleInit() {
+    this.subjectSecret = Buffer.from(
+      await this.secrets.loadOrCreate(SUBJECT_KEY_SECRET, () =>
+        randomBytes(32).toString('base64url'),
+      ),
+      'base64url',
+    );
     const names = new Set<string>();
     const seen = new Set<unknown>();
     for (const wrapper of this.discovery.getProviders({
@@ -152,7 +179,7 @@ export class PersonalDataService implements OnModuleInit {
   /**
    * Erases a non-account subject (e.g. `{ kind: 'phone', value: '+15551234' }`)
    * in the current tenant: runs every matching `@ExternalPersonalData()`
-   * section, redacts matching outbox messages and dead letters, records an
+   * section, deletes the outbox messages and dead letters tagged with it, records an
    * audit entry with the opaque `subject` key (never the raw value), and
    * publishes `personal-data.subject-erased` — all inside one transaction.
    */
@@ -171,38 +198,35 @@ export class PersonalDataService implements OnModuleInit {
         'eraseSubject() must run inside a tenant scope (Tenancy.run()).',
       );
     }
-    const key = externalSubjectKey(input.kind, input.value);
+    const key = this.subjectKey(input.kind, input.value);
     const subject: ExternalPersonalDataSubject = {
       kind: input.kind,
       value: input.value,
       key,
       tenantId,
     };
-    const run = async () => {
+    return this.txHost.withTransaction(async () => {
       const sections: Record<string, number> = {};
       for (const { options, section } of this.externalSections) {
         if (options.kinds && !options.kinds.includes(input.kind)) continue;
         const count = await section.erase(subject);
         sections[options.name] = typeof count === 'number' ? count : 0;
       }
-      const outbox = this.outboxRedaction
-        ? await this.outboxRedaction.redactSubject(tenantId, key)
-        : { messages: 0, deadLetters: 0 };
-      await this.audit?.record(actor, {
+      const outbox = await this.outboxRedaction.deleteSubject(tenantId, key);
+      await this.audit.record(actor, {
         action: 'personal-data.subject-erased',
         targetType: 'external_subject',
         targetId: key,
         details: { kind: input.kind, sections, outbox },
         ip,
       });
-      await this.events?.publish(
+      await this.events.publish(
         personalDataSubjectErased,
         { kind: input.kind, subject: key },
         { key },
       );
       return { subject: key, sections, outbox };
-    };
-    return this.txHost ? this.txHost.withTransaction(run) : run();
+    });
   }
 
   /** The sections asked in this scope, in the order they were found. */

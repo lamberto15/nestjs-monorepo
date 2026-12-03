@@ -114,7 +114,7 @@ export function setupHttp(app: NestNodeApplication) {
   // JSON bodies: up to JSON_BODY_LIMIT (body-limit.ts), then 413
   // payload_too_large. Registered here, Nest's own JSON parser is skipped.
   app.useBodyParser('json', {
-    type: ['application/json', 'application/*+json'],
+    type: JSON_TYPES,
     limit: JSON_BODY_LIMIT,
   });
 
@@ -172,9 +172,16 @@ export function setupHttp(app: NestNodeApplication) {
  * no version (`VERSION_NEUTRAL`). Also what the OpenAPI dump applies.
  */
 export function setupVersioning(app: INestApplication) {
-  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+  app.enableVersioning({
+    type: VersioningType.URI,
+    defaultVersion: DEFAULT_VERSION,
+  });
 }
 
+/** A route's version when it declares none; the per-route body limits mount under it too. */
+const DEFAULT_VERSION = '1';
+
+/** The content types the JSON parsers read, global and per route alike. */
 const JSON_TYPES = ['application/json', 'application/*+json'];
 
 const rawBodyVerifier = (req: object, _res: unknown, buffer: Buffer) => {
@@ -200,7 +207,7 @@ const asList = <T>(value: T | readonly T[] | undefined): readonly T[] =>
 
 /**
  * Mounts a route-scoped JSON parser for every handler (or controller) marked
- * with `@JsonBodyLimit()`, respecting URI versioning (`defaultVersion: '1'`).
+ * with `@JsonBodyLimit()`, respecting URI versioning (`DEFAULT_VERSION`).
  */
 function mountRouteJsonBodyLimits(app: NestNodeApplication) {
   const discovery = app.get(DiscoveryService, { strict: false });
@@ -253,7 +260,7 @@ function mountRouteJsonBodyLimits(app: NestNodeApplication) {
           ? handlerVersions
           : controllerVersions.length > 0
             ? controllerVersions
-            : ['1'];
+            : [DEFAULT_VERSION];
 
       const parser = jsonBodyParser({
         type: JSON_TYPES,

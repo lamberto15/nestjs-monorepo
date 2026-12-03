@@ -455,11 +455,11 @@ describe('retention (e2e)', () => {
       supportsUnits: true,
     });
 
-    // Tenant default: 30 days enabled.
+    // Tenant default: 40 days enabled (the rule's own default is 30).
     // shortUnit: 10 days enabled (purges 15d old, spares 5d old).
     // exemptUnit: disabled (spares 45d old even though tenant default is enabled).
     // defaultUnit & unitless: follow tenant default (purges 45d old, spares 15d old).
-    await setRule('unit-item', { enabled: true, days: 30 }, t.admin.headers);
+    await setRule('unit-item', { enabled: true, days: 40 }, t.admin.headers);
     expect(
       (
         await call(
@@ -488,7 +488,18 @@ describe('retention (e2e)', () => {
     const defaultYoung = await insertItem(15, defaultUnit);
     const unitlessDue = await insertItem(45, null);
 
-    // Preview for shortUnit sees only its own due row; tenant preview sees only un-overridden units.
+    // Preview for shortUnit sees only its own due row; a unit without an
+    // override is previewed under the tenant's days; tenant preview sees only
+    // un-overridden units.
+    expect(
+      (
+        await call(
+          'GET',
+          `/v1/retention/rules/unit-item/preview?unitId=${defaultUnit}`,
+          t.admin.headers,
+        )
+      ).json(),
+    ).toMatchObject({ days: 40, due: 1, held: 0 });
     expect(
       (
         await call(
@@ -506,7 +517,7 @@ describe('retention (e2e)', () => {
           t.admin.headers,
         )
       ).json(),
-    ).toMatchObject({ days: 30, due: 2, held: 0 });
+    ).toMatchObject({ days: 40, due: 2, held: 0 });
 
     const listed = await call(
       'GET',

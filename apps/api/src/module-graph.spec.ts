@@ -95,6 +95,8 @@ const MAY_QUERY: Record<string, string> = {
     'the encrypted column builders and their table metadata',
   'core/encryption/reencryption.service.ts':
     "re-encrypts every discovered encrypted column on the database it is given (a tenant's)",
+  'core/outbox/outbox-store.view.ts':
+    "the package's store tables, declared as a tables file declares its own",
   'core/locks/locks.store.ts': "the store of @nestjs/locks' interface",
   'core/idempotency/idempotency.store.ts':
     "the store of @nestjs/idempotency's interface",
@@ -136,8 +138,6 @@ const MAY_QUERY: Record<string, string> = {
     "the package's store tables, declared as a tables file declares its own",
   'modules/webhooks/webhook.transport.ts':
     "the package builds the transport in its own module, where WebhooksRepository isn't provided",
-  'modules/ops/outbox-store.view.ts':
-    "the package's store tables, declared as a tables file declares its own",
   'modules/custom-fields/custom-field.list.ts': LIST_DECLARATION,
   'modules/deliverability/deliverability.lists.ts': LIST_DECLARATION,
   'modules/tags/tags.list.ts': LIST_DECLARATION,

@@ -19,7 +19,6 @@ type Entry = {
 };
 
 const declared = new Map<string, Entry>();
-const byTable = new WeakMap<PgTable, ReadonlySet<string>>();
 
 /**
  * Withholds `columns` of `table` from the runtime app role (`DATABASE_URL`).
@@ -32,7 +31,8 @@ const byTable = new WeakMap<PgTable, ReadonlySet<string>>();
  * During migrate (`roles.ts`), the app role loses table-level `SELECT` (and
  * `UPDATE` when listed in `privileges`) on `table` and receives column-level
  * grants on every other column instead. The maintenance role keeps full
- * access. A runtime query referencing a withheld column fails with `42501`.
+ * access. A runtime query reading a withheld column fails with `42501`, and
+ * so does any that reads every column: name the columns (README.md).
  *
  * @public
  */
@@ -46,14 +46,10 @@ export function withholdColumns(
   if (columns.length === 0) {
     throw new Error('withholdColumns(): pass at least one column.');
   }
-  const properties = Object.entries(getColumns(table));
-  const tableColumns = columns.map((column) => {
-    const found = properties.find(([, candidate]) => candidate === column);
-    if (!found) {
-      throw new Error('withholdColumns(): a column of another table.');
-    }
-    return { property: found[0], columnName: column.name };
-  });
+  const own = Object.values(getColumns(table));
+  if (columns.some((column) => !own.includes(column))) {
+    throw new Error('withholdColumns(): a column of another table.');
+  }
   const config = getTableConfig(table);
   const schema = config.schema ?? 'public';
   const key = `${schema}.${config.name}`;
@@ -63,29 +59,14 @@ export function withholdColumns(
     columns: new Set<string>(),
     privileges: new Set<WithholdPrivilege>(),
   };
-  for (const { columnName } of tableColumns) {
-    entry.columns.add(columnName);
+  for (const column of columns) {
+    entry.columns.add(column.name);
   }
   for (const privilege of privileges) {
     entry.privileges.add(privilege);
   }
   declared.set(key, entry);
-  byTable.set(
-    table,
-    new Set([
-      ...(byTable.get(table) ?? []),
-      ...tableColumns.map((item) => item.property),
-    ]),
-  );
 }
-
-/**
- * The Drizzle property names withheld from the runtime role on `table`.
- *
- * @public
- */
-export const withheldColumnsOf = (table: PgTable): ReadonlySet<string> =>
-  byTable.get(table) ?? new Set();
 
 /** Converts declared `withholdColumns()` rules into the shape `ensureRoles()` applies. */
 export function allWithheldColumns(): WithheldColumnRule[] {

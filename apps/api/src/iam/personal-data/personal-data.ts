@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { DiscoveryService } from '@nestjs/core';
 import { defineEvent } from '../../core/outbox/events.js';
 
@@ -57,8 +56,8 @@ export interface ExternalPersonalDataSubject {
   /** The identifier value (normalised by the caller). */
   value: string;
   /**
-   * Non-reversible opaque key (`externalSubjectKey(kind, value)`), safe to
-   * store in audit logs and outbox `headers.subject` without persisting PII.
+   * Its opaque key (`PersonalDataService.subjectKey()`), safe to store in
+   * the audit log and in an outbox message's headers.
    */
   key: string;
   tenantId: string;
@@ -70,10 +69,6 @@ export interface ExternalPersonalDataSubject {
  * Runs inside the caller's tenant transaction.
  */
 export interface ExternalPersonalDataSection {
-  /** Optional export rows for this external subject. */
-  rows?(
-    subject: ExternalPersonalDataSubject,
-  ): Promise<PersonalRow[]> | AsyncIterable<PersonalRow[]>;
   /** Remove or anonymise identifying data for `subject`; optionally returns the row count touched. */
   erase(subject: ExternalPersonalDataSubject): Promise<number | void>;
 }
@@ -88,19 +83,6 @@ export interface ExternalPersonalDataOptions {
 /** Marks a provider that implements `ExternalPersonalDataSection`. */
 export const ExternalPersonalData =
   DiscoveryService.createDecorator<ExternalPersonalDataOptions>();
-
-/**
- * Deterministic, non-reversible key for a non-account subject: safe to record
- * in audit details and in `Events.publish(..., { subject })` so erasure can
- * scrub queued/dead-lettered events without storing raw PII.
- */
-export function externalSubjectKey(kind: string, value: string): string {
-  const digest = createHash('sha256')
-    .update(`${kind}\0${value}`)
-    .digest('hex')
-    .slice(0, 32);
-  return `${kind}:${digest}`;
-}
 
 /** Published in the erasure transaction for async cleanup (files, background stores). */
 export const personalDataSubjectErased = defineEvent<{

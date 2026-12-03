@@ -98,15 +98,22 @@ function detectAudioType(bytes: Buffer): string | undefined {
   return undefined;
 }
 
-/** True for an ID3v2-tagged MP3 or a raw MPEG audio frame header (valid version, layer, bitrate, sample rate). */
+/**
+ * True for an ID3v2-tagged MP3 or a raw MPEG audio frame header (valid
+ * version, layer, bitrate, sample rate). The tag's version (2 to 4), unused
+ * flag bits and syncsafe size are checked too: text starting `ID3` (a CSV
+ * column) is not a tag.
+ */
 function isMp3Bytes(bytes: Buffer): boolean {
   if (
     bytes.length >= 10 &&
     bytes[0] === 0x49 &&
     bytes[1] === 0x44 &&
     bytes[2] === 0x33 &&
-    bytes[3]! < 0xff &&
-    bytes[4]! < 0xff &&
+    bytes[3]! >= 2 &&
+    bytes[3]! <= 4 &&
+    bytes[4] !== 0xff &&
+    (bytes[5]! & 0x0f) === 0 &&
     (bytes[6]! & 0x80) === 0 &&
     (bytes[7]! & 0x80) === 0 &&
     (bytes[8]! & 0x80) === 0 &&

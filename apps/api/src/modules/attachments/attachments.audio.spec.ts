@@ -1,4 +1,7 @@
+import { Readable } from 'node:stream';
+import type { StorageDisk } from '@nestjs/storage';
 import {
+  assertAudioDuration,
   MAX_AUDIO_DURATION_SECONDS,
   readAudioDuration,
 } from './attachments.audio.js';
@@ -127,7 +130,7 @@ describe('audio attachment detection and duration', () => {
   it('flags crafted headers whose declared duration overflows the ceiling instead of overflowing an integer column', () => {
     // byteRate = 1 byte/s, dataSize = 0xffffffff (~136 years!)
     const craftedWav = makeWav(1, 0xffffffff);
-    const wavResult = readAudioDuration(craftedWav, 'audio/wav', 44);
+    const wavResult = readAudioDuration(craftedWav, 'audio/wav', 1_000_000);
     expect(wavResult.status).toBe('overflow');
     if (wavResult.status === 'overflow') {
       expect(wavResult.seconds).toBeGreaterThan(MAX_AUDIO_DURATION_SECONDS);
@@ -138,5 +141,45 @@ describe('audio attachment detection and duration', () => {
     expect(readAudioDuration(craftedFlac, 'audio/flac', 42).status).toBe(
       'overflow',
     );
+  });
+
+  it('believes a WAV data size only up to the bytes the file has', () => {
+    // A streaming recorder's 0xFFFFFFFF in a 1 KB file: 980 bytes of audio, not 536,870 s.
+    expect(
+      readAudioDuration(makeWav(8_000, 0xffffffff), 'audio/wav', 1_024),
+    ).toEqual({ status: 'ok', seconds: (1_024 - 44) / 8_000 });
+  });
+
+  it('does not take text starting with ID3 for an MP3', () => {
+    const csv = Buffer.from('ID3,Name,Amount\n1,Ada,10\n');
+    expect(detectAttachmentType(csv, { mimetype: 'text/csv' })).not.toBe(
+      'audio/mpeg',
+    );
+  });
+
+  it('reads the first MP3 frame past an ID3 tag longer than the head', async () => {
+    const tagSize = 100_000; // cover art, past the 64 KB head
+    const tag = Buffer.alloc(10 + tagSize);
+    tag.write('ID3', 0, 'ascii');
+    tag[3] = 3;
+    tag[6] = (tagSize >> 21) & 0x7f;
+    tag[7] = (tagSize >> 14) & 0x7f;
+    tag[8] = (tagSize >> 7) & 0x7f;
+    tag[9] = tagSize & 0x7f;
+    const audio = Buffer.alloc(160_000); // 10 s at 128 kbps
+    makeMp3Cbr(0).head.copy(audio);
+    const file = Buffer.concat([tag, audio]);
+    const disk = {
+      get: async (
+        _key: string,
+        { range }: { range: { start: number; end: number } },
+      ) => ({
+        body: Readable.from([file.subarray(range.start, range.end + 1)]),
+      }),
+    } as unknown as StorageDisk;
+
+    await expect(
+      assertAudioDuration(disk, 'k', 'audio/mpeg', file.length, 60),
+    ).resolves.toBe(10);
   });
 });

@@ -653,7 +653,7 @@ export function docsOf(root, target) {
     (file) => !under(file, target.dir) && !file.includes('node_modules'),
   );
   const moduleRef = new RegExp(
-    `(?:^|[^\\w/-])(?:${target.kind}/${target.name})(?:$|[^\\w-])`,
+    `(?:^|[^\\w/-])${target.id}(?:$|[^\\w-])`,
   );
   for (const file of mdFiles) {
     read(root, file)

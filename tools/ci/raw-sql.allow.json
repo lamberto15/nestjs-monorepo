@@ -8,11 +8,11 @@
     "why": "keep: `select 1` liveness probe"
   },
   "apps/api/src/core/database/migrations.ts": {
-    "count": 2,
-    "why": "keep: SET LOCAL statement_timeout and the migration advisory lock (no Drizzle API)"
+    "count": 3,
+    "why": "keep: SET LOCAL statement_timeout, the migration advisory lock and the session lock of a whole run (no Drizzle API)"
   },
   "apps/api/src/core/database/roles.ts": {
-    "count": 55,
+    "count": 58,
     "why": "keep: runtime and outside readers' roles, cross-tenant views, column withholding, grants and ownership checks (catalogs, CREATE/ALTER ROLE, GRANT/REVOKE, VIEW: drizzle-kit cannot emit them)"
   },
   "apps/api/src/core/tenancy/row-level-security.ts": {

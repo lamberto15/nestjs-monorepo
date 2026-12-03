@@ -2,24 +2,24 @@ import { Injectable } from '@nestjs/common';
 import { OutboxRedactionRepository } from './outbox-redaction.repository.js';
 
 /**
- * Redacts personal data in `nest_outbox` (pending messages and dead letters)
- * on tenant or subject erasure so erased payloads do not linger until
- * `OUTBOX_DEAD_LETTER_RETENTION_DAYS`.
+ * Removes erased personal data from `nest_outbox` (pending messages and dead
+ * letters) at the erasure, rather than when OUTBOX_DEAD_LETTER_RETENTION_DAYS
+ * runs out. Runs in the caller's transaction.
  */
 @Injectable()
 export class OutboxRedaction {
   constructor(private readonly repository: OutboxRedactionRepository) {}
 
-  /** Scrubs every dead letter belonging to `tenantId`. */
-  redactTenantDeadLetters(tenantId: string) {
-    return this.repository.redactDeadLettersOfTenant(tenantId);
+  /** Deletes every dead letter of `tenantId`. */
+  deleteTenantDeadLetters(tenantId: string) {
+    return this.repository.deleteDeadLettersOfTenant(tenantId);
   }
 
   /**
-   * Scrubs pending messages and dead letters tagged with `{ subject }`
-   * (from `Events.publish(..., { subject })`) in `tenantId`.
+   * Deletes the pending messages (none a relay holds now) and dead letters
+   * of `tenantId` tagged with `subject` (`Events.publish(…, { subject })`).
    */
-  redactSubject(tenantId: string, subject: string) {
-    return this.repository.redactSubject(tenantId, subject);
+  deleteSubject(tenantId: string, subject: string) {
+    return this.repository.deleteSubject(tenantId, subject, Date.now());
   }
 }

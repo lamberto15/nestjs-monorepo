@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Module } from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -6,7 +6,6 @@ import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
-import { jsonb, pgSchema, text } from 'drizzle-orm/pg-core';
 import { accessModules } from '../../../test/access.js';
 import { browser, CheapPasswordsModule } from '../../../test/account.js';
 import { createUser } from '../../../test/auth.js';
@@ -19,6 +18,7 @@ import {
   OnDomainEvent,
 } from '../../core/outbox/events.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
+import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccountModule } from '../account/account.module.js';
@@ -32,7 +32,6 @@ import {
   ExternalPersonalData,
   type ExternalPersonalDataSection,
   type ExternalPersonalDataSubject,
-  externalSubjectKey,
 } from './personal-data.js';
 import { PersonalDataModule } from './personal-data.module.js';
 import {
@@ -383,10 +382,10 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     expect((await agent.delete('/v1/account/deletion')).statusCode).toBe(404);
   });
 
-  it('erases a non-account external subject across @ExternalPersonalData sections, redacts tagged outbox messages, and audits without raw PII', async () => {
+  it('erases a non-account external subject across @ExternalPersonalData sections, deletes tagged outbox messages, and audits without raw PII', async () => {
     const { user, tenantId } = await signedIn();
     const phone = '+15550192837';
-    const key = externalSubjectKey('phone', phone);
+    const key = app.get(PersonalDataService).subjectKey('phone', phone);
 
     // Publish a domain event tagged with the subject key so erasure can redact it.
     const published = await app
@@ -427,16 +426,15 @@ describe('personal data: consents, deletion, export (e2e)', () => {
       { kind: 'phone', value: phone, key, tenantId },
     ]);
 
-    // The outbox message payload was redacted in place.
-    const outboxMessages = pgSchema('nest_outbox').table('messages', {
-      id: text('id').primaryKey(),
-      payload: jsonb('payload'),
-    });
-    const [msgRow] = await db
-      .select({ payload: outboxMessages.payload })
+    // The tagged outbox message is gone; the key is no plain digest of the number.
+    const left = await db
+      .select({ id: outboxMessages.id })
       .from(outboxMessages)
       .where(eq(outboxMessages.id, published!.id));
-    expect(msgRow?.payload).toEqual({ redacted: true });
+    expect(left).toEqual([]);
+    expect(key).not.toContain(
+      createHash('sha256').update(`phone\0${phone}`).digest('hex').slice(0, 32),
+    );
 
     // The audit entry uses the opaque subject key and never contains the raw phone number.
     const entries = await app.get(Tenancy).run(tenantId, () =>

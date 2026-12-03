@@ -6,7 +6,7 @@ describe('serveWorkerHealth', () => {
   const live = vi.fn(async () => ({ status: 'ok' }));
   const ready = vi.fn(async () => ({ status: 'ok' }));
   const app = { get: () => ({ live, ready }) } as never;
-  const server = serveWorkerHealth(app, 0);
+  const server = serveWorkerHealth(app, 0, '127.0.0.1');
   const url = (path: string) =>
     `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`;
 
@@ -43,7 +43,7 @@ describe('serveWorkerHealth', () => {
     );
   });
 
-  it('binds loopback by default and accepts an explicit host', () => {
+  it('listens on the address it is given', () => {
     expect((server.address() as AddressInfo).address).toBe('127.0.0.1');
   });
 

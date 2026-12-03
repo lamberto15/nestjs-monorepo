@@ -43,7 +43,7 @@ import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { normalizeEmail } from '../../iam/auth/users.repository.js';
 import type { Principal, SystemPrincipal } from '../../iam/auth/principal.js';
 import { AccountDeletionJob } from '../../iam/personal-data/account-deletion.job.js';
-import { tenantImported } from '../../iam/tenants/tenants.events.js';
+import { tenantImported } from './tenant-move.events.js';
 import { TenantsService } from '../../iam/tenants/tenants.service.js';
 import {
   ArchiveError,
@@ -613,8 +613,8 @@ export class TenantMoveService {
     }
     if (!present) {
       await this.global(() =>
-        this.txHost.withTransaction(() =>
-          this.audit.record(actor, {
+        this.txHost.withTransaction(async () => {
+          await this.audit.record(actor, {
             action: 'tenant.imported',
             targetType: 'tenant',
             targetId: manifest.tenant.id,
@@ -624,17 +624,14 @@ export class TenantMoveService {
               files: manifest.files.length,
               accounts: manifest.accounts.length,
             },
-          }),
-        ),
-      );
-      await this.tenancy.run(manifest.tenant.id, () =>
-        this.txHost.withTransaction(() =>
-          this.events.publish(
+          });
+          // With the audit entry: a run that recorded one told the app too.
+          await this.events.publish(
             tenantImported,
             { tenantId: manifest.tenant.id, slug: manifest.tenant.slug },
             { key: manifest.tenant.id },
-          ),
-        ),
+          );
+        }),
       );
     }
     return { manifest, alreadyHere: present, copiedFiles: files.copied };

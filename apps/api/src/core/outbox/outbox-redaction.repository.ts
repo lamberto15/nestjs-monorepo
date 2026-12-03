@@ -1,78 +1,56 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
-import { jsonb, pgSchema, text } from 'drizzle-orm/pg-core';
+import { and, isNull, lt, or } from 'drizzle-orm';
 import type { Database } from '../database/database.js';
-import { SUBJECT_HEADER, TENANT_HEADER } from './events.js';
+import {
+  ofSubject,
+  ofTenant,
+  outboxDeadLetters,
+  outboxMessages,
+} from './outbox-store.view.js';
+
+/** A message no relay holds: never leased, or its lease ran out. */
+const notLeased = (now: number) =>
+  or(isNull(outboxMessages.leaseUntil), lt(outboxMessages.leaseUntil, now));
 
 /**
- * Minimal Drizzle schema for `@nestjs/outbox`'s `nest_outbox` tables
- * (owned by drizzle/20261117163241_background-stores). Not a `*.tables.ts`
- * file so drizzle-kit never emits DDL for them.
- */
-const store = pgSchema('nest_outbox');
-
-const outboxMessages = store.table('messages', {
-  id: text('id').primaryKey(),
-  payload: jsonb('payload'),
-  headers: jsonb('headers').notNull(),
-  lastError: text('last_error'),
-  history: jsonb('history').notNull(),
-});
-
-const outboxDeadLetters = store.table('dead_letters', {
-  id: text('id').primaryKey(),
-  payload: jsonb('payload'),
-  headers: jsonb('headers').notNull(),
-  lastError: text('last_error'),
-  history: jsonb('history').notNull(),
-});
-
-const REDACTED_PAYLOAD = { redacted: true };
-
-/**
- * Scrubs payloads and error histories in `nest_outbox` for an erased tenant or
- * subject. Custom because `@nestjs/outbox` exposes time-based purge only.
+ * Removes an erased tenant's or subject's messages from `nest_outbox`, in the
+ * caller's transaction: `@nestjs/outbox` purges by age only. Deleted, not
+ * rewritten: a rewritten payload would still be delivered, and fail every
+ * handler's schema. A message a relay holds now is left to finish.
  */
 @Injectable()
 export class OutboxRedactionRepository {
   constructor(@InjectTransaction() private readonly db: Database) {}
 
-  async redactDeadLettersOfTenant(tenantId: string): Promise<number> {
-    const updated = await this.db
-      .update(outboxDeadLetters)
-      .set({ payload: REDACTED_PAYLOAD, lastError: null, history: [] })
-      .where(eq(sql`${outboxDeadLetters.headers}->>${TENANT_HEADER}`, tenantId))
+  async deleteDeadLettersOfTenant(tenantId: string) {
+    const deleted = await this.db
+      .delete(outboxDeadLetters)
+      .where(ofTenant(outboxDeadLetters.headers, tenantId))
       .returning({ id: outboxDeadLetters.id });
-    return updated.length;
+    return deleted.length;
   }
 
-  async redactSubject(
-    tenantId: string,
-    subject: string,
-  ): Promise<{ messages: number; deadLetters: number }> {
-    const [messages, deadLetters] = await Promise.all([
-      this.db
-        .update(outboxMessages)
-        .set({ payload: REDACTED_PAYLOAD, lastError: null, history: [] })
-        .where(
-          and(
-            eq(sql`${outboxMessages.headers}->>${TENANT_HEADER}`, tenantId),
-            eq(sql`${outboxMessages.headers}->>${SUBJECT_HEADER}`, subject),
-          ),
-        )
-        .returning({ id: outboxMessages.id }),
-      this.db
-        .update(outboxDeadLetters)
-        .set({ payload: REDACTED_PAYLOAD, lastError: null, history: [] })
-        .where(
-          and(
-            eq(sql`${outboxDeadLetters.headers}->>${TENANT_HEADER}`, tenantId),
-            eq(sql`${outboxDeadLetters.headers}->>${SUBJECT_HEADER}`, subject),
-          ),
-        )
-        .returning({ id: outboxDeadLetters.id }),
-    ]);
+  async deleteSubject(tenantId: string, subject: string, now: number) {
+    const messages = await this.db
+      .delete(outboxMessages)
+      .where(
+        and(
+          ofTenant(outboxMessages.headers, tenantId),
+          ofSubject(outboxMessages.headers, subject),
+          notLeased(now),
+        ),
+      )
+      .returning({ id: outboxMessages.id });
+    const deadLetters = await this.db
+      .delete(outboxDeadLetters)
+      .where(
+        and(
+          ofTenant(outboxDeadLetters.headers, tenantId),
+          ofSubject(outboxDeadLetters.headers, subject),
+        ),
+      )
+      .returning({ id: outboxDeadLetters.id });
     return { messages: messages.length, deadLetters: deadLetters.length };
   }
 }

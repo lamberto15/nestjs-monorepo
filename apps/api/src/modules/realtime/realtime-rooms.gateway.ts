@@ -28,9 +28,7 @@ import {
   ROOM_KIND,
 } from './realtime-room.js';
 import { moduleRoom, parseModuleRoom } from './realtime.rooms.js';
-
-/** setTimeout's longest delay (2^31 - 1 ms, about 24.8 days); a longer one is armed in steps. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
+import { SocketTimers } from './realtime.timers.js';
 
 /** What `join` and `leave` take: a kind a module declared and one of its keys. */
 const roomRequest = z.object({
@@ -56,7 +54,7 @@ export class RealtimeRoomsGateway
 {
   private readonly logger = new Logger('Realtime');
   private readonly checks = new Map<string, RealtimeRoomCheck>();
-  private readonly timers = new WeakMap<Socket, NodeJS.Timeout>();
+  private readonly timers = new SocketTimers();
   private server?: Namespace;
 
   constructor(
@@ -198,8 +196,7 @@ export class RealtimeRoomsGateway
   }
 
   private clearTimer(client: Socket) {
-    clearTimeout(this.timers.get(client));
-    this.timers.delete(client);
+    this.timers.clear(client);
   }
 
   /**
@@ -207,7 +204,7 @@ export class RealtimeRoomsGateway
    * unit membership boundary (`validFrom`/`validTo`), without polling.
    */
   private async armValidityTimer(client: Socket, user: RequestPrincipal) {
-    if (!this.access || !user.tenantId || client.connected === false) {
+    if (!this.access || !user.tenantId) {
       return;
     }
     let nextAt: number | undefined;
@@ -218,33 +215,14 @@ export class RealtimeRoomsGateway
     } catch {
       return;
     }
-    if (nextAt === undefined) {
+    // Disconnected while asked: handleDisconnect already ran, so a timer now would outlive the socket.
+    if (nextAt === undefined || client.connected === false) {
       this.clearTimer(client);
       return;
     }
-    this.schedule(client, nextAt + 5, () => {
+    this.timers.schedule(client, nextAt + 5, () => {
       void this.recheckSocket(client, user);
     });
-  }
-
-  private schedule(client: Socket, at: number, due: () => void) {
-    this.clearTimer(client);
-    const delay = at - Date.now();
-    if (delay <= 0) {
-      due();
-      return;
-    }
-    const timer = setTimeout(
-      () => {
-        this.timers.delete(client);
-        if (client.connected !== false) {
-          this.schedule(client, at, due);
-        }
-      },
-      Math.min(delay, MAX_TIMER_MS),
-    );
-    timer.unref();
-    this.timers.set(client, timer);
   }
 
   /** The kind's check, in the principal's tenant; an unknown kind or a failure is no. */

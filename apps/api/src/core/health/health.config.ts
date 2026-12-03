@@ -1,6 +1,6 @@
 import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
-import { integer, optional, withDefault } from '../config/env.helpers.js';
+import { integer, optional } from '../config/env.helpers.js';
 import { readEnv } from '../config/env.js';
 
 export const schema = z.object({
@@ -29,11 +29,11 @@ export const schema = z.object({
     return parsed;
   }),
   /**
-   * Interface address the worker's health probe server binds to. Defaults to
-   * loopback (`127.0.0.1`) so probes are not exposed externally; set `0.0.0.0`
-   * when an external orchestrator (e.g. Kubernetes kubelet) probes the pod IP.
+   * The address the worker's probes listen on (`127.0.0.1` keeps them on the
+   * host). Unset: every interface, as an orchestrator probing the pod's
+   * address needs.
    */
-  WORKER_HEALTH_HOST: withDefault('127.0.0.1'),
+  WORKER_HEALTH_HOST: optional(),
 });
 
 export const healthConfig = registerAs('health', () => {

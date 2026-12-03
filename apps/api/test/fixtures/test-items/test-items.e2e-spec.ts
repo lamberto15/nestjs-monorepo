@@ -16,6 +16,7 @@ import {
   unitWithLead,
 } from '../../records.js';
 import type { Database } from '../../../src/core/database/database.js';
+import { Events } from '../../../src/core/outbox/events.js';
 import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
 import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
@@ -612,6 +613,35 @@ describe('records: test items (e2e)', () => {
           })
         ).statusCode,
       ).toBe(400);
+    });
+
+    it("keeps a column it does not show out of the audit entry's changes and the event's record", async () => {
+      const item = await create(editor.headers, { marks: ['blue'] });
+      const publish = vi.spyOn(app.get(Events), 'publish');
+      try {
+        const changed = await call(
+          'PATCH',
+          `/v1/test-items/${item.id}`,
+          editor.headers,
+          { title: 'Shown', marks: ['red'] },
+        );
+        expect(changed.statusCode, changed.body).toBe(200);
+        // The response still has it: only the audit entry and the event leave it out.
+        expect(changed.json()).toMatchObject({ lastMark: 'red' });
+        const updated = (await audited(item.id)).find(
+          (entry) => entry.action === 'testItem.updated',
+        );
+        const changes = (updated!.details as { changes: object }).changes;
+        expect(changes).toMatchObject({ title: { to: 'Shown' } });
+        expect(changes).not.toHaveProperty('lastMark');
+        const record = publish.mock.calls
+          .map(([, payload]) => payload as { id?: string; record?: object })
+          .find((payload) => payload.id === item.id)?.record;
+        expect(record).toMatchObject({ id: item.id, title: 'Shown' });
+        expect(record).not.toHaveProperty('lastMark');
+      } finally {
+        publish.mockRestore();
+      }
     });
 
     it('describes its capability and its keys in the list description', async () => {

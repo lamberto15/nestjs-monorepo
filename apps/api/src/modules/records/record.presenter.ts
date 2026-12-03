@@ -123,15 +123,8 @@ export class RecordPresenter {
 
   /** Records, as the caller may see them (each add-on's part read once for them all). */
   async many(user: Principal, rows: Record<string, unknown>[]) {
-    const include = this.registration.extensions.flatMap(
-      (hooks) => hooks.shows ?? [],
-    );
     let views = rows.map(
-      (row) =>
-        recordView(this.declaration, row, { include }) as Record<
-          string,
-          unknown
-        >,
+      (row) => recordView(this.declaration, row) as Record<string, unknown>,
     );
     for (const hooks of this.registration.extensions) {
       if (hooks.present) views = await hooks.present(user, views);

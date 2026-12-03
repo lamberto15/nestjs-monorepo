@@ -30,6 +30,10 @@ is one however many records take files.
   ATTACHMENT_MAX_MB. Audio uploads also check the container header duration
   against `ATTACHMENT_MAX_AUDIO_SECONDS` (422 `attachment_audio_too_long`,
   capped at 7 days so crafted headers cannot overflow an integer column).
+  The duration is not stored: a module that needs it (billing by the minute,
+  a transcript) calls `AttachmentsService.checkAudio(file)`, which returns it
+  in whole seconds, rounded up (undefined for a file that is not audio, or
+  whose header has no readable duration when no limit is set).
   Both limits are in `GET /v1/lists/{subject}`
   (`attachmentLimits`). The row and its audit entry (`attachment.added`,
   `.removed`) commit together.

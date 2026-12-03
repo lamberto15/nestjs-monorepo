@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
@@ -15,7 +16,12 @@ import { apiClientRoles } from '../../iam/access/access.tables.js';
 import { ApiClientsModule } from '../../iam/api-clients/api-clients.module.js';
 import { AuditLogModule } from '../../iam/audit-log/audit-log.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import {
+  delegatedPrincipal,
+  type Principal,
+} from '../../iam/auth/principal.js';
 import { ListsModule } from '../lists/lists.module.js';
+import { RecordTitles } from '../records/record-titles.js';
 import { RecordsModule } from '../records/records.module.js';
 import { CalendarsModule } from './calendars.module.js';
 
@@ -249,5 +255,31 @@ describe('business calendars (e2e)', () => {
     expect(
       (await call('DELETE', `/v1/calendars/${id}`, manager.headers)).status,
     ).toBe(204);
+  });
+
+  it('names a calendar where a record refers to it (?include=): to anyone signed in, not a delegated caller, never an unknown id', async () => {
+    const created = await call('POST', '/v1/calendars', admin, {
+      ...office,
+      name: 'Referenced desk',
+    });
+    const id = created.body.id as string;
+    const titles = (principal: Principal) =>
+      app
+        .get(Tenancy)
+        .run(tenantId, () =>
+          app
+            .get(RecordTitles)
+            .of(principal, 'BusinessCalendar', [id, randomUUID()]),
+        );
+    const reader = await member(app, tenantId);
+    const user = { kind: 'user', id: reader.id, tenantId } as Principal;
+    expect(await titles(user)).toEqual(new Map([[id, 'Referenced desk']]));
+    const kiosk = delegatedPrincipal('kiosk', {
+      subject: 'k1',
+      name: 'Kiosk',
+      tenantId,
+      clientId: randomUUID(),
+    });
+    expect(await titles(kiosk)).toEqual(new Map());
   });
 });

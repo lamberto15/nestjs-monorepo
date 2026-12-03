@@ -32,7 +32,7 @@ import { AccountModule } from '../../iam/account/account.module.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { HoldsModule } from '../../iam/holds/holds.module.js';
 import { PersonalDataModule } from '../../iam/personal-data/personal-data.module.js';
-import { tenantImported } from '../../iam/tenants/tenants.events.js';
+import { tenantImported } from './tenant-move.events.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { StorageModule } from '../storage/storage.module.js';

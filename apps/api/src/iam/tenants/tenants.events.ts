@@ -51,10 +51,6 @@ export const tenantPurged = defineEvent<{
   slug: string;
   reason: PurgeReason;
 }>('tenant.purged');
-export const tenantImported = defineEvent<{
-  tenantId: string;
-  slug: string;
-}>('tenant.imported');
 
 /** Why a tenant was erased: an operator's deletion, an unverified sign-up's, or its move to a server of its own (modules/tenant-move). */
 export type PurgeReason = 'deletion' | 'sign-up-unverified' | 'moved';

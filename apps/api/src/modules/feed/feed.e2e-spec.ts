@@ -329,6 +329,8 @@ describe('the event feed (e2e)', () => {
   it('builds public data with the outbox id/time, omits feed:false events, and filters by types via FeedService.read()', async () => {
     const t = await recordsTenant(app);
     await createTestItem(app, t.editor.headers, { title: 'Item one' });
+    // Different keys are relayed in parallel: deliver the first before the next.
+    await relay();
     const published = await app.get(Tenancy).run(t.tenantId, () =>
       app.get(TransactionHost).withTransaction(async () => {
         const built = await app

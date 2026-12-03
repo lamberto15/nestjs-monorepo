@@ -11,7 +11,11 @@ import {
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { MAX_TEXT_LENGTH } from '../../core/http/body-limit.js';
-import { compareDecimals, toDecimal } from '../money/decimal.js';
+import {
+  compareDecimals,
+  DECIMAL_PATTERN,
+  toDecimal,
+} from '../money/decimal.js';
 import {
   decimalSchema,
   moneyResponseSchema,
@@ -275,6 +279,9 @@ function textMax(kind: string, max: number) {
   return max;
 }
 
+/** What an int field's column (PostgreSQL `integer`) holds. */
+const INT4 = { min: -2_147_483_648, max: 2_147_483_647 };
+
 /** The field types. Each one's column, input and output, in one place. */
 export const field = {
   /** Short text, trimmed, 1 to `max` characters (200; at most MAX_TEXT_LENGTH). */
@@ -293,50 +300,43 @@ export const field = {
       z.string().max(textMax('text', max)),
       z.string(),
     ),
-  /** A whole number (PG int4), with optional inclusive `min` / `max` bounds. */
-  int: (options?: { min?: number; max?: number }) => {
-    const PG_INT_MIN = -2_147_483_648;
-    const PG_INT_MAX = 2_147_483_647;
-    const min = options?.min;
-    const max = options?.max;
-    if (
-      min !== undefined &&
-      (!Number.isInteger(min) || min < PG_INT_MIN || min > PG_INT_MAX)
-    ) {
-      throw new Error(
-        `field.int({ min: ${min} }): min must be a 32-bit integer (${PG_INT_MIN}..${PG_INT_MAX}).`,
-      );
+  /**
+   * A whole number, between `min` and `max` inclusive: by default the
+   * column's (`integer`) whole range, so a larger value is a 400, not the
+   * database's out-of-range error (a 500).
+   */
+  int: ({
+    min = INT4.min,
+    max = INT4.max,
+  }: { min?: number; max?: number } = {}) => {
+    for (const [name, bound] of Object.entries({ min, max })) {
+      if (!Number.isInteger(bound) || bound < INT4.min || bound > INT4.max) {
+        throw new Error(
+          `field.int({ ${name}: ${bound} }): must be a whole number the integer column holds (${INT4.min} to ${INT4.max}).`,
+        );
+      }
     }
-    if (
-      max !== undefined &&
-      (!Number.isInteger(max) || max < PG_INT_MIN || max > PG_INT_MAX)
-    ) {
-      throw new Error(
-        `field.int({ max: ${max} }): max must be a 32-bit integer (${PG_INT_MIN}..${PG_INT_MAX}).`,
-      );
-    }
-    if (min !== undefined && max !== undefined && min > max) {
+    if (min > max) {
       throw new Error(`field.int({ min: ${min}, max: ${max} }): min > max.`);
     }
-    let input = z.number().int();
-    if (min !== undefined) input = input.min(min);
-    if (max !== undefined) input = input.max(max);
     return plain(
       'int',
       (name) => integer(columnName(name)),
-      input,
+      z.number().int().min(min).max(max),
       z.number().int(),
-      {
-        ...(min !== undefined && { min }),
-        ...(max !== undefined && { max }),
-      },
+      { min, max },
     );
   },
-  /** An exact decimal (rates, quantities), a string end to end: never money (modules/money/README.md). Supports optional exact `min`, `max` and `maxDecimals`. */
-  decimal: (options?: { min?: string; max?: string; maxDecimals?: number }) => {
-    const min = options?.min;
-    const max = options?.max;
-    const maxDecimals = options?.maxDecimals;
+  /**
+   * An exact decimal (rates, quantities), a string end to end: never money
+   * (modules/money/README.md). Optional inclusive `min` and `max` (decimal
+   * strings) and `maxDecimals`, the fraction's digits at most.
+   */
+  decimal: ({
+    min,
+    max,
+    maxDecimals,
+  }: { min?: string; max?: string; maxDecimals?: number } = {}) => {
     if (min !== undefined) toDecimal(min);
     if (max !== undefined) toDecimal(max);
     if (
@@ -356,24 +356,38 @@ export const field = {
         `field.decimal({ maxDecimals: ${maxDecimals} }): must be an integer >= 0.`,
       );
     }
+    // Zod runs every check even after the pattern failed: each refinement
+    // leaves a non-decimal to the pattern's message instead of throwing.
+    const decimal = (value: string) => DECIMAL_PATTERN.test(value);
     let input: z.ZodType<string> = decimalSchema;
     if (min !== undefined) {
       input = input.refine(
-        (value) => compareDecimals(value, min) >= 0,
+        (value) => !decimal(value) || compareDecimals(value, min) >= 0,
         `Must be at least ${min}.`,
       );
     }
     if (max !== undefined) {
       input = input.refine(
-        (value) => compareDecimals(value, max) <= 0,
+        (value) => !decimal(value) || compareDecimals(value, max) <= 0,
         `Must be at most ${max}.`,
       );
     }
     if (maxDecimals !== undefined) {
       input = input.refine(
-        (value) => toDecimal(value).scale <= maxDecimals,
+        (value) => !decimal(value) || toDecimal(value).scale <= maxDecimals,
         `At most ${maxDecimals} decimal place(s).`,
       );
+    }
+    // OpenAPI has no bounds for a string: the description gives them.
+    const bounds = [
+      min !== undefined && `at least ${min}`,
+      max !== undefined && `at most ${max}`,
+      maxDecimals !== undefined && `at most ${maxDecimals} decimal place(s)`,
+    ].filter(Boolean);
+    if (bounds.length > 0) {
+      input = input.meta({
+        description: `A decimal string, ${bounds.join(', ')}.`,
+      });
     }
     return plain(
       'decimal',

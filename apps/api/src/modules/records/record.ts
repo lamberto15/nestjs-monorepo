@@ -309,30 +309,19 @@ export function recordBaseKeys(
 
 /**
  * A record as the API shows it (and events and the audit log carry it):
- * engine columns, declared fields (money as objects), and any keys explicitly
- * listed in `include` (add-on `shows`). Extra columns added on the table
- * (`recordTable(..., { columns })` — encrypted columns, blind indexes, internal
- * state) stay out by default so they never leak into audit logs or events.
+ * money as objects, without its tenant (the request's own) or search vector.
  */
 export function recordView<
-  F extends Fields,
+  D extends RecordDeclaration,
   Row extends Record<string, unknown>,
 >(
-  declaration: RecordDeclaration<F>,
+  declaration: D,
   row: Row,
-  { include = [] }: { include?: readonly string[] } = {},
-): Omit<FieldView<F, Row>, 'search' | 'tenantId'> {
-  const mapped = fieldView(declaration.fields, row) as Record<string, unknown>;
-  const allowed = new Set([
-    ...recordBaseKeys(declaration),
-    ...Object.keys(declaration.fields),
-    ...include,
-  ]);
-  const view: Record<string, unknown> = {};
-  for (const key of allowed) {
-    if (key in mapped) {
-      view[key] = mapped[key];
-    }
-  }
-  return view as Omit<FieldView<F, Row>, 'search' | 'tenantId'>;
+): Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'> {
+  const {
+    search: _search,
+    tenantId: _tenantId,
+    ...view
+  } = fieldView(declaration.fields, row) as Record<string, unknown>;
+  return view as Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'>;
 }

@@ -5,7 +5,6 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -99,7 +98,7 @@ export class TenantsService {
     private readonly auth: ConfigType<typeof authConfig>,
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
-    @Optional() private readonly outboxRedaction?: OutboxRedaction,
+    private readonly outboxRedaction: OutboxRedaction,
   ) {}
 
   /**
@@ -469,7 +468,7 @@ export class TenantsService {
           targetId: row!.id,
           details: { slug: row!.slug, name: row!.name, reason, ...details },
         });
-        await this.outboxRedaction?.redactTenantDeadLetters(row!.id);
+        await this.outboxRedaction.deleteTenantDeadLetters(row!.id);
         await this.events.publish(
           tenantPurged,
           { tenantId: row!.id, slug: row!.slug, reason },

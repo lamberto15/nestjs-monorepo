@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import type { MigrationConfig } from 'drizzle-orm/migrator';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Client } from 'pg';
 import { isolation } from '../tenancy/tenant-isolation.js';
 import {
   type DatabaseReader,
@@ -13,6 +14,7 @@ import {
 } from './readers.js';
 import {
   type DatabaseUrls,
+  dropCrossTenantViews,
   ensureRoles,
   type WithheldColumnRule,
 } from './roles.js';
@@ -81,8 +83,9 @@ export async function migrateDatabase(
 }
 
 /**
- * Brings the database up to this version, as its owner: every migration
- * folder (drizzle/ by default), then the app's roles, the declared
+ * Brings the database up to this version, as its owner, one run at a time:
+ * drops the cross-tenant readers' copies (made again after), applies every
+ * migration folder (drizzle/ by default), then the app's roles, the declared
  * readers' (readers.ts: every `*.readers.ts` by default) and the tenant
  * wall (roles.ts), which stop it when they don't hold. What `node
  * dist/migrate` and MIGRATE_ON_START run, and the e2e tests' template.
@@ -107,14 +110,31 @@ export async function migrateAll(
       'Migrating needs DATABASE_OWNER_URL: the migrations run as the tables\' owner, not as the app (core/database/README.md, "Roles").',
     );
   }
-  for (const config of migrations) {
-    await migrateDatabase(ownerUrl, config);
+  const client = new Client({
+    connectionString: ownerUrl,
+    application_name: 'migrate',
+  });
+  await client.connect();
+  try {
+    // One run at a time, from the drop to the roles: another instance's drop
+    // must not fall between this run's copies and their check. A session
+    // lock, as the steps commit on connections of their own; it goes with
+    // the session.
+    await client.query(
+      `select pg_advisory_lock(hashtext('nestjs-monorepo:migrate'))`,
+    );
+    await dropCrossTenantViews(client);
+    for (const config of migrations) {
+      await migrateDatabase(ownerUrl, config);
+    }
+    await ensureRoles(
+      { ...urls, ownerUrl },
+      (owner, write) => isolation.secure(owner, write),
+      log,
+      readerRoles(readers ?? (await findDatabaseReaders()), log),
+      withheld ?? (await findWithheldColumns()),
+    );
+  } finally {
+    await client.end();
   }
-  await ensureRoles(
-    { ...urls, ownerUrl },
-    (owner, write) => isolation.secure(owner, write),
-    log,
-    readerRoles(readers ?? (await findDatabaseReaders()), log),
-    withheld ?? (await findWithheldColumns()),
-  );
 }

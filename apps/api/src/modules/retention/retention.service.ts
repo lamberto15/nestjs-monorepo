@@ -286,7 +286,10 @@ export class RetentionService {
     this.assertDays(rule, days);
     if (unitId) {
       this.assertSupportsUnits(rule);
-      const policy = await this.repository.findUnitPolicy(name, unitId);
+      // A unit without an override is under the tenant's rule, as a run treats it.
+      const policy =
+        (await this.repository.findUnitPolicy(name, unitId)) ??
+        (await this.repository.findPolicy(name));
       const used = days ?? policy?.days ?? rule.defaultDays;
       const before = new Date(Date.now() - used * DAY);
       const counted = await this.repository.countDue(rule, before, { unitId });

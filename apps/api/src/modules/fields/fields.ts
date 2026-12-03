@@ -15,6 +15,7 @@ import {
   moneyOf,
   moneyValues,
 } from '../money/money.columns.js';
+import { compareDecimals } from '../money/decimal.js';
 import { Money } from '../money/money.js';
 import type { moneyResponseSchema } from '../money/money.schemas.js';
 import { type AnyField, columnName, type Field, type Fields } from './field.js';
@@ -335,31 +336,37 @@ const SAMPLES: Record<
   }),
   text: () => ({ sample: 'Some text.', changed: 'Other text.', invalid: 123 }),
   int: (f) => {
-    const min = typeof f.options.min === 'number' ? f.options.min : undefined;
-    const max = typeof f.options.max === 'number' ? f.options.max : undefined;
-    const clamp = (value: number) => {
-      if (min !== undefined && value < min) return min;
-      if (max !== undefined && value > max) return max;
-      return value;
+    const { min, max } = f.options as { min: number; max: number };
+    if (f.options.unique) {
+      // A billion values inside the bounds: two samples rarely meet.
+      const low = Math.max(min, Math.min(0, max - 1e9));
+      const high = Math.min(max, low + 1e9);
+      return {
+        sample: randomInt(low, high + 1),
+        changed: randomInt(low, high + 1),
+        invalid: 'three',
+      };
+    }
+    const sample = Math.min(Math.max(3, min), max);
+    return {
+      sample,
+      changed: sample < max ? sample + 1 : Math.max(min, sample - 1),
+      invalid: 'three',
     };
-    const first = f.options.unique
-      ? randomInt(min ?? 0, (max ?? 1e9) + 1)
-      : clamp(3);
-    const second = f.options.unique
-      ? randomInt(min ?? 0, (max ?? 1e9) + 1)
-      : clamp(first === (max ?? Infinity) ? first - 1 : first + 1);
-    return { sample: first, changed: second, invalid: 'three' };
   },
-  decimal: (f) => ({
-    sample: typeof f.options.min === 'string' ? f.options.min : '12.50',
-    changed:
-      typeof f.options.max === 'string'
-        ? f.options.max
-        : typeof f.options.min === 'string'
-          ? f.options.min
-          : '13.75',
-    invalid: 'twelve',
-  }),
+  decimal: (f) => {
+    const { min, max } = f.options as { min?: string; max?: string };
+    // Whole numbers suit any maxDecimals; a bound when they fall outside.
+    const within = (value: string) =>
+      min !== undefined && compareDecimals(value, min) < 0
+        ? min
+        : max !== undefined && compareDecimals(value, max) > 0
+          ? max
+          : value;
+    const sample = within('12');
+    const changed = within('13') === sample ? within('11') : within('13');
+    return { sample, changed, invalid: 'twelve' };
+  },
   money: () => ({
     sample: { amount: '19.99', currency: 'EUR' },
     changed: { amount: '25.00', currency: 'EUR' },
@@ -381,6 +388,8 @@ const SAMPLES: Record<
     changed: f.options.values![1] ?? f.options.values![0],
     invalid: 'nope',
   }),
+  // shortcut: a json(schema) field gets the same object, which its schema
+  // may refuse; a test of one passes its own value until samples need more.
   json: () => ({
     sample: { size: 'm' },
     changed: { size: 'l' },

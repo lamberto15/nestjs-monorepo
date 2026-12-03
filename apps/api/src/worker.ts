@@ -51,4 +51,7 @@ const { workerPort, workerHost } = app.get<ConfigType<typeof healthConfig>>(
 );
 const port = workerPort ?? apiPort;
 serveWorkerHealth(app, port, workerHost);
-Logger.log(`Worker running, probes on ${workerHost}:${port}`, 'Bootstrap');
+Logger.log(
+  `Worker running, probes on ${workerHost ?? '*'}:${port}`,
+  'Bootstrap',
+);
