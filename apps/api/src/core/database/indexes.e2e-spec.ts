@@ -17,38 +17,97 @@ beforeAll(async () => {
 
 afterAll(() => client.end());
 
+/**
+ * Finds foreign keys in `public` that lack a covering index.
+ * Covered: an index whose leading columns are the key's (in any order), or
+ * for a tenant key `(tenant_id, x)` one leading with `x`. A partial index
+ * also covers a `MATCH SIMPLE` key when every `AND`-conjunct of its predicate
+ * is `<fk_col> IS NOT NULL` for a column in the key (rows outside the index
+ * hold NULL and do not reference the parent).
+ */
+const UNCOVERED_FOREIGN_KEYS_SQL = `
+  with fk as (
+    select c.conrelid, c.conname, c.conkey, c.confmatchtype,
+           array(select a.attnum from unnest(c.conkey) k(n)
+                 join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n
+                 where a.attname <> 'tenant_id') as own,
+           array(select format('%I IS NOT NULL', a.attname)
+                 from unnest(c.conkey) k(n)
+                 join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n) as not_null_terms
+    from pg_constraint c
+    where c.contype = 'f' and c.connamespace = 'public'::regnamespace
+  )
+  select format('%s.%s (%s)', fk.conrelid::regclass, fk.conname,
+           (select string_agg(attname, ', ') from pg_attribute
+            where attrelid = fk.conrelid and attnum = any(fk.conkey))) as key
+  from fk
+  where not exists (
+    select 1 from pg_index i
+    where i.indrelid = fk.conrelid
+      and (
+        i.indpred is null
+        or (
+          fk.confmatchtype = 's'
+          and not exists (
+            select 1
+            from unnest(string_to_array(pg_get_expr(i.indpred, i.indrelid), ' AND ')) term(expr)
+            where not (trim(both '() ' from term.expr) = any(fk.not_null_terms))
+          )
+        )
+      )
+      and (
+        ((i.indkey::int2[])[0:cardinality(fk.conkey) - 1] @> fk.conkey
+         and (i.indkey::int2[])[0:cardinality(fk.conkey) - 1] <@ fk.conkey)
+        or (cardinality(fk.own) between 1 and cardinality(fk.conkey) - 1
+            and (i.indkey::int2[])[0] = any(fk.own))))
+  order by 1`;
+
 describe('the indexes', () => {
   it('cover every foreign key', async () => {
-    // Covered: an index (not partial) whose leading columns are the key's,
-    // in any order; for a tenant key (tenant_id, x), also one leading with
-    // x, a UUID that finds the rows alone. Without one, deleting or
-    // updating the referenced row (a tenant's delete cascades into every
-    // tenant table) reads the whole table, inside that transaction.
-    const { rows } = await client.query<{ key: string }>(`
-      with fk as (
-        select c.conrelid, c.conname, c.conkey,
-               array(select a.attnum from unnest(c.conkey) k(n)
-                     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n
-                     where a.attname <> 'tenant_id') as own
-        from pg_constraint c
-        where c.contype = 'f' and c.connamespace = 'public'::regnamespace
-      )
-      select format('%s.%s (%s)', fk.conrelid::regclass, fk.conname,
-               (select string_agg(attname, ', ') from pg_attribute
-                where attrelid = fk.conrelid and attnum = any(fk.conkey))) as key
-      from fk
-      where not exists (
-        select 1 from pg_index i
-        where i.indrelid = fk.conrelid and i.indpred is null and (
-          ((i.indkey::int2[])[0:cardinality(fk.conkey) - 1] @> fk.conkey
-           and (i.indkey::int2[])[0:cardinality(fk.conkey) - 1] <@ fk.conkey)
-          or (cardinality(fk.own) between 1 and cardinality(fk.conkey) - 1
-              and (i.indkey::int2[])[0] = any(fk.own))))
-      order by 1`);
+    const { rows } = await client.query<{ key: string }>(
+      UNCOVERED_FOREIGN_KEYS_SQL,
+    );
     expect(
       rows.map((row) => row.key),
       'Add an index on these keys in their table file (index(…).on(…)), then pnpm db:generate',
     ).toEqual([]);
+  });
+
+  it('accepts a partial index whose predicate is strictly IS NOT NULL on the FK, and rejects narrower ones', async () => {
+    await client.query(`
+      create table _idx_parent (id uuid primary key);
+      create table _idx_child (
+        id uuid primary key,
+        parent_id uuid references _idx_parent(id),
+        deleted_at timestamptz
+      );
+    `);
+    try {
+      // Narrower partial predicate (excludes non-null rows with deleted_at set): must be reported.
+      await client.query(
+        'create index _idx_child_narrow on _idx_child (parent_id) where parent_id is not null and deleted_at is null',
+      );
+      const narrow = await client.query<{ key: string }>(
+        UNCOVERED_FOREIGN_KEYS_SQL,
+      );
+      expect(narrow.rows.map((row) => row.key)).toContain(
+        '_idx_child._idx_child_parent_id_fkey (parent_id)',
+      );
+
+      // Strict IS NOT NULL on the FK column: covers every referencing row.
+      await client.query('drop index _idx_child_narrow');
+      await client.query(
+        'create index _idx_child_partial on _idx_child (parent_id) where parent_id is not null',
+      );
+      const covered = await client.query<{ key: string }>(
+        UNCOVERED_FOREIGN_KEYS_SQL,
+      );
+      expect(covered.rows.map((row) => row.key)).not.toContain(
+        '_idx_child._idx_child_parent_id_fkey (parent_id)',
+      );
+    } finally {
+      await client.query('drop table if exists _idx_child, _idx_parent');
+    }
   });
 
   it('hold none that another already serves', async () => {

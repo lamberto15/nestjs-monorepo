@@ -63,5 +63,6 @@ export class WebhooksErasure {
     for (const clientId of clientIds) {
       await this.webhooks.deleteEndpointsOf(clientId);
     }
+    await this.repository.purgeClientsData(clientIds);
   }
 }

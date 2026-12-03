@@ -31,7 +31,9 @@ retried by the worker.
   `POST …/webhook-endpoints/:id/test` sends `webhook.test`.
 - The log keeps each delivery's attempts and the last request sent (headers
   and which secrets signed it, never a secret). Finished deliveries older than
-  WEBHOOKS_DELIVERY_RETENTION_DAYS (30) go every night at 03:35 UTC.
+  WEBHOOKS_DELIVERY_RETENTION_DAYS (30; 1 at least, for a project that keeps
+  payloads briefly) go every night at 03:35 UTC. An erased tenant's
+  endpoints, deliveries and messages go after the commit.
 - A deleted API client's endpoints are deleted, in the worker after the delete commits (the `access.api-client-deleted` domain event, retried until it succeeds).
 - Built in: `security.api-key-rotated` (iam/api-clients' event, relayed in
   `webhooks.security.ts`) goes to the rotated client only.

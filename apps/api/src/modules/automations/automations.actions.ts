@@ -228,15 +228,16 @@ export class WebhookAction implements AutomationActionHandler {
     return Promise.resolve({
       allowed: true,
       detail: event.type,
-      apply: () =>
-        this.events.publish(
+      apply: async () => {
+        await this.events.publish(
           event,
           {
             ...recordView(record.declaration, row),
             automationRule: { id: rule.id, name: rule.name },
           },
           { key: row.id },
-        ),
+        );
+      },
     });
   }
 }

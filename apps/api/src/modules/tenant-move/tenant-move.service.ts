@@ -31,6 +31,7 @@ import { databaseErrorKind } from '../../core/database/database-errors.js';
 import { schemaVersion } from '../../core/database/migrations.js';
 import type { EncryptedColumn } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { Events } from '../../core/outbox/events.js';
 import { afterKey, pagingKey } from '../../core/tenancy/table-paging.js';
 import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -42,6 +43,7 @@ import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { normalizeEmail } from '../../iam/auth/users.repository.js';
 import type { Principal, SystemPrincipal } from '../../iam/auth/principal.js';
 import { AccountDeletionJob } from '../../iam/personal-data/account-deletion.job.js';
+import { tenantImported } from './tenant-move.events.js';
 import { TenantsService } from '../../iam/tenants/tenants.service.js';
 import {
   ArchiveError,
@@ -112,6 +114,7 @@ export class TenantMoveService {
     private readonly encryption: EncryptionService,
     private readonly disk: StorageDisk,
     private readonly audit: AuditService,
+    private readonly events: Events,
     private readonly accountDeletion: AccountDeletionJob,
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
@@ -610,8 +613,8 @@ export class TenantMoveService {
     }
     if (!present) {
       await this.global(() =>
-        this.txHost.withTransaction(() =>
-          this.audit.record(actor, {
+        this.txHost.withTransaction(async () => {
+          await this.audit.record(actor, {
             action: 'tenant.imported',
             targetType: 'tenant',
             targetId: manifest.tenant.id,
@@ -621,8 +624,14 @@ export class TenantMoveService {
               files: manifest.files.length,
               accounts: manifest.accounts.length,
             },
-          }),
-        ),
+          });
+          // With the audit entry: a run that recorded one told the app too.
+          await this.events.publish(
+            tenantImported,
+            { tenantId: manifest.tenant.id, slug: manifest.tenant.slug },
+            { key: manifest.tenant.id },
+          );
+        }),
       );
     }
     return { manifest, alreadyHere: present, copiedFiles: files.copied };

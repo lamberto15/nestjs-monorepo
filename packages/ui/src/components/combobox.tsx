@@ -76,7 +76,7 @@ function ComboboxTrigger({
       )}
       {...props}
     >
-      {children || <ChevronDown className="size-4" />}
+      {children || <ChevronDown className="size-4" aria-hidden="true" />}
     </ComboboxPrimitive.Trigger>
   );
 }

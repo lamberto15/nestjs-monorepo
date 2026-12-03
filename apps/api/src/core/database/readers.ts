@@ -24,6 +24,14 @@ export interface DatabaseReader {
   role: string;
   views: PgView[];
   /**
+   * When true, the reader's views read across every tenant instead of behind
+   * row-level security. The migrate step mirrors each view into a dedicated
+   * schema owned by the maintenance role (`BYPASSRLS`, `security_barrier =
+   * true`), keeps the runtime app role out of it, and puts that schema first
+   * on the reader's `search_path`. Requires `DATABASE_MAINTENANCE_URL`.
+   */
+  acrossTenants?: boolean;
+  /**
    * Its password: a `secret()` variable of the module's `*.config.ts`
    * (`<NAME>_FILE` works). Unset: the role is neither made nor changed.
    */
@@ -66,6 +74,7 @@ export function readerRoles(
       {
         role: reader.role,
         password,
+        acrossTenants: Boolean(reader.acrossTenants),
         views: reader.views.map((view) => {
           const { name, schema } = getViewConfig(view);
           return { schema: schema ?? 'public', name };

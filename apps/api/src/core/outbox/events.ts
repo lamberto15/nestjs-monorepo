@@ -42,7 +42,16 @@ export function defineEvent<P>(type: string): DomainEvent<P> {
 const subscribed = new Set<string>();
 
 /** The tenant an event was published in, in the outbox message's headers. */
-const TENANT_HEADER = 'tenantId';
+export const TENANT_HEADER = 'tenantId';
+
+/** The subject a message is about, if the publisher named one: `PersonalDataService.subjectKey()`. */
+export const SUBJECT_HEADER = 'subject';
+
+/** What `Events.publish()` returns when at least one consumer subscribes to the event. */
+export interface PublishedEvent {
+  id: string;
+  occurredAt: Date;
+}
 
 /**
  * Publishes domain events through the outbox: the event is written in the
@@ -60,12 +69,18 @@ export class Events {
   /**
    * `key` orders events: those with the same key are delivered one at a
    * time, in the order they were published (a record's id keeps its events in order).
+   * `subject` (an opaque key, never raw personal data:
+   * `PersonalDataService.subjectKey()`) lets the subject's erasure delete the
+   * message while it is pending or a dead letter.
+   *
+   * Returns `{ id, occurredAt }` when the event was queued, or `undefined`
+   * when no consumer subscribes to it.
    */
   async publish<P>(
     event: DomainEvent<P>,
     payload: P,
-    { key }: { key?: string } = {},
-  ) {
+    { key, subject }: { key?: string; subject?: string } = {},
+  ): Promise<PublishedEvent | undefined> {
     // The outbox refuses the database itself (its write would commit alone),
     // but only with its own message: say what to do.
     if (!this.txHost.isTransactionActive()) {
@@ -74,15 +89,19 @@ export class Events {
       );
     }
     if (!subscribed.has(event.type)) {
-      return;
+      return undefined;
     }
     const tenantId = currentTenantScope()?.tenantId;
-    await this.outbox.add(this.txHost.tx, {
+    const headers: Record<string, string> = {};
+    if (tenantId) headers[TENANT_HEADER] = tenantId;
+    if (subject) headers[SUBJECT_HEADER] = subject;
+    const message = await this.outbox.add(this.txHost.tx, {
       topic: event.type,
       payload,
       key,
-      headers: tenantId ? { [TENANT_HEADER]: tenantId } : {},
+      headers,
     });
+    return { id: message.id, occurredAt: new Date(message.createdAt) };
   }
 }
 

@@ -3,7 +3,12 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { SecurityTxtController } from './security-txt.controller.js';
-import { API_PATHS, webConfig } from './web.config.js';
+import {
+  ALLOWABLE_WEB_FEATURES,
+  API_PATHS,
+  type AllowableWebFeature,
+  webConfig,
+} from './web.config.js';
 
 /** What a response's headers are set on (the adapter's response). */
 interface Headers {
@@ -12,16 +17,21 @@ interface Headers {
 
 /**
  * The page's Content-Security-Policy: scripts from this origin and the
- * captcha's (Turnstile), files from this origin and WEB_FILES_ORIGINS.
+ * captcha's (Turnstile), files from this origin and WEB_FILES_ORIGINS,
+ * connections to this origin, WEB_FILES_ORIGINS and WEB_CONNECT_ORIGINS.
  * The API's own responses keep the stricter default (core/http).
  */
-export function pagePolicy(filesOrigins: readonly string[]) {
+export function pagePolicy(
+  filesOrigins: readonly string[],
+  connectOrigins: readonly string[] = [],
+) {
   const files = filesOrigins.join(' ');
+  const connect = [...filesOrigins, ...connectOrigins].join(' ');
   return [
     "default-src 'self'",
     "script-src 'self' https://challenges.cloudflare.com",
     'frame-src https://challenges.cloudflare.com',
-    `connect-src 'self' ${files}`.trim(),
+    `connect-src 'self' ${connect}`.trim(),
     `img-src 'self' data: blob: ${files}`.trim(),
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
@@ -30,6 +40,23 @@ export function pagePolicy(filesOrigins: readonly string[]) {
     "base-uri 'self'",
     "form-action 'self'",
   ].join('; ');
+}
+
+/**
+ * The page's Permissions-Policy: passkeys always stay `(self)`, and the
+ * device features default to `()` unless listed in WEB_ALLOW_FEATURES.
+ */
+export function permissionsPolicy(
+  allowFeatures: readonly AllowableWebFeature[] = [],
+) {
+  const allowed = new Set(allowFeatures);
+  return [
+    ...ALLOWABLE_WEB_FEATURES.map(
+      (feature) => `${feature}=${allowed.has(feature) ? '(self)' : '()'}`,
+    ),
+    'publickey-credentials-get=(self)',
+    'publickey-credentials-create=(self)',
+  ].join(', ');
 }
 
 /**
@@ -47,7 +74,8 @@ export function pagePolicy(filesOrigins: readonly string[]) {
         if (!config.root) {
           return [];
         }
-        const policy = pagePolicy(config.filesOrigins);
+        const policy = pagePolicy(config.filesOrigins, config.connectOrigins);
+        const permissions = permissionsPolicy(config.allowFeatures);
         return [
           {
             rootPath: config.root,
@@ -68,10 +96,7 @@ export function pagePolicy(filesOrigins: readonly string[]) {
                 if (path.endsWith('.html')) {
                   res.setHeader('Content-Security-Policy', policy);
                   res.setHeader('X-Frame-Options', 'DENY');
-                  res.setHeader(
-                    'Permissions-Policy',
-                    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)',
-                  );
+                  res.setHeader('Permissions-Policy', permissions);
                 }
               },
             },

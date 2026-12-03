@@ -14,6 +14,7 @@ import type { DatabaseTransactions } from '../../core/database/database.js';
 import { assertUnchanged } from '../../core/http/etag.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { Events } from '../../core/outbox/events.js';
+import { OutboxRedaction } from '../../core/outbox/outbox-redaction.service.js';
 import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import type { Tenant } from '../../core/tenancy/tenancy.tables.js';
@@ -97,6 +98,7 @@ export class TenantsService {
     private readonly auth: ConfigType<typeof authConfig>,
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
+    private readonly outboxRedaction: OutboxRedaction,
   ) {}
 
   /**
@@ -466,6 +468,7 @@ export class TenantsService {
           targetId: row!.id,
           details: { slug: row!.slug, name: row!.name, reason, ...details },
         });
+        await this.outboxRedaction.deleteTenantDeadLetters(row!.id);
         await this.events.publish(
           tenantPurged,
           { tenantId: row!.id, slug: row!.slug, reason },

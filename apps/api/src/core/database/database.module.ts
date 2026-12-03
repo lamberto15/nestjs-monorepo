@@ -10,6 +10,7 @@ import { databaseConfig } from './database.config.js';
 import { DatabaseReadiness } from './database.readiness.js';
 import type { Database } from './database.js';
 import { isolation } from '../tenancy/tenant-isolation.js';
+import { withAfterCommit } from './after-commit.js';
 import { migrateAll } from './migrations.js';
 
 /**
@@ -76,9 +77,11 @@ import { migrateAll } from './migrations.js';
     // there is none (TenancyModule gives each request one).
     ClsModule.registerPlugins([
       new ClsPluginTransactional({
-        adapter: new TransactionalAdapterDrizzleOrm<Database>({
-          drizzleInstanceToken: getDrizzleToken(),
-        }),
+        adapter: withAfterCommit(
+          new TransactionalAdapterDrizzleOrm<Database>({
+            drizzleInstanceToken: getDrizzleToken(),
+          }),
+        ),
         enableTransactionProxy: true,
       }),
     ]),

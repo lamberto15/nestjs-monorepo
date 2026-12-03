@@ -16,6 +16,7 @@ import {
   deliveryColumns,
   storeDeliveries,
   storeEndpoints,
+  storeMessages,
 } from './webhook-store.view.js';
 import {
   webhookClientScopes,
@@ -153,5 +154,26 @@ export class WebhooksRepository {
       )
       .returning({ id: webhookDeliveryRequests.deliveryId });
     return deleted.length;
+  }
+
+  /**
+   * Deletes the stored deliveries (their attempt logs cascade), recorded
+   * requests and messages of an erased tenant's API clients.
+   */
+  async purgeClientsData(clientIds: readonly string[]) {
+    if (clientIds.length === 0) return;
+    const deliveries = this.db
+      .select({ id: storeDeliveries.id })
+      .from(storeDeliveries)
+      .where(inArray(storeDeliveries.tenant, [...clientIds]));
+    await this.db
+      .delete(webhookDeliveryRequests)
+      .where(inArray(webhookDeliveryRequests.deliveryId, deliveries));
+    await this.db
+      .delete(storeDeliveries)
+      .where(inArray(storeDeliveries.tenant, [...clientIds]));
+    await this.db
+      .delete(storeMessages)
+      .where(inArray(storeMessages.tenant, [...clientIds]));
   }
 }

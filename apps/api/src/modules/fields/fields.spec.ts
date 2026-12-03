@@ -307,4 +307,99 @@ describe('fields', () => {
       ),
     ).toThrow(/field\.ref\(\(\) => table, 'Subject'\)/);
   });
+
+  it('enforces field.int() bounds, field.decimal() bounds/maxDecimals, and typed field.json(schema)', () => {
+    const configSchema = z.object({ retries: z.number().int().min(0) });
+    const bounded = {
+      priority: field.int({ min: 1, max: 5 }),
+      rate: field.decimal({ min: '0', max: '100', maxDecimals: 2 }),
+      config: field.json(configSchema),
+    };
+    const { create } = fieldSchemas(bounded);
+    expect(
+      create.parse({ priority: 3, rate: '12.50', config: { retries: 2 } }),
+    ).toEqual({ priority: 3, rate: '12.50', config: { retries: 2 } });
+
+    expect(
+      create.safeParse({ priority: 0, rate: '12.50', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 6, rate: '12.50', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '-0.01', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '100.01', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '12.345', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '12.50', config: { retries: -1 } })
+        .success,
+    ).toBe(false);
+
+    // Invalid bounds fail at declaration time.
+    expect(() => field.int({ min: 10, max: 5 })).toThrow(/min > max/);
+    expect(() => field.decimal({ min: '10', max: '5' })).toThrow(/min > max/);
+    expect(() => field.decimal({ maxDecimals: -1 })).toThrow(/maxDecimals/);
+
+    const t = tenantTable('t_bounded', {
+      id: uuidPk(),
+      ...fieldColumns(bounded),
+    });
+    expectTypeOf<(typeof t.$inferSelect)['config']>().toEqualTypeOf<{
+      retries: number;
+    }>();
+  });
+
+  it('refuses a non-decimal against bounded decimals with a 400 issue, not a thrown error', () => {
+    const rate = field.decimal({ min: '0', max: '100', maxDecimals: 2 }).input;
+    const result = rate.safeParse('twelve');
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      expect.stringMatching(/decimal string/),
+    ]);
+    expect(z.toJSONSchema(rate)).toMatchObject({
+      description: expect.stringMatching(
+        /at least 0, at most 100, at most 2 decimal place/,
+      ),
+    });
+  });
+
+  it("bounds a plain field.int() to its integer column's range", () => {
+    const count = field.int().input;
+    expect(count.safeParse(2_147_483_647).success).toBe(true);
+    expect(count.safeParse(2_147_483_648).success).toBe(false);
+    expect(count.safeParse(-2_147_483_649).success).toBe(false);
+    expect(() => field.int({ max: 2_147_483_648 })).toThrow(/integer column/);
+  });
+
+  it('gives samples inside the bounds', () => {
+    const bounded = {
+      below: field.int({ max: -10 }),
+      above: field.int({ min: 2_000_000_000 }),
+      negative: field.int({ min: -50, max: -10 }).unique(),
+      high: field.int({ min: 2_000_000_000 }).unique(),
+      capped: field.decimal({ max: '5' }),
+      whole: field.decimal({ min: '20', maxDecimals: 0 }),
+    };
+    const { create } = fieldSchemas(bounded);
+    for (let i = 0; i < 20; i++) {
+      expect(
+        create.safeParse(fieldSamples(bounded).body()).error,
+      ).toBeUndefined();
+    }
+    for (const name of Object.keys(bounded)) {
+      const one = { [name]: bounded[name as keyof typeof bounded] };
+      const { changed } = fieldSamples(one);
+      expect(fieldSchemas(one).create.safeParse(changed).success).toBe(true);
+    }
+  });
 });

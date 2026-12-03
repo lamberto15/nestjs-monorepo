@@ -29,6 +29,14 @@ RetentionModule.forFeature({
   `pending` is the condition of a row not yet anonymised, so each row is
   written once.
 - `where` limits which rows are ever due (a closed record, say).
+- `unitColumn` (e.g. `notes.unitId`) lets a tenant override the rule per
+  organizational unit: the unit itself, not its sub-units (a row of a
+  sub-unit falls under the tenant's rule, or its own unit's override).
+  `forRecord()` fills it in automatically when the record has
+  `unit: true | 'fromRequest'`. Overridden units follow their own policy (or
+  are spared when `enabled: false`); the tenant's default rule applies only
+  to rows outside overridden units, and a preview of a unit without an
+  override uses its days.
 - `files: [notes.fileKey]` names the text columns holding the key of a
   stored file (modules/storage). A file goes once no row of the table names
   it any more, whether purged or anonymised by a `set` that empties the
@@ -49,10 +57,15 @@ at startup (`RetentionRules`); a duplicate name, an anonymising rule without
 
 ## Routes (`Access.manageRetention`)
 
-- `GET /v1/retention/rules`: the rules with the tenant's choice and last run.
+- `GET /v1/retention/rules`: the rules with the tenant's choice and last run
+  (`supportsUnits` tells whether per-unit overrides are available).
 - `PUT /v1/retention/rules/{name}` `{ enabled, days? }`: days not below
   `minDays`; audited `retention.policy-changed` (from, to).
-- `GET /v1/retention/rules/{name}/preview?days=`: a dry run. How many
+- `GET /v1/retention/rules/{name}/units`, `PUT /v1/retention/rules/{name}/units/{unitId}`
+  `{ enabled, days? }`, `DELETE /v1/retention/rules/{name}/units/{unitId}`:
+  per-unit overrides on rules declaring `unitColumn`; audited
+  `retention.unit-policy-changed` and `retention.unit-policy-removed`.
+- `GET /v1/retention/rules/{name}/preview?days=&unitId=`: a dry run. How many
   records a run would take now, and how many a legal hold keeps. Changes nothing.
 
 ## The job

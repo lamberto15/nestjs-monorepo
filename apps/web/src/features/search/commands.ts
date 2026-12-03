@@ -32,13 +32,13 @@ export function useQuickCommands(): QuickCommand[] {
   const me = useMe();
   const can = me?.can;
   return useMemo(() => {
-    const pages = visibleGroups(nav, features, can).flatMap((group) =>
-      group.items.map((item) => command(item, 'page', t)),
+    const pages = visibleGroups(nav, features, can, false, false, me).flatMap(
+      (group) => group.items.map((item) => command(item, 'page', t)),
     );
     const pagePaths = new Set(pages.map(({ to }) => to));
     const actions = visible(dashboard.actions, features, can)
       .filter(({ to }) => !pagePaths.has(to))
       .map((action) => command(action, 'action', t));
     return [...pages, ...actions];
-  }, [features, can, t]);
+  }, [features, can, me, t]);
 }

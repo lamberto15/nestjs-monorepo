@@ -293,6 +293,20 @@ export const recordValues = (
   dto: Record<string, unknown>,
 ) => fieldValues(declaration.fields, dto);
 
+/** The columns the engine itself owns on a record row (outside `declaration.fields`). */
+export function recordBaseKeys(
+  declaration: Pick<RecordDeclaration, 'unit' | 'softDelete'>,
+): string[] {
+  return [
+    'id',
+    'ownerId',
+    ...(declaration.unit ? ['unitId'] : []),
+    'createdAt',
+    'updatedAt',
+    ...(declaration.softDelete ? ['deletedAt', 'deletedBy'] : []),
+  ];
+}
+
 /**
  * A record as the API shows it (and events and the audit log carry it):
  * money as objects, without its tenant (the request's own) or search vector.

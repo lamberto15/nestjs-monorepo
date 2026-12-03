@@ -81,6 +81,9 @@ describe.each([
     expect(input).toHaveAccessibleDescription(
       'Type a part of a name. Choose someone.',
     );
+    expect(
+      screen.getByRole('button', { name: 'Toggle Member options' }),
+    ).toBeInTheDocument();
   });
 
   it('has no description when its caller gives none', async () => {

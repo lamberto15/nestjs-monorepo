@@ -1,6 +1,11 @@
 import { destinationAllowed, destinationRefusal } from './webhook.transport.js';
 
-const off = { allowLoopback: false, worker: true, retentionDays: 30 };
+const off = {
+  allowLoopback: false,
+  worker: true,
+  retentionDays: 30,
+  payloadRetentionDays: 7,
+};
 const on = { ...off, allowLoopback: true };
 
 describe('the webhook destination rules', () => {

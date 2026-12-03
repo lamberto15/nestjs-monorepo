@@ -10,6 +10,8 @@ import { and, eq, getColumns, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
+import { secretColumnsOf } from '../../core/database/secret-columns.js';
+import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import type { List, ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -27,9 +29,16 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
+import { referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
 import { refuseBroadRank } from './full-text.js';
-import { aNoun, recordKey, type RecordRow, recordView } from './record.js';
+import {
+  aNoun,
+  recordBaseKeys,
+  recordKey,
+  type RecordRow,
+  recordView,
+} from './record.js';
 import type { RecordHooks } from './record-extension.js';
 import {
   emptyReferences,
@@ -48,6 +57,11 @@ export interface RecordLookup {
    * query: a record they may not read is the same 404 as a missing one.
    */
   visibleTo?: Principal;
+  /**
+   * Acquires a `FOR UPDATE` row lock until the current transaction commits or
+   * rolls back. Requires an active transaction (`@Transactional()`).
+   */
+  forUpdate?: boolean;
 }
 
 /** Checks a write makes on the record as it is, locked, before changing it (a 403, a 412). */
@@ -82,6 +96,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     private readonly holds: LegalHoldsService,
     // Only with forFeature({ quota }), which imports QuotasModule.
     @Optional() private readonly quotas?: QuotasService,
+    @Optional() private readonly encryption?: EncryptionService,
   ) {}
 
   private get declaration() {
@@ -115,8 +130,13 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
    */
   async findOne(
     id: string,
-    { deleted = false, visibleTo }: RecordLookup = {},
+    { deleted = false, visibleTo, forUpdate = false }: RecordLookup = {},
   ): Promise<Row> {
+    if (forUpdate && !this.txHost.isTransactionActive()) {
+      throw new Error(
+        'RecordStore.findOne({ forUpdate: true }) must run inside a transaction (@Transactional()).',
+      );
+    }
     const t = this.table;
     const { softDelete, subject } = this.declaration;
     if (deleted && !softDelete) throw this.notFound(id);
@@ -128,7 +148,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           { deleted },
         )
       : undefined;
-    const [row] = await this.db
+    const query = this.db
       .select()
       .from(t as unknown as PgTable)
       .where(
@@ -142,6 +162,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           visible,
         ),
       );
+    const [row] = await (forUpdate ? query.for('update') : query);
     if (!row) throw this.notFound(id);
     return row as Row;
   }
@@ -391,17 +412,17 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       const subject = relation.target();
       if (id == null || before?.[relation.field] === id || !subject) continue;
       const target = relation.targetTable();
+      const nonRecord = referenceTargetOf(subject);
+      const readable =
+        nonRecord?.anyoneReads && by.kind !== 'delegated'
+          ? undefined
+          : await this.access.sqlFilter(by, subject, 'read', {
+              deleted: false,
+            });
       const [found] = await this.db
         .select({ id: target.id })
         .from(target as unknown as PgTable)
-        .where(
-          and(
-            eq(target.id, id),
-            await this.access.sqlFilter(by, subject, 'read', {
-              deleted: false,
-            }),
-          ),
-        )
+        .where(and(eq(target.id, id), readable))
         .limit(1);
       if (!found) {
         throw new UnprocessableEntityException({
@@ -502,20 +523,8 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   }
 
   /** One live record locked until the transaction ends, or a 404. */
-  private async lock(id: string): Promise<Row> {
-    const t = this.table;
-    const [row] = await this.db
-      .select()
-      .from(t as unknown as PgTable)
-      .where(
-        and(
-          eq(t.id, id),
-          this.declaration.softDelete ? isNull(t.deletedAt!) : undefined,
-        ),
-      )
-      .for('update');
-    if (!row) throw this.notFound(id);
-    return row as Row;
+  private lock(id: string): Promise<Row> {
+    return this.findOne(id, { forUpdate: true });
   }
 
   /**
@@ -551,6 +560,32 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     }
   }
 
+  /**
+   * The record as the audit entry and the domain event carry it: the engine's
+   * columns, the declared fields and what add-ons show. A column a feature or
+   * add-on put on the table only for itself (a ciphertext, a blind index,
+   * internal state) stays out, and so does any secret or encrypted column.
+   */
+  private publicView(row: Row): Record<string, unknown> {
+    const allowed = new Set([
+      ...recordBaseKeys(this.declaration),
+      ...Object.keys(this.declaration.fields),
+      ...this.hooks.flatMap((hook) => hook.shows ?? []),
+    ]);
+    for (const key of secretColumnsOf(this.table as unknown as PgTable)) {
+      allowed.delete(key);
+    }
+    for (const column of this.encryption?.columns() ?? []) {
+      if (column.table !== (this.table as unknown)) continue;
+      allowed.delete(column.key);
+      if (column.blindIndex) allowed.delete(column.blindIndex.key);
+    }
+    const view = recordView(this.declaration, row) as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(view).filter(([key]) => allowed.has(key)),
+    );
+  }
+
   /** The audit entry and the domain event of a change, in its transaction. */
   private async changed(
     event: 'created' | 'updated' | 'deleted' | 'restored',
@@ -571,7 +606,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         subject,
         id: row.id,
         by: principalKey(by),
-        record: recordView(this.declaration, row),
+        record: this.publicView(row),
       },
       { key: row.id },
     );
@@ -580,17 +615,12 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   /** What an update changed, field by field, as the API shows it; sensitive fields' values left out. */
   private changesOf(before: Row, after: Row) {
     const sensitive = this.catalog.sensitiveFields(this.declaration.subject);
-    const from = recordView(this.declaration, before) as Record<
-      string,
-      unknown
-    >;
-    const to = recordView(this.declaration, after) as Record<string, unknown>;
+    const from = this.publicView(before);
+    const to = this.publicView(after);
     const changes: Record<string, { from: unknown; to: unknown }> = {};
-    // The fields and the columns add-ons added; not the engine's own.
-    const names = Object.keys(to).filter(
-      (name) =>
-        !['id', 'ownerId', 'unitId', 'createdAt', 'updatedAt'].includes(name),
-    );
+    // The fields and what add-ons show; not the engine's own columns.
+    const engine = recordBaseKeys(this.declaration);
+    const names = Object.keys(to).filter((name) => !engine.includes(name));
     for (const name of names) {
       if (JSON.stringify(from[name]) === JSON.stringify(to[name])) continue;
       changes[name] = sensitive.includes(name)

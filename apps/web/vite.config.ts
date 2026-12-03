@@ -8,7 +8,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { devProxy } from './dev-proxy.ts';
-import { apiPathPattern } from './pwa-paths.ts';
+import { appNavigationMatcher } from './pwa-paths.ts';
 
 // The API is same-origin in development too (a proxy: dev-proxy.ts), as behind
 // Caddy in production: the __Host-sid session cookie needs it.
@@ -121,6 +121,9 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         // capability:messaging end
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        // The precache route would answer `/` (the start_url) with the cached
+        // index.html before the NetworkOnly navigation route below sees it.
+        directoryIndex: '',
         globIgnores: [
           // Only `en` (the fallback) is in the entry. The other languages are
           // not precached: nearly everybody uses one, and precaching all four
@@ -131,6 +134,17 @@ export default defineConfig({
           '**/assets/locale-*.js',
         ],
         runtimeCaching: [
+          {
+            // App-shell navigations go to the network first so server headers
+            // (CSP, Permissions-Policy) take effect immediately without a new
+            // frontend build; the precached index.html is used only offline.
+            // API paths (pwa-paths.ts) are never handled by the service worker.
+            urlPattern: appNavigationMatcher,
+            handler: 'NetworkOnly',
+            options: {
+              precacheFallback: { fallbackURL: 'index.html' },
+            },
+          },
           {
             // Hashed, immutable files of the build itself (no user data):
             // CacheFirst is Workbox's strategy for such files.
@@ -144,10 +158,9 @@ export default defineConfig({
           },
         ],
         cleanupOutdatedCaches: true,
-        navigateFallback: 'index.html',
-        // What Caddy sends to the API (routes, Swagger UI and its documents,
-        // stored files, the socket) is never the shell: pwa-paths.ts.
-        navigateFallbackDenylist: [apiPathPattern],
+        // Handled by the NetworkOnly + precacheFallback route above, not a
+        // cache-first NavigationRoute that freezes server response headers.
+        navigateFallback: null,
       },
     }),
   ],

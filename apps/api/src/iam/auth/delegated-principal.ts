@@ -48,6 +48,8 @@ export interface DelegatedPrincipalDeclaration {
  * export class KioskTokenAuth extends AuthenticationProvider<RequestPrincipal> {
  *   constructor(registry: AuthenticationRegistry) {
  *     super();
+ *     // Register before JwtAuth (order 100) for custom Bearer tokens, and
+ *     // before SessionAuth (order 0) if a page may send both cookie and Bearer.
  *     registry.registerProvider(this, { order: 10 });
  *   }
  *   async authenticate(context: ExecutionContext) { … }

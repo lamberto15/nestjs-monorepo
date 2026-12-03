@@ -39,6 +39,12 @@ export const storeEndpoints = store.table('endpoints', {
   tenant: text('tenant'),
 });
 
+/** Outgoing messages stored by `@nestjs/webhooks` (`tenant` is the API client's id). */
+export const storeMessages = store.table('messages', {
+  id: text('id').primaryKey(),
+  tenant: text('tenant'),
+});
+
 /** The delivery columns as the package's `WebhookDelivery` names them (no lease). */
 export const deliveryColumns = {
   id: storeDeliveries.id,

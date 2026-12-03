@@ -79,10 +79,10 @@ export function parseField(spec) {
     const values = (arg ?? '').split('|').filter(Boolean);
     if (
       values.length < 2 ||
-      !values.every((v) => /^[a-z][a-z0-9-]*$/.test(v))
+      !values.every((v) => /^[a-z][a-z0-9_-]*$/.test(v))
     ) {
       throw new Error(
-        `--fields: "${name}:enum(…)" lists two values or more, lowercase: enum(draft|sent|paid).`,
+        `--fields: "${name}:enum(…)" lists two values or more, lowercase: enum(draft|in_progress|sent).`,
       );
     }
     field.values = values;
@@ -115,8 +115,6 @@ export function parseField(spec) {
   }
   if (unique && !['string', 'int'].includes(type))
     throw new Error('--fields: !unique applies to string and int fields.');
-  if (unique && optional)
-    throw new Error(`--fields: "${name}" can't be both optional and unique.`);
   if (type === 'markdown') {
     field.type = 'text';
     field.markdown = true;

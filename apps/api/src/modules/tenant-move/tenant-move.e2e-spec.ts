@@ -20,6 +20,7 @@ import { databaseErrorKind } from '../../core/database/database-errors.js';
 import type { Database } from '../../core/database/database.js';
 import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { OnDomainEvent } from '../../core/outbox/events.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -31,6 +32,7 @@ import { AccountModule } from '../../iam/account/account.module.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { HoldsModule } from '../../iam/holds/holds.module.js';
 import { PersonalDataModule } from '../../iam/personal-data/personal-data.module.js';
+import { tenantImported } from './tenant-move.events.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -57,12 +59,22 @@ vi.hoisted(() => {
 @Injectable()
 class EncryptedNotesColumns {}
 
+@Injectable()
+class ImportedListener {
+  readonly received: { tenantId: string; slug: string }[] = [];
+
+  @OnDomainEvent(tenantImported, { consumer: 'move-test-imported' })
+  onImported(payload: { tenantId: string; slug: string }) {
+    this.received.push(payload);
+  }
+}
+
 @Module({
   imports: [
     // The operator CLI's job: the actor of every step of a move.
     AccessModule.forFeature(CLI_PERMISSIONS),
   ],
-  providers: [EncryptedNotesColumns],
+  providers: [EncryptedNotesColumns, ImportedListener],
 })
 class MoveTestModule {}
 
@@ -330,6 +342,9 @@ describe('tenant move (e2e)', () => {
     const imported = await moves().import(actor(), archive, keyText);
     expect(imported).toMatchObject({ alreadyHere: false, copiedFiles: 2 });
     expect((await app.get(Tenancy).soleTenant()).id).toBe(tenantId);
+    // The app learns a tenant arrived via the tenantImported domain event.
+    await relay();
+    expect(app.get(ImportedListener).received).toEqual([{ tenantId, slug }]);
 
     // The encrypted note opens with this server's keys, under a key of its own, and is found by its new blind index.
     const encryption = app.get(EncryptionService);
@@ -363,11 +378,13 @@ describe('tenant move (e2e)', () => {
       ),
     ).toEqual([{ tenantId }]);
 
-    // Again: nothing inserted twice, the tenant verified.
+    // Again: nothing inserted twice, the tenant verified, no second import event.
     expect(await moves().import(actor(), archive, keyText)).toMatchObject({
       alreadyHere: true,
       copiedFiles: 0,
     });
+    await relay();
+    expect(app.get(ImportedListener).received).toEqual([{ tenantId, slug }]);
     // A file lost after the import: the next run puts it back.
     await app.get(StorageDisk).delete(fileKey);
     expect(await moves().import(actor(), archive, keyText)).toMatchObject({

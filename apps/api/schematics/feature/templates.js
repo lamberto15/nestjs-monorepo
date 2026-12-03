@@ -651,7 +651,7 @@ const SAMPLES = {
       ? '`' + label(f.name) + ' ${randomUUID().slice(0, 8)}`'
       : "'" + label(f.name) + "'",
   text: () => "'Some words'",
-  int: () => '1',
+  int: (f) => (f.unique ? 'randomInt(1e9)' : '1'),
   decimal: () => "'1.5'",
   money: () => "{ amount: '12.50', currency: 'EUR' }",
   bool: () => 'true',
@@ -688,6 +688,7 @@ export function e2e(c) {
     ...c.addons.map((name) => ADDONS[name].env ?? {}),
   );
   const needsUuid = sampled.some((f) => f.unique && f.type === 'string');
+  const needsRandomInt = sampled.some((f) => f.unique && f.type === 'int');
   const who = c.grants === 'none' ? 'admin' : 'editor';
   const h = 'team.' + who + '.headers';
   const one = '`' + c.url + '/${item.id}`';
@@ -699,6 +700,7 @@ export function e2e(c) {
     importLines(
       [
         ...(needsUuid ? [['randomUUID', 'node:crypto']] : []),
+        ...(needsRandomInt ? [['randomInt', 'node:crypto']] : []),
         ['NestNodeApplication', '@nestjs/platform-node'],
         ['bootModules', c.test + '/boot.js'],
         ['recordsTenant', c.test + '/records.js'],

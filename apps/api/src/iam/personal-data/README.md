@@ -53,15 +53,40 @@ transaction ages out of the background stores, each by its own setting:
   days at most (core/queues `DEFAULT_JOB_OPTIONS`, `removeOnFail`; no queue
   keeps one longer).
 - **Outbox dead letters** (events given up on) within
-  OUTBOX_DEAD_LETTER_RETENTION_DAYS (core/outbox).
+  OUTBOX_DEAD_LETTER_RETENTION_DAYS (core/outbox); an erased tenant's are
+  deleted in its transaction.
+- **Webhook deliveries** (modules/webhooks), with the payload each sent,
+  within WEBHOOKS_DELIVERY_RETENTION_DAYS (30; lower it to keep payloads
+  briefly); an erased tenant's endpoints, deliveries and messages are
+  deleted after the commit.
 - **Finished workflow instances**, with their journals, within
   WORKFLOWS_RETENTION_DAYS (core/workflows). An erased tenant's unfinished
   approval workflows are deleted after the commit (modules/approvals).
 - **Event feed** entries about an erased account's records within
   FEED_RETENTION_DAYS (modules/feed); an erased tenant's go with it.
 
-So everything is gone within the longest of these: 14 days with the
-defaults. Lengthen one of them and the window grows with it.
+So everything is gone within the longest of these: 30 days with the
+defaults (webhook deliveries; 14 for the others). Shorten or lengthen one of
+them and the window follows.
+
+## Non-account subjects: `@ExternalPersonalData()`
+
+For people who are not accounts of the app (a caller's phone number, a
+customer's email), a module marks a provider `@ExternalPersonalData({ name,
+kinds? })` implementing `ExternalPersonalDataSection`, and the app calls
+`PersonalDataService.eraseSubject(actor, { kind, value })` in the tenant's
+scope. In one transaction it runs every section for that kind, deletes the
+outbox messages (pending, no relay holding them) and dead letters tagged
+with the subject, audits `personal-data.subject-erased` and publishes it,
+both with the subject's key, never its value.
+
+The key is `PersonalDataService.subjectKey(kind, value)`: an HMAC under a
+secret of this server (core/secrets), so it can't be reversed by trying
+every phone number. A publisher tags an event with it
+(`Events.publish(event, payload, { subject })`) to have it deleted with the
+subject; the publisher and the erasure must normalise the value the same
+way. Only tagged events are reached: webhook messages and feed entries age
+out by their own settings above.
 
 ## Taking part: `@PersonalData()`
 

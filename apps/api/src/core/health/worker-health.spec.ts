@@ -6,7 +6,7 @@ describe('serveWorkerHealth', () => {
   const live = vi.fn(async () => ({ status: 'ok' }));
   const ready = vi.fn(async () => ({ status: 'ok' }));
   const app = { get: () => ({ live, ready }) } as never;
-  const server = serveWorkerHealth(app, 0);
+  const server = serveWorkerHealth(app, 0, '127.0.0.1');
   const url = (path: string) =>
     `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`;
 
@@ -43,16 +43,20 @@ describe('serveWorkerHealth', () => {
     );
   });
 
+  it('listens on the address it is given', () => {
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1');
+  });
+
   it('logs a port already taken, and does not crash the worker', async () => {
     const warn = vi
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
     const taken = (server.address() as AddressInfo).port;
-    const second = serveWorkerHealth(app, taken);
+    const second = serveWorkerHealth(app, taken, '127.0.0.1');
     await new Promise((resolve) => second.once('error', resolve));
     expect(warn).toHaveBeenCalledWith(
       expect.stringMatching(
-        new RegExp(`No probes on port ${taken}: .*EADDRINUSE`),
+        new RegExp(`No probes on 127\\.0\\.0\\.1:${taken}: .*EADDRINUSE`),
       ),
     );
     warn.mockRestore();

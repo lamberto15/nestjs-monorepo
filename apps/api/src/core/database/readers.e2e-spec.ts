@@ -31,11 +31,19 @@ const codeOf = (promise: Promise<unknown>) =>
  */
 describe('outside readers (e2e)', () => {
   const role = `${inject('databasePrefix')}_reader_${randomBytes(3).toString('hex')}`;
+  const crossRole = `${inject('databasePrefix')}_xreader_${randomBytes(3).toString('hex')}`;
   let password = randomBytes(12).toString('hex');
+  const crossPassword = randomBytes(12).toString('hex');
   const reader = databaseReader({
     role,
     views: [tenantItemNames],
     password: () => password,
+  });
+  const crossReader = databaseReader({
+    role: crossRole,
+    views: [tenantItemNames],
+    acrossTenants: true,
+    password: () => crossPassword,
   });
   const urls = {
     ownerUrl: process.env.DATABASE_OWNER_URL!,
@@ -43,19 +51,28 @@ describe('outside readers (e2e)', () => {
     maintenanceUrl: process.env.DATABASE_MAINTENANCE_URL,
   };
   const lines: string[] = [];
-  const migrate = (readers = [reader]) =>
-    migrateAll(urls, { readers, log: (line) => lines.push(line) });
+  const migrate = (
+    readers = [reader],
+    withheld: Parameters<typeof migrateAll>[1] = {},
+  ) =>
+    migrateAll(urls, {
+      readers,
+      log: (line) => lines.push(line),
+      ...withheld,
+    });
   let app: NestNodeApplication;
   let a: string;
 
-  /** A session as the reader; `tenantId` names the tenant it reads. */
-  async function asReader<T>(
+  /** A session as a reader; `tenantId` names the tenant it reads. */
+  async function asRole<T>(
+    readerRole: string,
+    readerPassword: string,
     work: (client: Client) => Promise<T>,
     tenantId?: string,
   ) {
     const url = new URL(urls.ownerUrl);
-    url.username = role;
-    url.password = password;
+    url.username = readerRole;
+    url.password = readerPassword;
     const client = new Client({ connectionString: url.toString() });
     await client.connect();
     try {
@@ -69,6 +86,10 @@ describe('outside readers (e2e)', () => {
       await client.end();
     }
   }
+  const asReader = <T>(
+    work: (client: Client) => Promise<T>,
+    tenantId?: string,
+  ) => asRole(role, password, work, tenantId);
   const names = (client: Client) =>
     client
       .query<{ name: string }>(
@@ -92,10 +113,12 @@ describe('outside readers (e2e)', () => {
     const database = new URL(urls.ownerUrl).pathname.slice(1);
     const server = new URL(inject('postgresUrl'));
     server.pathname = `/${database}`;
-    await onServer(
-      server.toString(),
-      `drop owned by "${role}"; drop role "${role}"`,
-    );
+    for (const r of [role, crossRole]) {
+      await onServer(
+        server.toString(),
+        `drop owned by "${r}"; drop role if exists "${r}"`,
+      ).catch(() => undefined);
+    }
   });
 
   it('is made by the migrate step: a login without BYPASSRLS or membership', async () => {
@@ -127,7 +150,7 @@ describe('outside readers (e2e)', () => {
     expect(await asReader(names, a)).toEqual(['a1']);
   });
 
-  it('reads nothing else and writes nothing', async () => {
+  it('reads nothing else, writes nothing, has no TEMP privilege, and reads a security_barrier view', async () => {
     await asReader(async (client) => {
       expect(
         await codeOf(client.query('select * from test_tenant_items')),
@@ -137,7 +160,85 @@ describe('outside readers (e2e)', () => {
           client.query(`delete from test_tenant_item_names where name = 'a1'`),
         ),
       ).toBe('42501');
+      expect(await codeOf(client.query('create temp table nope (x int)'))).toBe(
+        '42501',
+      );
     }, a);
+  });
+
+  it('supports acrossTenants views owned by maintenance without exposing them to the app role', async () => {
+    await migrate([reader, crossReader]);
+    // Without naming a tenant, the cross-tenant reader sees every tenant's rows.
+    expect(await asRole(crossRole, crossPassword, names)).toEqual(['a1', 'b1']);
+    await asRole(crossRole, crossPassword, async (client) => {
+      // Still cannot read the underlying table or create temp tables.
+      expect(
+        await codeOf(client.query('select * from test_tenant_items')),
+      ).toBe('42501');
+      expect(await codeOf(client.query('create temp table nope (x int)'))).toBe(
+        '42501',
+      );
+    });
+    // The runtime app role cannot access the cross-tenant mirror view.
+    const appClient = new Client({ connectionString: urls.appUrl });
+    await appClient.connect();
+    try {
+      expect(
+        await codeOf(
+          appClient.query(
+            'select * from reader_across_tenants.test_tenant_item_names',
+          ),
+        ),
+      ).toBe('42501');
+    } finally {
+      await appClient.end();
+    }
+    // Every migrate drops the copies first (a migration may change a column
+    // they read); with no cross-tenant reader left they stay gone.
+    await migrate([reader]);
+    const owner = new Client({ connectionString: urls.ownerUrl });
+    await owner.connect();
+    try {
+      const { rows } = await owner.query(
+        `select 1 from pg_namespace where nspname = 'reader_across_tenants'`,
+      );
+      expect(rows).toEqual([]);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('can withhold declared columns from the runtime app role while keeping other columns usable', async () => {
+    await migrate([reader], {
+      withheld: [
+        {
+          schema: 'public',
+          table: 'test_tenant_items',
+          columns: ['name'],
+          privileges: ['select'],
+        },
+      ],
+    });
+    const appClient = new Client({ connectionString: urls.appUrl });
+    await appClient.connect();
+    try {
+      await appClient.query('begin');
+      await appClient.query(`select set_config('app.tenant_id', $1, true)`, [
+        a,
+      ]);
+      // Non-withheld column works.
+      const ids = await appClient.query('select id from test_tenant_items');
+      expect(ids.rows).toHaveLength(1);
+      // Withheld column is refused by PostgreSQL.
+      expect(
+        await codeOf(appClient.query('select name from test_tenant_items')),
+      ).toBe('42501');
+      await appClient.query('rollback');
+    } finally {
+      await appClient.end();
+    }
+    // Restore full privileges for subsequent tests.
+    await migrate([reader], { withheld: [] });
   });
 
   it('migrates again as it was, a rotated password set, a view no longer declared taken back', async () => {
@@ -171,7 +272,11 @@ describe('outside readers (e2e)', () => {
         fileURLToPath(new URL('../../../test/fixtures', import.meta.url)),
       ),
     ).toEqual([TENANT_ITEMS_READER]);
-    // The app ships none.
-    expect(await findDatabaseReaders()).toEqual([]);
+    // Every reader declared in src/ (if any) has a role, views and password getter.
+    for (const declared of await findDatabaseReaders()) {
+      expect(typeof declared.role).toBe('string');
+      expect(Array.isArray(declared.views)).toBe(true);
+      expect(typeof declared.password).toBe('function');
+    }
   });
 });

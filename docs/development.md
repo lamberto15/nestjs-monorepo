@@ -150,7 +150,10 @@ stand in for real sizes:
 - `core/database/indexes.e2e-spec.ts` reads the migrated schema (the app's
   tables and the fixtures'): every foreign key has an index leading with its
   columns (a tenant key `(tenant_id, x)` may lead with `x`), and no plain index
-  is the leading part of another. Index a foreign key in its table file.
+  is the leading part of another. Index a foreign key in its table file. A
+  partial index covers a key that may be NULL (`MATCH SIMPLE`, the default)
+  when every AND-term of its predicate is `<a key column> IS NOT NULL`: the
+  rows it leaves out reference nothing. Any other term does not count.
 - A query-plan test (`test/query-plans.ts`) seeds a table with many rows of
   other tenants, runs the app's own work through `captured()` and expects
   `fullScans()` to find no statement that reads the whole table. The
@@ -185,6 +188,10 @@ How an e2e run works (`apps/api/test`, `vitest.config.e2e.ts`):
 - `setup-env.ts` gives **each test file its own copy** of the template as
   `DATABASE_URL` (and the owner and maintenance URLs), with `MIGRATE_ON_START` off.
   The app connects as the role that row-level security binds, as in a deployment.
+  `UNSCOPED_TENANT_READS` is `fail` unless the environment says otherwise: a
+  test's read of a tenant table outside every scope fails the test: give it
+  its tenant (`tenancy.run(tenantId, …)`), or `tenancy.run(null, …)` for rows
+  of no tenant.
 - **Several runs at once** (two worktrees, or `pnpm test:e2e` beside a run of
   one file) share the development PostgreSQL: each file's app holds its own
   pool, and many files together reach the server's `max_connections`, then fail
@@ -302,7 +309,11 @@ from `WEB_ROOT` ([`core/web`](../apps/api/src/core/web/README.md)).
 Scripts, with `pnpm --filter @nestjs-monorepo/web <script>`: `test` and `test:cov`
 (Vitest, `*.test.tsx` next to the code), `typecheck`, `build`, `preview`, `size`
 (bundle budget), `lighthouse` and `pwa:icons`. `packages/ui` has `storybook` and
-`build-storybook`.
+`build-storybook`. In a fresh clone or worktree, run `pnpm build` once before
+filtered `typecheck` or `build` commands so workspace packages such as
+`@nestjs-monorepo/api-client` have their compiled outputs (`pnpm test` builds
+dependencies automatically through Turborepo, and web unit tests resolve
+`@nestjs-monorepo/api-client` from source).
 
 ## Browser tests
 

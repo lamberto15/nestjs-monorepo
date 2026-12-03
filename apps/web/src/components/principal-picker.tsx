@@ -101,7 +101,13 @@ export function PrincipalPicker(props: {
           aria-describedby={props.describedBy}
           placeholder={props.placeholder ?? t('principals.placeholder')}
         />
-        <ComboboxTrigger />
+        <ComboboxTrigger
+          aria-label={
+            props.label
+              ? t('combobox.toggle', { label: props.label })
+              : t('combobox.toggleDefault')
+          }
+        />
       </ComboboxAnchor>
       <ComboboxContent>
         <ComboboxEmpty keepVisible={items.length === 0}>{empty}</ComboboxEmpty>

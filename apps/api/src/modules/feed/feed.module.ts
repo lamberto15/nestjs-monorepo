@@ -32,5 +32,6 @@ const FEED_RELAY = Symbol('FeedRelay');
       useFactory: feedRelay,
     },
   ],
+  exports: [FeedService],
 })
 export class FeedModule {}

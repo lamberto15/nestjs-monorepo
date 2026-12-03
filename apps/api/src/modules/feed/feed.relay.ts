@@ -13,7 +13,9 @@ import type { FeedService } from './feed.service.js';
  */
 export function feedRelay(catalog: WebhookCatalog, feed: FeedService) {
   class FeedRelay {}
-  for (const definition of catalog.all().filter((each) => !each.to)) {
+  for (const definition of catalog
+    .all()
+    .filter((each) => !each.to && each.feed !== false)) {
     const method = `feed ${definition.event.type}`;
     const descriptor: PropertyDescriptor = {
       value: (payload: unknown, ctx: OutboxHandlerContext) =>

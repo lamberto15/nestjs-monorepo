@@ -3,6 +3,19 @@ import { z } from 'zod';
 import { readEnv } from '../config/env.js';
 import { list, optional } from '../config/env.helpers.js';
 
+/** Device features the page locks down by default and `WEB_ALLOW_FEATURES` may open to `(self)`. */
+export const ALLOWABLE_WEB_FEATURES = [
+  'camera',
+  'microphone',
+  'geolocation',
+  'payment',
+  'usb',
+] as const;
+
+export type AllowableWebFeature = (typeof ALLOWABLE_WEB_FEATURES)[number];
+
+const featureSet = new Set<string>(ALLOWABLE_WEB_FEATURES);
+
 export const schema = z.object({
   /**
    * The folder of the built web app (`apps/web/dist`: its `index.html`),
@@ -16,6 +29,22 @@ export const schema = z.object({
    * browsers upload and download there directly (STORAGE_DRIVER=s3).
    */
   WEB_FILES_ORIGINS: list(),
+  /**
+   * Additional origins the web app may connect to (`connect-src` in CSP,
+   * comma-separated, e.g. `wss://rtc.example.com,https://api.example.com`).
+   * Unlike `WEB_FILES_ORIGINS`, these are not added to `img-src`.
+   */
+  WEB_CONNECT_ORIGINS: list(),
+  /**
+   * Browser device features the web app may use on its own origin
+   * (`Permissions-Policy: <feature>=(self)`, comma-separated). Allowed values:
+   * `camera`, `microphone`, `geolocation`, `payment`, `usb`. Empty by default
+   * (every one locked to `()`).
+   */
+  WEB_ALLOW_FEATURES: list().refine(
+    (values) => values.every((value) => featureSet.has(value)),
+    `Each entry must be one of: ${ALLOWABLE_WEB_FEATURES.join(', ')}.`,
+  ),
   /**
    * Where to report a vulnerability, published at
    * `/.well-known/security.txt` (RFC 9116): an address
@@ -43,6 +72,8 @@ export const webConfig = registerAs('web', () => {
   return {
     root: env.WEB_ROOT,
     filesOrigins: env.WEB_FILES_ORIGINS,
+    connectOrigins: env.WEB_CONNECT_ORIGINS,
+    allowFeatures: env.WEB_ALLOW_FEATURES as AllowableWebFeature[],
     securityContact: env.SECURITY_CONTACT,
     securityTxtExpires: env.SECURITY_TXT_EXPIRES,
   };

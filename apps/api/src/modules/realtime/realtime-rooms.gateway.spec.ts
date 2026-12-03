@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { DiscoveryService } from '@nestjs/core';
 import type { Namespace, Socket } from 'socket.io';
 import type { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import type { AccessService } from '../../iam/access/access.service.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { RealtimeRoomsGateway } from './realtime-rooms.gateway.js';
 import type { RealtimeRoomCheck } from './realtime-room.js';
@@ -27,6 +28,7 @@ function socket(principal: RequestPrincipal) {
 function gateway(
   declared: Record<string, RealtimeRoomCheck>,
   sockets: Socket[] = [],
+  access?: Pick<AccessService, 'nextAbilityChange'>,
 ) {
   const wrappers = Object.entries(declared).map(([kind, instance]) => ({
     kind,
@@ -42,6 +44,7 @@ function gateway(
         wrapper.kind,
     } as unknown as DiscoveryService,
     { run } as unknown as Tenancy,
+    access as AccessService | undefined,
   );
   rooms.onModuleInit();
   rooms.afterInit({
@@ -100,6 +103,29 @@ describe('RealtimeRoomsGateway', () => {
       await rooms.join(user(), client, { kind: 'invoice', key: 'i1' }),
     ).toEqual({ joined: false });
     expect(client.rooms).not.toContain(moduleRoom(T1, 'invoice', 'i1'));
+  });
+
+  it('arms no timer for a socket that disconnected while its next timed change was asked', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const client = socket(user());
+      const nextAbilityChange = vi.fn(async () => {
+        Object.assign(client, { connected: false });
+        return Date.now() + 60_000;
+      });
+      const { rooms } = gateway(
+        { invoice: { mayJoin: async () => true } },
+        [],
+        {
+          nextAbilityChange,
+        },
+      );
+      await rooms.join(user(), client, { kind: 'invoice', key: 'i1' });
+      expect(nextAbilityChange).toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves a room on request', async () => {

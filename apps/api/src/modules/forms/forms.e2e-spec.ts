@@ -12,6 +12,7 @@ import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { SharedIdempotencyModule } from '../../core/idempotency/idempotency.module.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { SecretsModule } from '../../core/secrets/secrets.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -55,6 +56,7 @@ describe('forms (e2e)', () => {
       ...accessModules(),
       MetricsModule,
       QueuesModule,
+      SharedOutboxModule,
       CaptchaModule,
       PersonalDataModule,
       FormsModule,

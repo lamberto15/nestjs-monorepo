@@ -20,9 +20,13 @@ export const invoices = tenantTable(
 );
 ```
 
-- **Types** (`field.ts`): `string`, `text`, `int`, `decimal` (a string end to
-  end), `money` (two columns, `{ amount, currency }` in the API), `bool`,
-  `date`, `datetime`, `enum`, `json`, `ref`, `user` (a member of the tenant,
+- **Types** (`field.ts`): `string`, `text`, `int` (`int({ min, max })`,
+  inclusive; by default the `integer` column's range, so a larger value is a
+  400, not a 500), `decimal` (a string end to end; `decimal({ min, max,
+maxDecimals })`, the bounds as decimal strings and stated in the OpenAPI
+  description), `money` (two columns, `{ amount, currency }` in the API),
+  `bool`, `date`, `datetime`, `enum`, `json` (a generic object; `json(schema)`
+  validates and types it with a Zod schema), `ref`, `user` (a member of the tenant,
   held by their key as the owner is, `user:<id>`: a write takes an active
   member only, 422 `person_not_found`; lists name and filter it as the
   owner, `ref: 'principal'`; no database key, so a member who leaves stays
@@ -41,7 +45,13 @@ export const invoices = tenantTable(
 - **List** (`fields.list.ts`): `fieldList` gives the `listQuery` entries
   (filters and sorts by type; a money field filters by currency).
 - `tableHolds(table, subject)` tells a `ref` field what its target holds; the
-  record module calls it for the tables it makes.
+  record module calls it for the tables it makes. A table that is not a
+  record's adds `{ title, anyoneReads }` (`tableHolds(businessCalendars,
+'BusinessCalendar', { title: businessCalendars.name, anyoneReads: true })`):
+  `title` is what `?include=` and pickers show, and `anyoneReads` (every
+  signed-in member may read its rows) skips the read filter when a write
+  checks the id and when the title is read. `fieldSamples` gives a
+  `json(schema)` field a generic object: a test of one passes its own value.
 
 Imports `core/tenancy` (`tenantReference`), `core/http/body-limit` and
 `modules/money`. No Nest, no variables, no routes: drizzle-kit loads it

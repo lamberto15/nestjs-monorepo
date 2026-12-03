@@ -9,9 +9,16 @@ misses none, even one whose change committed late.
 The webhooks catalog's, and only those: a module puts its events in the feed
 by declaring them public with `WebhooksModule.forFeature()` or
 `WebhooksModule.forRecord()` ([modules/webhooks](../webhooks/README.md)),
-with the subject a reader must be allowed to read and the public `data`. There
-is no second declaration. An event addressed to one API client (`to`) is that
-client's alone and stays out. `GET /v1/webhook-event-types` lists the types.
+with the subject a reader must be allowed to read and the public `data` (and
+optional `build(payload, meta)` when the public payload needs the canonical
+outbox `id` or `occurredAt`). Set `feed: false` on a webhook event to keep it
+out of the feed. There is no second declaration. An event addressed to one API
+client (`to`) is that client's alone and stays out. `GET /v1/webhook-event-types`
+lists the types.
+
+`FeedModule` exports `FeedService`: another module can expose a slice of the
+feed under its own route by calling `feed.read(principal, query, { types })`
+(the cursor still moves across the full feed so pages never stall).
 
 ## Reading: `GET /v1/feed?cursor=&limit=`
 

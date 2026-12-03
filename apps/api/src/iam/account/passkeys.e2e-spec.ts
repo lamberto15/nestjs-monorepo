@@ -11,6 +11,7 @@ import { SoftwareAuthenticator } from '../../../test/software-authenticator.js';
 import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { sessions } from '../auth/auth.tables.js';
 import { AccountModule } from './account.module.js';
@@ -143,16 +144,18 @@ describe('passkeys (e2e)', () => {
       (await me.agent.delete(`/v1/auth/passkeys/${phone}`)).statusCode,
     ).toBe(204);
 
-    const entries = await db
-      .select({ action: auditLog.action, tenantId: auditLog.tenantId })
-      .from(auditLog)
-      .where(
-        and(
-          like(auditLog.action, 'auth.passkey-%'),
-          eq(auditLog.targetId, me.user.id),
-        ),
-      )
-      .orderBy(auditLog.id);
+    const entries = await app.get(Tenancy).run(null, () =>
+      db
+        .select({ action: auditLog.action, tenantId: auditLog.tenantId })
+        .from(auditLog)
+        .where(
+          and(
+            like(auditLog.action, 'auth.passkey-%'),
+            eq(auditLog.targetId, me.user.id),
+          ),
+        )
+        .orderBy(auditLog.id),
+    );
     expect(entries.map((entry) => entry.action)).toEqual([
       'auth.passkey-added',
       'auth.passkey-added',
@@ -317,16 +320,18 @@ describe('passkeys (e2e)', () => {
     expect(done.statusCode).toBe(200);
     expect((await current()).id).not.toBe(before.id);
     await register(me);
-    const audited = await db
-      .select({ action: auditLog.action })
-      .from(auditLog)
-      .where(
-        and(
-          like(auditLog.action, 'auth.reauthenticat%'),
-          like(auditLog.actor, `%${me.user.id}%`),
-        ),
-      )
-      .orderBy(auditLog.id);
+    const audited = await app.get(Tenancy).run(null, () =>
+      db
+        .select({ action: auditLog.action })
+        .from(auditLog)
+        .where(
+          and(
+            like(auditLog.action, 'auth.reauthenticat%'),
+            like(auditLog.actor, `%${me.user.id}%`),
+          ),
+        )
+        .orderBy(auditLog.id),
+    );
     expect(audited.map((row) => row.action)).toEqual([
       'auth.reauthentication-failed',
       'auth.reauthenticated',

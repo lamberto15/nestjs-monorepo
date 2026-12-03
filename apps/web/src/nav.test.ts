@@ -86,4 +86,48 @@ describe('visibleGroups', () => {
       'platform',
     ]);
   });
+
+  it('applies a nav entry when(me) predicate and hides it until me is loaded', () => {
+    const predicated = mergeNav([
+      entry('workspace', 0, {
+        when: (me) => me.user.email.endsWith('@example.com'),
+      }),
+    ]);
+    const me = (email: string) =>
+      ({
+        user: {
+          id: 'u1',
+          email,
+          name: 'Ada',
+          emailVerified: true,
+          mfaEnabled: false,
+          hasPassword: true,
+          locale: 'en',
+        },
+        tenant: { id: 't1', slug: 'acme', name: 'Acme', operator: false },
+        can: {},
+      }) as unknown as Parameters<typeof visibleGroups>[5];
+
+    expect(visibleGroups(predicated, allFeatures, {})).toEqual([]);
+    expect(
+      visibleGroups(
+        predicated,
+        allFeatures,
+        {},
+        false,
+        false,
+        me('a@other.test'),
+      ),
+    ).toEqual([]);
+    expect(
+      visibleGroups(
+        predicated,
+        allFeatures,
+        {},
+        false,
+        false,
+        me('a@example.com'),
+      ).map((g) => g.id),
+    ).toEqual(['workspace']);
+  });
 });

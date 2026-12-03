@@ -1,7 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Module, Optional, type OnModuleInit } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import {
+  APP_FILTER,
+  APP_INTERCEPTOR,
+  APP_PIPE,
+  DiscoveryModule,
+} from '@nestjs/core';
 import { I18nStandardSchemaValidationPipe } from '@nestjs/i18n';
 import { I18nModule } from '../i18n/i18n.module.js';
 import { Secrets } from '../secrets/secrets.service.js';
@@ -21,7 +26,7 @@ import { ResponseSchemaInterceptor } from './response-schema.interceptor.js';
  * app itself (headers, CORS, CSRF, versioning) is `setupHttp()`.
  */
 @Module({
-  imports: [ConfigModule.forFeature(httpConfig), I18nModule],
+  imports: [ConfigModule.forFeature(httpConfig), DiscoveryModule, I18nModule],
   providers: [
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
     { provide: APP_INTERCEPTOR, useClass: ResponseSchemaInterceptor },

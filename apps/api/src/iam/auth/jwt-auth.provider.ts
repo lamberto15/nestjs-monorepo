@@ -16,9 +16,10 @@ const uuid = z.uuid();
  * Users of token clients (mobile apps, CLIs): `Authorization: Bearer <JWT>`,
  * verified with the `accessToken` options (HS256, the key from core/secrets
  * or JWT_SECRET). The user is loaded on every request, so a deactivated
- * account stops at once. Last in the chain (order 2). Issuing tokens (a
- * token sign-in route) is the account module's: `TokenService.issue()`
- * with `tokenClaims()`.
+ * account stops at once. Catch-all for Bearer tokens (order 100), so custom
+ * Bearer JWT providers can register before it (2–99, or < 0 to also precede
+ * sessions). Issuing tokens (a token sign-in route) is the account module's:
+ * `TokenService.issue()` with `tokenClaims()`.
  */
 @Injectable()
 export class JwtAuth extends JwtBearerProvider<RequestPrincipal> {
@@ -28,8 +29,9 @@ export class JwtAuth extends JwtBearerProvider<RequestPrincipal> {
     registry: AuthenticationRegistry,
   ) {
     super({ realm: 'api' });
-    // After sessions (0) and API keys (1).
-    registry.registerProvider(this, { order: 2 });
+    // After sessions (0), API keys (1), and any custom Bearer providers (2–99):
+    // JwtBearerProvider ends the chain on any Bearer JWT it cannot verify.
+    registry.registerProvider(this, { order: 100 });
   }
 
   // The tenant is the token's (`tid`, fixed for its refresh family), while

@@ -17,6 +17,7 @@ export const rule = (over: Partial<RetentionRule> = {}): RetentionRule => ({
   days: 730,
   lastRunAt: null,
   lastCount: null,
+  supportsUnits: false,
   ...over,
 });
 

@@ -40,6 +40,10 @@ export type QueuesSettings = ReturnType<typeof queuesConfig>;
 export const runsWorkers = (role: QueuesSettings['role']) =>
   role === 'all' || role === 'worker';
 
+/** Whether a process with this role serves the HTTP API (`node dist/main`): `all` or `api` only. */
+export const servesHttp = (role: QueuesSettings['role']) =>
+  role === 'all' || role === 'api';
+
 /** Whether this process consumes `queue`: not left to another worker by WORKER_QUEUES / WORKER_QUEUES_EXCLUDE. */
 export const consumesQueue = (
   queue: string,

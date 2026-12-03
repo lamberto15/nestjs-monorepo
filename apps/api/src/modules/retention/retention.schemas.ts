@@ -19,12 +19,33 @@ export const retentionRuleSchema = z
       .int()
       .nullable()
       .describe('Records the last run purged or anonymised.'),
+    supportsUnits: z
+      .boolean()
+      .describe(
+        'True when this rule supports per-organizational-unit retention overrides.',
+      ),
   })
   .meta({ id: 'RetentionRule' });
 
 export const retentionRuleListSchema = listSchema(retentionRuleSchema).meta({
   id: 'RetentionRuleList',
 });
+
+/** A per-unit retention override (`GET|PUT /retention/rules/{name}/units/{unitId}`). */
+export const retentionUnitPolicySchema = z
+  .object({
+    rule: z.string(),
+    unitId: z.uuid(),
+    enabled: z.boolean(),
+    days: z.int(),
+    lastRunAt: z.iso.datetime().nullable(),
+    lastCount: z.int().nullable(),
+  })
+  .meta({ id: 'RetentionUnitPolicy' });
+
+export const retentionUnitPolicyListSchema = listSchema(
+  retentionUnitPolicySchema,
+).meta({ id: 'RetentionUnitPolicyList' });
 
 /** Body of `PUT /retention/rules/{name}`. */
 export const setRetentionSchema = z.object({
@@ -47,6 +68,12 @@ export const previewRetentionSchema = z.object({
     .max(36_500)
     .optional()
     .describe('Try other days; left out: the days in force.'),
+  unitId: z
+    .uuid()
+    .optional()
+    .describe(
+      'Preview for one organizational unit instead of the tenant-wide rule.',
+    ),
 });
 export type PreviewRetentionDto = z.infer<typeof previewRetentionSchema>;
 
@@ -54,6 +81,7 @@ export type PreviewRetentionDto = z.infer<typeof previewRetentionSchema>;
 export const retentionPreviewSchema = z
   .object({
     name: z.string(),
+    unitId: z.uuid().optional(),
     days: z.int().describe('The days the count is for.'),
     before: z.iso.datetime().describe('Records dated before this are due.'),
     due: z.int().describe('Records a run would purge or anonymise now.'),

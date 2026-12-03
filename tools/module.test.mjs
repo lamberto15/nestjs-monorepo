@@ -202,7 +202,7 @@ const MAY_QUERY = {
   );
   put(
     'docs/identity.md',
-    '# Identity\n\n- [notes](../apps/api/src/modules/notes/README.md)\n- See [notes](../apps/api/src/modules/notes/README.md) for the rest.\n',
+    '# Identity\n\n- [notes](../apps/api/src/modules/notes/README.md)\n- See [notes](../apps/api/src/modules/notes/README.md) for the rest.\n\nmodules/notes keeps them; modules/notes-archive does not count.\n',
   );
   put('PORTING.md', '- [x] notes\n- [x] labels\n');
   put(
@@ -337,6 +337,7 @@ describe('module', () => {
       'apps/api/src/modules/notes/notes.service.ts',
       'docs/identity.md:3 (removed: a line that is only the link)',
       'docs/identity.md:4 (rewrite it)',
+      'docs/identity.md:6 (rewrite it)',
       'PORTING.md:1 - [x] notes',
       'Its README: Remove: delete this folder and its line in `app.module.ts`, and the cache.',
     ]) {
@@ -428,7 +429,7 @@ const MAY_QUERY = {
     );
     assert.equal(
       read('docs/identity.md'),
-      '# Identity\n\n- See [notes](../apps/api/src/modules/notes/README.md) for the rest.\n',
+      '# Identity\n\n- See [notes](../apps/api/src/modules/notes/README.md) for the rest.\n\nmodules/notes keeps them; modules/notes-archive does not count.\n',
     );
     assert.deepEqual(JSON.parse(read('tools/ci/raw-sql.allow.json')), {});
   });

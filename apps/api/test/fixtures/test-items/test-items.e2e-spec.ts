@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -14,10 +16,12 @@ import {
   unitWithLead,
 } from '../../records.js';
 import type { Database } from '../../../src/core/database/database.js';
+import { Events } from '../../../src/core/outbox/events.js';
 import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
 import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
 import { RecycleBinPurgeJob } from '../../../src/modules/records/recycle-bin.job.js';
+import { RecordStore } from '../../../src/modules/records/record.store.js';
 import { testRecordMarks, testRecordSeen } from './marks/marks.tables.js';
 import { testItemsWithMarks } from './test-items.module.js';
 import { testItems } from './test-items.tables.js';
@@ -611,6 +615,35 @@ describe('records: test items (e2e)', () => {
       ).toBe(400);
     });
 
+    it("keeps a column it does not show out of the audit entry's changes and the event's record", async () => {
+      const item = await create(editor.headers, { marks: ['blue'] });
+      const publish = vi.spyOn(app.get(Events), 'publish');
+      try {
+        const changed = await call(
+          'PATCH',
+          `/v1/test-items/${item.id}`,
+          editor.headers,
+          { title: 'Shown', marks: ['red'] },
+        );
+        expect(changed.statusCode, changed.body).toBe(200);
+        // The response still has it: only the audit entry and the event leave it out.
+        expect(changed.json()).toMatchObject({ lastMark: 'red' });
+        const updated = (await audited(item.id)).find(
+          (entry) => entry.action === 'testItem.updated',
+        );
+        const changes = (updated!.details as { changes: object }).changes;
+        expect(changes).toMatchObject({ title: { to: 'Shown' } });
+        expect(changes).not.toHaveProperty('lastMark');
+        const record = publish.mock.calls
+          .map(([, payload]) => payload as { id?: string; record?: object })
+          .find((payload) => payload.id === item.id)?.record;
+        expect(record).toMatchObject({ id: item.id, title: 'Shown' });
+        expect(record).not.toHaveProperty('lastMark');
+      } finally {
+        publish.mockRestore();
+      }
+    });
+
     it('describes its capability and its keys in the list description', async () => {
       const response = await call('GET', '/v1/lists/TestItem', editor.headers);
       expect(response.statusCode, response.body).toBe(200);
@@ -965,6 +998,47 @@ describe('records: test items (e2e)', () => {
         (await call('GET', `/v1/search?q=${word}`, viewer.headers)).json()
           .items,
       ).toHaveLength(2);
+    });
+
+    it('locks the row with RecordStore.findOne(id, { forUpdate: true }) inside a transaction and refuses outside one', async () => {
+      const item = await create(editor.headers, { title: 'Lockable' });
+      const store = app.get(RecordStore);
+      const txHost = app.get(TransactionHost);
+
+      await expect(
+        inTenant(() => store.findOne(item.id, { forUpdate: true })),
+      ).rejects.toThrow(/transaction/i);
+
+      const events: string[] = [];
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const first = inTenant(() =>
+        txHost.withTransaction(async () => {
+          const locked = await store.findOne(item.id, { forUpdate: true });
+          expect(locked?.id).toBe(item.id);
+          events.push('first:locked');
+          await hold;
+          events.push('first:releasing');
+        }),
+      );
+      await vi.waitFor(() => expect(events).toEqual(['first:locked']));
+      const second = inTenant(() =>
+        txHost.withTransaction(async () => {
+          await store.findOne(item.id, { forUpdate: true });
+          events.push('second:locked');
+        }),
+      );
+      await sleep(100);
+      expect(events).toEqual(['first:locked']);
+      release();
+      await Promise.all([first, second]);
+      expect(events).toEqual([
+        'first:locked',
+        'first:releasing',
+        'second:locked',
+      ]);
     });
   });
 });

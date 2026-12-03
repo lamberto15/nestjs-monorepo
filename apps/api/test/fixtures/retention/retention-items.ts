@@ -1,6 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
-import { text } from 'drizzle-orm/pg-core';
+import { text, uuid } from 'drizzle-orm/pg-core';
 import { at, uuidPk } from '../../../src/core/database/columns.js';
 import { tenantTable } from '../../../src/core/tenancy/tenant-tables.js';
 
@@ -14,6 +14,7 @@ export const retentionItems = tenantTable('e2e_retention_items', {
   body: text('body'),
   /** The key of a stored file the item points at (a rule's `files`). */
   fileKey: text('file_key'),
+  unitId: uuid('unit_id'),
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
@@ -25,6 +26,7 @@ export async function createRetentionItems(ownerUrl: string) {
     id uuid primary key default uuidv7(),
     body text,
     file_key text,
+    unit_id uuid,
     created_at timestamptz(3) not null default now(),
     tenant_id uuid not null references tenants(id) on delete cascade
   )`);

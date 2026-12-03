@@ -10,9 +10,18 @@ import { setupOpenApi } from './core/http/openapi.js';
 import { createLogger } from './core/logging/logging.js';
 import { nestrixInstrument } from './core/observability/nestrix.js';
 import { observeInstrument } from './core/observability/observe.js';
+import { queuesConfig, servesHttp } from './core/queues/queues.config.js';
 import { setupRealtime } from './modules/realtime/realtime.adapter.js';
 
 async function bootstrap() {
+  const { role } = queuesConfig();
+  if (!servesHttp(role)) {
+    const command =
+      role === 'worker' ? 'node dist/worker' : `node dist/worker ${role}`;
+    throw new Error(
+      `APP_ROLE=${role} does not serve HTTP; run \`${command}\` instead of \`node dist/main\`.`,
+    );
+  }
   const app = await NestFactory.create<NestNodeApplication>(
     AppModule,
     createHttpAdapter(),

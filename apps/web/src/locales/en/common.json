@@ -458,6 +458,10 @@
       "clear": "Clear the selection"
     }
   },
+  "combobox": {
+    "toggle": "Toggle {{label}} options",
+    "toggleDefault": "Toggle options"
+  },
   "principals": {
     "placeholder": "Search by name or address",
     "searching": "Searching…",

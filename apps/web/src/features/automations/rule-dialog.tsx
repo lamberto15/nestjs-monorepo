@@ -45,7 +45,14 @@ import {
 } from './api';
 
 /** The built-in actions the form edits; another module's action keeps its type and no parameters here. */
-const ACTION_TYPES = ['setField', 'addTag', 'notify', 'webhook'];
+const ACTION_TYPES = [
+  'setField',
+  // capability:tags begin
+  'addTag',
+  // capability:tags end
+  'notify',
+  'webhook',
+];
 
 /** One action as the form edits it: every parameter as text. */
 type ActionDraft = {
@@ -74,8 +81,10 @@ const actionOf = (draft: ActionDraft): AutomationAction => {
   switch (draft.type) {
     case 'setField':
       return { type: 'setField', field: draft.field, value: draft.value };
+    // capability:tags begin
     case 'addTag':
       return { type: 'addTag', tagId: draft.tagId };
+    // capability:tags end
     case 'notify':
       return {
         type: 'notify',

@@ -26,7 +26,9 @@ included (it publishes through `@socket.io/redis-emitter`).
   that used it since moves the idle deadline; an impersonation is also
   judged so at once when roles, grants or units change anywhere,
   `access.abilities-changed`), stopping an impersonation
-  (its session ends: `auth.session-ended`), an access token at its `exp`, an API key at its expiry, and a
+  (its session ends: `auth.session-ended`), an access token at its `exp`, an API key at its expiry,
+  a delegated principal at its `session.exp` / `session.expiresAt` (and re-verified once joined so
+  a revocation between handshake and join cannot linger), and a
   key that stops working at the next check (every 10 minutes). The server closes it
   (`io server disconnect`); connect again with a working credential. A
   handshake with the token of a revoked family is refused.
@@ -95,7 +97,9 @@ this.realtime.toRoom('invoice', invoice.id, invoiceChanged, { id: invoice.id });
   room).
 - **The check** runs in the principal's tenant before the join, again right
   after it (an access change in between found the socket outside the room),
-  and, on every instance, whenever a tenant's roles, grants or units change
+  when a time-bounded grant or unit membership (`validTo` / `expiresAt`)
+  passes (`AccessService.nextAbilityChange()`), and, on every instance, whenever
+  a tenant's roles, grants or units change
   (`access.abilities-changed` for that tenant): a socket that no longer
   passes leaves the room, and stays connected. A check that throws is a no.
 - **The room** is `tenant:<the joiner's tenant>:room:<kind>:<key>`: a key

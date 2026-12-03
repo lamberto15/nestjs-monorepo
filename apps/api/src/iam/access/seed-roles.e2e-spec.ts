@@ -116,4 +116,41 @@ describe('seed roles in existing tenants (e2e)', () => {
     ]);
     expect(await added(tenantId)).toHaveLength(1);
   });
+
+  it('reconciles untouched seed roles automatically on application startup', async () => {
+    const { tenantId } = await tenantWithAdmin(app);
+    const [editor] = await roleIds(app, tenantId, 'editor');
+    await app.get(Tenancy).run(tenantId, () =>
+      db()
+        .delete(rolePermissions)
+        .where(
+          and(
+            eq(rolePermissions.roleId, editor!),
+            eq(rolePermissions.action, 'update'),
+          ),
+        ),
+    );
+    expect(await permissionsOf(tenantId, editor!)).toEqual(['Gadget.read']);
+
+    // Simulate a new release starting against the existing tenant: boot a
+    // fresh app with APP_ROLE=all so onApplicationBootstrap() reconciles it.
+    const previousRole = process.env.APP_ROLE;
+    process.env.APP_ROLE = 'all';
+    const restarted = await bootModules(...accessModules(), GadgetsModule);
+    try {
+      await vi.waitFor(
+        async () => {
+          expect(await permissionsOf(tenantId, editor!)).toEqual([
+            'Gadget.read',
+            'Gadget.update',
+          ]);
+        },
+        { timeout: 10_000 },
+      );
+    } finally {
+      await restarted.close();
+      if (previousRole === undefined) delete process.env.APP_ROLE;
+      else process.env.APP_ROLE = previousRole;
+    }
+  });
 });

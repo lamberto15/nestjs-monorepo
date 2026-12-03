@@ -44,9 +44,11 @@ export class FeedService {
     ctx: OutboxHandlerContext,
   ) {
     if (!currentTenantScope()?.tenantId) return;
+    const occurredAt = new Date(ctx.message.createdAt);
     const data = publicData(
       definition,
       this.encryption.withoutEncrypted(payload),
+      { id: ctx.message.id, occurredAt },
     );
     if (!data) {
       throw new NonRetryableMessageError(
@@ -60,7 +62,7 @@ export class FeedService {
             id: ctx.message.id,
             type: definition.event.type,
             data,
-            occurredAt: new Date(ctx.message.createdAt),
+            occurredAt,
           }),
         ),
       ),
@@ -88,9 +90,13 @@ export class FeedService {
    * The events after `cursor` that `user` may read, redacted. Positions
    * have no gap, so the first one after the cursor is `cursor + 1`, unless
    * the sweep took it (410: start over). The cursor moves past the events
-   * the user may not read too.
+   * the user may not read (or outside `options.types`) too.
    */
-  async read(user: Principal, { cursor, limit }: FeedQuery) {
+  async read(
+    user: Principal,
+    { cursor, limit }: FeedQuery,
+    options?: { types?: readonly string[] },
+  ) {
     // The head first: every position up to it had committed, so an empty
     // page below it means they were swept, not that they are yet to come.
     const head = await this.repository.head();
@@ -115,8 +121,12 @@ export class FeedService {
         });
       }
     }
+    const allowedTypes = options?.types ? new Set(options.types) : undefined;
     const items = [];
     for (const row of rows) {
+      if (allowedTypes && !allowedTypes.has(row.type)) {
+        continue;
+      }
       // A type no module declares any more is no one's to read.
       const definition = this.catalog.find(row.type);
       if (

@@ -6,6 +6,8 @@ import { fromDrizzle, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import type { Database } from '../database/database.js';
 import { queuesConfig, runsWorkers } from '../queues/queues.config.js';
 import { Events } from './events.js';
+import { OutboxRedactionRepository } from './outbox-redaction.repository.js';
+import { OutboxRedaction } from './outbox-redaction.service.js';
 import { outboxConfig } from './outbox.config.js';
 import { OutboxMetrics } from './outbox.metrics.js';
 import { OutboxRetentionJob } from './outbox-retention.job.js';
@@ -56,9 +58,11 @@ import { OutboxRetentionJob } from './outbox-retention.job.js';
         ),
     },
     Events,
+    OutboxRedactionRepository,
+    OutboxRedaction,
     OutboxMetrics,
     OutboxRetentionJob,
   ],
-  exports: [Events],
+  exports: [Events, OutboxRedaction],
 })
 export class SharedOutboxModule {}

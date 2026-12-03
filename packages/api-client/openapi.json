@@ -32468,7 +32468,7 @@
     },
     "/v1/retention/rules/{name}/preview": {
       "get": {
-        "description": "Counts the due records and those a legal hold keeps, for the days in force or for `?days=`. Changes nothing.",
+        "description": "Counts the due records and those a legal hold keeps, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.",
         "operationId": "RetentionController_preview_v1",
         "parameters": [
           {
@@ -32490,6 +32490,18 @@
               "minimum": 1,
               "maximum": 36500
             }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "description": "Preview for one organizational unit instead of the tenant-wide rule.",
+            "schema": {
+              "description": "Preview for one organizational unit instead of the tenant-wide rule.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
           }
         ],
         "responses": {
@@ -32504,7 +32516,7 @@
             }
           },
           "400": {
-            "description": "Days below the rule’s minimum (validation_failed)."
+            "description": "Days below the rule’s minimum, or unitId on a rule without unitColumn."
           },
           "401": {
             "description": "No session."
@@ -32601,6 +32613,200 @@
           }
         ],
         "summary": "Turn a retention rule on or off, and set its days",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
+    "/v1/retention/rules/{name}/units": {
+      "get": {
+        "description": "Lists organizational units with their own retention override for this rule.",
+        "operationId": "RetentionController_listUnits_v1",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionUnitPolicyList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The rule does not support per-unit overrides."
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "Not allowed by your permissions."
+          },
+          "404": {
+            "description": "No rule of this name is declared."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Per-unit retention overrides for a rule",
+        "tags": [
+          "retention"
+        ]
+      }
+    },
+    "/v1/retention/rules/{name}/units/{unitId}": {
+      "put": {
+        "description": "Overrides the tenant-wide retention rule for records belonging to this organizational unit (including `enabled: false` to exempt it). Audited (`retention.unit-policy-changed`).",
+        "operationId": "RetentionController_setUnit_v1",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "days": {
+                    "description": "Left out: the days already in force.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 36500
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionUnitPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Days below the minimum, or the rule does not support per-unit overrides."
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "Not allowed by your permissions."
+          },
+          "404": {
+            "description": "No rule of this name is declared."
+          },
+          "422": {
+            "description": "No organizational unit with this id in the tenant."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Set a per-unit retention override for a rule",
+        "tags": [
+          "retention"
+        ]
+      },
+      "delete": {
+        "description": "Removes the override so this unit falls back to the tenant-wide rule. Audited (`retention.unit-policy-removed`).",
+        "operationId": "RetentionController_removeUnit_v1",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Override removed."
+          },
+          "400": {
+            "description": "The rule does not support per-unit overrides."
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "Not allowed by your permissions."
+          },
+          "404": {
+            "description": "No rule or override found."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Remove a per-unit retention override",
         "tags": [
           "retention"
         ]
@@ -65625,6 +65831,10 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "supportsUnits": {
+            "type": "boolean",
+            "description": "True when this rule supports per-organizational-unit retention overrides."
           }
         },
         "required": [
@@ -65637,7 +65847,8 @@
           "enabled",
           "days",
           "lastRunAt",
-          "lastCount"
+          "lastCount",
+          "supportsUnits"
         ],
         "additionalProperties": false
       },
@@ -65646,6 +65857,11 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "days": {
             "type": "integer",
@@ -65678,6 +65894,63 @@
           "before",
           "due",
           "held"
+        ],
+        "additionalProperties": false
+      },
+      "RetentionUnitPolicyList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetentionUnitPolicy"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "RetentionUnitPolicy": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "lastRunAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "lastCount": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "rule",
+          "unitId",
+          "enabled",
+          "days",
+          "lastRunAt",
+          "lastCount"
         ],
         "additionalProperties": false
       },

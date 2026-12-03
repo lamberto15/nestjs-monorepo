@@ -1,4 +1,5 @@
 import { DiscoveryService } from '@nestjs/core';
+import { defineEvent } from '../../core/outbox/events.js';
 
 /** Whom a section is asked about, and where. */
 export interface PersonalDataSubject {
@@ -44,3 +45,47 @@ export interface PersonalDataOptions {
 /** Marks a provider that implements PersonalDataSection. */
 export const PersonalData =
   DiscoveryService.createDecorator<PersonalDataOptions>();
+
+/**
+ * A data subject that is not an account of this app (e.g. an external
+ * contact, a customer email, a phone number), scoped to one tenant.
+ */
+export interface ExternalPersonalDataSubject {
+  /** What identifies the subject (`phone`, `email`, `contact`, …). */
+  kind: string;
+  /** The identifier value (normalised by the caller). */
+  value: string;
+  /**
+   * Its opaque key (`PersonalDataService.subjectKey()`), safe to store in
+   * the audit log and in an outbox message's headers.
+   */
+  key: string;
+  tenantId: string;
+}
+
+/**
+ * What a module holds about a non-account subject (e.g. a phone number or
+ * external customer): mark one provider `@ExternalPersonalData({ name, kinds? })`.
+ * Runs inside the caller's tenant transaction.
+ */
+export interface ExternalPersonalDataSection {
+  /** Remove or anonymise identifying data for `subject`; optionally returns the row count touched. */
+  erase(subject: ExternalPersonalDataSubject): Promise<number | void>;
+}
+
+export interface ExternalPersonalDataOptions {
+  /** Unique section name (`calls`, `contacts`, …). */
+  name: string;
+  /** Which subject kinds this section handles; omit to receive every kind. */
+  kinds?: readonly string[];
+}
+
+/** Marks a provider that implements `ExternalPersonalDataSection`. */
+export const ExternalPersonalData =
+  DiscoveryService.createDecorator<ExternalPersonalDataOptions>();
+
+/** Published in the erasure transaction for async cleanup (files, background stores). */
+export const personalDataSubjectErased = defineEvent<{
+  kind: string;
+  subject: string;
+}>('personal-data.subject-erased');

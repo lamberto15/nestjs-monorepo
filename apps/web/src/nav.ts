@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { LayoutDashboardIcon } from 'lucide-react';
 import type { FeatureName, Permission } from '@/lib/features';
 import { visible } from '@/lib/features';
-import type { Features } from '@/lib/session';
+import type { Features, Me } from '@/lib/session';
 import type { FileRoutesByTo } from '@/routeTree.gen';
 
 export type NavItem = {
@@ -28,6 +28,11 @@ export type NavItem = {
    * `operator_required`), a single-tenant deployment's one tenant included.
    */
   operatorTenant?: true;
+  /**
+   * Shown only when this predicate holds for the signed-in principal (`me`).
+   * Hidden while `me` is not yet loaded.
+   */
+  when?: (me: Me) => boolean;
   /**
    * A hook returning a count shown next to the label (undefined or 0: none).
    * A hook, so the entry's feature owns its query; the menu calls it in a
@@ -85,6 +90,7 @@ export function visibleGroups(
   can: Record<string, boolean> | undefined,
   operator = false,
   operatorTenant = false,
+  me?: Me | null,
 ): NavGroup[] {
   return groups
     .map((group) => ({
@@ -92,7 +98,8 @@ export function visibleGroups(
       items: visible(group.items, features, can).filter(
         (item) =>
           (!item.operator || operator) &&
-          (!item.operatorTenant || operatorTenant),
+          (!item.operatorTenant || operatorTenant) &&
+          (!item.when || (me != null && item.when(me))),
       ),
     }))
     .filter((group) => group.items.length > 0);

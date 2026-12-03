@@ -11,6 +11,8 @@ const controller = (config: {
   new SecurityTxtController({
     root: undefined,
     filesOrigins: [],
+    connectOrigins: [],
+    allowFeatures: [],
     securityContact: config.securityContact,
     securityTxtExpires: config.securityTxtExpires,
   });

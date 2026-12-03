@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Injectable, Module } from '@nestjs/common';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -10,6 +12,13 @@ import { createUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
+import {
+  defineEvent,
+  Events,
+  OnDomainEvent,
+} from '../../core/outbox/events.js';
+import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
+import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccountModule } from '../account/account.module.js';
@@ -19,6 +28,11 @@ import { memberships, sessions, users } from '../auth/auth.tables.js';
 import { HoldsModule } from '../holds/holds.module.js';
 import { legalHolds } from '../holds/holds.tables.js';
 import { AccountDeletionJob } from './account-deletion.job.js';
+import {
+  ExternalPersonalData,
+  type ExternalPersonalDataSection,
+  type ExternalPersonalDataSubject,
+} from './personal-data.js';
 import { PersonalDataModule } from './personal-data.module.js';
 import {
   type PersonalDataBatch,
@@ -26,9 +40,33 @@ import {
 } from './personal-data.service.js';
 import { accountDeletions, consents } from './personal-data.tables.js';
 
+const contactRecorded = defineEvent<{ phone: string }>('test.contact-recorded');
+
+@ExternalPersonalData({ name: 'test-contacts', kinds: ['phone'] })
+@Injectable()
+class TestContactsErasure implements ExternalPersonalDataSection {
+  readonly erased: ExternalPersonalDataSubject[] = [];
+
+  @OnDomainEvent(contactRecorded, { consumer: 'test-contacts-consumer' })
+  onContactRecorded() {
+    return undefined;
+  }
+
+  async erase(subject: ExternalPersonalDataSubject) {
+    this.erased.push(subject);
+    return 2;
+  }
+}
+
+@Module({
+  providers: [TestContactsErasure],
+})
+class TestExternalPersonalDataModule {}
+
 vi.hoisted(() => {
   Object.assign(process.env, {
     SCHEDULER: 'off',
+    OUTBOX_RELAY: 'off',
     MAIL_TRANSPORT: 'memory',
     APP_ROLE: 'all',
     REDIS_PREFIX: `test-personal-data-${process.pid}-${Date.now()}`,
@@ -50,9 +88,11 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     app = await bootModules(
       ...accessModules(),
       QueuesModule,
+      SharedOutboxModule,
       AccountModule,
       HoldsModule,
       PersonalDataModule,
+      TestExternalPersonalDataModule,
       CheapPasswordsModule,
     );
     db = app.get<Database>(getDrizzleToken());
@@ -340,5 +380,75 @@ describe('personal data: consents, deletion, export (e2e)', () => {
         .where(eq(accountDeletions.userId, user.id)),
     );
     expect((await agent.delete('/v1/account/deletion')).statusCode).toBe(404);
+  });
+
+  it('erases a non-account external subject across @ExternalPersonalData sections, deletes tagged outbox messages, and audits without raw PII', async () => {
+    const { user, tenantId } = await signedIn();
+    const phone = '+15550192837';
+    const key = app.get(PersonalDataService).subjectKey('phone', phone);
+
+    // Publish a domain event tagged with the subject key so erasure can redact it.
+    const published = await app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        app
+          .get(TransactionHost)
+          .withTransaction(() =>
+            app
+              .get(Events)
+              .publish(contactRecorded, { phone }, { subject: key }),
+          ),
+      );
+    expect(published?.id).toBeTruthy();
+
+    const result = await app.get(Tenancy).run(tenantId, () =>
+      app.get(PersonalDataService).eraseSubject(
+        {
+          kind: 'user',
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          emailVerified: true,
+          locale: null,
+          timezone: null,
+          tenantId,
+        },
+        { kind: 'phone', value: phone },
+      ),
+    );
+
+    expect(result).toEqual({
+      subject: key,
+      sections: { 'test-contacts': 2 },
+      outbox: { messages: 1, deadLetters: 0 },
+    });
+    expect(app.get(TestContactsErasure).erased).toEqual([
+      { kind: 'phone', value: phone, key, tenantId },
+    ]);
+
+    // The tagged outbox message is gone; the key is no plain digest of the number.
+    const left = await db
+      .select({ id: outboxMessages.id })
+      .from(outboxMessages)
+      .where(eq(outboxMessages.id, published!.id));
+    expect(left).toEqual([]);
+    expect(key).not.toContain(
+      createHash('sha256').update(`phone\0${phone}`).digest('hex').slice(0, 32),
+    );
+
+    // The audit entry uses the opaque subject key and never contains the raw phone number.
+    const entries = await app.get(Tenancy).run(tenantId, () =>
+      db
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'personal-data.subject-erased'),
+            eq(auditLog.targetId, key),
+          ),
+        ),
+    );
+    expect(entries).toHaveLength(1);
+    expect(JSON.stringify(entries[0])).not.toContain(phone);
   });
 });

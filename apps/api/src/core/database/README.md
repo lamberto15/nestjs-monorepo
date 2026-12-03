@@ -6,16 +6,35 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
 - **In a service:** `@InjectTransaction() private readonly db: Database`
   (`database.ts`). Mark a write that must be atomic `@Transactional()`, or wrap
   it in `TransactionHost.withTransaction()`: every query it causes, in any
-  service, joins the transaction. `@InjectDrizzle()` is the database outside
+  service, joins the transaction. Use `afterCommit(fn)` (`after-commit.ts`) for
+  in-process side effects that must run once after PostgreSQL commits and be
+  dropped on rollback. They are not durable: a process that dies after the
+  commit never runs them, so what must happen goes through the outbox
+  (core/outbox, `Events`). The caller of `withTransaction()` (or of a
+  `@Transactional()` method) waits for them. Under
+  `Propagation.NotSupported` or `withoutTransaction()` inside a transaction,
+  they wait for that outer commit (and go with its rollback); a raw
+  `db.transaction()` is not seen: they run at once, or at an outer
+  transaction's commit. `@InjectDrizzle()` is the database outside
   any transaction (health checks, what must outlive a rollback).
 - **Tables:** `uuidPk()`, `at()` and `...timestamps()` (`columns.ts`).
   `secretColumns(table, [columns])` (`secret-columns.ts`), next to the table,
   names the columns holding a credential or its hash: no copy of the data
-  (a tenant's export) takes them.
+  (a tenant's export) takes them. `withholdColumns(table, [columns])`
+  (`withheld-columns.ts`) withholds columns from the runtime app role at
+  migrate time via column-level grants while leaving the maintenance role full
+  access. It withholds SELECT by default; `{ privileges: ['update'] }` leaves
+  them readable but not writable by the app, `['select', 'update']` both.
+  With SELECT withheld, every query of the app that reads all the columns
+  fails with `42501`: a bare `select()`, a bare `.returning()`, and the
+  records engine's `RecordStore` (it reads whole rows), so such a table is
+  queried with its columns named (`select({ id: t.id })`,
+  `.returning({ id: t.id })`) and is no record feature's table.
 - **Errors:** `databaseErrorKind(error)` (`database-errors.ts`):
   `unique_violation`, `foreign_key_violation`, `pool_exhausted`,
   `statement_timeout`, `read_only` (a frozen tenant or a break-glass read,
-  core/tenancy), or undefined.
+  core/tenancy), `invalid_text`, `deadlock` (`40P01`), `serialization_failure`
+  (`40001`), or undefined.
 - **Migrations:** change a `*.tables.ts`, `pnpm db:generate`, commit
   `drizzle/`. Applied as the owner at start when MIGRATE_ON_START is on (the
   default outside production), else once per deploy with `node dist/migrate`;
@@ -54,16 +73,32 @@ Three roles on one database (`roles.ts`, run after every migration):
   ```
 
   The migrate step makes it as the others: LOGIN, no superuser, never
-  BYPASSRLS, member of nothing, owning nothing, SELECT on its views and on
-  nothing else (a view taken out of the declaration loses its grant), its
-  password set when it no longer works. Without its password the role is
-  left alone. Row-level security still binds it: a view runs as the
-  tables' owner, who is bound too (the wall is forced), so a view over
-  tenant tables shows nothing until the session names a tenant
-  (`select set_config('app.tenant_id', '<id>', false)`), then that
-  tenant's rows alone; a reader that knows a tenant's id reads that
-  tenant, so give a reader views it may read whichever tenant it names. A
-  role a module no longer declares stays: drop it by hand
+  BYPASSRLS, member of nothing, owning nothing, no TEMP privilege, SELECT on
+  its `security_barrier` views and on nothing else (a view taken out of the
+  declaration loses its grant), its password set when it no longer works (and
+  if `pg_hba.conf` admits the reader only from its own host, migrate still
+  applies password rotations and skips the live login check). Without its
+  password the role is left alone.
+
+  Row-level security still binds it by default: a view runs as the tables'
+  owner, who is bound too, so a session sees nothing of a tenant table until
+  it names a tenant, `select set_config('app.tenant_id', '<tenant id>', false)`,
+  and then that tenant's rows alone (a view over tables without a wall shows
+  every row). The wall is against bugs, not against a reader that knows a
+  tenant's id: give a reader views of what it may see whichever tenant it
+  names. Pass `acrossTenants: true` (requires `DATABASE_MAINTENANCE_URL`) to
+  copy the views into `reader_across_tenants`, owned by the maintenance role
+  (`BYPASSRLS`, `security_barrier = true`, hidden from the app role), with
+  `search_path` pointing there; every migrate drops that schema first (a
+  copy holds the columns it reads, which a migration may change) and makes
+  the copies again after, so they stay gone once no reader asks for them.
+
+  No TEMP privilege means PUBLIC's is revoked, once a reader is declared,
+  which only the database's owner may do. Where the owner role is not it (a
+  managed PostgreSQL's database made by its admin), run as the database's
+  owner `REVOKE TEMP ON DATABASE <db> FROM PUBLIC` and
+  `GRANT TEMP ON DATABASE <db> TO <owner role>`: the owner role keeps TEMP,
+  which the tenant wall's check needs. A role a module no longer declares stays: drop it by hand
   (`DROP OWNED BY r; DROP ROLE r`, in each database).
 
 Development needs nothing: outside production, the owner defaults to

@@ -161,7 +161,9 @@ export class CalendarsService {
       })
       .catch((error: unknown) => {
         throw databaseErrorKind(error) === 'foreign_key_violation'
-          ? new ConflictException('A recurring schedule still follows it.')
+          ? new ConflictException(
+              'Still referenced by a record or recurring schedule.',
+            )
           : error;
       });
   }

@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Queue } from 'bullmq';
@@ -40,6 +41,8 @@ const DAY = 86_400_000;
 export interface RetentionJob {
   /** The rule's name: `note`. */
   rule: string;
+  /** When set, runs the per-unit override for this organizational unit. */
+  unitId?: string;
   /** The night's UTC day (`2026-11-25`): with the rule and tenant, the run's job ids. */
   day: string;
   /** This batch's place in the run: 0 for the first. */
@@ -49,12 +52,12 @@ export interface RetentionJob {
 }
 
 /**
- * A batch's job id, from the work: the tenant, the rule, the night and the
- * batch's place. The scheduler run again that night, or a batch retried
- * after it queued its next, queues nothing new.
+ * A batch's job id, from the work: the tenant, the rule, optional unit, the
+ * night and the batch's place. The scheduler run again that night, or a batch
+ * retried after it queued its next, queues nothing new.
  */
 const retentionJobId = (job: RetentionJob & TenantEnvelope) =>
-  `retention-${job.tenantId}-${job.rule}-${job.day}-${job.batch ?? 0}`;
+  `retention-${job.tenantId}-${job.rule}${job.unitId ? `-${job.unitId}` : ''}-${job.day}-${job.batch ?? 0}`;
 
 /** What one batch did. */
 export interface RetentionBatch {
@@ -123,6 +126,7 @@ export class RetentionService {
           days: policy?.days ?? rule.defaultDays,
           lastRunAt: policy?.lastRunAt?.toISOString() ?? null,
           lastCount: policy?.lastCount ?? null,
+          supportsUnits: Boolean(rule.unitColumn),
         };
       }),
     };
@@ -172,24 +176,146 @@ export class RetentionService {
     return (await this.list()).items.find((item) => item.name === name)!;
   }
 
+  private assertSupportsUnits(rule: RetentionRule) {
+    if (!rule.unitColumn) {
+      throw new BadRequestException({
+        code: 'retention_units_unsupported',
+        message: `Retention rule "${rule.name}" does not support per-unit overrides.`,
+      });
+    }
+  }
+
+  /** Lists per-unit retention overrides configured for `name`. */
+  async listUnits(name: string) {
+    const rule = this.find(name);
+    this.assertSupportsUnits(rule);
+    const rows = await this.repository.unitPolicies(name);
+    return {
+      items: rows.map((row) => ({
+        rule: row.rule,
+        unitId: row.unitId,
+        enabled: row.enabled,
+        days: row.days,
+        lastRunAt: row.lastRunAt?.toISOString() ?? null,
+        lastCount: row.lastCount ?? null,
+      })),
+    };
+  }
+
+  /** Sets or updates a per-unit retention override for `(name, unitId)`. */
+  async setUnit(
+    principal: Principal,
+    name: string,
+    unitId: string,
+    dto: SetRetentionDto,
+    ip?: string,
+  ) {
+    const rule = this.find(name);
+    this.assertSupportsUnits(rule);
+    this.assertDays(rule, dto.days);
+    if (!(await this.repository.unitExists(unitId))) {
+      throw new UnprocessableEntityException({
+        code: 'unit_not_found',
+        message: `Organizational unit ${unitId} not found.`,
+      });
+    }
+    await this.txHost.withTransaction(async () => {
+      const before = await this.repository.findUnitPolicy(name, unitId);
+      const days = dto.days ?? before?.days ?? rule.defaultDays;
+      await this.repository.saveUnitPolicy(name, unitId, days, dto.enabled);
+      await this.audit.record(principal, {
+        action: 'retention.unit-policy-changed',
+        targetType: 'retentionRule',
+        targetId: name,
+        details: {
+          unitId,
+          from: before ? { enabled: before.enabled, days: before.days } : null,
+          to: { enabled: dto.enabled, days },
+        },
+        ip,
+      });
+    });
+    const saved = await this.repository.findUnitPolicy(name, unitId);
+    return {
+      rule: saved!.rule,
+      unitId: saved!.unitId,
+      enabled: saved!.enabled,
+      days: saved!.days,
+      lastRunAt: saved!.lastRunAt?.toISOString() ?? null,
+      lastCount: saved!.lastCount ?? null,
+    };
+  }
+
+  /** Removes a per-unit override so that unit falls back to the tenant-wide rule. */
+  async removeUnit(
+    principal: Principal,
+    name: string,
+    unitId: string,
+    ip?: string,
+  ) {
+    const rule = this.find(name);
+    this.assertSupportsUnits(rule);
+    await this.txHost.withTransaction(async () => {
+      const before = await this.repository.findUnitPolicy(name, unitId);
+      if (!before) {
+        throw new NotFoundException(
+          `No unit retention override for rule "${name}" and unit ${unitId}.`,
+        );
+      }
+      await this.repository.deleteUnitPolicy(name, unitId);
+      await this.audit.record(principal, {
+        action: 'retention.unit-policy-removed',
+        targetType: 'retentionRule',
+        targetId: name,
+        details: {
+          unitId,
+          from: { enabled: before.enabled, days: before.days },
+        },
+        ip,
+      });
+    });
+  }
+
   /**
-   * A dry run: what a run would purge or anonymise in this tenant now, and
-   * what a legal hold would keep. `days` tries other days than the ones in
-   * force. Changes nothing.
+   * A dry run: what a run would purge or anonymise in this tenant (or in
+   * `unitId`) now, and what a legal hold would keep. `days` tries other days
+   * than the ones in force. Changes nothing.
    */
-  async preview(name: string, days?: number) {
+  async preview(name: string, days?: number, unitId?: string) {
     const rule = this.find(name);
     this.assertDays(rule, days);
+    if (unitId) {
+      this.assertSupportsUnits(rule);
+      // A unit without an override is under the tenant's rule, as a run treats it.
+      const policy =
+        (await this.repository.findUnitPolicy(name, unitId)) ??
+        (await this.repository.findPolicy(name));
+      const used = days ?? policy?.days ?? rule.defaultDays;
+      const before = new Date(Date.now() - used * DAY);
+      const counted = await this.repository.countDue(rule, before, { unitId });
+      return {
+        name,
+        unitId,
+        days: used,
+        before: before.toISOString(),
+        ...counted,
+      };
+    }
     const policy = await this.repository.findPolicy(name);
     const used = days ?? policy?.days ?? rule.defaultDays;
     const before = new Date(Date.now() - used * DAY);
-    const counted = await this.repository.countDue(rule, before);
+    const excludeUnitIds = rule.unitColumn
+      ? await this.repository.overriddenUnitIds(name)
+      : undefined;
+    const counted = await this.repository.countDue(rule, before, {
+      excludeUnitIds,
+    });
     return { name, days: used, before: before.toISOString(), ...counted };
   }
 
   /**
-   * Queues a first batch for every tenant's enabled rule: what the
-   * scheduler runs. Returns how many jobs it queued.
+   * Queues a first batch for every tenant's enabled rule (and enabled unit
+   * overrides): what the scheduler runs. Returns how many jobs it queued.
    */
   async schedule(now = new Date()): Promise<number> {
     const day = now.toISOString().slice(0, 10);
@@ -202,6 +328,18 @@ export class RetentionService {
             continue; // a rule no longer declared
           }
           const job = withTenant({ rule, day });
+          await this.queue.add('batch', job, onceJob(retentionJobId(job)));
+          queued++;
+        }
+        for (const {
+          rule,
+          unitId,
+        } of await this.repository.enabledUnitRules()) {
+          const found = this.rules.find(rule);
+          if (!found?.unitColumn) {
+            continue;
+          }
+          const job = withTenant({ rule, unitId, day });
           await this.queue.add('batch', job, onceJob(retentionJobId(job)));
           queued++;
         }
@@ -227,28 +365,41 @@ export class RetentionService {
   }
 
   /**
-   * One batch of `rule` in the current tenant, as `system`: the due rows
-   * (older than the tenant's days, not held, still pending) purged or
-   * anonymised in one transaction with their audit entry. Does nothing for
-   * a rule the tenant has turned off since it was queued.
+   * One batch of `rule` in the current tenant (or one `unitId`), as `system`:
+   * the due rows (older than the policy's days, not held, still pending)
+   * purged or anonymised in one transaction with their audit entry. Does
+   * nothing for a policy turned off since it was queued.
    */
   async batch(
     system: SystemPrincipal,
     rule: RetentionRule,
     first: boolean,
+    unitId?: string,
   ): Promise<RetentionBatch> {
-    const policy = await this.repository.findPolicy(rule.name);
+    const policy = unitId
+      ? await this.repository.findUnitPolicy(rule.name, unitId)
+      : await this.repository.findPolicy(rule.name);
     if (!policy?.enabled) {
       return { count: 0, more: false };
     }
+    const scope = unitId
+      ? { unitId }
+      : rule.unitColumn
+        ? { excludeUnitIds: await this.repository.overriddenUnitIds(rule.name) }
+        : undefined;
     const cutoff = new Date(Date.now() - policy.days * DAY);
     // Counted before the first batch only: how many due rows a hold keeps.
     const held = first
-      ? (await this.repository.countDue(rule, cutoff)).held
+      ? (await this.repository.countDue(rule, cutoff, scope)).held
       : undefined;
     const done = await this.txHost.withTransaction(async () => {
       // Locked, and checked for holds in the same statement.
-      const ids = await this.repository.lockDue(rule, cutoff, RETENTION_BATCH);
+      const ids = await this.repository.lockDue(
+        rule,
+        cutoff,
+        RETENTION_BATCH,
+        scope,
+      );
       if (ids.length === 0) {
         return { count: 0, more: false };
       }
@@ -265,13 +416,19 @@ export class RetentionService {
           rule.action === 'purge' ? 'retention.purged' : 'retention.anonymised',
         targetType:
           rule.subject.charAt(0).toLowerCase() + rule.subject.slice(1),
-        details: { rule: rule.name, ids, retentionDays: policy.days },
+        details: {
+          rule: rule.name,
+          ...(unitId && { unitId }),
+          ids,
+          retentionDays: policy.days,
+        },
       });
       return { count: ids.length, more: ids.length === RETENTION_BATCH };
     });
     if ((held ?? 0) > 0) {
       this.logger.warn('Records kept by a legal hold', {
         rule: rule.name,
+        ...(unitId && { unitId }),
         tenant: requireTenantId(),
         held,
       });
@@ -296,8 +453,12 @@ export class RetentionService {
     await this.emitter.emitAsync(RETENTION_EVENTS.filesReleased, event);
   }
 
-  /** Records a finished run on the tenant's policy. */
-  async finish(rule: RetentionRule, total: number) {
-    await this.repository.finish(rule.name, total);
+  /** Records a finished run on the tenant's or unit's policy. */
+  async finish(rule: RetentionRule, total: number, unitId?: string) {
+    if (unitId) {
+      await this.repository.finishUnit(rule.name, unitId, total);
+    } else {
+      await this.repository.finish(rule.name, total);
+    }
   }
 }

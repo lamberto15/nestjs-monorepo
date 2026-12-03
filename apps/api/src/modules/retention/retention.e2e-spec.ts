@@ -76,6 +76,17 @@ class ItemsPurger implements RecordPurger {
       },
       files: [retentionItems.fileKey],
     }),
+    RetentionModule.forFeature({
+      name: 'unit-item',
+      label: 'Unit items',
+      subject: 'RetentionItem',
+      table: retentionItems,
+      ageColumn: retentionItems.createdAt,
+      unitColumn: retentionItems.unitId,
+      action: 'purge',
+      defaultDays: 30,
+      minDays: 7,
+    }),
   ],
   providers: [ItemsPurger],
 })
@@ -115,7 +126,7 @@ describe('retention (e2e)', () => {
   });
 
   const call = (
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     headers: Headers,
     payload?: object,
@@ -394,5 +405,169 @@ describe('retention (e2e)', () => {
       lastCount: RETENTION_BATCH + 1,
     });
     await setRule('item', { enabled: false }, mine.admin.headers);
+  });
+
+  it('supports per-unit overrides on rules with unitColumn without overlapping the tenant default', async () => {
+    const t = await tenantWithAdmin(app);
+    const makeUnit = async (name: string) => {
+      const res = await call(
+        'POST',
+        '/v1/access/organizational-units',
+        t.admin.headers,
+        { name, type: 'team' },
+      );
+      expect(res.statusCode, res.body).toBe(201);
+      return res.json().id as string;
+    };
+    const shortUnit = await makeUnit('Short retention');
+    const exemptUnit = await makeUnit('Exempt unit');
+    const defaultUnit = await makeUnit('Default unit');
+
+    const insertItem = async (ageDays: number, unitId: string | null) => {
+      const [row] = await inTenant(t.tenantId, () =>
+        db()
+          .insert(retentionItems)
+          .values({
+            body: 'unit-test',
+            unitId,
+            createdAt: new Date(Date.now() - ageDays * DAY),
+          })
+          .returning({ id: retentionItems.id }),
+      );
+      return row!.id;
+    };
+
+    // Rule without unitColumn refuses unit override routes (400).
+    expect(
+      (
+        await call(
+          'PUT',
+          `/v1/retention/rules/item/units/${shortUnit}`,
+          t.admin.headers,
+          { enabled: true, days: 10 },
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect(await rule('item', t.admin.headers)).toMatchObject({
+      supportsUnits: false,
+    });
+    expect(await rule('unit-item', t.admin.headers)).toMatchObject({
+      supportsUnits: true,
+    });
+
+    // Tenant default: 40 days enabled (the rule's own default is 30).
+    // shortUnit: 10 days enabled (purges 15d old, spares 5d old).
+    // exemptUnit: disabled (spares 45d old even though tenant default is enabled).
+    // defaultUnit & unitless: follow tenant default (purges 45d old, spares 15d old).
+    await setRule('unit-item', { enabled: true, days: 40 }, t.admin.headers);
+    expect(
+      (
+        await call(
+          'PUT',
+          `/v1/retention/rules/unit-item/units/${shortUnit}`,
+          t.admin.headers,
+          { enabled: true, days: 10 },
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await call(
+          'PUT',
+          `/v1/retention/rules/unit-item/units/${exemptUnit}`,
+          t.admin.headers,
+          { enabled: false, days: 30 },
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    const shortDue = await insertItem(15, shortUnit);
+    const shortYoung = await insertItem(5, shortUnit);
+    const exemptOld = await insertItem(45, exemptUnit);
+    const defaultDue = await insertItem(45, defaultUnit);
+    const defaultYoung = await insertItem(15, defaultUnit);
+    const unitlessDue = await insertItem(45, null);
+
+    // Preview for shortUnit sees only its own due row; a unit without an
+    // override is previewed under the tenant's days; tenant preview sees only
+    // un-overridden units.
+    expect(
+      (
+        await call(
+          'GET',
+          `/v1/retention/rules/unit-item/preview?unitId=${defaultUnit}`,
+          t.admin.headers,
+        )
+      ).json(),
+    ).toMatchObject({ days: 40, due: 1, held: 0 });
+    expect(
+      (
+        await call(
+          'GET',
+          `/v1/retention/rules/unit-item/preview?unitId=${shortUnit}`,
+          t.admin.headers,
+        )
+      ).json(),
+    ).toMatchObject({ days: 10, due: 1, held: 0 });
+    expect(
+      (
+        await call(
+          'GET',
+          '/v1/retention/rules/unit-item/preview',
+          t.admin.headers,
+        )
+      ).json(),
+    ).toMatchObject({ days: 40, due: 2, held: 0 });
+
+    const listed = await call(
+      'GET',
+      '/v1/retention/rules/unit-item/units',
+      t.admin.headers,
+    );
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().items).toHaveLength(2);
+
+    await runRetention();
+
+    const remaining = (
+      await rows(
+        [
+          shortDue,
+          shortYoung,
+          exemptOld,
+          defaultDue,
+          defaultYoung,
+          unitlessDue,
+        ],
+        t.tenantId,
+      )
+    )
+      .map((r) => r.id)
+      .sort();
+    expect(remaining).toEqual([shortYoung, exemptOld, defaultYoung].sort());
+
+    // Removing the exempt override puts exemptOld back under the tenant default.
+    expect(
+      (
+        await call(
+          'DELETE',
+          `/v1/retention/rules/unit-item/units/${exemptUnit}`,
+          t.admin.headers,
+        )
+      ).statusCode,
+    ).toBe(204);
+    await runRetention();
+    expect(
+      (await rows([shortYoung, exemptOld, defaultYoung], t.tenantId))
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual([shortYoung, defaultYoung].sort());
+
+    await setRule('unit-item', { enabled: false }, t.admin.headers);
+    await call(
+      'DELETE',
+      `/v1/retention/rules/unit-item/units/${shortUnit}`,
+      t.admin.headers,
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { Logger, type OnModuleInit } from '@nestjs/common';
+import { Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -6,6 +6,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import {
   ConnectedSocket,
   MessageBody,
+  type OnGatewayDisconnect,
   type OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
@@ -18,6 +19,7 @@ import {
   ACCESS_EVENTS,
   type AbilitiesChangedEvent,
 } from '../../iam/access/access.events.js';
+import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 import { REALTIME_NAMESPACE } from './realtime.adapter.js';
 import {
@@ -26,6 +28,7 @@ import {
   ROOM_KIND,
 } from './realtime-room.js';
 import { moduleRoom, parseModuleRoom } from './realtime.rooms.js';
+import { SocketTimers } from './realtime.timers.js';
 
 /** What `join` and `leave` take: a kind a module declared and one of its keys. */
 const roomRequest = z.object({
@@ -38,21 +41,26 @@ const roomRequest = z.object({
  * one, the room kind's `@RealtimeRoom()` check decides, in the principal's
  * tenant, before the join and again right after it (an access change in
  * between found the socket outside the room); then, on every instance,
- * whenever a tenant's abilities change (`access.abilities-changed`), this
- * instance's sockets in that tenant's rooms are asked again and those that
- * no longer pass leave. On the namespace of RealtimeGateway, which
- * authenticates the sockets.
+ * whenever a tenant's abilities change (`access.abilities-changed`) or a
+ * timed role grant / unit membership (`validFrom`/`validTo`) passes, this
+ * instance's sockets in those rooms are asked again and those that no longer
+ * pass leave. On the namespace of RealtimeGateway, which authenticates the
+ * sockets.
  */
 @SkipThrottle()
 @WebSocketGateway({ namespace: REALTIME_NAMESPACE })
-export class RealtimeRoomsGateway implements OnGatewayInit, OnModuleInit {
+export class RealtimeRoomsGateway
+  implements OnGatewayInit, OnGatewayDisconnect, OnModuleInit
+{
   private readonly logger = new Logger('Realtime');
   private readonly checks = new Map<string, RealtimeRoomCheck>();
+  private readonly timers = new SocketTimers();
   private server?: Namespace;
 
   constructor(
     private readonly discovery: DiscoveryService,
     private readonly tenancy: Tenancy,
+    @Optional() private readonly access?: AccessService,
   ) {}
 
   onModuleInit() {
@@ -78,6 +86,10 @@ export class RealtimeRoomsGateway implements OnGatewayInit, OnModuleInit {
     this.server = server;
   }
 
+  handleDisconnect(client: Socket) {
+    this.clearTimer(client);
+  }
+
   /** `socket.emitWithAck('join', { kind, key })`: `{ joined }`, false when the check refuses (or there is no such kind). */
   @Can.Anyone()
   @SubscribeMessage('join')
@@ -100,6 +112,7 @@ export class RealtimeRoomsGateway implements OnGatewayInit, OnModuleInit {
       await client.leave(room);
       return { joined: false };
     }
+    await this.armValidityTimer(client, user);
     return { joined: true };
   }
 
@@ -115,6 +128,9 @@ export class RealtimeRoomsGateway implements OnGatewayInit, OnModuleInit {
     if (request.success && user.tenantId) {
       const { kind, key } = request.data;
       await client.leave(moduleRoom(user.tenantId, kind, key));
+      if (!this.hasModuleRooms(client, user.tenantId)) {
+        this.clearTimer(client);
+      }
     }
     return { joined: false };
   }
@@ -137,14 +153,76 @@ export class RealtimeRoomsGateway implements OnGatewayInit, OnModuleInit {
       ) {
         continue;
       }
-      for (const room of client.rooms) {
-        const parsed = parseModuleRoom(room, user.tenantId);
-        if (!parsed) continue;
-        void this.passes(user, parsed.kind, parsed.key).then(
-          (passes) => passes || client.leave(room),
-        );
+      void this.recheckSocket(client, user);
+    }
+  }
+
+  private async recheckSocket(client: Socket, user: RequestPrincipal) {
+    if (client.connected === false || !user.tenantId) {
+      this.clearTimer(client);
+      return;
+    }
+    const rooms = [...client.rooms]
+      .map((room) => ({ room, parsed: parseModuleRoom(room, user.tenantId!) }))
+      .filter(
+        (
+          entry,
+        ): entry is { room: string; parsed: { kind: string; key: string } } =>
+          entry.parsed !== undefined,
+      );
+    if (rooms.length === 0) {
+      this.clearTimer(client);
+      return;
+    }
+    for (const { room, parsed } of rooms) {
+      if (!(await this.passes(user, parsed.kind, parsed.key))) {
+        await client.leave(room);
       }
     }
+    if (this.hasModuleRooms(client, user.tenantId)) {
+      await this.armValidityTimer(client, user);
+    } else {
+      this.clearTimer(client);
+    }
+  }
+
+  private hasModuleRooms(client: Socket, tenantId: string) {
+    for (const room of client.rooms) {
+      if (parseModuleRoom(room, tenantId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private clearTimer(client: Socket) {
+    this.timers.clear(client);
+  }
+
+  /**
+   * Schedules a room re-check for the principal's next timed role grant or
+   * unit membership boundary (`validFrom`/`validTo`), without polling.
+   */
+  private async armValidityTimer(client: Socket, user: RequestPrincipal) {
+    if (!this.access || !user.tenantId) {
+      return;
+    }
+    let nextAt: number | undefined;
+    try {
+      nextAt = await this.tenancy.run(user.tenantId, () =>
+        this.access!.nextAbilityChange(user),
+      );
+    } catch {
+      return;
+    }
+    // Disconnected while asked: handleDisconnect already ran, so a timer now would outlive the socket.
+    if (nextAt === undefined || client.connected === false) {
+      this.clearTimer(client);
+      return;
+    }
+    this.timers.schedule(client, nextAt + 5, () => {
+      void this.recheckSocket(client, user);
+    });
   }
 
   /** The kind's check, in the principal's tenant; an unknown kind or a failure is no. */

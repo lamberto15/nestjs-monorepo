@@ -12,6 +12,11 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { MAX_TEXT_LENGTH } from '../../core/http/body-limit.js';
 import {
+  compareDecimals,
+  DECIMAL_PATTERN,
+  toDecimal,
+} from '../money/decimal.js';
+import {
   decimalSchema,
   moneyResponseSchema,
   moneySchema,
@@ -58,12 +63,40 @@ export interface Referenced {
   id: AnyPgColumn;
 }
 
+/** Metadata for a non-record table that `field.ref()` can point at (title column for `?include=` / pickers). */
+export interface ReferenceTarget {
+  subject: string;
+  table: Referenced & Record<string, AnyPgColumn>;
+  title?: AnyPgColumn;
+  /** True when every signed-in tenant member or API client may read rows of this table (matching `@Can.Anyone()`). */
+  anyoneReads?: boolean;
+}
+
 /** The subjects of the tables `tableHolds()` was called for, by table: what a `ref` field's list entry says its values are ids of. */
 const SUBJECTS = new WeakMap<object, string>();
+const TARGETS = new Map<string, ReferenceTarget>();
 
-/** Remembers that `table` holds the records of `subject` (the record module calls it for the tables it makes). */
-export const tableHolds = (table: object, subject: string) =>
-  void SUBJECTS.set(table, subject);
+/** Remembers that `table` holds the records of `subject` (the record module and referenceable non-record tables call it). */
+export function tableHolds(
+  table: object,
+  subject: string,
+  options?: { title?: AnyPgColumn; anyoneReads?: boolean },
+) {
+  SUBJECTS.set(table, subject);
+  if (options) {
+    TARGETS.set(subject, {
+      subject,
+      table: table as Referenced & Record<string, AnyPgColumn>,
+      title: options.title,
+      anyoneReads: options.anyoneReads,
+    });
+  }
+}
+
+/** Returns the registered non-record reference target for `subject`, if any. */
+export const referenceTargetOf = (
+  subject: string,
+): ReferenceTarget | undefined => TARGETS.get(subject);
 
 /**
  * The subject of a `ref` field's target: a record's table knows its own; a
@@ -111,6 +144,12 @@ export class Field<
       refSubject?: string;
       /** What deleting the referenced record does (a `ref` field): record-relations.ts. */
       onDelete?: OnDelete;
+      /** Inclusive lower bound (`field.int` / `field.decimal`). */
+      min?: number | string;
+      /** Inclusive upper bound (`field.int` / `field.decimal`). */
+      max?: number | string;
+      /** Maximum fractional digits (`field.decimal`). */
+      maxDecimals?: number;
     },
   ) {}
 
@@ -240,6 +279,9 @@ function textMax(kind: string, max: number) {
   return max;
 }
 
+/** What an int field's column (PostgreSQL `integer`) holds. */
+const INT4 = { min: -2_147_483_648, max: 2_147_483_647 };
+
 /** The field types. Each one's column, input and output, in one place. */
 export const field = {
   /** Short text, trimmed, 1 to `max` characters (200; at most MAX_TEXT_LENGTH). */
@@ -258,22 +300,107 @@ export const field = {
       z.string().max(textMax('text', max)),
       z.string(),
     ),
-  /** A whole number. */
-  int: () =>
-    plain(
+  /**
+   * A whole number, between `min` and `max` inclusive: by default the
+   * column's (`integer`) whole range, so a larger value is a 400, not the
+   * database's out-of-range error (a 500).
+   */
+  int: ({
+    min = INT4.min,
+    max = INT4.max,
+  }: { min?: number; max?: number } = {}) => {
+    for (const [name, bound] of Object.entries({ min, max })) {
+      if (!Number.isInteger(bound) || bound < INT4.min || bound > INT4.max) {
+        throw new Error(
+          `field.int({ ${name}: ${bound} }): must be a whole number the integer column holds (${INT4.min} to ${INT4.max}).`,
+        );
+      }
+    }
+    if (min > max) {
+      throw new Error(`field.int({ min: ${min}, max: ${max} }): min > max.`);
+    }
+    return plain(
       'int',
       (name) => integer(columnName(name)),
+      z.number().int().min(min).max(max),
       z.number().int(),
-      z.number().int(),
-    ),
-  /** An exact decimal (rates, quantities), a string end to end: never money (modules/money/README.md). */
-  decimal: () =>
-    plain(
+      { min, max },
+    );
+  },
+  /**
+   * An exact decimal (rates, quantities), a string end to end: never money
+   * (modules/money/README.md). Optional inclusive `min` and `max` (decimal
+   * strings) and `maxDecimals`, the fraction's digits at most.
+   */
+  decimal: ({
+    min,
+    max,
+    maxDecimals,
+  }: { min?: string; max?: string; maxDecimals?: number } = {}) => {
+    if (min !== undefined) toDecimal(min);
+    if (max !== undefined) toDecimal(max);
+    if (
+      min !== undefined &&
+      max !== undefined &&
+      compareDecimals(min, max) > 0
+    ) {
+      throw new Error(
+        `field.decimal({ min: "${min}", max: "${max}" }): min > max.`,
+      );
+    }
+    if (
+      maxDecimals !== undefined &&
+      (!Number.isInteger(maxDecimals) || maxDecimals < 0)
+    ) {
+      throw new Error(
+        `field.decimal({ maxDecimals: ${maxDecimals} }): must be an integer >= 0.`,
+      );
+    }
+    // Zod runs every check even after the pattern failed: each refinement
+    // leaves a non-decimal to the pattern's message instead of throwing.
+    const decimal = (value: string) => DECIMAL_PATTERN.test(value);
+    let input: z.ZodType<string> = decimalSchema;
+    if (min !== undefined) {
+      input = input.refine(
+        (value) => !decimal(value) || compareDecimals(value, min) >= 0,
+        `Must be at least ${min}.`,
+      );
+    }
+    if (max !== undefined) {
+      input = input.refine(
+        (value) => !decimal(value) || compareDecimals(value, max) <= 0,
+        `Must be at most ${max}.`,
+      );
+    }
+    if (maxDecimals !== undefined) {
+      input = input.refine(
+        (value) => !decimal(value) || toDecimal(value).scale <= maxDecimals,
+        `At most ${maxDecimals} decimal place(s).`,
+      );
+    }
+    // OpenAPI has no bounds for a string: the description gives them.
+    const bounds = [
+      min !== undefined && `at least ${min}`,
+      max !== undefined && `at most ${max}`,
+      maxDecimals !== undefined && `at most ${maxDecimals} decimal place(s)`,
+    ].filter(Boolean);
+    if (bounds.length > 0) {
+      input = input.meta({
+        description: `A decimal string, ${bounds.join(', ')}.`,
+      });
+    }
+    return plain(
       'decimal',
       (name) => numeric(columnName(name)),
-      decimalSchema,
+      input,
       z.string(),
-    ),
+      {
+        ...(min !== undefined && { min }),
+        ...(max !== undefined && { max }),
+        ...(maxDecimals !== undefined && { maxDecimals }),
+      },
+    );
+  },
   /** An amount: minor units and its currency in two columns, `{ amount, currency }` in the API. */
   money: () =>
     new Field<
@@ -333,14 +460,18 @@ export const field = {
       z.enum(values),
       { values },
     ),
-  /** A JSON object. */
-  json: () =>
-    plain(
+  /** A JSON value: a generic object by default, or typed and validated by `schema`. */
+  json: <S extends z.ZodType = z.ZodRecord<z.ZodString, z.ZodUnknown>>(
+    schema?: S,
+  ) => {
+    const resolved = (schema ?? z.record(z.string(), z.unknown())) as S;
+    return plain(
       'json',
-      (name) => jsonb(columnName(name)).$type<Record<string, unknown>>(),
-      z.record(z.string(), z.unknown()),
-      z.record(z.string(), z.unknown()),
-    ),
+      (name) => jsonb(columnName(name)).$type<z.output<S>>(),
+      resolved,
+      resolved,
+    );
+  },
   /**
    * A record of another feature, in the same tenant (a composite key: never
    * another tenant's). Its list entry says the values are ids of that

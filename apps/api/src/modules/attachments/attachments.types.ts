@@ -5,7 +5,8 @@ import { detectContentType, type UploadFileInfo } from '@nestjs/storage';
  * Recognizing an attachment by its bytes. @nestjs/storage knows images and
  * PDF by their signature; this adds what it leaves to the app: Office
  * documents and zip (a zip whose first entries are `word/`, `xl/` or
- * `ppt/` is a .docx, .xlsx or .pptx) and UTF-8 text.
+ * `ppt/` is a .docx, .xlsx or .pptx), audio (WAV, MP3, Ogg, FLAC), and
+ * UTF-8 text.
  */
 
 /** How much of the start of a file `detectAttachmentType` reads. */
@@ -38,6 +39,10 @@ export function detectAttachmentType(
       names.some((name) => name.startsWith(marker)),
     );
     return office?.[1] ?? 'application/zip';
+  }
+  const audio = detectAudioType(bytes);
+  if (audio) {
+    return audio;
   }
   let text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
   if (bytes.length >= ATTACHMENT_SAMPLE_BYTES) {
@@ -72,6 +77,73 @@ function zipEntryNames(bytes: Buffer) {
   return names;
 }
 
+/** Recognizes WAV, FLAC, Ogg, and MP3 audio from their leading bytes. */
+function detectAudioType(bytes: Buffer): string | undefined {
+  if (
+    bytes.length >= 12 &&
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WAVE'
+  ) {
+    return 'audio/wav';
+  }
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'fLaC') {
+    return 'audio/flac';
+  }
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') {
+    return 'audio/ogg';
+  }
+  if (isMp3Bytes(bytes)) {
+    return 'audio/mpeg';
+  }
+  return undefined;
+}
+
+/**
+ * True for an ID3v2-tagged MP3 or a raw MPEG audio frame header (valid
+ * version, layer, bitrate, sample rate). The tag's version (2 to 4), unused
+ * flag bits and syncsafe size are checked too: text starting `ID3` (a CSV
+ * column) is not a tag.
+ */
+function isMp3Bytes(bytes: Buffer): boolean {
+  if (
+    bytes.length >= 10 &&
+    bytes[0] === 0x49 &&
+    bytes[1] === 0x44 &&
+    bytes[2] === 0x33 &&
+    bytes[3]! >= 2 &&
+    bytes[3]! <= 4 &&
+    bytes[4] !== 0xff &&
+    (bytes[5]! & 0x0f) === 0 &&
+    (bytes[6]! & 0x80) === 0 &&
+    (bytes[7]! & 0x80) === 0 &&
+    (bytes[8]! & 0x80) === 0 &&
+    (bytes[9]! & 0x80) === 0
+  ) {
+    return true;
+  }
+  return isMpegFrameSync(bytes, 0);
+}
+
+/** Validates an MPEG audio frame sync header at `offset` (prevents false positives on random binary). */
+export function isMpegFrameSync(bytes: Buffer, offset: number): boolean {
+  if (offset + 4 > bytes.length) return false;
+  const b0 = bytes[offset]!;
+  const b1 = bytes[offset + 1]!;
+  const b2 = bytes[offset + 2]!;
+  if (b0 !== 0xff || (b1 & 0xe0) !== 0xe0) return false;
+  const version = (b1 >> 3) & 0x03; // 1 = reserved
+  const layer = (b1 >> 1) & 0x03; // 0 = reserved
+  const bitrate = (b2 >> 4) & 0x0f; // 0 = free, 15 = bad
+  const sampleRate = (b2 >> 2) & 0x03; // 3 = reserved
+  return (
+    version !== 1 &&
+    layer !== 0 &&
+    bitrate !== 0 &&
+    bitrate !== 15 &&
+    sampleRate !== 3
+  );
+}
+
 /** Types a client may declare for a file of the detected family. */
 const SAME = [
   [
@@ -80,6 +152,10 @@ const SAME = [
     ...OFFICE.map(([, type]) => type),
   ],
   ['image/jpeg', 'image/jpg', 'image/pjpeg'],
+  ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave'],
+  ['audio/mpeg', 'audio/mp3', 'audio/x-mpeg'],
+  ['audio/ogg', 'application/ogg'],
+  ['audio/flac', 'audio/x-flac'],
 ];
 
 /**
@@ -137,6 +213,13 @@ const ALIASES: Record<string, string> = {
   'image/jpg': 'image/jpeg',
   'image/pjpeg': 'image/jpeg',
   'application/x-zip-compressed': 'application/zip',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'audio/vnd.wave': 'audio/wav',
+  'audio/mp3': 'audio/mpeg',
+  'audio/x-mpeg': 'audio/mpeg',
+  'application/ogg': 'audio/ogg',
+  'audio/x-flac': 'audio/flac',
 };
 
 /**

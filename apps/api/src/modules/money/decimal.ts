@@ -166,3 +166,16 @@ export function multiplyDecimals(
   const y = toDecimal(b);
   return formatDecimal(x.units * y.units, x.scale + y.scale);
 }
+
+/** Exact ordering of two decimals: `-1` if `a < b`, `0` if equal, `1` if `a > b`. */
+export function compareDecimals(
+  a: string | bigint | number,
+  b: string | bigint | number,
+): -1 | 0 | 1 {
+  const x = toDecimal(a);
+  const y = toDecimal(b);
+  const scale = Math.max(x.scale, y.scale);
+  const left = x.units * pow10(scale - x.scale);
+  const right = y.units * pow10(scale - y.scale);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
