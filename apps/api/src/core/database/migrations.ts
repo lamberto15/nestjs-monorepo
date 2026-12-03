@@ -11,7 +11,12 @@ import {
   findDatabaseReaders,
   readerRoles,
 } from './readers.js';
-import { type DatabaseUrls, ensureRoles } from './roles.js';
+import {
+  type DatabaseUrls,
+  ensureRoles,
+  type WithheldColumnRule,
+} from './roles.js';
+import { findWithheldColumns } from './withheld-columns.js';
 
 /**
  * The migrations `pnpm db:generate` writes from the tables: apps/api/drizzle,
@@ -88,10 +93,12 @@ export async function migrateAll(
     migrations = [{ migrationsFolder: MIGRATIONS_FOLDER }],
     log = () => {},
     readers,
+    withheld,
   }: {
     migrations?: MigrationConfig[];
     log?: (line: string) => void;
     readers?: DatabaseReader[];
+    withheld?: WithheldColumnRule[];
   } = {},
 ) {
   const { ownerUrl } = urls;
@@ -108,5 +115,6 @@ export async function migrateAll(
     (owner, write) => isolation.secure(owner, write),
     log,
     readerRoles(readers ?? (await findDatabaseReaders()), log),
+    withheld ?? (await findWithheldColumns()),
   );
 }

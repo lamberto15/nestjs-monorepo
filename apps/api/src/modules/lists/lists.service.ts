@@ -14,6 +14,7 @@ import { AUDIT_LIST, SIGN_IN_LIST } from '../../iam/audit-log/audit.lists.js';
 import { AuditPolicy } from '../../iam/audit-log/audit.policy.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal } from '../../iam/auth/principal.js';
+import { referenceTargetOf } from '../fields/field.js';
 import {
   declarationOfTable,
   type RecordRelation,
@@ -77,12 +78,37 @@ export class ListsService implements OnModuleInit {
     return this.describe(principal, subject);
   }
 
-  /** GET /v1/lists/{subject}/options: a 404 for a subject that is no record, before any permission. */
+  /** GET /v1/lists/{subject}/options: a 404 for a subject that is neither a record nor a registered reference target, before any permission. */
   async optionsFor(
     principal: Principal,
     subject: string,
     query: RecordOptionsQuery,
   ) {
+    const target = !this.records.find(subject)
+      ? referenceTargetOf(subject)
+      : undefined;
+    if (target) {
+      if (!target.anyoneReads || principal.kind === 'delegated') {
+        await this.authorization.authorize(
+          ListPolicy,
+          'read',
+          principal,
+          subject,
+        );
+      }
+      const filter =
+        target.anyoneReads && principal.kind !== 'delegated'
+          ? undefined
+          : await this.access.sqlFilter(principal, subject, 'read');
+      return {
+        items: await this.repository.targetOptions(target, {
+          id: query.id,
+          q: query.q,
+          filter,
+          limit: query.limit,
+        }),
+      };
+    }
     if (!this.source(subject).record) {
       throw new NotFoundException(`${subject} is no record.`);
     }

@@ -32,6 +32,7 @@ import { publicRenditions, renditionKeys } from './attachments.renditions.js';
 import { Records } from '../records/records.service.js';
 import { isTenantFileKey, tenantFileKey } from '../storage/storage.keys.js';
 import { StoredFiles } from '../storage/storage.release.js';
+import { assertAudioDuration } from './attachments.audio.js';
 import { attachmentsConfig } from './attachments.config.js';
 import { recordAttachmentsChanged } from './attachments.events.js';
 import { STORAGE_BYTES } from './attachments.quota.js';
@@ -269,6 +270,7 @@ export class AttachmentsService {
     try {
       await this.assertCanUpload(principal, record);
       assertOwnFile(file.key);
+      await this.checkAudio(file);
       const row = await this.txHost.withTransaction(async () => {
         // 422 `quota_exceeded` past the tenant's storage; the catch below deletes the file.
         await this.quotas.assertRoom(STORAGE_BYTES, file.size);
@@ -310,6 +312,19 @@ export class AttachmentsService {
       await this.disk.delete(file.key).catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Enforces the audio duration ceiling (and anti-overflow bound) on an uploaded audio file. */
+  checkAudio(
+    file: Pick<StoredUpload, 'key' | 'size' | 'contentType'>,
+  ): Promise<number | undefined> {
+    return assertAudioDuration(
+      this.disk,
+      file.key,
+      file.contentType,
+      file.size,
+      this.config.maxAudioSeconds,
+    );
   }
 
   /**

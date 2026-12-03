@@ -52,10 +52,10 @@ export function attachmentUpload(subject: string): Type<NestInterceptor> {
           // before any interceptor runs.
           key: (file, req) => {
             assertDeclaredType(file.mimetype, file.contentType!);
-            return attachmentKey(
-              (req as { user: Principal }).user,
-              file.extension,
-            );
+            const extension =
+              file.extension ||
+              (file.contentType === 'audio/flac' ? 'flac' : '');
+            return attachmentKey((req as { user: Principal }).user, extension);
           },
           contentTypes: [...config.types],
           detectContentType: detectAttachmentType,

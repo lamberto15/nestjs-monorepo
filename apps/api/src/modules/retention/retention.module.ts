@@ -82,8 +82,12 @@ export class RetentionModule {
    */
   static forRecord(
     record: { subject: string; path: string },
-    table: PgTable & { id: AnyPgColumn; createdAt: AnyPgColumn },
-    { label, ageColumn, ...rule }: RecordRetention,
+    table: PgTable & {
+      id: AnyPgColumn;
+      createdAt: AnyPgColumn;
+      unitId?: AnyPgColumn;
+    },
+    { label, ageColumn, unitColumn, ...rule }: RecordRetention,
   ): DynamicModule {
     return RetentionModule.forFeature({
       ...rule,
@@ -95,6 +99,7 @@ export class RetentionModule {
       subject: record.subject,
       table,
       ageColumn: ageColumn ?? table.createdAt,
+      unitColumn: unitColumn ?? table.unitId,
       action: 'purge',
     });
   }

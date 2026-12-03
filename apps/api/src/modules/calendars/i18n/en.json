@@ -4,6 +4,12 @@
       "actions": {
         "manageCalendars": "Create, change and delete business calendars (working hours, time zone, holidays)"
       }
+    },
+    "business-calendar": {
+      "label": "Business calendars",
+      "actions": {
+        "read": "Read business calendars"
+      }
     }
   }
 }

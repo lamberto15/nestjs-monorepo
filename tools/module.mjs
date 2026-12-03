@@ -652,6 +652,9 @@ export function docsOf(root, target) {
   const mdFiles = files(root, '**/*.md').filter(
     (file) => !under(file, target.dir) && !file.includes('node_modules'),
   );
+  const moduleRef = new RegExp(
+    `(?:^|[^\\w/-])(?:${target.kind}/${target.name})(?:$|[^\\w-])`,
+  );
   for (const file of mdFiles) {
     read(root, file)
       .split('\n')
@@ -661,10 +664,12 @@ export function docsOf(root, target) {
           const to = rel(root, path.resolve(root, path.dirname(file), href));
           return under(to, target.dir);
         });
-        if (!into) return;
+        const mentioned = !into && moduleRef.test(line);
+        if (!into && !mentioned) return;
         // A line that is only a link to it (a list's entry) goes with it;
-        // a sentence that links to it is the adopter's to rewrite.
-        const alone = /^\s*[-*]\s*\[[^\]]*\]\([^)]*\)[.;,]?\s*$/.test(line);
+        // a sentence that links to or mentions it is the adopter's to rewrite.
+        const alone =
+          into && /^\s*[-*]\s*\[[^\]]*\]\([^)]*\)[.;,]?\s*$/.test(line);
         links.push({ file, line: at + 1, text: line.trim(), alone });
       });
   }

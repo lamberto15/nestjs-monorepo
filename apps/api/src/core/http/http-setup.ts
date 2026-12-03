@@ -1,12 +1,20 @@
 import {
   type INestApplication,
-  type RequestMethod,
+  RequestMethod,
+  VERSION_NEUTRAL,
   VersioningType,
 } from '@nestjs/common';
+import {
+  METHOD_METADATA,
+  PATH_METADATA,
+  VERSION_METADATA,
+} from '@nestjs/common/constants.js';
 import type { ConfigType } from '@nestjs/config';
+import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { type NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
+import { json as jsonBodyParser } from '@nestjs/platform-node/body-parser/body-parser.js';
 import compression from 'compression';
-import { JSON_BODY_LIMIT } from './body-limit.js';
+import { JSON_BODY_LIMIT, JSON_BODY_LIMIT_METADATA } from './body-limit.js';
 import { readEnv } from '../config/env.js';
 import {
   DEFAULT_TRUSTED_PROXIES,
@@ -98,6 +106,11 @@ export function setupHttp(app: NestNodeApplication) {
   // included, carries its id.
   app.use(assignRequestId);
 
+  // Per-route JSON body limits (`@JsonBodyLimit()`, body-limit.ts) must run
+  // before the global 100 KB parser below: once a route's parser sets
+  // `req.body`, the global parser skips it.
+  mountRouteJsonBodyLimits(app);
+
   // JSON bodies: up to JSON_BODY_LIMIT (body-limit.ts), then 413
   // payload_too_large. Registered here, Nest's own JSON parser is skipped.
   app.useBodyParser('json', {
@@ -160,4 +173,104 @@ export function setupHttp(app: NestNodeApplication) {
  */
 export function setupVersioning(app: INestApplication) {
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+}
+
+const JSON_TYPES = ['application/json', 'application/*+json'];
+
+const rawBodyVerifier = (req: object, _res: unknown, buffer: Buffer) => {
+  if (Buffer.isBuffer(buffer)) {
+    (req as { rawBody?: Buffer }).rawBody = buffer;
+  }
+};
+
+const joinPath = (...segments: string[]) => {
+  const joined = segments
+    .map((segment) => segment.replace(/^\/+|\/+$/g, ''))
+    .filter((segment) => segment.length > 0)
+    .join('/');
+  return joined ? `/${joined}` : '/';
+};
+
+const asList = <T>(value: T | readonly T[] | undefined): readonly T[] =>
+  value === undefined
+    ? []
+    : Array.isArray(value)
+      ? (value as readonly T[])
+      : [value as T];
+
+/**
+ * Mounts a route-scoped JSON parser for every handler (or controller) marked
+ * with `@JsonBodyLimit()`, respecting URI versioning (`defaultVersion: '1'`).
+ */
+function mountRouteJsonBodyLimits(app: NestNodeApplication) {
+  const discovery = app.get(DiscoveryService, { strict: false });
+  const scanner = app.get(MetadataScanner, { strict: false });
+  const reflector = app.get(Reflector, { strict: false });
+  const router = app.getHttpAdapter().getInstance();
+
+  for (const wrapper of discovery.getControllers()) {
+    const metatype = wrapper.metatype;
+    const instance = wrapper.instance as object | undefined;
+    if (!metatype || !instance) continue;
+
+    const controllerPaths = asList<string>(
+      Reflect.getMetadata(PATH_METADATA, metatype),
+    );
+    const controllerVersions = asList<string | typeof VERSION_NEUTRAL>(
+      Reflect.getMetadata(VERSION_METADATA, metatype),
+    );
+    const prototype = Object.getPrototypeOf(instance) as Record<
+      string,
+      unknown
+    >;
+
+    for (const methodName of scanner.getAllMethodNames(prototype)) {
+      const handler = prototype[methodName];
+      if (typeof handler !== 'function') continue;
+
+      const limit = reflector.getAllAndOverride<number | string | undefined>(
+        JSON_BODY_LIMIT_METADATA,
+        [handler, metatype],
+      );
+      if (limit === undefined) continue;
+
+      const methodCode = Reflect.getMetadata(METHOD_METADATA, handler) as
+        RequestMethod | undefined;
+      if (methodCode === undefined) continue;
+      const httpMethod =
+        methodCode === RequestMethod.ALL
+          ? undefined
+          : RequestMethod[methodCode];
+
+      const methodPaths = asList<string>(
+        Reflect.getMetadata(PATH_METADATA, handler),
+      );
+      const handlerVersions = asList<string | typeof VERSION_NEUTRAL>(
+        Reflect.getMetadata(VERSION_METADATA, handler),
+      );
+      const versions =
+        handlerVersions.length > 0
+          ? handlerVersions
+          : controllerVersions.length > 0
+            ? controllerVersions
+            : ['1'];
+
+      const parser = jsonBodyParser({
+        type: JSON_TYPES,
+        limit,
+        verify: rawBodyVerifier,
+      });
+
+      const basePaths = controllerPaths.length > 0 ? controllerPaths : [''];
+      const leafPaths = methodPaths.length > 0 ? methodPaths : [''];
+      for (const version of versions) {
+        const prefix = version === VERSION_NEUTRAL ? '' : `v${version}`;
+        for (const base of basePaths) {
+          for (const leaf of leafPaths) {
+            router.useExact(httpMethod, joinPath(prefix, base, leaf), parser);
+          }
+        }
+      }
+    }
+  }
 }

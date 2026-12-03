@@ -62,6 +62,13 @@ export interface RetentionRule {
    * commits (`RETENTION_EVENTS.filesReleased`).
    */
   readonly files?: readonly AnyPgColumn[];
+  /**
+   * Optional column of `table` referencing `organizational_units.id` (`unitId`
+   * / `groupId`). When set, administrators may configure per-unit retention
+   * overrides (`PUT /v1/retention/rules/{name}/units/{unitId}`) that take
+   * precedence over the tenant-wide rule for rows in that unit.
+   */
+  readonly unitColumn?: AnyPgColumn;
 }
 
 /**
@@ -109,6 +116,11 @@ export class RetentionRules implements OnModuleInit {
       if (rule.files?.some((column) => getColumnTable(column) !== rule.table)) {
         throw new Error(
           `The retention rule "${rule.name}" names files in a column of another table.`,
+        );
+      }
+      if (rule.unitColumn && getColumnTable(rule.unitColumn) !== rule.table) {
+        throw new Error(
+          `The retention rule "${rule.name}" names a unitColumn of another table.`,
         );
       }
       if (rule.defaultDays < (rule.minDays ?? 1)) {

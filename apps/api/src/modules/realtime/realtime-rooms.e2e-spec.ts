@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net';
 import { Injectable, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Can, Policy } from '@nestjs/authorization';
+import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { Test } from '@nestjs/testing';
 import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
@@ -12,12 +13,18 @@ import {
   roleIds,
   tenantWithAdmin,
 } from '../../../test/access.js';
+import type { Database } from '../../core/database/database.js';
 import { HttpConventionsModule } from '../../core/http/http-conventions.module.js';
 import { createHttpAdapter, setupHttp } from '../../core/http/http-setup.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { definePermissions } from '../../iam/access/permissions.js';
+import {
+  organizationalUnitClosure,
+  organizationalUnitMemberships,
+  organizationalUnits,
+} from '../../iam/organization/organization.tables.js';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 // socket.io-client is a devDependency of apps/api (package.json).
 import { io, type Socket } from 'socket.io-client';
@@ -45,6 +52,17 @@ class InvoiceRoom implements RealtimeRoomCheck {
   constructor(private readonly access: AccessService) {}
   mayJoin(principal: RequestPrincipal) {
     return this.access.can(principal, 'read', 'Invoice');
+  }
+}
+
+/** A room gated by membership in the unit named by `key`. */
+@Injectable()
+@RealtimeRoom('unit-desk')
+class UnitDeskRoom implements RealtimeRoomCheck {
+  constructor(private readonly access: AccessService) {}
+  async mayJoin(principal: RequestPrincipal, key: string) {
+    const scope = await this.access.unitContext(principal);
+    return scope.directUnitIds.includes(key);
   }
 }
 
@@ -83,7 +101,7 @@ class InvoiceGateway {
     ),
     RealtimeModule,
   ],
-  providers: [InvoiceRoom, InvoicePolicy, InvoiceGateway],
+  providers: [InvoiceRoom, UnitDeskRoom, InvoicePolicy, InvoiceGateway],
 })
 class InvoicesModule {}
 
@@ -277,4 +295,41 @@ describe("realtime: a module's rooms, on two instances", () => {
     v.emit('invoice.peek', {});
     expect(await refused).toMatchObject({ status: 'error' });
   });
+
+  it("removes a socket from a module room when its unit membership's validTo passes, with no event emitted", async () => {
+    const { tenantId } = await tenantWithAdmin(a);
+    const agent = await member(a, tenantId, ['viewer']);
+    const db = a.get<Database>(getDrizzleToken());
+    const unitId = await a.get(Tenancy).run(tenantId, async () => {
+      const [unit] = await db
+        .insert(organizationalUnits)
+        .values({ name: 'Shift A' })
+        .returning({ id: organizationalUnits.id });
+      await db.insert(organizationalUnitClosure).values({
+        ancestorId: unit!.id,
+        descendantId: unit!.id,
+        depth: 0,
+      });
+      await db.insert(organizationalUnitMemberships).values({
+        userId: agent.id,
+        unitId: unit!.id,
+        validFrom: new Date(Date.now() - 60_000),
+        validTo: new Date(Date.now() + 1500),
+      });
+      return unit!.id;
+    });
+
+    const s = await connect(agent.headers);
+    expect(await join(s, { kind: 'unit-desk', key: unitId })).toEqual({
+      joined: true,
+    });
+    const room = `tenant:${tenantId}:room:unit-desk:${unitId}`;
+    expect(await rooms(s)).toContain(room);
+
+    // No access.abilities-changed event is emitted: the timer armed from validTo re-checks and removes it.
+    await vi.waitFor(async () => expect(await rooms(s)).not.toContain(room), {
+      timeout: 6000,
+    });
+    expect(s.connected).toBe(true);
+  }, 10_000);
 });

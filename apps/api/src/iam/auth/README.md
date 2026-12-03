@@ -40,9 +40,21 @@ A caller the app keeps no account for (a customer's end user, a kiosk, a
 device), with a short-lived token a module issues on behalf of an API
 client (`delegated-principal.ts`). The module brings its own verifier, an
 @nestjs/authentication `AuthenticationProvider` registered with
-`AuthenticationRegistry` (an `order` of its own, after 2), that returns
+`AuthenticationRegistry` at an `order` of its own, that returns
 `delegatedPrincipal(type, { subject, name, tenantId, clientId })`, and
-declares the type on it:
+declares the type on it. Provider order matters because user JWT sign-in
+(`JwtAuth`, order `100`) ends the chain with 401 on any `Authorization:
+Bearer` JWT it cannot verify:
+
+- `SessionAuth` (`0`): `__Host-sid` cookie.
+- `ApiKeyAuth` (`1`): `nm_…` API keys (ignores other Bearer tokens).
+- Custom `Authorization: Bearer` providers: register **before `100`** (e.g.
+  `10`, returning `null` for tokens they do not own), or **before `0`** (e.g.
+  `-1`) when a browser page sends both a session cookie and a custom Bearer
+  token on the same request.
+- `JwtAuth` (`100`): user access-token JWTs (catch-all for Bearer).
+- Custom-header providers (e.g. `x-kiosk-token`): any unused order (`10` or
+  `> 100`).
 
 ```ts
 @Injectable()

@@ -16,6 +16,8 @@ const ROOT = await vi.hoisted(async () => {
   const root = mkdtempSync(`${tmpdir()}/web-root-`);
   process.env.WEB_ROOT = root;
   process.env.WEB_FILES_ORIGINS = 'https://files.example.com';
+  process.env.WEB_CONNECT_ORIGINS = 'wss://rtc.example.com';
+  process.env.WEB_ALLOW_FEATURES = 'microphone,geolocation';
   process.env.SECURITY_CONTACT = 'security@example.com';
   process.env.SECURITY_TXT_EXPIRES = '2030-01-01T00:00:00Z';
   return root;
@@ -68,10 +70,16 @@ describe('the web app, served by the API (e2e)', () => {
       expect(page.body, url).toContain('<title>App</title>');
       expect(page.headers['cache-control'], url).toBe('no-cache');
       expect(page.headers['content-security-policy'], url).toContain(
-        "connect-src 'self' https://files.example.com",
+        "connect-src 'self' https://files.example.com wss://rtc.example.com",
+      );
+      expect(page.headers['content-security-policy'], url).toContain(
+        "img-src 'self' data: blob: https://files.example.com;",
       );
       expect(page.headers['content-security-policy'], url).toContain(
         'https://challenges.cloudflare.com',
+      );
+      expect(page.headers['permissions-policy'], url).toBe(
+        'camera=(), microphone=(self), geolocation=(self), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)',
       );
       expect(page.headers['x-frame-options'], url).toBe('DENY');
     }

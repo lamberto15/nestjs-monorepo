@@ -4,12 +4,19 @@ import { and, eq } from 'drizzle-orm';
 import {
   accessModules,
   member,
+  roleIds,
   tenantWithAdmin,
 } from '../../../test/access.js';
+import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { apiClientRoles } from '../../iam/access/access.tables.js';
+import { ApiClientsModule } from '../../iam/api-clients/api-clients.module.js';
+import { AuditLogModule } from '../../iam/audit-log/audit-log.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { ListsModule } from '../lists/lists.module.js';
+import { RecordsModule } from '../records/records.module.js';
 import { CalendarsModule } from './calendars.module.js';
 
 vi.hoisted(() => {
@@ -37,7 +44,14 @@ describe('business calendars (e2e)', () => {
   let editor: Headers;
 
   beforeAll(async () => {
-    app = await bootModules(...accessModules(), CalendarsModule);
+    app = await bootModules(
+      ...accessModules(),
+      ApiClientsModule,
+      RecordsModule,
+      AuditLogModule,
+      ListsModule,
+      CalendarsModule,
+    );
     const tenant = await tenantWithAdmin(app);
     tenantId = tenant.tenantId;
     admin = tenant.admin.headers;
@@ -185,5 +199,55 @@ describe('business calendars (e2e)', () => {
     expect(
       (await call('GET', '/v1/calendars', other.admin.headers)).body.items,
     ).toEqual([]);
+  });
+
+  it('can be managed by an API client with Access.manageCalendars and looked up via BusinessCalendar list options', async () => {
+    const restricted = await apiClient(app, tenantId);
+    expect(
+      (
+        await call('POST', '/v1/calendars', restricted.headers, {
+          ...office,
+          name: 'Denied client',
+        })
+      ).status,
+    ).toBe(403);
+
+    const manager = await apiClient(app, tenantId);
+    const [adminRoleId] = await roleIds(app, tenantId, 'administrator');
+    await app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        app
+          .get<Database>(getDrizzleToken())
+          .insert(apiClientRoles)
+          .values({ clientId: manager.client.id, roleId: adminRoleId! }),
+      );
+    const created = await call('POST', '/v1/calendars', manager.headers, {
+      ...office,
+      name: 'Client calendar',
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+
+    const options = await call(
+      'GET',
+      '/v1/lists/BusinessCalendar/options?q=Client',
+      editor,
+    );
+    expect(options.status).toBe(200);
+    expect(options.body.items).toEqual(
+      expect.arrayContaining([{ id, title: 'Client calendar' }]),
+    );
+
+    expect(
+      (
+        await call('PATCH', `/v1/calendars/${id}`, manager.headers, {
+          name: 'Client calendar v2',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await call('DELETE', `/v1/calendars/${id}`, manager.headers)).status,
+    ).toBe(204);
   });
 });

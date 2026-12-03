@@ -87,6 +87,8 @@ const MAY_QUERY: Record<string, string> = {
   'core/database/columns.ts': 'column builders for every tables file',
   'core/database/secret-columns.ts':
     "reads a table's columns to find its secret ones; no query",
+  'core/database/withheld-columns.ts':
+    "reads a table's columns to find those withheld from the app role; no query",
   'core/encryption/encryption.service.ts':
     "builds a blind-index condition for its callers' queries; no query",
   'core/encryption/encrypted-columns.ts':

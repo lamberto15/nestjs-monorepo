@@ -1,4 +1,10 @@
 import type { AddressInfo } from 'node:net';
+import { type ExecutionContext, Injectable, Module } from '@nestjs/common';
+import {
+  AuthenticationProvider,
+  AuthenticationRegistry,
+  type AuthenticationResult,
+} from '@nestjs/authentication';
 import { ConfigModule } from '@nestjs/config';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -27,7 +33,12 @@ import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
 import { authConfig } from '../../iam/auth/auth.config.js';
 import { AUTH_EVENTS } from '../../iam/auth/auth.events.js';
 import { sessions } from '../../iam/auth/auth.tables.js';
+import { DelegatedPrincipals } from '../../iam/auth/delegated-principal.js';
 import type { Impersonation } from '../../iam/auth/impersonation.js';
+import {
+  delegatedPrincipal,
+  type RequestPrincipal,
+} from '../../iam/auth/principal.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 // socket.io-client is a devDependency of apps/api (package.json).
 import { io, type Socket } from 'socket.io-client';
@@ -48,6 +59,61 @@ const thumbnailReady = defineRealtimeEvent(
   z.object({ fileKey: z.string() }),
 );
 
+interface StubDelegatedToken {
+  subject: string;
+  tenantId: string;
+  exp: number;
+  revokeAfterHandshake?: boolean;
+  calls: number;
+}
+
+/** A test delegated auth provider (`kiosk:<token>`) to prove expiry and post-join re-check. */
+@Injectable()
+@DelegatedPrincipals({ type: 'kiosk', anyone: true })
+class StubDelegatedAuth extends AuthenticationProvider<RequestPrincipal> {
+  readonly tokens = new Map<string, StubDelegatedToken>();
+
+  constructor(registry: AuthenticationRegistry) {
+    super();
+    registry.registerProvider(this, { order: 10 });
+  }
+
+  authenticate(
+    context: ExecutionContext,
+  ): Promise<AuthenticationResult<RequestPrincipal> | null> {
+    const httpHeaders = context.switchToHttp().getRequest<{
+      headers?: Record<string, string | string[] | undefined>;
+    }>()?.headers;
+    const wsHeaders = context.switchToWs().getClient<{
+      handshake?: { headers?: Record<string, string | string[] | undefined> };
+    }>()?.handshake?.headers;
+    const raw = httpHeaders?.authorization ?? wsHeaders?.authorization;
+    const header = Array.isArray(raw) ? raw[0] : raw;
+    if (!header?.startsWith('Bearer kiosk_')) return Promise.resolve(null);
+    const entry = this.tokens.get(header.slice('Bearer '.length));
+    if (!entry) return Promise.resolve(null);
+    entry.calls += 1;
+    if (entry.revokeAfterHandshake && entry.calls > 1) {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve({
+      user: delegatedPrincipal('kiosk', {
+        subject: entry.subject,
+        name: entry.subject,
+        tenantId: entry.tenantId,
+        clientId: 'client-test',
+      }),
+      session: { exp: entry.exp },
+    });
+  }
+}
+
+@Module({
+  providers: [StubDelegatedAuth],
+  exports: [StubDelegatedAuth],
+})
+class StubDelegatedModule {}
+
 /** The server bound to a random port, with the socket.io adapter main.ts sets. */
 async function boot() {
   const moduleRef = await Test.createTestingModule({
@@ -56,6 +122,7 @@ async function boot() {
       HttpConventionsModule,
       ...accessModules(),
       ImpersonationModule,
+      StubDelegatedModule,
       RealtimeModule,
     ],
   }).compile();
@@ -429,4 +496,47 @@ describe('realtime', () => {
     await setRoles(admin, other.id, await roleIds(app, tenantId, 'viewer'));
     expect(await closed).toBe('still connected');
   });
+
+  it('refuses an expired delegated token, disconnects a delegated socket at its exp, and disconnects one revoked between handshake and join', async () => {
+    const { tenantId } = await tenantWithAdmin(app);
+    const auth = app.get(StubDelegatedAuth);
+
+    // Already expired at handshake: refused.
+    auth.tokens.set('kiosk_expired', {
+      subject: 'expired',
+      tenantId,
+      exp: Math.floor(Date.now() / 1000) - 5,
+      calls: 0,
+    });
+    const refused = await connect({ auth: { token: 'kiosk_expired' } });
+    expect(refused.error?.message).toBe('unauthorized');
+
+    // Valid for ~1.5s: connects, then disconnects at exp.
+    auth.tokens.set('kiosk_short', {
+      subject: 'short',
+      tenantId,
+      exp: Math.floor(Date.now() / 1000) + 2,
+      calls: 0,
+    });
+    const short = await connect({ auth: { token: 'kiosk_short' } });
+    expect(short.error).toBeUndefined();
+    expect(await disconnected(short.socket, 6000)).toBe('io server disconnect');
+
+    // Revoked right after handshake: post-join re-check disconnects it promptly.
+    auth.tokens.set('kiosk_revoked', {
+      subject: 'revoked',
+      tenantId,
+      exp: Math.floor(Date.now() / 1000) + 60,
+      revokeAfterHandshake: true,
+      calls: 0,
+    });
+    const revokedSocket = io(url, {
+      transports: ['websocket'],
+      reconnection: false,
+      auth: { token: 'kiosk_revoked' },
+    });
+    sockets.push(revokedSocket);
+    const revokedClosed = disconnected(revokedSocket, 4000);
+    expect(await revokedClosed).toBe('io server disconnect');
+  }, 15_000);
 });

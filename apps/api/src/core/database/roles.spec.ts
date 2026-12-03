@@ -1,5 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
-import { scramSha256Verifier } from './roles.js';
+import {
+  classifyConnectError,
+  scramSha256Verifier,
+  verifyRolePassword,
+} from './roles.js';
 
 /**
  * The verifier `CREATE ROLE … PASSWORD` receives (so the password never
@@ -73,5 +77,58 @@ describe('scramSha256Verifier', () => {
     expect(scramSha256Verifier('pencil')).not.toBe(
       scramSha256Verifier('pencil'),
     );
+  });
+});
+
+describe('verifyRolePassword', () => {
+  it('classifies 28P01 and 28000 SQLSTATE errors', () => {
+    expect(classifyConnectError({ code: '28P01' })).toBe('invalid_password');
+    expect(classifyConnectError({ code: '28000' })).toBe('hba_rejected');
+    expect(classifyConnectError({ code: '08006' })).toBeUndefined();
+  });
+
+  it('tolerates pg_hba.conf rejection (28000) for readers while still rotating password on existing roles', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const logs: string[] = [];
+    const role = {
+      role: 'bi_reader',
+      password: 'new-password',
+      database: 'app',
+    };
+
+    const updated = await verifyRolePassword(
+      { query } as never,
+      role,
+      'postgres://bi_reader:new-password@127.0.0.1/app',
+      false,
+      {
+        tolerateHba: true,
+        log: (line) => logs.push(line),
+        probe: async () => 'hba_rejected',
+      },
+    );
+    expect(updated).toBe(true);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^alter role "bi_reader" password 'SCRAM-SHA-256\$/,
+      ),
+    );
+    expect(logs).toContain(
+      'Role "bi_reader" login check skipped: pg_hba.conf refuses this host.',
+    );
+
+    // Non-reader roles (tolerateHba: false) still fail clearly.
+    await expect(
+      verifyRolePassword(
+        { query } as never,
+        role,
+        'postgres://bi_reader:new-password@127.0.0.1/app',
+        false,
+        {
+          tolerateHba: false,
+          probe: async () => 'hba_rejected',
+        },
+      ),
+    ).rejects.toThrow(/pg_hba\.conf/);
   });
 });

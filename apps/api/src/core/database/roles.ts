@@ -20,11 +20,22 @@ export type ReaderRole = {
   role: string;
   password: string;
   views: { schema: string; name: string }[];
+  acrossTenants?: boolean;
 };
 
+/** Columns withheld from the runtime app role (`withholdColumns()`, withheld-columns.ts). */
+export type WithheldColumnRule = {
+  schema: string;
+  table: string;
+  columns: string[];
+  privileges: ('select' | 'update')[];
+};
+
+const READER_ACROSS_TENANTS_SCHEMA = 'reader_across_tenants';
 const INSUFFICIENT_PRIVILEGE = '42501';
 const DUPLICATE_OBJECT = '42710';
 const INVALID_PASSWORD = '28P01';
+const INVALID_AUTH_SPEC = '28000';
 
 /**
  * Makes DATABASE_URL's role (and DATABASE_MAINTENANCE_URL's) fit, as the
@@ -32,29 +43,26 @@ const INVALID_PASSWORD = '28P01';
  * is no superuser, creates neither databases nor roles, is a member of no
  * role, owns nothing and may CREATE nowhere; it may read and write every
  * table and use every sequence of the app's schemas (`public` and the
- * owner's, not `drizzle`, the migrations' journal), today's and those the
- * owner creates later (ALTER DEFAULT PRIVILEGES). The app's role never
- * bypasses row-level security; the maintenance role must. Then `secure`
- * (the tenant wall, core/tenancy) runs in the same transaction, and
- * nothing commits unless all of it holds.
+ * owner's, not `drizzle`, the migrations' journal, nor
+ * `reader_across_tenants`), today's and those the owner creates later
+ * (ALTER DEFAULT PRIVILEGES). The app's role never bypasses row-level
+ * security; the maintenance role must. Columns declared with
+ * `withholdColumns()` are withheld from the app role via column-level
+ * grants. Then `secure` (the tenant wall, core/tenancy) runs in the same
+ * transaction, and nothing commits unless all of it holds.
  *
  * The declared readers (`readers`, readers.ts) are made the same way, as
- * neither superuser nor BYPASSRLS, with SELECT on their views and on
- * nothing else of those schemas.
- *
- * Idempotent. An existing role's attributes are checked, never changed: a
- * role someone made a superuser is refused with the statement that fixes
- * it. Code, not a migration: drizzle-kit emits no GRANT, and the roles'
- * names and passwords are the deployment's. Works without a superuser (a
- * managed PostgreSQL's admin with CREATEROLE), except that only a superuser
- * (or a BYPASSRLS role) may create the maintenance role: then make it once
- * by hand, as the error says.
+ * neither superuser nor BYPASSRLS, with no TEMP privilege, and SELECT on
+ * their `security_barrier` views alone. A reader with `acrossTenants: true`
+ * reads mirror views owned by the maintenance role in `reader_across_tenants`
+ * (kept invisible to the app role).
  */
 export async function ensureRoles(
   urls: DatabaseUrls,
   secure: (owner: ClientBase, log: (line: string) => void) => Promise<void>,
   log: (line: string) => void = () => {},
   readerRoles: ReaderRole[] = [],
+  withheldColumns: WithheldColumnRule[] = [],
 ) {
   const owner = credentials(urls.ownerUrl, 'DATABASE_OWNER_URL');
   const app = credentials(urls.appUrl, 'DATABASE_URL');
@@ -86,30 +94,92 @@ export async function ensureRoles(
       );
     }
   }
+  const acrossTenantsReaders = readers.filter((reader) => reader.acrossTenants);
+  if (acrossTenantsReaders.length > 0 && !maintenance) {
+    throw new Error(
+      `Cross-tenant reader "${acrossTenantsReaders[0]!.role}" requires DATABASE_MAINTENANCE_URL (BYPASSRLS) to own its views.`,
+    );
+  }
+
   const client = new Client({
     connectionString: urls.ownerUrl,
     application_name: 'migrate:roles',
   });
   await client.connect();
   const roles = [
-    { credentials: app, bypassRls: false },
-    ...(maintenance ? [{ credentials: maintenance, bypassRls: true }] : []),
+    { credentials: app, bypassRls: false, withheld: withheldColumns },
+    ...(maintenance
+      ? [{ credentials: maintenance, bypassRls: true, withheld: [] }]
+      : []),
   ];
   const created = new Set<string>();
+  const crossTenantViews = collectCrossTenantViews(acrossTenantsReaders);
+
   try {
+    // When any reader asks for cross-tenant views (or the mirror schema still
+    // holds views from a previous run), sync the mirror views as maintenance.
+    const needsMirrorSync =
+      maintenance !== undefined &&
+      (acrossTenantsReaders.length > 0 ||
+        (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)));
+    if (needsMirrorSync && maintenance) {
+      if (acrossTenantsReaders.length > 0) {
+        await prepareCrossTenantStage(
+          client,
+          owner,
+          maintenance,
+          readers,
+          created,
+          log,
+        );
+      }
+      await ensurePassword(
+        client,
+        maintenance,
+        urls.maintenanceUrl!,
+        created.has(maintenance.role),
+        { tolerateHba: false, log },
+      );
+      await syncCrossTenantViews(
+        client,
+        urls.maintenanceUrl!,
+        crossTenantViews,
+        acrossTenantsReaders,
+      );
+    }
+
     await client.query('begin');
     // One bootstrap at a time (two deploys, or a deploy and a developer).
     await client.query(
       `select pg_advisory_xact_lock(hashtext('nestjs-monorepo:roles'))`,
     );
     const schemas = await applicationSchemas(client, owner.role);
+    await revokePublicTemp(client, owner.database, log);
     for (const role of roles) {
       if (await ensureRole(client, role.credentials, role.bypassRls, log)) {
         created.add(role.credentials.role);
       }
       await grantConnect(client, role.credentials, log);
       for (const schema of schemas) {
-        await grantSchema(client, owner.role, role.credentials.role, schema);
+        await grantSchema(
+          client,
+          owner.role,
+          role.credentials.role,
+          schema,
+          role.withheld,
+        );
+      }
+    }
+    if (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)) {
+      const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
+      await client.query(`revoke all on schema ${s} from public`);
+      await client.query(
+        `revoke all on schema ${s} from ${escapeIdentifier(app.role)}`,
+      );
+      if (maintenance) {
+        await client.query(
+          `revoke create on schema ${s} from ${escapeIdentifier(maintenance.role)}`,
+        );
       }
     }
     for (const reader of readers) {
@@ -117,14 +187,41 @@ export async function ensureRoles(
         created.add(reader.role);
       }
       await grantConnect(client, reader.credentials, log);
-      await grantViews(client, reader.role, schemas, reader.views);
+      await revokeRoleTemp(client, owner.database, reader.role);
+      await grantViews(client, reader, schemas);
     }
     await secure(client, log);
-    for (const role of roles) {
-      await assertFit(client, role.credentials.role, schemas);
+    const allCheckedSchemas = (await schemaExists(
+      client,
+      READER_ACROSS_TENANTS_SCHEMA,
+    ))
+      ? [...schemas, READER_ACROSS_TENANTS_SCHEMA]
+      : schemas;
+    await assertFit(client, app.role, schemas, {
+      writes: true,
+      checkCreateSchemas: allCheckedSchemas,
+      withheld: withheldColumns,
+    });
+    if (maintenance) {
+      await assertFit(client, maintenance.role, schemas, {
+        writes: true,
+        checkCreateSchemas: allCheckedSchemas,
+        allowedOwnedCrossTenantViews: crossTenantViews.map((v) => v.mirrorName),
+      });
     }
     for (const reader of readers) {
-      await assertFit(client, reader.role, schemas, { writes: false });
+      const grantedViews = reader.acrossTenants
+        ? reader.views.map((view) => ({
+            schema: READER_ACROSS_TENANTS_SCHEMA,
+            name: view.name,
+          }))
+        : reader.views;
+      await assertFit(client, reader.role, schemas, {
+        writes: false,
+        checkCreateSchemas: allCheckedSchemas,
+        forbidTemp: true,
+        requireBarrierViews: grantedViews,
+      });
     }
     await client.query('commit');
   } catch (error) {
@@ -135,13 +232,20 @@ export async function ensureRoles(
   try {
     // After the commit: the check connects as the role, which needs the
     // committed grants. A password is set only when it doesn't work.
-    for (const [role, url] of [
-      [app, urls.appUrl],
-      ...(maintenance ? [[maintenance, urls.maintenanceUrl!] as const] : []),
-      ...readers.map((reader) => [reader.credentials, reader.url] as const),
+    for (const [role, url, tolerateHba] of [
+      [app, urls.appUrl, false],
+      ...(maintenance
+        ? [[maintenance, urls.maintenanceUrl!, false] as const]
+        : []),
+      ...readers.map(
+        (reader) => [reader.credentials, reader.url, true] as const,
+      ),
     ] as const) {
       const isNew = created.has(role.role);
-      const set = await ensurePassword(client, role, url, isNew);
+      const set = await ensurePassword(client, role, url, isNew, {
+        tolerateHba,
+        log,
+      });
       log(
         `Role "${role.role}" ${isNew ? 'created' : 'checked'}${set ? ', password set' : ''}.`,
       );
@@ -149,6 +253,149 @@ export async function ensureRoles(
   } finally {
     await client.end().catch(() => undefined);
   }
+}
+
+type CrossTenantView = {
+  sourceSchema: string;
+  sourceName: string;
+  mirrorName: string;
+};
+
+function collectCrossTenantViews(
+  readers: readonly ReaderRole[],
+): CrossTenantView[] {
+  const byMirror = new Map<string, CrossTenantView>();
+  for (const reader of readers) {
+    for (const view of reader.views) {
+      const existing = byMirror.get(view.name);
+      if (existing && existing.sourceSchema !== view.schema) {
+        throw new Error(
+          `Cross-tenant view name collision for "${view.name}" across schemas "${existing.sourceSchema}" and "${view.schema}".`,
+        );
+      }
+      byMirror.set(view.name, {
+        sourceSchema: view.schema,
+        sourceName: view.name,
+        mirrorName: view.name,
+      });
+    }
+  }
+  return [...byMirror.values()];
+}
+
+async function prepareCrossTenantStage(
+  client: ClientBase,
+  owner: Credentials,
+  maintenance: Credentials,
+  readers: readonly (ReaderRole & { credentials: Credentials })[],
+  created: Set<string>,
+  log: (line: string) => void,
+) {
+  await client.query('begin');
+  try {
+    await client.query(
+      `select pg_advisory_xact_lock(hashtext('nestjs-monorepo:roles'))`,
+    );
+    const schemas = await applicationSchemas(client, owner.role);
+    if (await ensureRole(client, maintenance, true, log)) {
+      created.add(maintenance.role);
+    }
+    await grantConnect(client, maintenance, log);
+    for (const schema of schemas) {
+      await grantSchema(client, owner.role, maintenance.role, schema, []);
+    }
+    for (const reader of readers) {
+      if (reader.acrossTenants) {
+        if (await ensureRole(client, reader.credentials, false, log)) {
+          created.add(reader.role);
+        }
+      }
+    }
+    const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
+    await client.query(`create schema if not exists ${s}`);
+    await client.query(`revoke all on schema ${s} from public`);
+    await client.query(
+      `grant usage, create on schema ${s} to ${escapeIdentifier(maintenance.role)}`,
+    );
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback').catch(() => undefined);
+    throw error;
+  }
+}
+
+async function syncCrossTenantViews(
+  ownerClient: ClientBase,
+  maintenanceUrl: string,
+  views: readonly CrossTenantView[],
+  readers: readonly ReaderRole[],
+) {
+  const definitions = new Map<string, string>();
+  for (const view of views) {
+    const { rows } = await ownerClient.query<{ def: string }>(
+      `select pg_get_viewdef(c.oid, true) as def
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = $1 and c.relname = $2 and c.relkind = 'v'`,
+      [view.sourceSchema, view.sourceName],
+    );
+    if (!rows[0]?.def) {
+      throw new Error(
+        `Cross-tenant view "${view.sourceSchema}.${view.sourceName}" does not exist.`,
+      );
+    }
+    definitions.set(view.mirrorName, rows[0].def);
+  }
+
+  const maintClient = new Client({
+    connectionString: maintenanceUrl,
+    application_name: 'migrate:reader-views',
+  });
+  await maintClient.connect();
+  try {
+    await maintClient.query('begin');
+    const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
+    const { rows: existing } = await maintClient.query<{ relname: string }>(
+      `select c.relname
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = $1 and c.relkind = 'v'`,
+      [READER_ACROSS_TENANTS_SCHEMA],
+    );
+    for (const { relname } of existing) {
+      await maintClient.query(
+        `drop view if exists ${s}.${escapeIdentifier(relname)} cascade`,
+      );
+    }
+    for (const view of views) {
+      const def = definitions.get(view.mirrorName)!;
+      const v = `${s}.${escapeIdentifier(view.mirrorName)}`;
+      await maintClient.query(
+        `create view ${v} with (security_barrier = true) as ${def}`,
+      );
+      await maintClient.query(`revoke all on ${v} from public`);
+    }
+    for (const reader of readers) {
+      const r = escapeIdentifier(reader.role);
+      for (const view of reader.views) {
+        await maintClient.query(
+          `grant select on ${s}.${escapeIdentifier(view.name)} to ${r}`,
+        );
+      }
+    }
+    await maintClient.query('commit');
+  } catch (error) {
+    await maintClient.query('rollback').catch(() => undefined);
+    throw error;
+  } finally {
+    await maintClient.end().catch(() => undefined);
+  }
+}
+
+async function schemaExists(client: ClientBase, name: string) {
+  const { rows } = await client.query<{ ok: number }>(
+    'select 1 as ok from pg_namespace where nspname = $1',
+    [name],
+  );
+  return rows.length > 0;
 }
 
 /** `url` as another role: the same server and database. */
@@ -253,17 +500,18 @@ async function ensureRole(
 
 /**
  * The schemas the app's roles use: `public` and the ones the owner made
- * (a store's), never `drizzle` (the migrations' journal), the system's or
- * another role's (a managed PostgreSQL's own).
+ * (a store's), never `drizzle` (the migrations' journal),
+ * `reader_across_tenants`, the system's or another role's (a managed
+ * PostgreSQL's own).
  */
 async function applicationSchemas(client: ClientBase, owner: string) {
   const { rows } = await client.query<{ nspname: string }>(
     `select nspname from pg_namespace
      where (nspname = 'public' or nspowner = $1::regrole)
-       and nspname not in ('drizzle', 'information_schema')
+       and nspname not in ('drizzle', 'information_schema', $2)
        and nspname not like 'pg\\_%'
      order by 1`,
-    [owner],
+    [owner, READER_ACROSS_TENANTS_SCHEMA],
   );
   return rows.map((row) => row.nspname);
 }
@@ -291,12 +539,55 @@ async function grantConnect(
   }
 }
 
-/** Usage, DML on every table, every sequence, the same on what the owner creates later; never CREATE. */
+/** Revokes PUBLIC's default TEMP privilege on the database so outside readers cannot create temporary tables or functions. */
+async function revokePublicTemp(
+  client: ClientBase,
+  database: string,
+  log: (line: string) => void,
+) {
+  try {
+    await client.query('savepoint revoke_temp');
+    await client.query(
+      `revoke temp on database ${escapeIdentifier(database)} from public`,
+    );
+    await client.query('release savepoint revoke_temp');
+  } catch (error) {
+    if ((error as { code?: string }).code !== INSUFFICIENT_PRIVILEGE) {
+      throw error;
+    }
+    await client.query('rollback to savepoint revoke_temp');
+    log(
+      `The owner may not revoke TEMP on "${database}" from PUBLIC; revoke it as a superuser if outside readers are used.`,
+    );
+  }
+}
+
+async function revokeRoleTemp(
+  client: ClientBase,
+  database: string,
+  role: string,
+) {
+  try {
+    await client.query('savepoint revoke_role_temp');
+    await client.query(
+      `revoke temp on database ${escapeIdentifier(database)} from ${escapeIdentifier(role)}`,
+    );
+    await client.query('release savepoint revoke_role_temp');
+  } catch (error) {
+    if ((error as { code?: string }).code !== INSUFFICIENT_PRIVILEGE) {
+      throw error;
+    }
+    await client.query('rollback to savepoint revoke_role_temp');
+  }
+}
+
+/** Usage, DML on every table (respecting withheld columns), every sequence, the same on what the owner creates later; never CREATE. */
 async function grantSchema(
   client: ClientBase,
   owner: string,
   role: string,
   schema: string,
+  withheld: readonly WithheldColumnRule[],
 ) {
   const s = escapeIdentifier(schema);
   const r = escapeIdentifier(role);
@@ -311,31 +602,79 @@ async function grantSchema(
   ]) {
     await client.query(statement);
   }
+  for (const rule of withheld) {
+    if (rule.schema !== schema) continue;
+    const { rows } = await client.query<{ attname: string }>(
+      `select a.attname
+       from pg_attribute a
+       join pg_class c on c.oid = a.attrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = $1 and c.relname = $2 and a.attnum > 0 and not a.attisdropped
+       order by a.attnum`,
+      [rule.schema, rule.table],
+    );
+    if (rows.length === 0) continue;
+    const all = rows.map((row) => row.attname);
+    const missing = rule.columns.filter((col) => !all.includes(col));
+    if (missing.length > 0) {
+      throw new Error(
+        `withholdColumns(): ${rule.schema}.${rule.table} has no column(s) ${missing.join(', ')}.`,
+      );
+    }
+    const denied = new Set(rule.columns);
+    const allowed = all.filter((col) => !denied.has(col));
+    const target = `${s}.${escapeIdentifier(rule.table)}`;
+    for (const privilege of rule.privileges) {
+      await client.query(`revoke ${privilege} on ${target} from ${r}`);
+      if (allowed.length > 0) {
+        const list = allowed.map(escapeIdentifier).join(', ');
+        await client.query(`grant ${privilege} (${list}) on ${target} to ${r}`);
+      }
+    }
+  }
 }
 
 /**
- * A reader's grants: SELECT on its views, and nothing else on the tables
- * and views of the app's schemas, so a view taken out of its declaration
- * (or a grant made by hand) is taken back.
+ * A reader's grants: SELECT on its `security_barrier` views, and nothing else
+ * on the tables and views of the app's schemas, so a view taken out of its
+ * declaration (or a grant made by hand) is taken back.
  */
 async function grantViews(
   client: ClientBase,
-  role: string,
+  reader: ReaderRole,
   schemas: string[],
-  views: ReaderRole['views'],
 ) {
-  const r = escapeIdentifier(role);
+  const r = escapeIdentifier(reader.role);
   for (const schema of schemas) {
     await client.query(
       `revoke all on all tables in schema ${escapeIdentifier(schema)} from ${r}`,
     );
   }
-  for (const view of views) {
-    const s = escapeIdentifier(view.schema);
-    await client.query(`grant usage on schema ${s} to ${r}`);
+  if (reader.acrossTenants) {
+    const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
+    if (reader.views.length > 0) {
+      await client.query(`grant usage on schema ${s} to ${r}`);
+      await client.query(`alter role ${r} set search_path = ${s}, public`);
+    } else {
+      if (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)) {
+        await client.query(`revoke usage on schema ${s} from ${r}`);
+      }
+      await client.query(`alter role ${r} reset search_path`);
+    }
+    return;
+  }
+  if (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)) {
     await client.query(
-      `grant select on ${s}.${escapeIdentifier(view.name)} to ${r}`,
+      `revoke usage on schema ${escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA)} from ${r}`,
     );
+  }
+  await client.query(`alter role ${r} reset search_path`);
+  for (const view of reader.views) {
+    const s = escapeIdentifier(view.schema);
+    const v = `${s}.${escapeIdentifier(view.name)}`;
+    await client.query(`alter view ${v} set (security_barrier = true)`);
+    await client.query(`grant usage on schema ${s} to ${r}`);
+    await client.query(`grant select on ${v} to ${r}`);
   }
 }
 
@@ -348,7 +687,14 @@ async function assertFit(
   client: ClientBase,
   role: string,
   schemas: string[],
-  { writes = true } = {},
+  {
+    writes = true,
+    checkCreateSchemas = schemas,
+    withheld = [] as readonly WithheldColumnRule[],
+    allowedOwnedCrossTenantViews = [] as readonly string[],
+    forbidTemp = false,
+    requireBarrierViews = [] as readonly { schema: string; name: string }[],
+  } = {},
 ) {
   const problems: string[] = [];
   const { rows: memberships } = await client.query<{ rolname: string }>(
@@ -367,10 +713,13 @@ async function assertFit(
     );
   }
   const { rows: owned } = await client.query<{ what: string; count: string }>(
-    `select 'relation' as what, count(*)::text from pg_class where relowner = $1::regrole
+    `select 'relation' as what, count(*)::text from pg_class c
+       join pg_namespace n on n.oid = c.relnamespace
+       where c.relowner = $1::regrole
+         and not (n.nspname = $2 and c.relkind = 'v' and c.relname = any($3::text[]))
      union all select 'schema', count(*)::text from pg_namespace where nspowner = $1::regrole
      union all select 'database', count(*)::text from pg_database where datdba = $1::regrole`,
-    [role],
+    [role, READER_ACROSS_TENANTS_SCHEMA, [...allowedOwnedCrossTenantViews]],
   );
   for (const row of owned) {
     if (row.count !== '0') {
@@ -382,23 +731,45 @@ async function assertFit(
   const { rows: creates } = await client.query<{ nspname: string }>(
     `select nspname from pg_namespace
      where (nspname = any($2::text[]) or nspname = 'public') and has_schema_privilege($1, oid, 'CREATE')`,
-    [role, schemas],
+    [role, checkCreateSchemas],
   );
   for (const row of creates) {
     problems.push(
       `may CREATE in schema "${row.nspname}" (REVOKE CREATE ON SCHEMA ${escapeIdentifier(row.nspname)} FROM PUBLIC)`,
     );
   }
-  const { rows: database } = await client.query<{ create: boolean }>(
-    `select has_database_privilege($1, current_database(), 'CREATE') as create`,
+  const { rows: database } = await client.query<{
+    create: boolean;
+    temp: boolean;
+  }>(
+    `select has_database_privilege($1, current_database(), 'CREATE') as create,
+            has_database_privilege($1, current_database(), 'TEMP') as temp`,
     [role],
   );
   if (database[0]?.create) {
     problems.push('may CREATE schemas in the database');
   }
+  if (forbidTemp && database[0]?.temp) {
+    problems.push(
+      'may create TEMP tables in the database (REVOKE TEMP ON DATABASE … FROM PUBLIC)',
+    );
+  }
+  for (const view of requireBarrierViews) {
+    const { rows: barrier } = await client.query<{ barrier: boolean }>(
+      `select coalesce('security_barrier=true' = any(c.reloptions), false) as barrier
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = $1 and c.relname = $2 and c.relkind = 'v'`,
+      [view.schema, view.name],
+    );
+    if (!barrier[0]?.barrier) {
+      problems.push(
+        `view "${view.schema}.${view.name}" lacks security_barrier = true`,
+      );
+    }
+  }
   // A reader uses its views alone (grantViews()).
   if (writes) {
-    problems.push(...(await unusable(client, role, schemas)));
+    problems.push(...(await unusable(client, role, schemas, withheld)));
   }
   if (problems.length > 0) {
     throw new Error(
@@ -407,13 +778,20 @@ async function assertFit(
   }
 }
 
-/** The tables and sequences of the app's schemas the role can't use. */
-async function unusable(client: ClientBase, role: string, schemas: string[]) {
+/** The tables and sequences of the app's schemas the role can't use, accounting for withheld columns. */
+async function unusable(
+  client: ClientBase,
+  role: string,
+  schemas: string[],
+  withheld: readonly WithheldColumnRule[],
+) {
+  const withheldNames = withheld.map((rule) => `${rule.schema}.${rule.table}`);
   // One privilege per call: with a list, has_table_privilege is true when ANY is held.
   const { rows } = await client.query<{ name: string }>(
     `select n.nspname || '.' || c.relname as name
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = any($2::text[])
+       and not ((n.nspname || '.' || c.relname) = any($3::text[]))
        and ((c.relkind in ('r', 'p', 'v', 'm')
              and not (has_table_privilege($1, c.oid, 'SELECT')
                       and has_table_privilege($1, c.oid, 'INSERT')
@@ -421,11 +799,73 @@ async function unusable(client: ClientBase, role: string, schemas: string[]) {
                       and has_table_privilege($1, c.oid, 'DELETE')))
          or (c.relkind = 'S' and not has_sequence_privilege($1, c.oid, 'USAGE')))
      order by 1`,
-    [role, schemas],
+    [role, schemas, withheldNames],
   );
-  return rows.length > 0
-    ? [`can't use ${rows.map((row) => row.name).join(', ')}`]
-    : [];
+  const issues =
+    rows.length > 0
+      ? [`can't use ${rows.map((row) => row.name).join(', ')}`]
+      : [];
+
+  for (const rule of withheld) {
+    if (!schemas.includes(rule.schema)) continue;
+    const { rows: cols } = await client.query<{
+      attname: string;
+      can_select: boolean;
+      can_update: boolean;
+      can_insert: boolean;
+      can_delete: boolean;
+    }>(
+      `select a.attname,
+              has_column_privilege($1, c.oid, a.attnum, 'SELECT') as can_select,
+              has_column_privilege($1, c.oid, a.attnum, 'UPDATE') as can_update,
+              has_table_privilege($1, c.oid, 'INSERT') as can_insert,
+              has_table_privilege($1, c.oid, 'DELETE') as can_delete
+       from pg_attribute a
+       join pg_class c on c.oid = a.attrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = $2 and c.relname = $3 and a.attnum > 0 and not a.attisdropped`,
+      [role, rule.schema, rule.table],
+    );
+    if (cols.length === 0) continue;
+    const denied = new Set(rule.columns);
+    const denySelect = rule.privileges.includes('select');
+    const denyUpdate = rule.privileges.includes('update');
+    for (const col of cols) {
+      const label = `${rule.schema}.${rule.table}.${col.attname}`;
+      if (!col.can_insert || !col.can_delete) {
+        issues.push(`can't insert/delete on ${rule.schema}.${rule.table}`);
+        break;
+      }
+      if (denied.has(col.attname)) {
+        if (denySelect && col.can_select) {
+          issues.push(`still holds SELECT on withheld column ${label}`);
+        }
+        if (denyUpdate && col.can_update) {
+          issues.push(`still holds UPDATE on withheld column ${label}`);
+        }
+      } else {
+        if (!col.can_select) {
+          issues.push(`can't SELECT ${label}`);
+        }
+        if (!col.can_update) {
+          issues.push(`can't UPDATE ${label}`);
+        }
+      }
+    }
+  }
+  return issues;
+}
+
+export type ConnectResult = 'ok' | 'invalid_password' | 'hba_rejected';
+
+/** Classifies a node-postgres connection error for `ensurePassword()`. */
+export function classifyConnectError(
+  error: unknown,
+): ConnectResult | undefined {
+  const code = (error as { code?: string } | undefined)?.code;
+  if (code === INVALID_PASSWORD) return 'invalid_password';
+  if (code === INVALID_AUTH_SPEC) return 'hba_rejected';
+  return undefined;
 }
 
 /** Connects as the role once; a password that fails is set from its URL (a rotated one) and tried again. */
@@ -434,37 +874,74 @@ async function ensurePassword(
   role: Credentials,
   url: string,
   created: boolean,
+  {
+    tolerateHba = false,
+    log = () => {},
+    probe = canConnect,
+  }: {
+    tolerateHba?: boolean;
+    log?: (line: string) => void;
+    probe?: (url: string) => Promise<ConnectResult>;
+  } = {},
 ) {
-  if (created || (await canConnect(url))) {
-    if (created && !(await canConnect(url))) {
+  const first = await probe(url);
+  if (first === 'ok') {
+    return false;
+  }
+  if (first === 'hba_rejected') {
+    if (!tolerateHba) {
       throw new Error(
-        `Role "${role.role}" can't connect with its URL's password: check pg_hba.conf (scram-sha-256) and the URL.`,
+        `Role "${role.role}" was refused by pg_hba.conf from this host: check pg_hba.conf and the URL.`,
       );
     }
-    return false;
+    if (!created) {
+      await owner.query(
+        `alter role ${escapeIdentifier(role.role)} password ${escapeLiteral(scramSha256Verifier(role.password))}`,
+      );
+    }
+    log(
+      `Role "${role.role}" login check skipped: pg_hba.conf refuses this host.`,
+    );
+    return !created;
+  }
+  if (created) {
+    throw new Error(
+      `Role "${role.role}" can't connect with its URL's password: check pg_hba.conf (scram-sha-256) and the URL.`,
+    );
   }
   await owner.query(
     `alter role ${escapeIdentifier(role.role)} password ${escapeLiteral(scramSha256Verifier(role.password))}`,
   );
-  if (!(await canConnect(url))) {
-    throw new Error(
-      `Role "${role.role}" can't connect with its URL's password even after setting it: check pg_hba.conf (scram-sha-256) and the URL.`,
-    );
+  const second = await probe(url);
+  if (second === 'ok') {
+    return true;
   }
-  return true;
+  if (second === 'hba_rejected' && tolerateHba) {
+    log(
+      `Role "${role.role}" login check skipped: pg_hba.conf refuses this host.`,
+    );
+    return true;
+  }
+  throw new Error(
+    `Role "${role.role}" can't connect with its URL's password even after setting it: check pg_hba.conf (scram-sha-256) and the URL.`,
+  );
 }
 
-async function canConnect(url: string) {
+/** @internal Exported for unit tests of pg_hba.conf handling. */
+export const verifyRolePassword = ensurePassword;
+
+async function canConnect(url: string): Promise<ConnectResult> {
   const client = new Client({
     connectionString: url,
     application_name: 'migrate:roles',
   });
   try {
     await client.connect();
-    return true;
+    return 'ok';
   } catch (error) {
-    if ((error as { code?: string }).code === INVALID_PASSWORD) {
-      return false;
+    const classified = classifyConnectError(error);
+    if (classified) {
+      return classified;
     }
     throw error;
   } finally {

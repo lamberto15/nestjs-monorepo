@@ -8,7 +8,17 @@ export default defineConfig({
   define: { __APP_GIT_SHA__: JSON.stringify('') },
   plugins: [react()],
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: [
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+      // Point at source in tests so a fresh worktree can run web tests before
+      // building workspace packages (`pnpm build`).
+      {
+        find: /^@nestjs-monorepo\/api-client$/,
+        replacement: fileURLToPath(
+          new URL('../../packages/api-client/src/index.ts', import.meta.url),
+        ),
+      },
+    ],
   },
   test: {
     environment: 'jsdom',
@@ -49,5 +59,6 @@ export default defineConfig({
     // left 3×. Paired with Testing Library's asyncUtilTimeout in
     // src/test/setup.ts.
     testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
 });

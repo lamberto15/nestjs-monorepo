@@ -15,5 +15,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
  */
 export type Database = NodePgDatabase;
 
+export { afterCommit } from './after-commit.js';
+
 /** The adapter's type, for `TransactionHost<DatabaseTransactions>` and `@Transactional<DatabaseTransactions>({ isolationLevel })`. */
 export type DatabaseTransactions = TransactionalAdapterDrizzleOrm<Database>;

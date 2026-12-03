@@ -12,6 +12,11 @@
  *   tenant's, or a break-glass read's (core/tenancy).
  * - `invalid_text`: a value PostgreSQL can't read as its column's type
  *   (22P02): a malformed id in a path (`/notes/abc` against a uuid).
+ * - `deadlock`: PostgreSQL aborted one of two conflicting transactions
+ *   (40P01); retryable from the start of the transaction.
+ * - `serialization_failure`: a concurrent commit conflicted with this
+ *   serializable or repeatable-read transaction (40001); retryable from the
+ *   start of the transaction.
  */
 export type DatabaseErrorKind =
   | 'unique_violation'
@@ -19,7 +24,9 @@ export type DatabaseErrorKind =
   | 'pool_exhausted'
   | 'statement_timeout'
   | 'read_only'
-  | 'invalid_text';
+  | 'invalid_text'
+  | 'deadlock'
+  | 'serialization_failure';
 
 const BY_SQLSTATE: Record<string, DatabaseErrorKind> = {
   '23505': 'unique_violation',
@@ -28,6 +35,8 @@ const BY_SQLSTATE: Record<string, DatabaseErrorKind> = {
   '57014': 'statement_timeout',
   '25006': 'read_only',
   '22P02': 'invalid_text',
+  '40P01': 'deadlock',
+  '40001': 'serialization_failure',
 };
 
 /**

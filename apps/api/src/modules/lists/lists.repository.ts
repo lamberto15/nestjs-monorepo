@@ -5,6 +5,7 @@ import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
 import { escapeLike } from '../../core/http/list-query.js';
 import type { RecordRegistration } from '../records/records.service.js';
+import type { ReferenceTarget } from '../fields/field.js';
 
 /**
  * The query of a record's options (GET /v1/lists/{subject}/options), over
@@ -54,5 +55,43 @@ export class ListsRepository {
       .orderBy(...(column ? [asc(column)] : []), desc(table.id!))
       .limit(id ? id.length : limit)) as { id: string }[];
     return rows.map((row) => row.id);
+  }
+
+  /** Option rows for a non-record reference target (`tableHolds(..., { title })`). */
+  async targetOptions(
+    target: ReferenceTarget,
+    {
+      id,
+      q,
+      filter,
+      limit,
+    }: {
+      id?: string[];
+      q?: string;
+      filter?: SQL;
+      limit: number;
+    },
+  ) {
+    const column = target.title;
+    if (q && !column) return [];
+    const rows = (await this.db
+      .select({
+        id: target.table.id,
+        ...(column && { title: column }),
+      })
+      .from(target.table as unknown as PgTable)
+      .where(
+        and(
+          id ? inArray(target.table.id, id) : undefined,
+          q && column ? ilike(column, `%${escapeLike(q)}%`) : undefined,
+          filter,
+        ),
+      )
+      .orderBy(...(column ? [asc(column)] : []), desc(target.table.id))
+      .limit(id ? id.length : limit)) as { id: string; title?: unknown }[];
+    return rows.map((row) => ({
+      id: row.id,
+      title: typeof row.title === 'string' ? row.title : null,
+    }));
   }
 }

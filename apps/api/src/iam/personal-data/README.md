@@ -53,15 +53,34 @@ transaction ages out of the background stores, each by its own setting:
   days at most (core/queues `DEFAULT_JOB_OPTIONS`, `removeOnFail`; no queue
   keeps one longer).
 - **Outbox dead letters** (events given up on) within
-  OUTBOX_DEAD_LETTER_RETENTION_DAYS (core/outbox).
+  OUTBOX_DEAD_LETTER_RETENTION_DAYS (core/outbox), or immediately redacted via
+  `OutboxRedaction.redactTenantDeadLetters()` / `redactSubject()` when events
+  are tagged with `{ subject: externalSubjectKey(kind, value) }`.
+- **Webhook payloads & deliveries** (modules/webhooks): finished message bodies,
+  attempt responses and recorded requests are redacted after
+  WEBHOOKS_PAYLOAD_RETENTION_DAYS (7 days by default), and delivery metadata is
+  pruned after WEBHOOKS_DELIVERY_RETENTION_DAYS (30 days by default); an erased
+  tenant's endpoints, deliveries and messages are purged after the commit.
 - **Finished workflow instances**, with their journals, within
   WORKFLOWS_RETENTION_DAYS (core/workflows). An erased tenant's unfinished
   approval workflows are deleted after the commit (modules/approvals).
 - **Event feed** entries about an erased account's records within
   FEED_RETENTION_DAYS (modules/feed); an erased tenant's go with it.
 
-So everything is gone within the longest of these: 14 days with the
-defaults. Lengthen one of them and the window grows with it.
+So erased payloads age out within the longest of these (14 days with the
+defaults for outbox/workflows/feed, 7 days for webhook payloads, 30 days for
+webhook delivery metadata). Lengthen one of them and the window grows with it.
+
+## Non-account subjects: `@ExternalPersonalData()`
+
+For people who are not accounts of the app (external contacts, phone numbers,
+customers), mark a provider `@ExternalPersonalData({ name, kinds? })`
+implementing `ExternalPersonalDataSection` and call
+`PersonalDataService.eraseSubject(actor, { kind, value })` inside the tenant's
+scope. It runs every matching section in one transaction, redacts outbox
+messages and dead letters tagged with `externalSubjectKey(kind, value)`,
+audits `personal-data.subject-erased` with the non-reversible digest (never
+the raw identifier), and publishes `personal-data.subject-erased`.
 
 ## Taking part: `@PersonalData()`
 

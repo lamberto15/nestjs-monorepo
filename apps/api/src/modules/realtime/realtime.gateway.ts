@@ -23,7 +23,11 @@ import { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
 import { DelegatedPrincipalTypes } from '../../iam/auth/delegated-principal.js';
 import { DrizzleAuthenticationStore } from '../../iam/auth/drizzle-authentication.store.js';
 import { JwtAuth } from '../../iam/auth/jwt-auth.provider.js';
-import { principalKey, type Principal } from '../../iam/auth/principal.js';
+import {
+  type DelegatedPrincipal,
+  principalKey,
+  type Principal,
+} from '../../iam/auth/principal.js';
 import { SessionAuth } from '../../iam/auth/session-auth.provider.js';
 import { SessionLifetime } from '../../iam/auth/session-lifetime.js';
 import { REALTIME_NAMESPACE } from './realtime.adapter.js';
@@ -52,8 +56,28 @@ interface ConnectionSession {
   sid?: unknown;
   sub?: unknown;
   exp?: unknown;
+  expiresAt?: unknown;
   method?: unknown;
   keyId?: unknown;
+}
+
+/** Extracts an expiry epoch ms from a delegated provider's session (`exp` seconds or `expiresAt` Date/ms). */
+function delegatedExpiryMs(session: ConnectionSession | undefined) {
+  if (!session) return undefined;
+  if (typeof session.exp === 'number' && Number.isFinite(session.exp)) {
+    return session.exp * 1000;
+  }
+  if (session.expiresAt instanceof Date) {
+    const ms = session.expiresAt.getTime();
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+  if (
+    typeof session.expiresAt === 'number' &&
+    Number.isFinite(session.expiresAt)
+  ) {
+    return session.expiresAt;
+  }
+  return undefined;
 }
 
 /**
@@ -179,6 +203,15 @@ export class RealtimeGateway
     ) {
       socket.data.tokenExpiresAt = session.exp * 1000;
     }
+    if (user.kind === 'delegated') {
+      const expiresAt = delegatedExpiryMs(session);
+      if (expiresAt !== undefined) {
+        if (expiresAt <= Date.now()) {
+          return undefined;
+        }
+        socket.data.tokenExpiresAt = expiresAt;
+      }
+    }
     if (
       user.kind === 'client' &&
       session?.method === 'api-key' &&
@@ -222,6 +255,9 @@ export class RealtimeGateway
     this.logger.debug(`Connected: ${principalKey(user)}`);
     if (typeof client.data.tokenSessionId === 'string') {
       this.recheckFamily(client, user.id, client.data.tokenSessionId);
+    }
+    if (user.kind === 'delegated') {
+      this.recheckDelegated(client, user);
     }
     if (typeof client.data.tokenExpiresAt === 'number') {
       this.schedule(client, client.data.tokenExpiresAt, () =>
@@ -275,6 +311,34 @@ export class RealtimeGateway
     // Never what keeps the process alive at shutdown.
     timer.unref();
     this.timers.set(client, timer);
+  }
+
+  /**
+   * Re-authenticates a delegated principal's socket once it is in its rooms
+   * so a revocation between handshake and join still disconnects it.
+   */
+  private recheckDelegated(client: Socket, expected: DelegatedPrincipal) {
+    void this.wsAuth
+      .authenticateConnection(client, undefined, { required: false })
+      .then(
+        (result) => {
+          if (!client.connected) return;
+          const actual = result?.user as Principal | undefined;
+          if (
+            !actual ||
+            actual.kind !== 'delegated' ||
+            principalKey(actual) !== principalKey(expected) ||
+            actual.tenantId !== expected.tenantId
+          ) {
+            client.disconnect(true);
+          }
+        },
+        () => {
+          if (client.connected) {
+            client.disconnect(true);
+          }
+        },
+      );
   }
 
   /**

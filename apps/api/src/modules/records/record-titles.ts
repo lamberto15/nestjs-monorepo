@@ -5,6 +5,7 @@ import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal } from '../../iam/auth/principal.js';
+import { referenceTargetOf } from '../fields/field.js';
 import type { RecordDeclaration } from './record.js';
 import {
   recordParentField,
@@ -62,8 +63,30 @@ export class RecordTitles {
     depth = 0,
   ): Promise<Map<string, string | null>> {
     const found = new Map<string, string | null>();
+    if (ids.length === 0) return found;
     const record = this.records.find(subject);
-    if (!record || ids.length === 0) return found;
+    if (!record) {
+      const target = referenceTargetOf(subject);
+      if (!target) return found;
+      const readable =
+        target.anyoneReads && principal.kind !== 'delegated'
+          ? undefined
+          : await this.access.sqlFilter(principal, subject, 'read');
+      const rows = (await this.txHost.tx
+        .select({
+          id: target.table.id,
+          ...(target.title && { title: target.title }),
+        })
+        .from(target.table as unknown as PgTable)
+        .where(and(inArray(target.table.id, [...new Set(ids)]), readable))) as {
+        id: string;
+        title?: unknown;
+      }[];
+      for (const row of rows) {
+        found.set(row.id, typeof row.title === 'string' ? row.title : null);
+      }
+      return found;
+    }
     const declaration = record.declaration;
     const table = record.feature.table as unknown as PgTable &
       Record<string, AnyPgColumn>;

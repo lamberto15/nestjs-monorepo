@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   accessModules,
   member,
+  roleIds,
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
@@ -14,6 +15,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessModule } from '../access/access.module.js';
 import { AccessService } from '../access/access.service.js';
 import { definePermissions } from '../access/permissions.js';
+import { ApiClientsModule } from '../api-clients/api-clients.module.js';
 import { auditLog } from '../audit/audit.tables.js';
 import type { Principal } from '../auth/principal.js';
 import { organizationalUnits } from './organization.tables.js';
@@ -57,7 +59,11 @@ describe('organizational units (e2e)', () => {
   const db = () => app.get<Database>(getDrizzleToken());
 
   beforeAll(async () => {
-    app = await bootModules(...accessModules(), TestUnitsModule);
+    app = await bootModules(
+      ...accessModules(),
+      ApiClientsModule,
+      TestUnitsModule,
+    );
   });
 
   afterAll(async () => {
@@ -101,10 +107,9 @@ describe('organizational units (e2e)', () => {
     return role.json().id as string;
   }
 
-  /** The units a user reaches, by name: the SQL filter's rows, checked to be the ones can() allows. */
-  async function reach(tenantId: string, userId: string) {
+  /** The units a principal reaches, by name: the SQL filter's rows, checked to be the ones can() allows. */
+  async function reachPrincipal(tenantId: string, principal: Principal) {
     const access = app.get(AccessService);
-    const principal = { kind: 'user', id: userId } as Principal;
     return app.get(Tenancy).run(tenantId, async () => {
       const all = await db().select().from(organizationalUnits);
       const filter = await access.sqlFilter(principal, 'TestUnit', 'read');
@@ -124,6 +129,11 @@ describe('organizational units (e2e)', () => {
       expect(byCan.sort()).toEqual(bySql);
       return bySql;
     });
+  }
+
+  /** The units a user reaches, by name: the SQL filter's rows, checked to be the ones can() allows. */
+  async function reach(tenantId: string, userId: string) {
+    return reachPrincipal(tenantId, { kind: 'user', id: userId } as Principal);
   }
 
   it('grants inMyUnits the direct units only, inMyUnitsAndBelow those below too, never the parent', async () => {
@@ -158,6 +168,56 @@ describe('organizational units (e2e)', () => {
       'Sales',
     ]);
     expect(await memberOf('inMyUnitsAndAbove', sales)).toEqual(['Sales']);
+  });
+
+  it("limits a unit-scoped API client to that unit's rows alone for any unitConditions() column, even with Administrator", async () => {
+    const { tenantId, admin, north, south } = await tree();
+    const roleId = await readingWith(admin.headers, 'inMyUnitsAndBelow');
+    const [adminRoleId] = await roleIds(app, tenantId, 'administrator');
+
+    const createClient = async (
+      name: string,
+      roles: string[],
+      unitId: string,
+    ) => {
+      const res = await call('POST', '/v1/access/clients', admin.headers, {
+        name,
+        roleIds: roles,
+        unitId,
+      });
+      expect(res.statusCode).toBe(201);
+      return res.json().id as string;
+    };
+
+    const scopedId = await createClient('north-reader', [roleId], north);
+    const adminScopedId = await createClient(
+      'north-admin-client',
+      [adminRoleId!],
+      north,
+    );
+
+    const asClient = (id: string) =>
+      ({ kind: 'client', id, name: id, tenantId }) as Principal;
+
+    // Sees only North: never parent Sales, never child North East, never sibling South.
+    expect(await reachPrincipal(tenantId, asClient(scopedId))).toEqual([
+      'North',
+    ]);
+    expect(await reachPrincipal(tenantId, asClient(adminScopedId))).toEqual([
+      'North',
+    ]);
+
+    // Moving the client to South updates its visible rows immediately.
+    const moved = await call(
+      'PATCH',
+      `/v1/access/clients/${scopedId}`,
+      admin.headers,
+      { unitId: south },
+    );
+    expect(moved.statusCode).toBe(200);
+    expect(await reachPrincipal(tenantId, asClient(scopedId))).toEqual([
+      'South',
+    ]);
   });
 
   it('grants inUnitsILeadAndBelow to leads only, until their membership ends; previews a change without making it', async () => {

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { switchFeature } from '../../core/http/feature.js';
+import { AccessModule } from '../../iam/access/access.module.js';
 import { RealtimeRoomsGateway } from './realtime-rooms.gateway.js';
 import { RealtimeGateway } from './realtime.gateway.js';
 import { RealtimeDisconnects } from './realtime.listeners.js';
@@ -12,7 +13,7 @@ import { Realtime } from './realtime.service.js';
  * main.ts (the socket.io adapter on Redis).
  */
 @Module({
-  imports: [DiscoveryModule],
+  imports: [DiscoveryModule, AccessModule],
   providers: [
     Realtime,
     RealtimeGateway,

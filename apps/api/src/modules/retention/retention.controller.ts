@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Ip, Param, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Ip,
+  Param,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -6,12 +17,15 @@ import {
   ApiBearerAuth,
   ApiCookieAuth,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
+import { z } from 'zod';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { RetentionPolicy } from './retention.policy.js';
 import {
@@ -20,10 +34,14 @@ import {
   retentionPreviewSchema,
   retentionRuleListSchema,
   retentionRuleSchema,
+  retentionUnitPolicyListSchema,
+  retentionUnitPolicySchema,
   type SetRetentionDto,
   setRetentionSchema,
 } from './retention.schemas.js';
 import { RetentionService } from './retention.service.js';
+
+const uuidSchema = z.uuid();
 
 /**
  * The retention rules modules declare and the tenant's choice for each
@@ -55,18 +73,19 @@ export class RetentionController {
   @ApiOperation({
     summary: 'A dry run: what the rule would purge or anonymise now',
     description:
-      'Counts the due records and those a legal hold keeps, for the days in force or for `?days=`. Changes nothing.',
+      'Counts the due records and those a legal hold keeps, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.',
   })
   @ApiOkResponse({ standardSchema: retentionPreviewSchema })
   @ApiBadRequestResponse({
-    description: 'Days below the rule’s minimum (validation_failed).',
+    description:
+      'Days below the rule’s minimum, or unitId on a rule without unitColumn.',
   })
   @ApiNotFoundResponse({ description: 'No rule of this name is declared.' })
   preview(
     @Param('name') name: string,
     @Query({ schema: previewRetentionSchema }) query: PreviewRetentionDto,
   ) {
-    return this.retention.preview(name, query.days);
+    return this.retention.preview(name, query.days, query.unitId);
   }
 
   @Put(':name')
@@ -89,5 +108,69 @@ export class RetentionController {
     @Ip() ip: string,
   ) {
     return this.retention.set(user, name, dto, ip);
+  }
+
+  @Get(':name/units')
+  @Can(RetentionPolicy, 'manageRetention')
+  @ApiOperation({
+    summary: 'Per-unit retention overrides for a rule',
+    description:
+      'Lists organizational units with their own retention override for this rule.',
+  })
+  @ApiOkResponse({ standardSchema: retentionUnitPolicyListSchema })
+  @ApiBadRequestResponse({
+    description: 'The rule does not support per-unit overrides.',
+  })
+  @ApiNotFoundResponse({ description: 'No rule of this name is declared.' })
+  listUnits(@Param('name') name: string) {
+    return this.retention.listUnits(name);
+  }
+
+  @Put(':name/units/:unitId')
+  @Can(RetentionPolicy, 'manageRetention')
+  @ApiOperation({
+    summary: 'Set a per-unit retention override for a rule',
+    description:
+      'Overrides the tenant-wide retention rule for records belonging to this organizational unit (including `enabled: false` to exempt it). Audited (`retention.unit-policy-changed`).',
+  })
+  @ApiOkResponse({ standardSchema: retentionUnitPolicySchema })
+  @ApiBadRequestResponse({
+    description:
+      'Days below the minimum, or the rule does not support per-unit overrides.',
+  })
+  @ApiNotFoundResponse({ description: 'No rule of this name is declared.' })
+  @ApiUnprocessableEntityResponse({
+    description: 'No organizational unit with this id in the tenant.',
+  })
+  setUnit(
+    @CurrentUser() user: RequestPrincipal,
+    @Param('name') name: string,
+    @Param('unitId', { schema: uuidSchema }) unitId: string,
+    @Body({ schema: setRetentionSchema }) dto: SetRetentionDto,
+    @Ip() ip: string,
+  ) {
+    return this.retention.setUnit(user, name, unitId, dto, ip);
+  }
+
+  @Delete(':name/units/:unitId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Can(RetentionPolicy, 'manageRetention')
+  @ApiOperation({
+    summary: 'Remove a per-unit retention override',
+    description:
+      'Removes the override so this unit falls back to the tenant-wide rule. Audited (`retention.unit-policy-removed`).',
+  })
+  @ApiNoContentResponse({ description: 'Override removed.' })
+  @ApiBadRequestResponse({
+    description: 'The rule does not support per-unit overrides.',
+  })
+  @ApiNotFoundResponse({ description: 'No rule or override found.' })
+  removeUnit(
+    @CurrentUser() user: RequestPrincipal,
+    @Param('name') name: string,
+    @Param('unitId', { schema: uuidSchema }) unitId: string,
+    @Ip() ip: string,
+  ) {
+    return this.retention.removeUnit(user, name, unitId, ip);
   }
 }

@@ -22,6 +22,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { integer, pgSchema, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { JsonBodyLimit } from './body-limit.js';
 import { openCursor, sealCursor, useCursorKeys } from './cursor-seal.js';
 import { Deprecated } from './deprecated.js';
 import { assertUnchanged, Etag } from './etag.js';
@@ -76,6 +77,28 @@ class ThingsController {
   @Post('form')
   form(@Body({ schema: z.record(z.string(), z.string()) }) body: object) {
     return body;
+  }
+
+  @Post('bulk')
+  @JsonBodyLimit('512kb')
+  bulk(
+    @Body({ schema: z.object({ payload: z.string() }) })
+    body: {
+      payload: string;
+    },
+  ) {
+    return { length: body.payload.length };
+  }
+
+  @Post('tiny')
+  @JsonBodyLimit(64)
+  tiny(
+    @Body({ schema: z.object({ payload: z.string() }) })
+    body: {
+      payload: string;
+    },
+  ) {
+    return { length: body.payload.length };
   }
 
   @Get('big')
@@ -285,6 +308,39 @@ describe('HTTP conventions (e2e)', () => {
       expect(res.headers['content-type']).toBe(PROBLEM);
       expect(res.json().code).toBe('payload_too_large');
       expect(res.body).not.toMatch(/limit|entity|stack/i);
+    });
+
+    it('honors @JsonBodyLimit() per route, both above and below the 100 KB default', async () => {
+      const accepted = await json(
+        'POST',
+        '/v1/things/bulk',
+        JSON.stringify({ payload: 'x'.repeat(200_000) }),
+      );
+      expect(accepted.statusCode).toBe(201);
+      expect(accepted.json()).toEqual({ length: 200_000 });
+
+      const overBulk = await json(
+        'POST',
+        '/v1/things/bulk',
+        JSON.stringify({ payload: 'x'.repeat(600_000) }),
+      );
+      expect(overBulk.statusCode).toBe(413);
+      expect(overBulk.json().code).toBe('payload_too_large');
+
+      const tinyOk = await json(
+        'POST',
+        '/v1/things/tiny',
+        JSON.stringify({ payload: 'ok' }),
+      );
+      expect(tinyOk.statusCode).toBe(201);
+
+      const overTiny = await json(
+        'POST',
+        '/v1/things/tiny',
+        JSON.stringify({ payload: 'x'.repeat(100) }),
+      );
+      expect(overTiny.statusCode).toBe(413);
+      expect(overTiny.json().code).toBe('payload_too_large');
     });
 
     it('parses an HTML form post, up to 10 parameters', async () => {

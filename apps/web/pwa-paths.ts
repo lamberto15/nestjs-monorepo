@@ -6,7 +6,32 @@
  *
  * Whole path segments, no bare prefixes: `api` is Swagger UI, and `api-json`
  * and `api-yaml` its documents, but `/api-keys` is the web app's own page.
- * pwa-paths.test.ts checks it.
+ * A segment may end at `/`, `?` (query string, e.g. `/files?key=…&signature=…`)
+ * or end of string. pwa-paths.test.ts checks it.
  */
 export const apiPathPattern =
-  /^\/(v1|health|api|api-json|api-yaml|files|socket\.io|\.well-known)(\/|$)/;
+  /^\/(v1|health|api|api-json|api-yaml|files|socket\.io|\.well-known)([/?]|$)/;
+
+/**
+ * Workbox `urlPattern` for app-shell navigations: same-origin navigations
+ * outside `apiPathPattern`. `toString` inlines `apiPathPattern` so
+ * `workbox-build` emits a self-contained matcher into `dist/sw.js`.
+ */
+export const appNavigationMatcher = Object.assign(
+  ({
+    request,
+    url,
+    sameOrigin,
+  }: {
+    request: { mode: string };
+    url: Pick<URL, 'pathname' | 'search'>;
+    sameOrigin: boolean;
+  }) =>
+    sameOrigin &&
+    request.mode === 'navigate' &&
+    !apiPathPattern.test(url.pathname + url.search),
+  {
+    toString: () =>
+      `({ request, url, sameOrigin }) => sameOrigin && request.mode === 'navigate' && !${apiPathPattern.toString()}.test(url.pathname + url.search)`,
+  },
+);

@@ -42,6 +42,7 @@ export function useVisibleNav(): NavGroup[] {
     me?.can,
     useOperator(),
     me?.tenant?.operator === true,
+    me,
   );
 }
 

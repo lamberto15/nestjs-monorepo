@@ -50,13 +50,21 @@ describe('tenancy (e2e)', () => {
   let b: string;
 
   beforeAll(async () => {
+    const previousUnscoped = process.env.UNSCOPED_TENANT_READS;
     process.env.DATABASE_POOL_MAX = '1';
     process.env.DATABASE_MAINTENANCE_POOL_MAX = '2';
+    // This suite tests the default 'empty' mode explicitly.
+    process.env.UNSCOPED_TENANT_READS = 'empty';
     try {
       app = await bootModules(DatabaseModule, TenancyModule, TenantItemsModule);
     } finally {
       delete process.env.DATABASE_POOL_MAX;
       delete process.env.DATABASE_MAINTENANCE_POOL_MAX;
+      if (previousUnscoped === undefined) {
+        delete process.env.UNSCOPED_TENANT_READS;
+      } else {
+        process.env.UNSCOPED_TENANT_READS = previousUnscoped;
+      }
     }
     tenancy = app.get(Tenancy);
     items = app.get(TenantItemsService);
@@ -537,11 +545,16 @@ describe('a tenant table read outside every scope, UNSCOPED_TENANT_READS=fail (e
   let a: string;
 
   beforeAll(async () => {
+    const previousUnscoped = process.env.UNSCOPED_TENANT_READS;
     process.env.UNSCOPED_TENANT_READS = 'fail';
     try {
       app = await bootModules(DatabaseModule, TenancyModule, TenantItemsModule);
     } finally {
-      delete process.env.UNSCOPED_TENANT_READS;
+      if (previousUnscoped === undefined) {
+        delete process.env.UNSCOPED_TENANT_READS;
+      } else {
+        process.env.UNSCOPED_TENANT_READS = previousUnscoped;
+      }
     }
     tenancy = app.get(Tenancy);
     items = app.get(TenantItemsService);

@@ -20,6 +20,9 @@ Object.assign(process.env, {
     database.name,
   ),
   MIGRATE_ON_START: 'off',
+  // Fail on accidental unscoped tenant reads in e2e by default; callers can
+  // override via UNSCOPED_TENANT_READS in the environment.
+  UNSCOPED_TENANT_READS: process.env.UNSCOPED_TENANT_READS ?? 'fail',
   // This project's Redis (global-setup.ts), unless a test file set its own.
   REDIS_URL: process.env.REDIS_URL ?? inject('redisUrl'),
 });

@@ -26,7 +26,7 @@ import { auditLog } from '../../iam/audit/audit.tables.js';
 import { TENANT_EVENTS } from '../../iam/tenants/tenants.events.js';
 import { apiClients } from '../../iam/auth/auth.tables.js';
 import { WebhookDeliveryRetentionJob } from './webhook-delivery-retention.job.js';
-import { storeDeliveries } from './webhook-store.view.js';
+import { storeDeliveries, storeMessages } from './webhook-store.view.js';
 import { WebhooksModule } from './webhooks.module.js';
 import { webhookDeliveryRequests } from './webhooks.tables.js';
 
@@ -671,6 +671,7 @@ describe('outgoing webhooks (e2e)', () => {
         ).json().id as string;
       const old = await send();
       const recent = await send();
+      const fresh = await send();
       await deliverWebhooks(app);
       const [oldFailed, retrying] = [await send(), await send()];
 
@@ -681,7 +682,10 @@ describe('outgoing webhooks (e2e)', () => {
           .set({ status, completedAt })
           .where(eq(storeDeliveries.id, id));
       await finish(old, 'succeeded', now - 31 * DAY);
+      // 29 days old: kept for delivery metadata (<30d), but payload redacted (>7d).
       await finish(recent, 'succeeded', now - 29 * DAY);
+      // 1 day old: both metadata and payload stay intact.
+      await finish(fresh, 'succeeded', now - 1 * DAY);
       await finish(oldFailed, 'failed', now - 40 * DAY);
       // Still pending, however long ago it was created.
       await db()
@@ -698,7 +702,7 @@ describe('outgoing webhooks (e2e)', () => {
             headers: { 'webhook-id': 'msg_1' },
           })),
         );
-      const ids = [old, recent, oldFailed, retrying, orphan];
+      const ids = [old, recent, fresh, oldFailed, retrying, orphan];
       const requests = async () =>
         (
           await db()
@@ -711,14 +715,34 @@ describe('outgoing webhooks (e2e)', () => {
 
       const result = await app.get(WebhookDeliveryRetentionJob).run();
       expect(result.deliveries).toBeGreaterThanOrEqual(2);
+      expect(result.redacted.messages).toBeGreaterThanOrEqual(1);
       const kept = await db()
-        .select({ id: storeDeliveries.id })
+        .select({
+          id: storeDeliveries.id,
+          messageId: storeDeliveries.messageId,
+        })
         .from(storeDeliveries)
         .where(and(inArray(storeDeliveries.id, ids)));
       expect(kept.map((row) => row.id).sort()).toEqual(
-        [recent, retrying].sort(),
+        [recent, fresh, retrying].sort(),
       );
-      expect(await requests()).toEqual([recent, retrying].sort());
+      expect(await requests()).toEqual([fresh, retrying].sort());
+      // Recent (>7d) has its message payload redacted while fresh (<7d) keeps its payload.
+      const recentMsgId = kept.find((r) => r.id === recent)!.messageId;
+      const freshMsgId = kept.find((r) => r.id === fresh)!.messageId;
+      const msgs = await db()
+        .select({ id: storeMessages.id, body: storeMessages.body })
+        .from(storeMessages)
+        .where(inArray(storeMessages.id, [recentMsgId, freshMsgId]));
+      expect(
+        JSON.parse(msgs.find((m) => m.id === recentMsgId)!.body),
+      ).toMatchObject({ redacted: true });
+      expect(
+        JSON.parse(msgs.find((m) => m.id === freshMsgId)!.body).data,
+      ).toEqual({
+        endpointId: endpoint.json().id,
+        test: true,
+      });
       expect(
         (await call('GET', `/v1/webhook-deliveries/${old}`, owner.headers))
           .statusCode,
@@ -730,6 +754,7 @@ describe('outgoing webhooks (e2e)', () => {
       expect(await app.get(WebhookDeliveryRetentionJob).run()).toEqual({
         deliveries: 0,
         requests: 0,
+        redacted: { messages: 0, attempts: 0, requests: 0 },
       });
     } finally {
       await receiver.close();

@@ -46,7 +46,11 @@ export class WebhookPublisher {
     if (!tenantId) return;
     const type = definition.event.type;
     const source = this.encryption.withoutEncrypted(payload);
-    const data = publicData(definition, source);
+    const meta = {
+      id: ctx.message.id,
+      occurredAt: new Date(ctx.message.createdAt),
+    };
+    const data = publicData(definition, source, meta);
     if (!data) {
       throw new NonRetryableMessageError(
         `The payload of ${type} doesn't match its webhook's data schema.`,

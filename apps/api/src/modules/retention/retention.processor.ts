@@ -37,7 +37,7 @@ export class RetentionProcessor extends TenantWorkerHost<
   }
 
   async handle(job: Job<RetentionJob & TenantEnvelope>) {
-    const { rule: name, total = 0 } = job.data;
+    const { rule: name, unitId, total = 0 } = job.data;
     const rule = this.rules.find(name);
     if (!rule) {
       // A rule no longer declared: nothing to do, and retrying won't change that.
@@ -50,17 +50,23 @@ export class RetentionProcessor extends TenantWorkerHost<
     const result = await this.system.run(
       RETENTION_JOB,
       (system) =>
-        this.retention.batch(system, rule, job.data.total === undefined),
+        this.retention.batch(
+          system,
+          rule,
+          job.data.total === undefined,
+          unitId,
+        ),
       { transaction: false },
     );
     const done = total + result.count;
     if (result.more) {
       await this.retention.queueNext(job.data, done);
     } else {
-      await this.retention.finish(rule, done);
+      await this.retention.finish(rule, done, unitId);
     }
     this.logger.log('Retention batch', {
       rule: name,
+      ...(unitId && { unitId }),
       tenant: job.data.tenantId,
       ...result,
     });

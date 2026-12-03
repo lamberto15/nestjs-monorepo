@@ -230,6 +230,31 @@ describe('the feature schematic', () => {
     ).toContain('assigneeId: field.user().optional()');
   });
 
+  it('accepts optional unique fields and underscores in enum values', async () => {
+    const tree = await runner.runSchematic(
+      'feature',
+      {
+        name: 'tickets',
+        fields:
+          'title:string,externalRef:string?!unique,seq:int!unique,state:enum(open|in_progress|closed)',
+        skipImport: true,
+        webRoot: 'web',
+      },
+      empty(),
+    );
+    const record = tree.readContent('/src/features/tickets/ticket.record.ts');
+    expect(record).toContain('externalRef: field.string().unique().optional()');
+    expect(record).toContain(
+      "state: field.enum(['open', 'in_progress', 'closed'])",
+    );
+    const texts = JSON.parse(
+      tree.readContent('/web/locales/en/tickets.json'),
+    ) as { enums: { state: Record<string, string> } };
+    expect(texts.enums.state.in_progress).toBe('In progress');
+    const e2e = tree.readContent('/src/features/tickets/tickets.e2e-spec.ts');
+    expect(e2e).toContain('randomInt');
+  });
+
   it.each([
     [
       { name: 'tickets', fields: 'title:string,assigneeId:user' },

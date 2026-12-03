@@ -302,7 +302,11 @@ from `WEB_ROOT` ([`core/web`](../apps/api/src/core/web/README.md)).
 Scripts, with `pnpm --filter @nestjs-monorepo/web <script>`: `test` and `test:cov`
 (Vitest, `*.test.tsx` next to the code), `typecheck`, `build`, `preview`, `size`
 (bundle budget), `lighthouse` and `pwa:icons`. `packages/ui` has `storybook` and
-`build-storybook`.
+`build-storybook`. In a fresh clone or worktree, run `pnpm build` once before
+filtered `typecheck` or `build` commands so workspace packages such as
+`@nestjs-monorepo/api-client` have their compiled outputs (`pnpm test` builds
+dependencies automatically through Turborepo, and web unit tests resolve
+`@nestjs-monorepo/api-client` from source).
 
 ## Browser tests
 

@@ -22,7 +22,10 @@ its own origin: one image, one origin
 ([core/web](../apps/api/src/core/web/README.md)). `/app/.data` is the only
 writable path (local files and the mail directory); mount a volume on it or
 use S3 and an SMTP or mail API instead. The image's `HEALTHCHECK` calls
-`/health/live` on `PORT`. A `worker` container serves its probes there too
+`/health/live` on `WORKER_HEALTH_PORT` (or `PORT`). A `worker` container serves
+its probes on `WORKER_HEALTH_HOST` (`127.0.0.1` by default; set `0.0.0.0` if an
+orchestrator probes the pod IP) and `WORKER_HEALTH_PORT` (falling back to
+`PORT`, set a distinct port when the API and worker share one host)
 (`/health/live` and `/health/ready`, nothing else), so the same check works
 for it. Set `SECURITY_CONTACT` to publish `/.well-known/security.txt`. A
 static page while the app is down (a deploy, an outage) is the host's: the

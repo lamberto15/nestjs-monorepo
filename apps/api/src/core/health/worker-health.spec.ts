@@ -43,16 +43,20 @@ describe('serveWorkerHealth', () => {
     );
   });
 
+  it('binds loopback by default and accepts an explicit host', () => {
+    expect((server.address() as AddressInfo).address).toBe('127.0.0.1');
+  });
+
   it('logs a port already taken, and does not crash the worker', async () => {
     const warn = vi
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
     const taken = (server.address() as AddressInfo).port;
-    const second = serveWorkerHealth(app, taken);
+    const second = serveWorkerHealth(app, taken, '127.0.0.1');
     await new Promise((resolve) => second.once('error', resolve));
     expect(warn).toHaveBeenCalledWith(
       expect.stringMatching(
-        new RegExp(`No probes on port ${taken}: .*EADDRINUSE`),
+        new RegExp(`No probes on 127\\.0\\.0\\.1:${taken}: .*EADDRINUSE`),
       ),
     );
     warn.mockRestore();

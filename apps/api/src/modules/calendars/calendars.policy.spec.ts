@@ -51,9 +51,14 @@ describe('CalendarPolicy', () => {
         expect(await policyAnswering(false).policy[ability](user)).toBe(false);
       });
 
+      it('allows an API client holding the permission', async () => {
+        const { policy, can } = policyAnswering(true);
+        expect(await policy[ability](client)).toBe(true);
+        expect(can).toHaveBeenCalledWith(client, action, subject);
+      });
+
       it.each([
         ['a guest', null],
-        ['an API client', client],
         ['the system', system],
         ['an impersonated user', impersonated],
       ] as const)(

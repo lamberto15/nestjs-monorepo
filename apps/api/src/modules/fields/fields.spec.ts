@@ -307,4 +307,55 @@ describe('fields', () => {
       ),
     ).toThrow(/field\.ref\(\(\) => table, 'Subject'\)/);
   });
+
+  it('enforces field.int() bounds, field.decimal() bounds/maxDecimals, and typed field.json(schema)', () => {
+    const configSchema = z.object({ retries: z.number().int().min(0) });
+    const bounded = {
+      priority: field.int({ min: 1, max: 5 }),
+      rate: field.decimal({ min: '0', max: '100', maxDecimals: 2 }),
+      config: field.json(configSchema),
+    };
+    const { create } = fieldSchemas(bounded);
+    expect(
+      create.parse({ priority: 3, rate: '12.50', config: { retries: 2 } }),
+    ).toEqual({ priority: 3, rate: '12.50', config: { retries: 2 } });
+
+    expect(
+      create.safeParse({ priority: 0, rate: '12.50', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 6, rate: '12.50', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '-0.01', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '100.01', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '12.345', config: { retries: 1 } })
+        .success,
+    ).toBe(false);
+    expect(
+      create.safeParse({ priority: 3, rate: '12.50', config: { retries: -1 } })
+        .success,
+    ).toBe(false);
+
+    // Invalid bounds fail at declaration time.
+    expect(() => field.int({ min: 10, max: 5 })).toThrow(/min > max/);
+    expect(() => field.decimal({ min: '10', max: '5' })).toThrow(/min > max/);
+    expect(() => field.decimal({ maxDecimals: -1 })).toThrow(/maxDecimals/);
+
+    const t = tenantTable('t_bounded', {
+      id: uuidPk(),
+      ...fieldColumns(bounded),
+    });
+    expectTypeOf<(typeof t.$inferSelect)['config']>().toEqualTypeOf<{
+      retries: number;
+    }>();
+  });
 });

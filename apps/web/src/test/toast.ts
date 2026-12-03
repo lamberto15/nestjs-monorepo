@@ -18,6 +18,7 @@ export function findToast(text: string | RegExp) {
  * No sonner toast on screen: sonner adds one a frame after the call, so this
  * waits a little first. For an error the page states itself (a not-found
  * view), which must not be said twice.
+ * @public Shared test helper; kept even when approvals is removed.
  */
 export async function expectNoToast() {
   await new Promise((resolve) => setTimeout(resolve, 100));

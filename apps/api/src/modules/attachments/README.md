@@ -24,9 +24,13 @@ is one however many records take files.
 
 - **Uploads** stream onto the private disk (`modules/storage`) under
   `tenants/<id>/attachments/`, after the right to the record is checked; the
-  type comes from the bytes (`attachments.types.ts`), never the client: 415
+  type comes from the bytes (`attachments.types.ts`, including audio containers:
+  WAV, MP3, Ogg, FLAC), never the client: 415
   if not in ATTACHMENT_ALLOWED_TYPES or not what was declared, 413 over
-  ATTACHMENT_MAX_MB. Both limits are in `GET /v1/lists/{subject}`
+  ATTACHMENT_MAX_MB. Audio uploads also check the container header duration
+  against `ATTACHMENT_MAX_AUDIO_SECONDS` (422 `attachment_audio_too_long`,
+  capped at 7 days so crafted headers cannot overflow an integer column).
+  Both limits are in `GET /v1/lists/{subject}`
   (`attachmentLimits`). The row and its audit entry (`attachment.added`,
   `.removed`) commit together.
 - **Quota** `storageBytes` (modules/quotas): a stock quota on the bytes
@@ -110,7 +114,7 @@ fields })` records the record fields the PDF shows (`fields`, null for a
   with their records, uploaded by nobody.
 
 Variables (`attachments.config.ts`): ATTACHMENT_MAX_MB, ATTACHMENT_ALLOWED_TYPES,
-MALWARE_SCANNER, CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TIMEOUT_MS,
+ATTACHMENT_MAX_AUDIO_SECONDS, MALWARE_SCANNER, CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TIMEOUT_MS,
 MALWARE_SCAN_ATTEMPTS, IMAGE_PROCESSING, ATTACHMENT_TEXT_SEARCH,
 ATTACHMENT_TEXT_MAX_MB, ATTACHMENT_TEXT_TIMEOUT_MS (STORAGE_DRIVER decides
 whether signed-URL uploads are offered). Needs QueuesModule, StorageModule,

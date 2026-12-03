@@ -98,7 +98,28 @@ describe('usage meters (e2e)', () => {
       await expect(meters.increment(stray)).rejects.toThrow(/not registered/);
       await expect(meters.increment(SENT, 0)).rejects.toThrow(TypeError);
       await expect(meters.increment(SENT, 1.5)).rejects.toThrow(TypeError);
+      await expect(meters.increment(SENT, 1, 'not-a-date')).rejects.toThrow(
+        TypeError,
+      );
+      await expect(
+        meters.increment(SENT, 1, new Date('invalid')),
+      ).rejects.toThrow(TypeError);
     });
+  });
+
+  it('accepts an explicit UTC day (string or Date) for work crossing midnight', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const yesterday = addDays(utcDay(), -1);
+    const twoDaysAgo = addDays(utcDay(), -2);
+    await inTenant(tenantId, async () => {
+      await meters.increment(SENT, 4, yesterday);
+      await meters.increment(SENT, 2, new Date(`${twoDaysAgo}T23:59:00.000Z`));
+    });
+    const seen = await history(admin.headers, '?meter=messages.sent&sort=-day');
+    expect(seen.json().items).toMatchObject([
+      { day: yesterday, count: 4 },
+      { day: twoDaysAgo, count: 2 },
+    ]);
   });
 
   it('lists days in the API’s list conventions, and drops those past USAGE_RETENTION_DAYS', async () => {

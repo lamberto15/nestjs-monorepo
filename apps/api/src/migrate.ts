@@ -1,3 +1,5 @@
+// First: load .env when present, matching main.ts, worker.ts and cli.ts.
+import './core/observability/instrument.js';
 import { databaseConfig } from './core/database/database.config.js';
 import { migrateAll } from './core/database/migrations.js';
 

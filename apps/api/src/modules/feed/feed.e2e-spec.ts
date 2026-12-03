@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Module } from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import { z } from 'zod';
 import { bootModules } from '../../../test/boot.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
@@ -12,11 +14,60 @@ import {
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
+import { defineEvent, Events } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessModule } from '../../iam/access/access.module.js';
+import { definePermissions } from '../../iam/access/permissions.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { FeedRetentionJob } from './feed-retention.job.js';
 import { FeedModule } from './feed.module.js';
 import { FeedService } from './feed.service.js';
+
+const customBuilt = defineEvent<{ code: string }>('custom.built');
+const customHidden = defineEvent<{ code: string }>('custom.hidden');
+
+@Module({
+  imports: [
+    AccessModule.forFeature(
+      definePermissions({
+        subjects: { CustomEvent: { actions: { read: [] } } },
+        seedRoles: [
+          {
+            key: 'viewer',
+            permissions: [
+              { subject: 'CustomEvent', action: 'read', conditions: [] },
+            ],
+          },
+        ],
+      }),
+    ),
+    WebhooksModule.forFeature([
+      {
+        event: customBuilt,
+        subject: 'CustomEvent',
+        description: 'Built from outbox metadata.',
+        data: z.object({
+          code: z.string(),
+          eventId: z.string(),
+          at: z.string(),
+        }),
+        build: (payload: { code: string }, meta) => ({
+          code: payload.code,
+          eventId: meta.id,
+          at: meta.occurredAt.toISOString(),
+        }),
+      },
+      {
+        event: customHidden,
+        subject: 'CustomEvent',
+        description: 'Webhook only, never in feed.',
+        data: z.object({ code: z.string() }),
+        feed: false,
+      },
+    ]),
+  ],
+})
+class CustomFeedEventsModule {}
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -81,6 +132,7 @@ describe('the event feed (e2e)', () => {
       ...testItemModules(),
       WebhooksModule,
       FeedModule,
+      CustomFeedEventsModule,
       testItemsModule({ imports: [WebhooksModule.forRecord(TEST_ITEM)] }),
     );
     team = await recordsTenant(app);
@@ -272,5 +324,55 @@ describe('the event feed (e2e)', () => {
       hasMore: false,
     });
     expect((await page(viewer, '?cursor=5')).items).toEqual([]);
+  });
+
+  it('builds public data with the outbox id/time, omits feed:false events, and filters by types via FeedService.read()', async () => {
+    const t = await recordsTenant(app);
+    await createTestItem(app, t.editor.headers, { title: 'Item one' });
+    const published = await app.get(Tenancy).run(t.tenantId, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        const built = await app
+          .get(Events)
+          .publish(customBuilt, { code: 'A1' });
+        await app.get(Events).publish(customHidden, { code: 'H1' });
+        return built;
+      }),
+    );
+    expect(published?.id).toEqual(expect.any(String));
+    expect(published?.occurredAt).toBeInstanceOf(Date);
+    await relay();
+
+    const all = await page(t.viewer);
+    expect(all.items.map((item) => item.type)).toEqual([
+      'testItem.created',
+      'custom.built',
+    ]);
+    const builtItem = all.items[1]!;
+    expect(builtItem.id).toBe(published!.id);
+    expect(builtItem.data).toEqual({
+      code: 'A1',
+      eventId: published!.id,
+      at: expect.any(String),
+    });
+
+    // A module's own route reads a slice of the feed by types while advancing the cursor.
+    const sliced = await app.get(Tenancy).run(t.tenantId, () =>
+      app.get(FeedService).read(
+        {
+          kind: 'user',
+          id: t.viewer.id,
+          email: t.viewer.email,
+          name: 'Viewer',
+          emailVerified: true,
+          locale: null,
+          timezone: null,
+          tenantId: t.tenantId,
+        },
+        { limit: 50 },
+        { types: ['custom.built'] },
+      ),
+    );
+    expect(sliced.items.map((item) => item.type)).toEqual(['custom.built']);
+    expect(sliced.nextCursor).toBe('2');
   });
 });

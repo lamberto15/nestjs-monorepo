@@ -334,12 +334,32 @@ const SAMPLES: Record<
     invalid: 123,
   }),
   text: () => ({ sample: 'Some text.', changed: 'Other text.', invalid: 123 }),
-  int: (f) => ({
-    sample: f.options.unique ? randomInt(1e9) : 3,
-    changed: f.options.unique ? randomInt(1e9) : 4,
-    invalid: 'three',
+  int: (f) => {
+    const min = typeof f.options.min === 'number' ? f.options.min : undefined;
+    const max = typeof f.options.max === 'number' ? f.options.max : undefined;
+    const clamp = (value: number) => {
+      if (min !== undefined && value < min) return min;
+      if (max !== undefined && value > max) return max;
+      return value;
+    };
+    const first = f.options.unique
+      ? randomInt(min ?? 0, (max ?? 1e9) + 1)
+      : clamp(3);
+    const second = f.options.unique
+      ? randomInt(min ?? 0, (max ?? 1e9) + 1)
+      : clamp(first === (max ?? Infinity) ? first - 1 : first + 1);
+    return { sample: first, changed: second, invalid: 'three' };
+  },
+  decimal: (f) => ({
+    sample: typeof f.options.min === 'string' ? f.options.min : '12.50',
+    changed:
+      typeof f.options.max === 'string'
+        ? f.options.max
+        : typeof f.options.min === 'string'
+          ? f.options.min
+          : '13.75',
+    invalid: 'twelve',
   }),
-  decimal: () => ({ sample: '12.50', changed: '13.75', invalid: 'twelve' }),
   money: () => ({
     sample: { amount: '19.99', currency: 'EUR' },
     changed: { amount: '25.00', currency: 'EUR' },

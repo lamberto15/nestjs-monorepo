@@ -267,6 +267,8 @@ interface Loaded {
   permissions: PermissionInput[];
   context: AccessContext;
   ability: AppAbility;
+  /** Earliest future role-grant expiry or unit-membership boundary (`validFrom`/`validTo`), in epoch ms. */
+  nextChangeAt?: number;
 }
 
 /**
@@ -726,6 +728,19 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     return loading;
   }
 
+  /**
+   * Earliest future epoch timestamp (ms) when `principal`'s abilities may
+   * change on its own (a timed role grant expiring, or a unit membership's
+   * `validFrom` / `validTo` passing). Used by realtime rooms to schedule a
+   * re-check without polling.
+   */
+  async nextAbilityChange(principal: Principal): Promise<number | undefined> {
+    if (principal.kind === 'system' || principal.kind === 'delegated') {
+      return undefined;
+    }
+    return (await this.load(principal)).nextChangeAt;
+  }
+
   private async loadFresh(
     principal: Principal,
     tenant: string,
@@ -737,11 +752,14 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
       new Date(),
     );
     const permissions = held.map((grant) => grant.permission);
+    const soonest = Math.min(nextExpiry ?? Infinity, nextChange ?? Infinity);
+    const nextChangeAt = Number.isFinite(soonest) ? soonest : undefined;
     const loaded: Loaded = {
       version,
       permissions,
       context,
       ability: abilityOf(this.catalog, principal, permissions, context),
+      nextChangeAt,
     };
     // Only what was built against the current version, never past the
     // next grant's end or membership change (nor a minute).
@@ -751,8 +769,7 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
         loaded,
         until: Math.min(
           Date.now() + AccessService.MAX_AGE_MS,
-          nextExpiry ?? Infinity,
-          nextChange ?? Infinity,
+          nextChangeAt ?? Infinity,
         ),
       });
     }

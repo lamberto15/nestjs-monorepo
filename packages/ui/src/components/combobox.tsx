@@ -70,13 +70,14 @@ function ComboboxTrigger({
   return (
     <ComboboxPrimitive.Trigger
       data-slot="combobox-trigger"
+      aria-label="Toggle options"
       className={cn(
         'flex shrink-0 items-center justify-center rounded-e-lg border-input bg-transparent text-muted-foreground transition-colors hover:text-foreground/80 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
     >
-      {children || <ChevronDown className="size-4" />}
+      {children || <ChevronDown className="size-4" aria-hidden="true" />}
     </ComboboxPrimitive.Trigger>
   );
 }

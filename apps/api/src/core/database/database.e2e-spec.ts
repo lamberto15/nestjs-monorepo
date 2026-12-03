@@ -1,4 +1,4 @@
-import { TransactionHost } from '@nestjs-cls/transactional';
+import { Propagation, TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq, sql } from 'drizzle-orm';
@@ -11,7 +11,11 @@ import {
 import { testItems } from '../../../test/fixtures/test-items.tables.js';
 import { databaseErrorKind } from './database-errors.js';
 import { DatabaseModule } from './database.module.js';
-import type { Database, DatabaseTransactions } from './database.js';
+import {
+  afterCommit,
+  type Database,
+  type DatabaseTransactions,
+} from './database.js';
 
 /** Boots DatabaseModule with these variables set, and puts them back after. */
 async function bootWith(env: Record<string, string>) {
@@ -100,6 +104,58 @@ describe('transactions (e2e)', () => {
       }),
     ).rejects.toThrow('undo');
     expect(await items.names()).toEqual(['outside']);
+  });
+
+  it('runs afterCommit() once after commit, drops it on rollback, and handles savepoints', async () => {
+    const events: string[] = [];
+    await txHost.withTransaction(async () => {
+      await items.add('committed');
+      await afterCommit(async () => {
+        events.push(`active=${txHost.isTransactionActive()}`);
+        events.push(`names=${(await items.names()).join(',')}`);
+      });
+      await txHost.withTransaction(Propagation.Required, async () => {
+        await afterCommit(() => {
+          events.push('nested-required');
+        });
+      });
+      await expect(
+        txHost.withTransaction(Propagation.Nested, async () => {
+          await afterCommit(() => {
+            events.push('rolled-back-savepoint');
+          });
+          throw new Error('savepoint-fail');
+        }),
+      ).rejects.toThrow('savepoint-fail');
+      await txHost.withTransaction(Propagation.Nested, async () => {
+        await afterCommit(() => {
+          events.push('committed-savepoint');
+        });
+      });
+      // Nothing runs before COMMIT.
+      expect(events).toEqual([]);
+    });
+    expect(events).toEqual([
+      'active=false',
+      'names=committed',
+      'nested-required',
+      'committed-savepoint',
+    ]);
+
+    // Rollback drops callbacks.
+    const rolledBack = vi.fn();
+    await expect(
+      txHost.withTransaction(async () => {
+        await afterCommit(rolledBack);
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect(rolledBack).not.toHaveBeenCalled();
+
+    // Outside a transaction, runs immediately.
+    const outside = vi.fn();
+    await afterCommit(outside);
+    expect(outside).toHaveBeenCalledTimes(1);
   });
 });
 

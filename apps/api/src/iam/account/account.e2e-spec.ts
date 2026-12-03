@@ -13,6 +13,7 @@ import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { AUTH_EVENTS } from '../auth/auth.events.js';
 import { users } from '../auth/auth.tables.js';
@@ -168,10 +169,14 @@ describe('account (e2e)', () => {
     expect(changed.statusCode).toBe(204);
     expect((await user.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
     expect((await other.get('/v1/auth/sessions')).statusCode).toBe(401);
-    const audited = await db
-      .select({ action: auditLog.action })
-      .from(auditLog)
-      .where(eq(auditLog.targetId, user.user.id));
+    const audited = await app
+      .get(Tenancy)
+      .run(null, () =>
+        db
+          .select({ action: auditLog.action })
+          .from(auditLog)
+          .where(eq(auditLog.targetId, user.user.id)),
+      );
     expect(audited.map((row) => row.action)).toContain('auth.password-changed');
   });
 
@@ -430,10 +435,14 @@ describe('account (e2e)', () => {
       });
       expect(JSON.stringify(verified)).not.toContain(created.password);
       expect(lookup).toHaveBeenCalledOnce();
-      const audited = await db
-        .select({ action: auditLog.action })
-        .from(auditLog)
-        .where(eq(auditLog.targetId, created.user.id));
+      const audited = await app
+        .get(Tenancy)
+        .run(null, () =>
+          db
+            .select({ action: auditLog.action })
+            .from(auditLog)
+            .where(eq(auditLog.targetId, created.user.id)),
+        );
       expect(
         audited.filter((entry) => entry.action === 'auth.password-breached'),
       ).toHaveLength(1);

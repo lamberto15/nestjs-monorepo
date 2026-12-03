@@ -31,6 +31,7 @@ import { databaseErrorKind } from '../../core/database/database-errors.js';
 import { schemaVersion } from '../../core/database/migrations.js';
 import type { EncryptedColumn } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { Events } from '../../core/outbox/events.js';
 import { afterKey, pagingKey } from '../../core/tenancy/table-paging.js';
 import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -42,6 +43,7 @@ import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { normalizeEmail } from '../../iam/auth/users.repository.js';
 import type { Principal, SystemPrincipal } from '../../iam/auth/principal.js';
 import { AccountDeletionJob } from '../../iam/personal-data/account-deletion.job.js';
+import { tenantImported } from '../../iam/tenants/tenants.events.js';
 import { TenantsService } from '../../iam/tenants/tenants.service.js';
 import {
   ArchiveError,
@@ -112,6 +114,7 @@ export class TenantMoveService {
     private readonly encryption: EncryptionService,
     private readonly disk: StorageDisk,
     private readonly audit: AuditService,
+    private readonly events: Events,
     private readonly accountDeletion: AccountDeletionJob,
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
@@ -622,6 +625,15 @@ export class TenantMoveService {
               accounts: manifest.accounts.length,
             },
           }),
+        ),
+      );
+      await this.tenancy.run(manifest.tenant.id, () =>
+        this.txHost.withTransaction(() =>
+          this.events.publish(
+            tenantImported,
+            { tenantId: manifest.tenant.id, slug: manifest.tenant.slug },
+            { key: manifest.tenant.id },
+          ),
         ),
       );
     }

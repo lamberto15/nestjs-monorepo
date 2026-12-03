@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -18,6 +20,7 @@ import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
 import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
 import { RecycleBinPurgeJob } from '../../../src/modules/records/recycle-bin.job.js';
+import { RecordStore } from '../../../src/modules/records/record.store.js';
 import { testRecordMarks, testRecordSeen } from './marks/marks.tables.js';
 import { testItemsWithMarks } from './test-items.module.js';
 import { testItems } from './test-items.tables.js';
@@ -965,6 +968,47 @@ describe('records: test items (e2e)', () => {
         (await call('GET', `/v1/search?q=${word}`, viewer.headers)).json()
           .items,
       ).toHaveLength(2);
+    });
+
+    it('locks the row with RecordStore.findOne(id, { forUpdate: true }) inside a transaction and refuses outside one', async () => {
+      const item = await create(editor.headers, { title: 'Lockable' });
+      const store = app.get(RecordStore);
+      const txHost = app.get(TransactionHost);
+
+      await expect(
+        inTenant(() => store.findOne(item.id, { forUpdate: true })),
+      ).rejects.toThrow(/transaction/i);
+
+      const events: string[] = [];
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const first = inTenant(() =>
+        txHost.withTransaction(async () => {
+          const locked = await store.findOne(item.id, { forUpdate: true });
+          expect(locked?.id).toBe(item.id);
+          events.push('first:locked');
+          await hold;
+          events.push('first:releasing');
+        }),
+      );
+      await vi.waitFor(() => expect(events).toEqual(['first:locked']));
+      const second = inTenant(() =>
+        txHost.withTransaction(async () => {
+          await store.findOne(item.id, { forUpdate: true });
+          events.push('second:locked');
+        }),
+      );
+      await sleep(100);
+      expect(events).toEqual(['first:locked']);
+      release();
+      await Promise.all([first, second]);
+      expect(events).toEqual([
+        'first:locked',
+        'first:releasing',
+        'second:locked',
+      ]);
     });
   });
 });

@@ -141,6 +141,7 @@ export class AttachmentVersionsService {
     try {
       assertOwnFile(file.key);
       await this.attachments.assertCanUpload(principal, record);
+      await this.attachments.checkAudio(file);
       const current = await this.own(principal, record, id, options.ifMatch);
       return await this.swap(
         principal,

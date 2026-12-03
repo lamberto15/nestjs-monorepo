@@ -1,6 +1,7 @@
 import { Inject, Injectable, Module, type OnModuleInit } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
+import { z } from 'zod';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { toPage } from '../../core/http/pagination.js';
 import { usageConfig } from './usage.config.js';
@@ -63,11 +64,13 @@ export class UsageMeters implements OnModuleInit {
   }
 
   /**
-   * Adds `amount` to the meter's count of today (UTC) in the current tenant.
-   * In the caller's transaction, if any: counted only if it commits, and the
-   * day's row stays locked until then. Nothing with USAGE=off.
+   * Adds `amount` to the meter's count of `day` (UTC; defaults to today) in
+   * the current tenant. Pass `day` (`YYYY-MM-DD` or a `Date`) when counting
+   * work that crossed midnight or is tallied asynchronously. In the caller's
+   * transaction, if any: counted only if it commits, and the day's row stays
+   * locked until then. Nothing with USAGE=off.
    */
-  async increment(meter: Meter, amount = 1) {
+  async increment(meter: Meter, amount = 1, day?: Date | string) {
     if (!Number.isSafeInteger(amount) || amount < 1) {
       throw new TypeError(
         `A meter counts up by a whole number from 1: ${amount}.`,
@@ -78,8 +81,9 @@ export class UsageMeters implements OnModuleInit {
         `The meter "${meter.key}" is not registered: UsageModule.forFeature(meter).`,
       );
     }
+    const targetDay = resolveDay(day);
     if (!this.config.enabled) return;
-    await this.repository.addToMeter(meter.key, utcDay(), amount);
+    await this.repository.addToMeter(meter.key, targetDay, amount);
   }
 
   /** A page of the tenant's counts per meter and day, newest first unless sorted. */
@@ -94,6 +98,25 @@ export class UsageMeters implements OnModuleInit {
       })),
     };
   }
+}
+
+const ISO_DATE = z.iso.date();
+
+function resolveDay(day?: Date | string): string {
+  if (day === undefined) return utcDay();
+  if (day instanceof Date) {
+    if (Number.isNaN(day.getTime())) {
+      throw new TypeError('Meter day must be a valid Date.');
+    }
+    return utcDay(day);
+  }
+  const parsed = ISO_DATE.safeParse(day);
+  if (!parsed.success) {
+    throw new TypeError(
+      `Meter day must be an ISO calendar date (YYYY-MM-DD): ${day}.`,
+    );
+  }
+  return parsed.data;
 }
 
 /**

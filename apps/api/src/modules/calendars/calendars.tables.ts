@@ -1,6 +1,7 @@
 import { integer, jsonb, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { timestamps, uuidPk } from '../../core/database/columns.js';
 import { tenantTable } from '../../core/tenancy/tenant-tables.js';
+import { tableHolds } from '../fields/field.js';
 import type { CalendarException, WeekdayHours } from './calendar-time.js';
 
 /**
@@ -29,3 +30,8 @@ export const businessCalendars = tenantTable(
 );
 
 export type BusinessCalendarRow = typeof businessCalendars.$inferSelect;
+
+tableHolds(businessCalendars, 'BusinessCalendar', {
+  title: businessCalendars.name,
+  anyoneReads: true,
+});

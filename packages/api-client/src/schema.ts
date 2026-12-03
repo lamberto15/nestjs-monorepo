@@ -3927,7 +3927,7 @@ export interface paths {
         };
         /**
          * A dry run: what the rule would purge or anonymise now
-         * @description Counts the due records and those a legal hold keeps, for the days in force or for `?days=`. Changes nothing.
+         * @description Counts the due records and those a legal hold keeps, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.
          */
         get: operations["RetentionController_preview_v1"];
         put?: never;
@@ -3953,6 +3953,50 @@ export interface paths {
         put: operations["RetentionController_set_v1"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/retention/rules/{name}/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Per-unit retention overrides for a rule
+         * @description Lists organizational units with their own retention override for this rule.
+         */
+        get: operations["RetentionController_listUnits_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/retention/rules/{name}/units/{unitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a per-unit retention override for a rule
+         * @description Overrides the tenant-wide retention rule for records belonging to this organizational unit (including `enabled: false` to exempt it). Audited (`retention.unit-policy-changed`).
+         */
+        put: operations["RetentionController_setUnit_v1"];
+        post?: never;
+        /**
+         * Remove a per-unit retention override
+         * @description Removes the override so this unit falls back to the tenant-wide rule. Audited (`retention.unit-policy-removed`).
+         */
+        delete: operations["RetentionController_removeUnit_v1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7086,9 +7130,13 @@ export interface components {
             lastRunAt: string | null;
             /** @description Records the last run purged or anonymised. */
             lastCount: number | null;
+            /** @description True when this rule supports per-organizational-unit retention overrides. */
+            supportsUnits: boolean;
         };
         RetentionPreview: {
             name: string;
+            /** Format: uuid */
+            unitId?: string;
             /** @description The days the count is for. */
             days: number;
             /**
@@ -7100,6 +7148,19 @@ export interface components {
             due: number;
             /** @description Due records a legal hold keeps, which a run leaves alone. */
             held: number;
+        };
+        RetentionUnitPolicyList: {
+            items: components["schemas"]["RetentionUnitPolicy"][];
+        };
+        RetentionUnitPolicy: {
+            rule: string;
+            /** Format: uuid */
+            unitId: string;
+            enabled: boolean;
+            days: number;
+            /** Format: date-time */
+            lastRunAt: string | null;
+            lastCount: number | null;
         };
         AutomationRule: {
             /** Format: uuid */
@@ -24354,6 +24415,8 @@ export interface operations {
             query?: {
                 /** @description Try other days; left out: the days in force. */
                 days?: number;
+                /** @description Preview for one organizational unit instead of the tenant-wide rule. */
+                unitId?: string;
             };
             header?: never;
             path: {
@@ -24371,7 +24434,7 @@ export interface operations {
                     "application/json": components["schemas"]["RetentionPreview"];
                 };
             };
-            /** @description Days below the rule’s minimum (validation_failed). */
+            /** @description Days below the rule’s minimum, or unitId on a rule without unitColumn. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -24450,6 +24513,169 @@ export interface operations {
                 content?: never;
             };
             /** @description No rule of this name is declared. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RetentionController_listUnits_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionUnitPolicyList"];
+                };
+            };
+            /** @description The rule does not support per-unit overrides. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No rule of this name is declared. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RetentionController_setUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                unitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    /** @description Left out: the days already in force. */
+                    days?: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionUnitPolicy"];
+                };
+            };
+            /** @description Days below the minimum, or the rule does not support per-unit overrides. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No rule of this name is declared. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No organizational unit with this id in the tenant. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RetentionController_removeUnit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                unitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Override removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The rule does not support per-unit overrides. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No rule or override found. */
             404: {
                 headers: {
                     [name: string]: unknown;

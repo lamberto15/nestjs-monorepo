@@ -1,3 +1,5 @@
+import { SetMetadata } from '@nestjs/common';
+
 /**
  * How large a request body may be, and what that leaves a text field.
  *
@@ -15,3 +17,14 @@ export const JSON_BODY_LIMIT = 100 * 1024;
 
 /** The longest a text field of a body may be declared, in characters. */
 export const MAX_TEXT_LENGTH = 30_000;
+
+export const JSON_BODY_LIMIT_METADATA = Symbol('http.jsonBodyLimit');
+
+/**
+ * Overrides `JSON_BODY_LIMIT` (100 KB) for one controller or route handler —
+ * higher for bulk endpoints (e.g. `@JsonBodyLimit('2mb')` or `2 * 1024 * 1024`)
+ * or lower for tightly bounded ones. Discovered by `setupHttp()` before the
+ * global JSON parser runs.
+ */
+export const JsonBodyLimit = (limit: number | string) =>
+  SetMetadata(JSON_BODY_LIMIT_METADATA, limit);

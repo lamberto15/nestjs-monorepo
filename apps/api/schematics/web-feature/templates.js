@@ -12,11 +12,14 @@ import { ADDONS } from '../feature/addons.js';
 import { titleField } from '../feature/fields.js';
 import { names } from '../feature/names.js';
 
-/** `dueOn` → `Due on`; `widgetId` → `Widget`: a field's label. */
+/** `dueOn` → `Due on`; `widgetId` → `Widget`; `in_progress` → `In progress`. */
 export const label = (name) => {
   const words = name
     .replace(/Id$/, '')
+    .replace(/[_-]+/g, ' ')
     .replace(/([A-Z])/g, ' $1')
+    .replace(/\s+/g, ' ')
+    .trim()
     .toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
 };

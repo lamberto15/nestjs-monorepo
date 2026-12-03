@@ -293,21 +293,46 @@ export const recordValues = (
   dto: Record<string, unknown>,
 ) => fieldValues(declaration.fields, dto);
 
+/** The columns the engine itself owns on a record row (outside `declaration.fields`). */
+export function recordBaseKeys(
+  declaration: Pick<RecordDeclaration, 'unit' | 'softDelete'>,
+): string[] {
+  return [
+    'id',
+    'ownerId',
+    ...(declaration.unit ? ['unitId'] : []),
+    'createdAt',
+    'updatedAt',
+    ...(declaration.softDelete ? ['deletedAt', 'deletedBy'] : []),
+  ];
+}
+
 /**
  * A record as the API shows it (and events and the audit log carry it):
- * money as objects, without its tenant (the request's own) or search vector.
+ * engine columns, declared fields (money as objects), and any keys explicitly
+ * listed in `include` (add-on `shows`). Extra columns added on the table
+ * (`recordTable(..., { columns })` — encrypted columns, blind indexes, internal
+ * state) stay out by default so they never leak into audit logs or events.
  */
 export function recordView<
-  D extends RecordDeclaration,
+  F extends Fields,
   Row extends Record<string, unknown>,
 >(
-  declaration: D,
+  declaration: RecordDeclaration<F>,
   row: Row,
-): Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'> {
-  const {
-    search: _search,
-    tenantId: _tenantId,
-    ...view
-  } = fieldView(declaration.fields, row) as Record<string, unknown>;
-  return view as Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'>;
+  { include = [] }: { include?: readonly string[] } = {},
+): Omit<FieldView<F, Row>, 'search' | 'tenantId'> {
+  const mapped = fieldView(declaration.fields, row) as Record<string, unknown>;
+  const allowed = new Set([
+    ...recordBaseKeys(declaration),
+    ...Object.keys(declaration.fields),
+    ...include,
+  ]);
+  const view: Record<string, unknown> = {};
+  for (const key of allowed) {
+    if (key in mapped) {
+      view[key] = mapped[key];
+    }
+  }
+  return view as Omit<FieldView<F, Row>, 'search' | 'tenantId'>;
 }

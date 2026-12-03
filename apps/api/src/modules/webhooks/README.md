@@ -30,8 +30,10 @@ retried by the worker.
   `…/webhook-deliveries/retry` redeliver with the same `webhook-id`;
   `POST …/webhook-endpoints/:id/test` sends `webhook.test`.
 - The log keeps each delivery's attempts and the last request sent (headers
-  and which secrets signed it, never a secret). Finished deliveries older than
-  WEBHOOKS_DELIVERY_RETENTION_DAYS (30) go every night at 03:35 UTC.
+  and which secrets signed it, never a secret). Finished messages' payloads are
+  redacted after `WEBHOOKS_PAYLOAD_RETENTION_DAYS` (7), and finished deliveries
+  older than `WEBHOOKS_DELIVERY_RETENTION_DAYS` (30) go every night at 03:35 UTC.
+  An erased tenant's endpoints, deliveries and messages go with it.
 - A deleted API client's endpoints are deleted, in the worker after the delete commits (the `access.api-client-deleted` domain event, retried until it succeeds).
 - Built in: `security.api-key-rotated` (iam/api-clients' event, relayed in
   `webhooks.security.ts`) goes to the rotated client only.
@@ -137,6 +139,7 @@ senders.
 - `WEBHOOKS_ALLOW_LOOPBACK` (off): development and tests only; allows
   http and 127.0.0.1.
 - `WEBHOOKS_DELIVERY_RETENTION_DAYS` (30).
+- `WEBHOOKS_PAYLOAD_RETENTION_DAYS` (7): days finished messages keep their payload before redaction.
 - `DATA_ENCRYPTION_KEYS`: required.
 
 The app must be created with `rawBody: true` for incoming signatures.

@@ -5,7 +5,12 @@ import {
   queueConcurrencyVariable,
   workerConnection,
 } from './queues.js';
-import { consumesQueue, queuesConfig, runsWorkers } from './queues.config.js';
+import {
+  consumesQueue,
+  queuesConfig,
+  runsWorkers,
+  servesHttp,
+} from './queues.config.js';
 import { producerRedisOptions } from '../redis/redis.js';
 
 const worker = (name: string, concurrency: number) => ({ name, concurrency });
@@ -125,6 +130,15 @@ describe('APP_ROLE', () => {
 
   it('runs the workers and scheduled jobs in `all` and `worker` only', () => {
     expect(['all', 'worker', 'api', 'connector'].map(runsWorkers)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('serves HTTP in `all` and `api` only, refusing worker and module roles', () => {
+    expect(['all', 'api', 'worker', 'connector'].map(servesHttp)).toEqual([
       true,
       true,
       false,

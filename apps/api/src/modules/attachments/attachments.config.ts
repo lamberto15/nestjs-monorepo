@@ -63,6 +63,8 @@ export const schema = z.object({
   ATTACHMENT_TEXT_MAX_MB: integer(20, { min: 1, max: 500 }),
   /** How long one extraction may run, in milliseconds, before its thread is stopped. */
   ATTACHMENT_TEXT_TIMEOUT_MS: integer(30_000, { min: 1000 }),
+  /** Maximum audio attachment duration in seconds (`0` = no limit beyond the anti-overflow ceiling). */
+  ATTACHMENT_MAX_AUDIO_SECONDS: integer(0, { min: 0, max: 86_400 }),
 });
 
 export const attachmentsConfig = registerAs('attachments', () => {
@@ -84,5 +86,6 @@ export const attachmentsConfig = registerAs('attachments', () => {
     textSearch: env.ATTACHMENT_TEXT_SEARCH,
     textMaxBytes: env.ATTACHMENT_TEXT_MAX_MB * 1024 * 1024,
     textTimeoutMs: env.ATTACHMENT_TEXT_TIMEOUT_MS,
+    maxAudioSeconds: env.ATTACHMENT_MAX_AUDIO_SECONDS,
   };
 });

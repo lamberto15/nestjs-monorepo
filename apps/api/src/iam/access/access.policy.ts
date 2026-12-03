@@ -13,6 +13,13 @@ export const userOnly = (user: Principal | null): user is UserPrincipal =>
 export const manager = (user: Principal | null): user is UserPrincipal =>
   user?.kind === 'user' && !user.impersonator;
 
+/** Tenant configuration that users (not impersonated) and explicitly authorized API clients may change. */
+export const notImpersonated = (
+  user: Principal | null,
+): user is Extract<Principal, { kind: 'user' | 'client' }> =>
+  user !== null &&
+  (user.kind === 'client' || (user.kind === 'user' && !user.impersonator));
+
 /**
  * Who may run access control (@nestjs/authorization): each ability asks
  * the principal's permissions (AccessService), so what a role may do

@@ -8,6 +8,7 @@ import {
   ComboboxTrigger,
 } from '@nestjs-monorepo/ui/components/combobox';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
 
 /**
@@ -32,6 +33,7 @@ export function SearchCombobox(props: {
   describedBy?: string;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   const [input, setInput] = useState(props.initialLabel ?? '');
   const search = useDebouncedCallback(props.onSearch, 250);
 
@@ -62,7 +64,13 @@ export function SearchCombobox(props: {
           aria-describedby={props.describedBy}
           placeholder={props.placeholder}
         />
-        <ComboboxTrigger />
+        <ComboboxTrigger
+          aria-label={
+            props.label
+              ? t('combobox.toggle', { label: props.label })
+              : t('combobox.toggleDefault')
+          }
+        />
       </ComboboxAnchor>
       <ComboboxContent>
         <ComboboxEmpty keepVisible={props.items.length === 0}>
