@@ -39,7 +39,7 @@
     "@nestjs-cls/transactional": "4.0.2",
     "@nestjs-cls/transactional-adapter-drizzle-orm": "2.0.2",
     "@nestjs/ai": "0.0.2",
-    "@nestjs/authentication": "0.1.8",
+    "@nestjs/authentication": "1.0.0",
     "@nestjs/authorization": "0.1.4",
     "@nestjs/bullmq": "12.0.2",
     "@nestjs/common": "12.6.3",

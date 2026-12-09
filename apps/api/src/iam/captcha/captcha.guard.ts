@@ -1,10 +1,16 @@
 import {
   type CanActivate,
   type ExecutionContext,
+  Inject,
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { SessionService } from '@nestjs/authentication';
+import {
+  AUTHENTICATION_MODULE_OPTIONS,
+  type AuthenticationModuleOptions,
+  SessionService,
+} from '@nestjs/authentication';
+import { sessionCookieOf } from '../../core/http/session-cookie.js';
 import type {
   NodeRequest as Request,
   NodeResponse as Response,
@@ -28,6 +34,8 @@ export class CaptchaGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly captcha: CaptchaService,
     private readonly sessions: SessionService,
+    @Inject(AUTHENTICATION_MODULE_OPTIONS)
+    private readonly options: AuthenticationModuleOptions,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -80,7 +88,7 @@ export class CaptchaGuard implements CanActivate {
   /**
    * The account of the session this browser holds (pending its second
    * factor, on the code's route), read as the package's own
-   * `SignInService.completeMfa()` reads it (`tokenFrom()`, then
+   * `SignInService.completeMfa()` reads it (its cookie, then
    * `validate()`): the global guard doesn't resolve a pending session. Its
    * user id, not its address: reading the address would make this module
    * import iam/auth, which imports it (`@Captcha()`). So a wrong code
@@ -88,8 +96,11 @@ export class CaptchaGuard implements CanActivate {
    * password's key.
    */
   private async sessionAccount(request: Request) {
+    const header = request.headers.cookie;
     const session = await this.sessions.validate(
-      this.sessions.tokenFrom(request),
+      sessionCookieOf(this.options).read(
+        Array.isArray(header) ? header[0] : header,
+      ),
     );
     return session ? `user:${session.userId}` : undefined;
   }

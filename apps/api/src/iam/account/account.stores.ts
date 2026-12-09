@@ -5,6 +5,8 @@ import {
   type EmailTokenPurpose,
   type EmailTokenRecord,
   type EmailTokenStore,
+  type HandoffRecord,
+  type HandoffStore,
   type MagicLinkRecord,
   type MagicLinkStore,
   type MfaStore,
@@ -18,6 +20,7 @@ import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import {
   emailTokens,
+  handoffs,
   magicLinks,
   mfaAuthenticators,
   mfaFailures,
@@ -31,7 +34,8 @@ const MAX_PENDING = 100_000;
 
 /**
  * The package's stores for two-factor (authenticators, recovery codes,
- * failed attempts), magic links, OIDC logins in progress and email links,
+ * failed attempts), magic links and their handoffs to native apps, OIDC
+ * logins in progress and email links,
  * in PostgreSQL. Every method that decides whether something works once is
  * a single conditional statement, so the guarantees hold with any number of
  * instances. Queries join the current transaction (`@InjectTransaction()`).
@@ -43,7 +47,12 @@ const MAX_PENDING = 100_000;
 @EncryptedColumns([mfaAuthenticators.secret, mfaAuthenticators.pendingSecret])
 @Injectable()
 export class AccountStores
-  implements MfaStore, MagicLinkStore, OidcStateStore, EmailTokenStore
+  implements
+    MfaStore,
+    MagicLinkStore,
+    HandoffStore,
+    OidcStateStore,
+    EmailTokenStore
 {
   constructor(
     @InjectTransaction() private readonly db: Database,
@@ -53,6 +62,7 @@ export class AccountStores
     storage.registerSource({
       mfa: this,
       magicLinks: this,
+      handoffs: this,
       oidcStates: this,
       emailTokens: this,
     });
@@ -214,6 +224,30 @@ export class AccountStores
     return row && withoutNulls(row);
   }
 
+  // Sign-ins handed to a native app
+
+  async saveHandoff(record: HandoffRecord): Promise<void> {
+    await this.db.insert(handoffs).values(record);
+    await this.trim(handoffs, record.createdAt);
+  }
+
+  async getHandoff(id: string): Promise<HandoffRecord | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(handoffs)
+      .where(eq(handoffs.id, id));
+    return row && withoutNulls(row);
+  }
+
+  async consumeHandoff(id: string): Promise<HandoffRecord | undefined> {
+    // DELETE … RETURNING: of two exchanges with the same code, one gets the row.
+    const [row] = await this.db
+      .delete(handoffs)
+      .where(eq(handoffs.id, id))
+      .returning();
+    return row && withoutNulls(row);
+  }
+
   // OIDC logins in progress
 
   async saveOidcState({ link, ...login }: OidcTransaction): Promise<void> {
@@ -270,7 +304,11 @@ export class AccountStores
 
   /** Deletes what expired, and past MAX_PENDING, what expires first. */
   private async trim(
-    table: typeof magicLinks | typeof oidcLogins | typeof emailTokens,
+    table:
+      | typeof magicLinks
+      | typeof handoffs
+      | typeof oidcLogins
+      | typeof emailTokens,
     now: Date,
   ) {
     await this.db.delete(table).where(lte(table.expiresAt, now));

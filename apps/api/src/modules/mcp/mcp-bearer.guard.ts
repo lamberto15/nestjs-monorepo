@@ -1,10 +1,15 @@
 import {
   type CanActivate,
   type ExecutionContext,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { SessionService } from '@nestjs/authentication';
+import {
+  AUTHENTICATION_MODULE_OPTIONS,
+  type AuthenticationModuleOptions,
+} from '@nestjs/authentication';
+import { sessionCookieOf } from '../../core/http/session-cookie.js';
 import { t } from '@nestjs/i18n';
 
 /** The refusal's code (the problem's `code`). */
@@ -25,13 +30,20 @@ export const MCP_BEARER_REQUIRED = 'mcp_bearer_required';
  */
 @Injectable()
 export class McpBearerGuard implements CanActivate {
-  constructor(private readonly sessions: SessionService) {}
+  private readonly cookie: ReturnType<typeof sessionCookieOf>;
+
+  constructor(
+    @Inject(AUTHENTICATION_MODULE_OPTIONS) options: AuthenticationModuleOptions,
+  ) {
+    this.cookie = sessionCookieOf(options);
+  }
 
   canActivate(context: ExecutionContext): boolean {
     const request = context
       .switchToHttp()
       .getRequest<{ headers: Record<string, string | string[] | undefined> }>();
-    if (this.sessions.tokenFrom(request)) {
+    const header = request.headers.cookie;
+    if (this.cookie.read(Array.isArray(header) ? header[0] : header)) {
       throw new UnauthorizedException({
         code: MCP_BEARER_REQUIRED,
         message: t('mcp.bearerRequired'),

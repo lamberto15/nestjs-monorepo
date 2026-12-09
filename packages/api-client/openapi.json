@@ -10369,7 +10369,7 @@
     },
     "/v1/auth/token/exchange": {
       "post": {
-        "description": "The code of a provider's sign-in started with `redirectUri` and `codeChallenge`, or of POST /auth/magic-link/handoff, with its PKCE verifier. Two-factor and `tenantId` as for POST /auth/token: without a code from the app, 401 `mfa_required` and the handoff code still works (for its minute); a wrong one spends it.",
+        "description": "The code of a provider's sign-in started with `redirectUri` and `codeChallenge`, or of an email link asked for with `handoff` (POST /auth/magic-link), with its PKCE verifier. Two-factor and `tenantId` as for POST /auth/token: without a code from the app, 401 `mfa_required` and the handoff code still works until it expires (a provider's: a minute; a link's: five); a wrong one spends a provider's.",
         "operationId": "TokensController_exchange_v1",
         "parameters": [],
         "requestBody": {
@@ -10383,7 +10383,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "description": "The `code` a native sign-in handed over: the `redirectUri`'s, or POST /auth/magic-link/handoff's."
+                    "description": "The `code` a native sign-in handed over: the `redirectUri`'s (a provider's sign-in, or an email link's)."
                   },
                   "codeVerifier": {
                     "type": "string",
@@ -10890,7 +10890,7 @@
     },
     "/v1/auth/magic-link": {
       "post": {
-        "description": "Always 202: the answer reveals nothing. The link opens WEB_URL/magic-link?token=…, which POSTs to /auth/magic-link/verify from the same browser.",
+        "description": "Always 202: the answer reveals nothing. The link opens WEB_URL/magic-link?token=…, which POSTs to /auth/magic-link/verify from the same browser; with `handoff`, to /auth/magic-link/handoff from any. 400 for a `handoff` not allowed.",
         "operationId": "MagicLinkController_request_v1",
         "parameters": [
           {
@@ -10928,6 +10928,31 @@
                     "maxLength": 2048,
                     "pattern": "^\\/(?![/\\\\])[\\x21-\\x5b\\x5d-\\x7e]*$",
                     "example": "/inbox"
+                  },
+                  "handoff": {
+                    "description": "A native app's: the link opens WEB_URL/magic-link with `redirect_uri`, `code_challenge` and `state`, and ends in the app with a code for POST /auth/token/exchange, instead of a session in the browser.",
+                    "type": "object",
+                    "properties": {
+                      "redirectUri": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": "One of NATIVE_REDIRECT_URIS, where the link ends with `?code=` (and `state`)."
+                      },
+                      "codeChallenge": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{43}$",
+                        "description": "PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange."
+                      },
+                      "state": {
+                        "description": "The app's own value, returned with the code.",
+                        "type": "string",
+                        "maxLength": 512
+                      }
+                    },
+                    "required": [
+                      "redirectUri",
+                      "codeChallenge"
+                    ]
                   }
                 },
                 "required": [
@@ -11040,7 +11065,7 @@
     },
     "/v1/auth/magic-link/handoff": {
       "post": {
-        "description": "For an app that opens the link itself (a universal / app link on WEB_URL/magic-link) and asked for it with POST /auth/magic-link, keeping that response's cookie (the link works only where it was asked for). Spends the link, starts no session, and answers a code for POST /auth/token/exchange, bound to `codeChallenge` (PKCE).",
+        "description": "For a link asked for with `handoff`: the page posts what its URL carries. Spends the link, starts no session, and answers the redirect URI with a one-time code (RFC 8252, PKCE): the app exchanges it with POST /auth/token/exchange, with its verifier and, with two-factor on, a code. 400 for a redirect URI not allowed.",
         "operationId": "MagicLinkController_handoff_v1",
         "parameters": [],
         "requestBody": {
@@ -11055,14 +11080,25 @@
                     "minLength": 1,
                     "maxLength": 512
                   },
+                  "redirectUri": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "The link's `redirect_uri`."
+                  },
                   "codeChallenge": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{43}$",
-                    "description": "PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange."
+                    "description": "The link's `code_challenge`."
+                  },
+                  "state": {
+                    "description": "The link's `state`.",
+                    "type": "string",
+                    "maxLength": 512
                   }
                 },
                 "required": [
                   "token",
+                  "redirectUri",
                   "codeChallenge"
                 ]
               }
@@ -11077,13 +11113,13 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "code": {
+                    "redirectUri": {
                       "type": "string",
-                      "description": "One-time, for a minute: POST /auth/token/exchange with the `codeVerifier`."
+                      "description": "Where to send the browser: the app's redirect URI with a one-time `code` (and `state`), for POST /auth/token/exchange."
                     }
                   },
                   "required": [
-                    "code"
+                    "redirectUri"
                   ],
                   "additionalProperties": false
                 }
@@ -11091,13 +11127,13 @@
             }
           },
           "401": {
-            "description": "Unknown, used or expired link, or asked for elsewhere."
+            "description": "Unknown, used or expired link, or not asked for with these values."
           },
           "404": {
             "description": "feature_off: AUTH_MAGIC_LINK=off in this deployment."
           }
         },
-        "summary": "A native app's sign-in with the link's token: a one-time code",
+        "summary": "Hand a native app's link to it: where to send the browser",
         "tags": [
           "auth"
         ]

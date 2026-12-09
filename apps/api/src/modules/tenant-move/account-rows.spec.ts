@@ -22,6 +22,7 @@ const STAYS: Record<string, string> = {
   refresh_tokens: 'people sign in again on the new server',
   email_tokens: 'its links point at the old server',
   oidc_logins: 'a sign-in in flight on the old server',
+  handoffs: "a native app's sign-in in flight on the old server",
   mfa_failures: "a lockout counter of the old server's sign-ins",
   push_devices:
     "a browser's subscription is bound to the old origin and its VAPID key: it subscribes again",

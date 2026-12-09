@@ -5,10 +5,10 @@ import {
   HttpCode,
   Ip,
   Post,
-  Res,
+  UnauthorizedException,
 } from '@nestjs/common';
-import type { NodeResponse as Response } from '@nestjs/platform-node';
 import { MagicLinkService, Public } from '@nestjs/authentication';
+import { t } from '@nestjs/i18n';
 import {
   ApiAcceptedResponse,
   ApiOkResponse,
@@ -22,7 +22,6 @@ import { AllowInMaintenance } from '../../core/http/maintenance.js';
 import { RequiresSwitch } from '../auth/deployment-switch.js';
 import { Captcha } from '../captcha/captcha.decorator.js';
 import { AccountService } from './account.service.js';
-import { NativeSignIn } from './native-sign-in.service.js';
 import { codeChallenge } from './native-redirect.js';
 import {
   acceptedSchema,
@@ -32,14 +31,39 @@ import {
   token,
 } from './account.schemas.js';
 
-const requestSchema = z.object({ email, redirectTo });
+/** A native app's request (RFC 8252 with PKCE): the package checks it against NATIVE_REDIRECT_URIS. */
+const handoff = z
+  .object({
+    redirectUri: z
+      .string()
+      .max(2048)
+      .describe(
+        'One of NATIVE_REDIRECT_URIS, where the link ends with `?code=` (and `state`).',
+      ),
+    codeChallenge,
+    state: z
+      .string()
+      .max(512)
+      .optional()
+      .describe("The app's own value, returned with the code."),
+  })
+  .optional()
+  .describe(
+    "A native app's: the link opens WEB_URL/magic-link with `redirect_uri`, `code_challenge` and `state`, and ends in the app with a code for POST /auth/token/exchange, instead of a session in the browser.",
+  );
+const requestSchema = z.object({ email, redirectTo, handoff });
 const consumeSchema = z.object({ token });
-const handoffSchema = z.object({ token, codeChallenge });
-const handoffCodeSchema = z.object({
-  code: z
+const handoffSchema = z.object({
+  token,
+  redirectUri: z.string().max(2048).describe("The link's `redirect_uri`."),
+  codeChallenge: codeChallenge.describe("The link's `code_challenge`."),
+  state: z.string().max(512).optional().describe("The link's `state`."),
+});
+const handoffRedirectSchema = z.object({
+  redirectUri: z
     .string()
     .describe(
-      'One-time, for a minute: POST /auth/token/exchange with the `codeVerifier`.',
+      "Where to send the browser: the app's redirect URI with a one-time `code` (and `state`), for POST /auth/token/exchange.",
     ),
 });
 
@@ -56,7 +80,6 @@ export class MagicLinkController {
   constructor(
     private readonly magicLinks: MagicLinkService,
     private readonly account: AccountService,
-    private readonly native: NativeSignIn,
   ) {}
 
   @Throttle({ default: { limit: 5, ttl: minutes(15) } })
@@ -66,13 +89,16 @@ export class MagicLinkController {
   @ApiOperation({
     summary: 'Email a sign-in link',
     description:
-      'Always 202: the answer reveals nothing. The link opens WEB_URL/magic-link?token=…, which POSTs to /auth/magic-link/verify from the same browser.',
+      'Always 202: the answer reveals nothing. The link opens WEB_URL/magic-link?token=…, which POSTs to /auth/magic-link/verify from the same browser; with `handoff`, to /auth/magic-link/handoff from any. 400 for a `handoff` not allowed.',
   })
   @ApiAcceptedResponse({ standardSchema: acceptedSchema })
   async request(
     @Body({ schema: requestSchema }) body: z.infer<typeof requestSchema>,
   ) {
-    await this.magicLinks.create(body.email, { redirectTo: body.redirectTo });
+    await this.magicLinks.create(body.email, {
+      redirectTo: body.redirectTo,
+      handoff: body.handoff,
+    });
     return { accepted: true as const };
   }
 
@@ -101,24 +127,23 @@ export class MagicLinkController {
   @Post('handoff')
   @HttpCode(200)
   @ApiOperation({
-    summary: "A native app's sign-in with the link's token: a one-time code",
+    summary: "Hand a native app's link to it: where to send the browser",
     description:
-      "For an app that opens the link itself (a universal / app link on WEB_URL/magic-link) and asked for it with POST /auth/magic-link, keeping that response's cookie (the link works only where it was asked for). Spends the link, starts no session, and answers a code for POST /auth/token/exchange, bound to `codeChallenge` (PKCE).",
+      'For a link asked for with `handoff`: the page posts what its URL carries. Spends the link, starts no session, and answers the redirect URI with a one-time code (RFC 8252, PKCE): the app exchanges it with POST /auth/token/exchange, with its verifier and, with two-factor on, a code. 400 for a redirect URI not allowed.',
   })
-  @ApiOkResponse({ standardSchema: handoffCodeSchema })
+  @ApiOkResponse({ standardSchema: handoffRedirectSchema })
   @ApiUnauthorizedResponse({
-    description: 'Unknown, used or expired link, or asked for elsewhere.',
+    description:
+      'Unknown, used or expired link, or not asked for with these values.',
   })
   async handoff(
     @Body({ schema: handoffSchema }) body: z.infer<typeof handoffSchema>,
-    @Res({ passthrough: true }) res: Response,
   ) {
-    const { code, cookie } = await this.native.handOffMagicLink(
-      body.token,
-      body.codeChallenge,
-    );
-    // The package's consume() signed in: its session is gone, its cookie too.
-    res.append('Set-Cookie', cookie);
-    return { code };
+    const { token, ...request } = body;
+    const redirect = await this.magicLinks.handOff(token, request);
+    if (!redirect) {
+      throw new UnauthorizedException(t('account.invalidLink'));
+    }
+    return redirect;
   }
 }

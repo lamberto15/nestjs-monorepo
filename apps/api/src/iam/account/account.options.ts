@@ -34,6 +34,11 @@ export function accountOptions(): Partial<AuthenticationModuleOptions> {
     ...(config.magicLink && {
       magicLink: { url: `${web}/magic-link`, cookie },
     }),
+    // A magic link a native app asked for ends in its app (RFC 8252), with PKCE.
+    ...(config.magicLink &&
+      config.nativeRedirectUris.length > 0 && {
+        handoff: { redirectUris: config.nativeRedirectUris },
+      }),
     ...(Object.keys(providers).length > 0 && {
       oidc: {
         providers,

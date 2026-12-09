@@ -1,5 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { OidcService, SessionService } from '@nestjs/authentication';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  AUTHENTICATION_MODULE_OPTIONS,
+  type AuthenticationModuleOptions,
+  OidcService,
+  SessionService,
+} from '@nestjs/authentication';
+import { sessionCookieOf } from '../../core/http/session-cookie.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_EVENTS, type SignedInEvent } from '../auth/auth.events.js';
@@ -42,6 +48,8 @@ export class ProviderSignIn {
     private readonly flow: AccountFlowContext,
     private readonly providerReauthentications: ProviderReauthentications,
     private readonly events: EventEmitter2,
+    @Inject(AUTHENTICATION_MODULE_OPTIONS)
+    private readonly options: AuthenticationModuleOptions,
   ) {}
 
   /**
@@ -134,12 +142,8 @@ export class ProviderSignIn {
     provider: string,
     request: CallbackRequest,
   ) {
-    const pair = cookie?.split(';')[0];
-    const session = pair
-      ? await this.sessions.validate(
-          this.sessions.tokenFrom({ headers: { cookie: pair } }),
-        )
-      : null;
+    const token = sessionCookieOf(this.options).read(cookie);
+    const session = token ? await this.sessions.validate(token) : null;
     const user = session && (await this.users.findActive(session.userId));
     if (!session || !user) {
       return;

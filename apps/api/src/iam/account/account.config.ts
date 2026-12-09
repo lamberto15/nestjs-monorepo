@@ -67,7 +67,7 @@ export const schema = z.object({
   PASSWORD_HASH_QUEUE_TIMEOUT_MS: integer(5000, { min: 100 }),
   /**
    * Where a native app's sign-in through the system browser (a provider, a
-   * magic link opened by the app) may end: the app's own scheme or
+   * magic link the app asked for) may end: the app's own scheme or
    * universal / app link (`com.example.app:/auth`,
    * `https://app.example.com/auth/native`), comma-separated, matched
    * exactly. Empty: none.

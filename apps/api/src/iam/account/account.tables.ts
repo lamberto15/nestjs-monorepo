@@ -160,6 +160,24 @@ export const magicLinks = pgTable(
   (table) => [index('magic_links_expires_at_idx').on(table.expiresAt)],
 );
 
+/**
+ * Sign-ins handed to a native app (@nestjs/authentication's HandoffStore):
+ * a magic link opened in the browser, waiting for the app to exchange its
+ * code, by the code's SHA-256.
+ */
+export const handoffs = pgTable(
+  'handoffs',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    method: text('method'),
+    createdAt: at('created_at').notNull(),
+    expiresAt: at('expires_at').notNull(),
+  },
+  (table) => [index('handoffs_expires_at_idx').on(table.expiresAt)],
+);
+
 /** OAuth / OpenID Connect sign-ins in progress, by `state`. */
 export const oidcLogins = pgTable(
   'oidc_logins',

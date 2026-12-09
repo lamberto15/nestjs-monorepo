@@ -1,13 +1,20 @@
 import { EventEmitter } from 'node:events';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { SessionService } from '@nestjs/authentication';
+import type {
+  AuthenticationModuleOptions,
+  SessionService,
+} from '@nestjs/authentication';
 import { Captcha, type CaptchaOptions } from './captcha.decorator.js';
 import { CaptchaGuard } from './captcha.guard.js';
 import type { CaptchaRequest, CaptchaService } from './captcha.service.js';
 
 /** No session on these requests: the routes name their account in the body. */
 const noSessions = {} as SessionService;
+const options: AuthenticationModuleOptions = {
+  session: { cookie: { secure: true } },
+};
+const sessionToken = 'a'.repeat(43);
 
 /** What the guard told the service: each check's subject, each release's. */
 function fakeCaptcha(mode = 'after-failures') {
@@ -26,13 +33,17 @@ function fakeCaptcha(mode = 'after-failures') {
 }
 
 /** A route decorated with @Captcha(options) (or not), and a request to it. */
-function call(options: CaptchaOptions | undefined, body: unknown) {
+function call(
+  options: CaptchaOptions | undefined,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
   class Route {
     @(options ? Captcha(options) : () => undefined)
     handle(this: void) {}
   }
   const response = Object.assign(new EventEmitter(), { statusCode: 200 });
-  const req = { ip: '203.0.113.7', body, headers: {}, method: 'POST' };
+  const req = { ip: '203.0.113.7', body, headers, method: 'POST' };
   const context = {
     getType: () => 'http',
     getHandler: () => Route.prototype.handle,
@@ -56,6 +67,7 @@ describe('CaptchaGuard', () => {
       new Reflector(),
       captcha.service,
       noSessions,
+      options,
     );
     expect(await guard.canActivate(route.context)).toBe(true);
     expect(captcha.checked).toEqual([
@@ -66,15 +78,20 @@ describe('CaptchaGuard', () => {
   it("names the pending session's account on the code's route, not the body's", async () => {
     const captcha = fakeCaptcha();
     const sessions = {
-      tokenFrom: () => 'cookie-token',
       validate: async (token: string | undefined) =>
-        token === 'cookie-token' ? { userId: 'u-1' } : null,
+        token === sessionToken ? { userId: 'u-1' } : null,
     } as unknown as SessionService;
-    const guard = new CaptchaGuard(new Reflector(), captcha.service, sessions);
+    const guard = new CaptchaGuard(
+      new Reflector(),
+      captcha.service,
+      sessions,
+      options,
+    );
     await guard.canActivate(
       call(
         { action: 'sign-in', count: 'failures', account: 'session' },
         { email: 'ignored@example.com' },
+        { cookie: `other=1; __Host-sid=${sessionToken}` },
       ).context,
     );
     expect(captcha.checked).toEqual([
@@ -88,12 +105,14 @@ describe('CaptchaGuard', () => {
       new Reflector(),
       unmarked.service,
       noSessions,
+      options,
     ).canActivate(call(undefined, {}).context);
     const off = fakeCaptcha('off');
     await new CaptchaGuard(
       new Reflector(),
       off.service,
       noSessions,
+      options,
     ).canActivate(call({ action: 'sign-in', count: 'failures' }, {}).context);
     expect([...unmarked.checked, ...off.checked]).toEqual([]);
   });
@@ -104,6 +123,7 @@ describe('CaptchaGuard', () => {
       new Reflector(),
       captcha.service,
       noSessions,
+      options,
     );
     const failed = call({ action: 'sign-in', count: 'failures' }, {});
     await guard.canActivate(failed.context);

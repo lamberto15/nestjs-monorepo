@@ -10,19 +10,33 @@ import { MfaStep } from '@/components/auth/mfa-step';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { tokenSearchSchema } from '@/lib/link-token';
+import { z } from '@/lib/zod';
 import { useFinishSignIn, type SignInResult } from '@/lib/sign-in';
+
+// A native app's link (RFC 8252) carries where to hand the sign-in back;
+// the API matches it against what the app asked for.
+const searchSchema = tokenSearchSchema.extend({
+  redirect_uri: z.string().max(2048).optional().catch(undefined),
+  code_challenge: z.string().max(128).optional().catch(undefined),
+  state: z.string().max(512).optional().catch(undefined),
+});
 
 // The sign-in link's page: signing in takes a click, so a mail scanner that
 // opens the link (and even runs its script) doesn't spend it.
 export const Route = createFileRoute('/magic-link')({
   staticData: { title: 'auth.magicLink.title' },
-  validateSearch: tokenSearchSchema,
+  validateSearch: searchSchema,
   component: MagicLinkPage,
 });
 
 function MagicLinkPage() {
   const { t } = useTranslation();
-  const { token } = Route.useSearch();
+  const {
+    token,
+    redirect_uri: redirectUri,
+    code_challenge: codeChallenge,
+    state,
+  } = Route.useSearch();
   const finish = useFinishSignIn();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -55,6 +69,16 @@ function MagicLinkPage() {
             onClick={async () => {
               setBusy(true);
               try {
+                if (redirectUri && codeChallenge) {
+                  // The app's link: no session here, the app signs in with the code.
+                  const handedOff = await unwrap(
+                    api.POST('/v1/auth/magic-link/handoff', {
+                      body: { token, redirectUri, codeChallenge, state },
+                    }),
+                  );
+                  window.location.assign(handedOff.redirectUri);
+                  return;
+                }
                 await signedIn(
                   await unwrap(
                     api.POST('/v1/auth/magic-link/verify', { body: { token } }),

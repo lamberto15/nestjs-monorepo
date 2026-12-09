@@ -1104,7 +1104,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in a native app with a sign-in's handoff code
-         * @description The code of a provider's sign-in started with `redirectUri` and `codeChallenge`, or of POST /auth/magic-link/handoff, with its PKCE verifier. Two-factor and `tenantId` as for POST /auth/token: without a code from the app, 401 `mfa_required` and the handoff code still works (for its minute); a wrong one spends it.
+         * @description The code of a provider's sign-in started with `redirectUri` and `codeChallenge`, or of an email link asked for with `handoff` (POST /auth/magic-link), with its PKCE verifier. Two-factor and `tenantId` as for POST /auth/token: without a code from the app, 401 `mfa_required` and the handoff code still works until it expires (a provider's: a minute; a link's: five); a wrong one spends a provider's.
          */
         post: operations["TokensController_exchange_v1"];
         delete?: never;
@@ -1250,7 +1250,7 @@ export interface paths {
         put?: never;
         /**
          * Email a sign-in link
-         * @description Always 202: the answer reveals nothing. The link opens WEB_URL/magic-link?token=…, which POSTs to /auth/magic-link/verify from the same browser.
+         * @description Always 202: the answer reveals nothing. The link opens WEB_URL/magic-link?token=…, which POSTs to /auth/magic-link/verify from the same browser; with `handoff`, to /auth/magic-link/handoff from any. 400 for a `handoff` not allowed.
          */
         post: operations["MagicLinkController_request_v1"];
         delete?: never;
@@ -1286,8 +1286,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * A native app's sign-in with the link's token: a one-time code
-         * @description For an app that opens the link itself (a universal / app link on WEB_URL/magic-link) and asked for it with POST /auth/magic-link, keeping that response's cookie (the link works only where it was asked for). Spends the link, starts no session, and answers a code for POST /auth/token/exchange, bound to `codeChallenge` (PKCE).
+         * Hand a native app's link to it: where to send the browser
+         * @description For a link asked for with `handoff`: the page posts what its URL carries. Spends the link, starts no session, and answers the redirect URI with a one-time code (RFC 8252, PKCE): the app exchanges it with POST /auth/token/exchange, with its verifier and, with two-factor on, a code. 400 for a redirect URI not allowed.
          */
         post: operations["MagicLinkController_handoff_v1"];
         delete?: never;
@@ -13130,7 +13130,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description The `code` a native sign-in handed over: the `redirectUri`'s, or POST /auth/magic-link/handoff's. */
+                    /** @description The `code` a native sign-in handed over: the `redirectUri`'s (a provider's sign-in, or an email link's). */
                     handoffCode: string;
                     /** @description The PKCE verifier of its `codeChallenge`. */
                     codeVerifier: string;
@@ -13456,6 +13456,15 @@ export interface operations {
                     email: string;
                     /** @example /inbox */
                     redirectTo?: string;
+                    /** @description A native app's: the link opens WEB_URL/magic-link with `redirect_uri`, `code_challenge` and `state`, and ends in the app with a code for POST /auth/token/exchange, instead of a session in the browser. */
+                    handoff?: {
+                        /** @description One of NATIVE_REDIRECT_URIS, where the link ends with `?code=` (and `state`). */
+                        redirectUri: string;
+                        /** @description PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange. */
+                        codeChallenge: string;
+                        /** @description The app's own value, returned with the code. */
+                        state?: string;
+                    };
                 };
             };
         };
@@ -13542,8 +13551,12 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
-                    /** @description PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange. */
+                    /** @description The link's `redirect_uri`. */
+                    redirectUri: string;
+                    /** @description The link's `code_challenge`. */
                     codeChallenge: string;
+                    /** @description The link's `state`. */
+                    state?: string;
                 };
             };
         };
@@ -13554,12 +13567,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description One-time, for a minute: POST /auth/token/exchange with the `codeVerifier`. */
-                        code: string;
+                        /** @description Where to send the browser: the app's redirect URI with a one-time `code` (and `state`), for POST /auth/token/exchange. */
+                        redirectUri: string;
                     };
                 };
             };
-            /** @description Unknown, used or expired link, or asked for elsewhere. */
+            /** @description Unknown, used or expired link, or not asked for with these values. */
             401: {
                 headers: {
                     [name: string]: unknown;

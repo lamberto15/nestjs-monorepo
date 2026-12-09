@@ -226,6 +226,16 @@ repository.
 - A route asks for bot protection with `@Captcha()`, metadata that the
   captcha module's global guard reads; it runs before a route's own limits
   (the old one ran after the sign-in limit).
+- A native app's email link is @nestjs/authentication's handoff (1.0.0,
+  RFC 8252 with PKCE, 2026-12-09): the app asks for it with `handoff`
+  (`redirectUri`, `codeChallenge`, `state`) on `POST /v1/auth/magic-link`;
+  the link opens WEB_URL/magic-link with them, whose page posts
+  `POST /v1/auth/magic-link/handoff` (`token`, `redirectUri`,
+  `codeChallenge`, `state`) and sends the browser to the `redirectUri` it
+  answers, with `code` and `state`. The app no longer opens the link
+  itself, keeps the request's cookie or gets the code in a response body;
+  `POST /v1/auth/token/exchange` is unchanged. A provider's native sign-in
+  stays ours until the package hands OIDC off.
 - `GET /v1/auth/captcha` tells a page which widget to render (the old
   template put it in `/auth/methods`).
 - Realtime events are declared where they are pushed

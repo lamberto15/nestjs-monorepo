@@ -56,7 +56,7 @@ const exchangeSchema = z.object({
     .min(1)
     .max(128)
     .describe(
-      "The `code` a native sign-in handed over: the `redirectUri`'s, or POST /auth/magic-link/handoff's.",
+      "The `code` a native sign-in handed over: the `redirectUri`'s (a provider's sign-in, or an email link's).",
     ),
   codeVerifier: codeVerifier.describe(
     'The PKCE verifier of its `codeChallenge`.',
@@ -146,7 +146,7 @@ export class TokensController {
   @ApiOperation({
     summary: "Sign in a native app with a sign-in's handoff code",
     description:
-      "The code of a provider's sign-in started with `redirectUri` and `codeChallenge`, or of POST /auth/magic-link/handoff, with its PKCE verifier. Two-factor and `tenantId` as for POST /auth/token: without a code from the app, 401 `mfa_required` and the handoff code still works (for its minute); a wrong one spends it.",
+      "The code of a provider's sign-in started with `redirectUri` and `codeChallenge`, or of an email link asked for with `handoff` (POST /auth/magic-link), with its PKCE verifier. Two-factor and `tenantId` as for POST /auth/token: without a code from the app, 401 `mfa_required` and the handoff code still works until it expires (a provider's: a minute; a link's: five); a wrong one spends a provider's.",
   })
   @ApiOkResponse({ standardSchema: tokensSchema })
   @ApiUnauthorizedResponse({

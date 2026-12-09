@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
@@ -36,6 +36,7 @@ vi.hoisted(() => {
     AUTH_MAGIC_LINK: 'on',
     WEB_URL: 'https://web.example.com',
     AUTH_SIGN_UP: 'on',
+    NATIVE_REDIRECT_URIS: 'com.example.app:/auth',
   });
 });
 
@@ -406,6 +407,136 @@ describe('account (e2e)', () => {
       redirectTo: '/inbox',
     });
     expect((await asking.get('/v1/auth/sessions')).statusCode).toBe(200);
+  });
+
+  it("hands a native app's email link to it: a code its verifier exchanges once, with its second factor", async () => {
+    const user = await signedIn();
+    const enrollment = await user.agent.post('/v1/auth/mfa/enroll');
+    const { secret } = enrollment.json<{ secret: string }>();
+    const confirmed = await user.agent.post('/v1/auth/mfa/confirm', {
+      code: totp(secret),
+    });
+    // The code's time step is spent: the exchange sends recovery codes.
+    const [first, second] = confirmed.json<{ recoveryCodes: string[] }>()
+      .recoveryCodes;
+
+    const codeVerifier = randomBytes(32).toString('base64url');
+    const handoff = {
+      redirectUri: 'com.example.app:/auth',
+      codeChallenge: createHash('sha256')
+        .update(codeVerifier)
+        .digest('base64url'),
+      state: 'app-state',
+    };
+    expect(
+      (
+        await browser(app).post('/v1/auth/magic-link', {
+          email: user.email,
+          handoff: { ...handoff, redirectUri: 'com.attacker.app:/auth' },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await browser(app).post('/v1/auth/magic-link', {
+          email: user.email,
+          handoff,
+        })
+      ).statusCode,
+    ).toBe(202);
+    const token = await tokenMailed(user.email, '/magic-link');
+
+    // Found only with what the app asked for, and never as a browser session.
+    const page = browser(app);
+    expect(
+      (
+        await page.post('/v1/auth/magic-link/handoff', {
+          token,
+          ...handoff,
+          state: 'another',
+        })
+      ).statusCode,
+    ).toBe(401);
+    const handedOff = await page.post('/v1/auth/magic-link/handoff', {
+      token,
+      ...handoff,
+    });
+    expect(handedOff.statusCode).toBe(200);
+    const redirect = new URL(
+      handedOff.json<{ redirectUri: string }>().redirectUri,
+    );
+    expect(`${redirect.protocol}${redirect.pathname}`).toBe(
+      'com.example.app:/auth',
+    );
+    expect(redirect.searchParams.get('state')).toBe('app-state');
+    const handoffCode = redirect.searchParams.get('code')!;
+    expect((await page.get('/v1/auth/sessions')).statusCode).toBe(401);
+
+    // Two-factor on: asked for, and the code still works for the retry.
+    const noCode = await browser(app).post('/v1/auth/token/exchange', {
+      handoffCode,
+      codeVerifier,
+    });
+    expect(noCode.statusCode).toBe(401);
+    expect(noCode.body).toContain('mfa_required');
+    const exchanged = await browser(app).post('/v1/auth/token/exchange', {
+      handoffCode,
+      codeVerifier,
+      recoveryCode: first,
+    });
+    expect(exchanged.statusCode).toBe(200);
+    expect(exchanged.json()).toMatchObject({
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+    });
+    expect(
+      (
+        await browser(app).post('/v1/auth/token/exchange', {
+          handoffCode,
+          codeVerifier,
+          recoveryCode: second,
+        })
+      ).statusCode,
+    ).toBe(401);
+  });
+
+  it("spends a native app's link code presented with another verifier", async () => {
+    const user = await createUser(app);
+    const codeVerifier = randomBytes(32).toString('base64url');
+    const handoff = {
+      redirectUri: 'com.example.app:/auth',
+      codeChallenge: createHash('sha256')
+        .update(codeVerifier)
+        .digest('base64url'),
+    };
+    await browser(app).post('/v1/auth/magic-link', {
+      email: user.email,
+      handoff,
+    });
+    const token = await tokenMailed(user.email, '/magic-link');
+    const handedOff = await browser(app).post('/v1/auth/magic-link/handoff', {
+      token,
+      ...handoff,
+    });
+    const handoffCode = new URL(
+      handedOff.json<{ redirectUri: string }>().redirectUri,
+    ).searchParams.get('code')!;
+    expect(
+      (
+        await browser(app).post('/v1/auth/token/exchange', {
+          handoffCode,
+          codeVerifier: randomBytes(32).toString('base64url'),
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await browser(app).post('/v1/auth/token/exchange', {
+          handoffCode,
+          codeVerifier,
+        })
+      ).statusCode,
+    ).toBe(401);
   });
 
   it("re-checks a sign-in's stored password: a breached one is audited and its owner mailed, once per password", async () => {

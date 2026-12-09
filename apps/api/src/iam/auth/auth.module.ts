@@ -19,6 +19,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthPolicy } from './auth-policy.js';
 import { withOptionParts } from './authentication-options.js';
 import { DelegatedPrincipalTypes } from './delegated-principal.js';
+import { sessionCookie } from '../../core/http/session-cookie.js';
 import { DrizzleAuthenticationStore } from './drizzle-authentication.store.js';
 import { JwtAuth } from './jwt-auth.provider.js';
 import { MfaEnrollmentGuard } from './mfa-enrollment.guard.js';
@@ -101,6 +102,7 @@ const JWT_KEY_SECRET = 'jwt-signing-key';
             session: {
               absoluteTtl: `${auth.sessionMaxHours}h`,
               idleTtl: `${auth.sessionIdleMinutes}m`,
+              cookieName: sessionCookie(auth.sessionCookieSecure).name,
               cookie: { secure: auth.sessionCookieSecure },
               trustedOrigins: http.corsOrigins,
               // What "where you're signed in" shows, and how this sign-in

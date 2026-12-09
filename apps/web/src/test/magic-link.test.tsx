@@ -1,12 +1,13 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from '@/test/render-app';
 import { useSignedIn } from '@/test/signed-in';
 import { problem, server, signedInUser } from '@/test/server';
 
 const VERIFY = '/v1/auth/magic-link/verify';
+const HANDOFF = '/v1/auth/magic-link/handoff';
 const MFA = '/v1/auth/mfa/verify';
 
 type Answer = { signedIn: boolean; mfaRequired: boolean; redirectTo?: string };
@@ -36,6 +37,42 @@ describe('the magic-link page', () => {
   // The pages signed in (where the link leads) answer their switches.
   beforeEach(() => {
     useSignedIn([]);
+  });
+
+  it("hands a native app's link back to the app, with what the link carries", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(HANDOFF, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({
+          redirectUri: 'com.example.app:/auth?code=c0de&state=s',
+        });
+      }),
+    );
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    try {
+      const user = userEvent.setup();
+      await renderApp(
+        '/magic-link?token=abc.def&redirect_uri=com.example.app%3A%2Fauth&code_challenge=chal&state=s',
+      );
+      await user.click(await screen.findByRole('button', signIn));
+      await waitFor(() =>
+        expect(assign).toHaveBeenCalledWith(
+          'com.example.app:/auth?code=c0de&state=s',
+        ),
+      );
+      expect(bodies).toEqual([
+        {
+          token: 'abc.def',
+          redirectUri: 'com.example.app:/auth',
+          codeChallenge: 'chal',
+          state: 's',
+        },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('signs in only when the button is pressed, with the token, then goes where the link leads', async () => {
