@@ -12,7 +12,7 @@
 FROM ghcr.io/pnpm/pnpm:12.26.0@sha256:a786cedd8eb12b4952d107fc1fd803b1f5dbd09bbe6b3ff324bdbabcb582e842 AS pnpm
 
 # Debian 13 (glibc), so the native modules installed here run in the final stage.
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 COPY --from=pnpm /opt/pnpm/pnpm /usr/local/bin/pnpm
 WORKDIR /app
 # One store for every pnpm command below (a later command that looked for
@@ -37,7 +37,7 @@ RUN pnpm --filter api deploy --prod /deploy/api
 # re2.node): dropped so the image does not carry tar 7's advisories.
 RUN rm -rf /deploy/api/node_modules/.pnpm/node-gyp@* /deploy/api/node_modules/.pnpm/tar@*
 
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # The app runs on node alone: drop the npm CLI the base image bundles. Nothing
 # uses it, and its own dependencies are what an image scan flags first.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
