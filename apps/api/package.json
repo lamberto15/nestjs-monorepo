@@ -54,7 +54,7 @@
     "@nestjs/mail": "0.0.2",
     "@nestjs/mcp": "0.0.5",
     "@nestjs/observe": "0.3.29",
-    "@nestjs/outbox": "0.1.4",
+    "@nestjs/outbox": "1.0.0",
     "@nestjs/platform-node": "12.6.3",
     "@nestjs/platform-socket.io": "12.6.3",
     "@nestjs/resilience": "0.0.3",
