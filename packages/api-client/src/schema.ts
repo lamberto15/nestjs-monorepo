@@ -13729,6 +13729,8 @@ export interface operations {
                 redirectUri?: string;
                 /** @description PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange. */
                 codeChallenge?: string;
+                /** @description The app's own value, added to `redirectUri` with `code` or `error`, to tie the answer to its request (RFC 6749 §10.12). */
+                state?: string;
                 /** @description A signed-in app's link or step-up: the `url` of POST /auth/identities/{provider}/native carries it. */
                 ticket?: string;
             };
@@ -13821,6 +13823,8 @@ export interface operations {
                     redirectUri: string;
                     /** @description PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange. */
                     codeChallenge: string;
+                    /** @description The app's own value, added to `redirectUri` with `code` or `error`, to tie the answer to its request (RFC 6749 §10.12). */
+                    state?: string;
                 };
             };
         };

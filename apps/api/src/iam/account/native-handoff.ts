@@ -8,6 +8,8 @@ import type { NativeIdentity } from './account-flow.context.js';
 export interface NativeLogin {
   redirectUri: string;
   codeChallenge: string;
+  /** The app's own, handed back with `code` or `error` (RFC 6749 §4.1.2). */
+  state?: string;
   /** A signed-in app's link or step-up (a ticket's), not a sign-in. */
   account?: NativeAccountFlow;
 }

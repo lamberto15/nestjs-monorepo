@@ -11,7 +11,6 @@ import {
 } from '../../core/config/env.helpers.js';
 import { readEnv } from '../../core/config/env.js';
 import { observabilityConfig } from '../../core/observability/observability.config.js';
-import { isNativeRedirectUri } from './native-redirect.js';
 
 export const schema = z.object({
   /** Passwordless sign-in by email link (POST /auth/magic-link). Off: its routes answer 404 `feature_off`. */
@@ -67,15 +66,13 @@ export const schema = z.object({
   PASSWORD_HASH_QUEUE_TIMEOUT_MS: integer(5000, { min: 100 }),
   /**
    * Where a native app's sign-in through the system browser (a provider, a
-   * magic link the app asked for) may end: the app's own scheme or
-   * universal / app link (`com.example.app:/auth`,
-   * `https://app.example.com/auth/native`), comma-separated, matched
-   * exactly. Empty: none.
+   * magic link the app asked for) may end: the app's own scheme, universal /
+   * app link or a CLI's loopback address (`com.example.app:/auth`,
+   * `https://app.example.com/auth/native`, `http://127.0.0.1:8123/callback`;
+   * RFC 8252 §7), comma-separated, matched exactly. Empty: none. The
+   * package checks each at startup (`handoff.redirectUris`).
    */
-  NATIVE_REDIRECT_URIS: list().refine(
-    (uris) => uris.every(isNativeRedirectUri),
-    'comma-separated absolute URIs (a custom scheme, or https), without a fragment',
-  ),
+  NATIVE_REDIRECT_URIS: list(),
   /** Passkeys: registering them, signing in with them (POST /auth/passkeys/…). */
   PASSKEYS: flag('on'),
   /**

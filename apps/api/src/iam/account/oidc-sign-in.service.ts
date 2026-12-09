@@ -30,6 +30,7 @@ export interface LoginQuery {
   reauthenticate?: string;
   redirectUri?: string;
   codeChallenge?: string;
+  state?: string;
   ticket?: string;
 }
 
@@ -67,6 +68,7 @@ export class OidcSignIn {
       reauthenticate,
       redirectUri,
       codeChallenge,
+      state,
       ticket,
     }: LoginQuery,
   ): Promise<{ redirect: { url: string }; stepUpState?: string }> {
@@ -75,7 +77,11 @@ export class OidcSignIn {
       this.configured(provider);
       return { redirect: await this.native.startTicket(provider, ticket) };
     }
-    const native = this.native.nativeLogin({ redirectUri, codeChallenge });
+    const native = this.native.nativeLogin({
+      redirectUri,
+      codeChallenge,
+      state,
+    });
     if (native) {
       // A native app's sign-in (no session here: its code, then tokens).
       if (link === 'true' || reauthenticate === 'true') {

@@ -11471,6 +11471,17 @@
             }
           },
           {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "The app's own value, added to `redirectUri` with `code` or `error`, to tie the answer to its request (RFC 6749 §10.12).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\x21-\\x7e]{1,512}$",
+              "description": "The app's own value, added to `redirectUri` with `code` or `error`, to tie the answer to its request (RFC 6749 §10.12)."
+            }
+          },
+          {
             "name": "ticket",
             "required": false,
             "in": "query",
@@ -11650,6 +11661,11 @@
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{43}$",
                     "description": "PKCE (RFC 7636, S256): the base64url SHA-256 of a `codeVerifier` the app keeps for POST /auth/token/exchange."
+                  },
+                  "state": {
+                    "type": "string",
+                    "pattern": "^[\\x21-\\x7e]{1,512}$",
+                    "description": "The app's own value, added to `redirectUri` with `code` or `error`, to tie the answer to its request (RFC 6749 §10.12)."
                   }
                 },
                 "required": [

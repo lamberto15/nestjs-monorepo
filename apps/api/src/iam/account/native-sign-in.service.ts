@@ -105,9 +105,11 @@ export class NativeSignIn {
   nativeLogin({
     redirectUri,
     codeChallenge,
+    state,
   }: {
     redirectUri?: string;
     codeChallenge?: string;
+    state?: string;
   }): NativeLogin | undefined {
     if (redirectUri === undefined && codeChallenge === undefined) {
       return undefined;
@@ -123,7 +125,11 @@ export class NativeSignIn {
         message: 'This redirect URI is not one of NATIVE_REDIRECT_URIS.',
       });
     }
-    return { redirectUri, codeChallenge };
+    return {
+      redirectUri,
+      codeChallenge,
+      ...(state !== undefined && { state }),
+    };
   }
 
   /** Remembers a native login under its flow's key (an OIDC `state`). */
@@ -280,7 +286,7 @@ export class NativeSignIn {
       codeChallenge: login.codeChallenge,
       ...(authenticatedAt && { authenticatedAt: authenticatedAt.getTime() }),
     });
-    return nativeRedirect(login.redirectUri, { code });
+    return nativeRedirect(login.redirectUri, { code, state: login.state });
   }
 
   /**
@@ -297,6 +303,7 @@ export class NativeSignIn {
           : login.account.purpose === 'link'
             ? 'link_failed'
             : 'reauthentication_failed'),
+      state: login.state,
     });
   }
 
@@ -316,6 +323,7 @@ export class NativeSignIn {
       purpose: NativeAccountFlow['purpose'];
       redirectUri: string;
       codeChallenge: string;
+      state?: string;
     },
   ) {
     const sid = tokenSessionOf(session);

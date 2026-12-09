@@ -6,6 +6,7 @@ import {
   codeChallenge,
   codeVerifier,
   nativeLoginQuery,
+  nativeState,
 } from './native-redirect.js';
 import type { UserPrincipal } from '../auth/principal.js';
 
@@ -131,6 +132,7 @@ export const nativeTicketSchema = z.object({
       'One of NATIVE_REDIRECT_URIS: where the browser hands back `?code=` or `?error=`.',
     ),
   codeChallenge,
+  state: nativeState.optional(),
 });
 
 export const nativeCompleteSchema = z.object({
