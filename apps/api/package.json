@@ -50,7 +50,7 @@
     "@nestjs/http-client": "0.0.3",
     "@nestjs/i18n": "0.0.3",
     "@nestjs/idempotency": "0.0.4",
-    "@nestjs/locks": "0.0.6",
+    "@nestjs/locks": "1.0.0",
     "@nestjs/mail": "0.0.2",
     "@nestjs/mcp": "0.0.5",
     "@nestjs/observe": "0.3.29",
