@@ -190,8 +190,12 @@ const fromBase64url = (text: string) =>
  * passkeys) is a secret of its own in core/secrets, made once: stable
  * across restarts and instances, nothing to configure.
  *
- * Custom: @nestjs/authentication 0.1.6 has no WebAuthn; it does the session (SignInService: fixation defence,
- * login CSRF, the cookie) and the tokens, this service the ceremonies.
+ * Custom: @nestjs/authentication does the session (SignInService: fixation defence, login CSRF, the
+ * cookie) and the tokens, this service the ceremonies. Its PasskeyService (1.0.0, weighed 2026-12-15)
+ * binds a challenge to a browser cookie for the whole deployment (token clients have none), not to
+ * a purpose and session; refuses `crossOrigin` but not `topOrigin`; and stores SPKI keys where these
+ * rows hold COSE ones. The decoys, the second factor a verified user completes, the token sign-in
+ * and the tenant gates would stay here either way.
  */
 @Injectable()
 export class PasskeysService implements OnModuleInit {
