@@ -9,10 +9,10 @@
 # Every base image is pinned by digest; Dependabot raises both tag and digest.
 
 # pnpm's own binary, at the version of package.json's packageManager.
-FROM ghcr.io/pnpm/pnpm:12.26.0@sha256:a786cedd8eb12b4952d107fc1fd803b1f5dbd09bbe6b3ff324bdbabcb582e842 AS pnpm
+FROM ghcr.io/pnpm/pnpm:12.28.0@sha256:197e2c8e9860be69d4ce0f7dd1bc856673f1fa5419da3df474049daf2d74d024 AS pnpm
 
 # Debian 13 (glibc), so the native modules installed here run in the final stage.
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 COPY --from=pnpm /opt/pnpm/pnpm /usr/local/bin/pnpm
 WORKDIR /app
 # One store for every pnpm command below (a later command that looked for
@@ -37,14 +37,14 @@ RUN pnpm --filter api deploy --prod /deploy/api
 # re2.node): dropped so the image does not carry tar 7's advisories.
 RUN rm -rf /deploy/api/node_modules/.pnpm/node-gyp@* /deploy/api/node_modules/.pnpm/tar@*
 
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 # The app runs on node alone: drop the npm CLI the base image bundles. Nothing
 # uses it, and its own dependencies are what an image scan flags first.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
-# Debian's security fixes the base image does not have yet (libzstd1,
-# CVE-2026-124851, 2026-11-29). Drop once a newer node image carries them.
+# Debian's security fixes the node image does not carry yet (it trails them
+# by days: glibc and OpenSSL on 2026-12-14), all of them rather than a list.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+  && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production TZ=UTC
