@@ -22,5 +22,8 @@ export function devProxy(api: string) {
     // redirect leaves for the bucket, and nothing here changes it.
     '/files': api,
     '/socket.io': { target: api, ws: true },
+    // Swagger UI (`/api`) and its documents, whole segments only: `/api-keys`
+    // is the web app's own page. A key starting with `^` is a regular expression.
+    '^/api(-json|-yaml)?([/?]|$)': api,
   } satisfies Record<string, string | ProxyOptions>;
 }

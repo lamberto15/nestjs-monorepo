@@ -26,6 +26,7 @@
     "pwa-assets.config.ts",
     "dev-proxy.ts",
     "pwa-paths.ts",
-    "pwa-paths.test.ts"
+    "pwa-paths.test.ts",
+    "dev-proxy.test.ts"
   ]
 }
