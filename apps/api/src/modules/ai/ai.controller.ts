@@ -3,13 +3,16 @@ import { Can } from '@nestjs/authorization';
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Ip,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
+  Query,
   Req,
   Res,
 } from '@nestjs/common';
@@ -20,7 +23,9 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCookieAuth,
+  ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -38,6 +43,15 @@ import {
   aiQueuedSchema,
   aiRequestSchema,
   aiRunSchema,
+  type AiThreadCreate,
+  aiThreadCreateSchema,
+  aiThreadDetailSchema,
+  type AiThreadListQuery,
+  aiThreadListQuerySchema,
+  aiThreadPageSchema,
+  aiThreadSchema,
+  type AiThreadUpdate,
+  aiThreadUpdateSchema,
 } from './ai.schemas.js';
 import { AiService } from './ai.service.js';
 
@@ -106,19 +120,104 @@ export class AiController {
     return this.ai.status(user, id);
   }
 
+  @Get('threads')
+  @ApiOperation({
+    summary: 'List your AI assistant conversation threads',
+    description:
+      'Returns your own conversation threads in the active tenant, most recently active first (keyset-paginated via `cursor`).',
+  })
+  @ApiOkResponse({ standardSchema: aiThreadPageSchema })
+  listThreads(
+    @CurrentUser() user: Principal,
+    @Query({ schema: aiThreadListQuerySchema }) query: AiThreadListQuery,
+  ) {
+    return this.ai.listThreads(user, query);
+  }
+
+  @Post('threads')
+  @HttpCode(HttpStatus.CREATED)
+  @UserThrottle({ limit: 30, ttl: minutes(1) })
+  @ApiOperation({
+    summary: 'Create an AI assistant conversation thread',
+    description:
+      'Creates a private conversation thread in the active tenant. Pass its `id` as `threadId` to `POST /v1/ai/chat` to persist turns.',
+  })
+  @ApiCreatedResponse({ standardSchema: aiThreadSchema })
+  @ApiForbiddenResponse({
+    description: 'The tenant has not turned it on (ai_disabled).',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'The helper is not set up on this server (ai_unavailable).',
+  })
+  createThread(
+    @CurrentUser() user: RequestPrincipal,
+    @Body({ schema: aiThreadCreateSchema }) body: AiThreadCreate,
+  ) {
+    return this.ai.createThread(user, body);
+  }
+
+  @Get('threads/:id')
+  @ApiOperation({
+    summary: 'Get one AI assistant conversation thread with its messages',
+    description:
+      'Returns the thread metadata and its messages in canonical AI SDK UIMessage shape. Only the principal who created it may read it.',
+  })
+  @ApiOkResponse({ standardSchema: aiThreadDetailSchema })
+  @ApiNotFoundResponse()
+  getThread(
+    @CurrentUser() user: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.ai.getThread(user, id);
+  }
+
+  @Patch('threads/:id')
+  @ApiOperation({
+    summary: 'Rename an AI assistant conversation thread',
+  })
+  @ApiOkResponse({ standardSchema: aiThreadSchema })
+  @ApiNotFoundResponse()
+  updateThread(
+    @CurrentUser() user: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: aiThreadUpdateSchema }) body: AiThreadUpdate,
+  ) {
+    return this.ai.updateThread(user, id, body);
+  }
+
+  @Delete('threads/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Delete an AI assistant conversation thread and its messages',
+    description:
+      'Permanently deletes the thread and all of its messages. Audited (`ai.threadDeleted`).',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse()
+  deleteThread(
+    @CurrentUser() user: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Ip() ip: string,
+  ) {
+    return this.ai.deleteThread(user, id, ip);
+  }
+
   @Post('chat')
   @HttpCode(HttpStatus.OK)
   @UserThrottle({ limit: 20, ttl: minutes(1) })
   @ApiOperation({
     summary: 'Stream a permission-aware AI assistant reply (SSE)',
     description:
-      'Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Conversation state is ephemeral on the client; no prompts or replies are stored. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`) and metered against `ai.tokensPerDay`.',
+      'Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Pass `threadId` to load history from the server and persist the turn; omit `threadId` for a stateless call. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`, metadata only) and metered against `ai.tokensPerDay`.',
   })
   @ApiOkResponse({
     description: 'Server-Sent Events UI message stream (`text/event-stream`).',
   })
   @ApiForbiddenResponse({
     description: 'The tenant has not turned it on (ai_disabled).',
+  })
+  @ApiNotFoundResponse({
+    description: 'The referenced `threadId` does not exist or is not yours.',
   })
   @ApiTooManyRequestsResponse({
     description:

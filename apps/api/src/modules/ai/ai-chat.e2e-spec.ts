@@ -294,4 +294,175 @@ describe('AI assistant chat (e2e)', () => {
     expect(refused.statusCode).toBe(429);
     expect(refused.json().code).toBe('ai_quota_exceeded');
   });
+
+  it('persists multi-turn conversation threads per owner with auto-title, tool parts, pagination, rename, and cascade delete', async () => {
+    await optIn(true);
+
+    // Create a thread and send a turn with a tool call.
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/threads',
+      headers: team.admin.headers,
+      payload: {},
+    });
+    expect(created.statusCode).toBe(201);
+    const thread = created.json() as { id: string; title: string };
+    expect(thread.title).toBe('');
+
+    script.push(
+      () => ({
+        toolCalls: [{ name: 'whoami', input: {} }],
+        usage: { inputTokens: 20, outputTokens: 10, cachedInputTokens: 0 },
+      }),
+      () => ({
+        text: 'You are signed in as the tenant admin.',
+        usage: { inputTokens: 45, outputTokens: 12, cachedInputTokens: 15 },
+      }),
+    );
+
+    const turn1 = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        threadId: thread.id,
+        messages: [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'Who am I in this workspace?' }],
+          },
+        ],
+      },
+    });
+    expect(turn1.statusCode).toBe(200);
+    expect(sseText(turn1.body)).toBe('You are signed in as the tenant admin.');
+
+    // Fetch thread: title auto-derived, both user and assistant messages (with tool parts) saved.
+    const fetched = await app.inject({
+      method: 'GET',
+      url: `/v1/ai/threads/${thread.id}`,
+      headers: team.admin.headers,
+    });
+    expect(fetched.statusCode).toBe(200);
+    const detail = fetched.json() as {
+      id: string;
+      title: string;
+      messages: { role: string; parts: { type: string; text?: string }[] }[];
+    };
+    expect(detail.title).toBe('Who am I in this workspace?');
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages[0]!.role).toBe('user');
+    expect(detail.messages[1]!.role).toBe('assistant');
+    expect(
+      detail.messages[1]!.parts.some((p) => p.type === 'tool-whoami'),
+    ).toBe(true);
+    expect(
+      detail.messages[1]!.parts.some(
+        (p) =>
+          p.type === 'text' &&
+          p.text === 'You are signed in as the tenant admin.',
+      ),
+    ).toBe(true);
+
+    // Follow-up turn sends only the new user message; server loads full prior history.
+    script.push(() => ({
+      text: 'Still the same workspace!',
+      usage: { inputTokens: 60, outputTokens: 8, cachedInputTokens: 40 },
+    }));
+    const turn2 = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        threadId: thread.id,
+        messages: [
+          {
+            role: 'user',
+            parts: [{ type: 'text', text: 'And now?' }],
+          },
+        ],
+      },
+    });
+    expect(turn2.statusCode).toBe(200);
+    expect(sseText(turn2.body)).toBe('Still the same workspace!');
+    // Model received turn 1 user + assistant (with tool call & result) + turn 2 user.
+    const lastCall = fake.calls.at(-1)!;
+    expect(JSON.stringify(lastCall.options.prompt)).toContain(
+      'Who am I in this workspace?',
+    );
+    expect(JSON.stringify(lastCall.options.prompt)).toContain('And now?');
+
+    // Another member in the same tenant cannot read, chat in, rename, or delete this thread.
+    for (const [method, url, payload] of [
+      ['GET', `/v1/ai/threads/${thread.id}`, undefined],
+      ['PATCH', `/v1/ai/threads/${thread.id}`, { title: 'Stolen' }],
+      ['DELETE', `/v1/ai/threads/${thread.id}`, undefined],
+      [
+        'POST',
+        '/v1/ai/chat',
+        {
+          threadId: thread.id,
+          messages: [{ role: 'user', parts: [{ type: 'text', text: 'Hi' }] }],
+        },
+      ],
+    ] as const) {
+      const denied = await app.inject({
+        method,
+        url,
+        headers: team.editor.headers,
+        ...(payload && { payload }),
+      });
+      expect(denied.statusCode).toBe(404);
+    }
+
+    // Rename works and list pagination works.
+    const renamed = await app.inject({
+      method: 'PATCH',
+      url: `/v1/ai/threads/${thread.id}`,
+      headers: team.admin.headers,
+      payload: { title: 'Workspace identity check' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().title).toBe('Workspace identity check');
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/threads',
+      headers: team.admin.headers,
+      payload: { title: 'Second thread' },
+    });
+    expect(second.statusCode).toBe(201);
+
+    const page1 = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/threads?limit=1',
+      headers: team.admin.headers,
+    });
+    expect(page1.statusCode).toBe(200);
+    expect(page1.json().items).toHaveLength(1);
+    expect(page1.json().nextCursor).toBeTruthy();
+
+    const page2 = await app.inject({
+      method: 'GET',
+      url: `/v1/ai/threads?limit=1&cursor=${encodeURIComponent(page1.json().nextCursor as string)}`,
+      headers: team.admin.headers,
+    });
+    expect(page2.statusCode).toBe(200);
+    expect(page2.json().items).toHaveLength(1);
+    expect(page2.json().items[0].id).not.toBe(page1.json().items[0].id);
+
+    // Deleting removes thread and cascades messages.
+    const deleted = await app.inject({
+      method: 'DELETE',
+      url: `/v1/ai/threads/${thread.id}`,
+      headers: team.admin.headers,
+    });
+    expect(deleted.statusCode).toBe(204);
+    const afterDelete = await app.inject({
+      method: 'GET',
+      url: `/v1/ai/threads/${thread.id}`,
+      headers: team.admin.headers,
+    });
+    expect(afterDelete.statusCode).toBe(404);
+  });
 });

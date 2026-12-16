@@ -58,6 +58,11 @@ export const schema = z.object({
    * the audit log (AUDIT_RETENTION_DAYS), for a year's comparison of usage.
    */
   AI_RUN_RETENTION_DAYS: integer(400, { min: 1 }),
+  /**
+   * Assistant chat threads inactive for longer than this many days are deleted
+   * every night along with their messages.
+   */
+  AI_THREAD_RETENTION_DAYS: integer(90, { min: 1 }),
 });
 
 /** Validates provider-dependent settings at startup and resolves per-provider default models. */
@@ -96,6 +101,7 @@ export function aiSettings(env: z.output<typeof schema>) {
     attempts: env.AI_ATTEMPTS,
     cacheTtlSeconds: env.AI_CACHE_TTL_SECONDS,
     runRetentionDays: env.AI_RUN_RETENTION_DAYS,
+    threadRetentionDays: env.AI_THREAD_RETENTION_DAYS,
   };
 }
 

@@ -19,6 +19,7 @@ import { AiProcessor } from './ai.processor.js';
 import { AiRunRetentionJob } from './ai.retention.job.js';
 import { AI_TOKENS } from './ai.quota.js';
 import { AiRepository } from './ai.repository.js';
+import { AiThreadsRepository } from './ai-threads.repository.js';
 import { AI, AiService } from './ai.service.js';
 import { AI_SETTINGS } from './ai.settings.js';
 import { AiSourceRegistration, AiSources } from './ai.source.js';
@@ -61,6 +62,7 @@ import { AiAssistantTools, AiToolChecks } from './ai.tools.js';
     AiSources,
     AiService,
     AiRepository,
+    AiThreadsRepository,
     AiProcessor,
     AiPersonalData,
     AiFeature,

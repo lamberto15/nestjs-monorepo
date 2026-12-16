@@ -1,0 +1,1000 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "872fa94c-a994-42ab-a936-95c5362d5481",
+  "prevIds": [
+    "fe11cd64-e0dc-4a22-beee-f505a198b63c"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|tbl|public.ai_messages",
+        "n|tbl|public.ai_messages",
+        "e|tbl|public.ai_messages",
+        "n|rel|public.ai_messages",
+        "n|type|public.ai_messages",
+        "n|rel|public.ai_messages_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_threads"
+      ],
+      "writes": [
+        "s|tbl|public.ai_threads",
+        "n|tbl|public.ai_threads",
+        "e|tbl|public.ai_threads",
+        "n|rel|public.ai_threads",
+        "n|type|public.ai_threads",
+        "n|rel|public.ai_threads_pkey",
+        "n|rel|public.ai_threads_tenant_id_id_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "ai_messages",
+        "ai_messages_tenant_idx"
+      ],
+      "writes": [
+        "s|idx|public.ai_messages_tenant_idx",
+        "n|idx|public.ai_messages_tenant_idx",
+        "e|idx|public.ai_messages_tenant_idx",
+        "n|rel|public.ai_messages_tenant_idx"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "n|col|public.ai_messages.tenant_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "ai_messages",
+        "ai_messages_thread_idx"
+      ],
+      "writes": [
+        "s|idx|public.ai_messages_thread_idx",
+        "n|idx|public.ai_messages_thread_idx",
+        "e|idx|public.ai_messages_thread_idx",
+        "n|rel|public.ai_messages_thread_idx"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "n|col|public.ai_messages.tenant_id",
+        "n|col|public.ai_messages.thread_id",
+        "n|col|public.ai_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "ai_threads",
+        "ai_threads_tenant_idx"
+      ],
+      "writes": [
+        "s|idx|public.ai_threads_tenant_idx",
+        "n|idx|public.ai_threads_tenant_idx",
+        "e|idx|public.ai_threads_tenant_idx",
+        "n|rel|public.ai_threads_tenant_idx"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "n|col|public.ai_threads.tenant_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "ai_threads",
+        "ai_threads_owner_active_idx"
+      ],
+      "writes": [
+        "s|idx|public.ai_threads_owner_active_idx",
+        "n|idx|public.ai_threads_owner_active_idx",
+        "e|idx|public.ai_threads_owner_active_idx",
+        "n|rel|public.ai_threads_owner_active_idx"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "n|col|public.ai_threads.tenant_id",
+        "n|col|public.ai_threads.owner_key",
+        "n|col|public.ai_threads.last_message_at",
+        "n|col|public.ai_threads.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|fk|public.ai_messages.ai_messages_tenant_id_tenants_id_fkey",
+        "n|fk|public.ai_messages.ai_messages_tenant_id_tenants_id_fkey",
+        "e|fk|public.ai_messages.ai_messages_tenant_id_tenants_id_fkey",
+        "n|con|public.ai_messages.ai_messages_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.ai_messages.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|fk|public.ai_messages.ai_messages_thread_fk",
+        "n|fk|public.ai_messages.ai_messages_thread_fk",
+        "e|fk|public.ai_messages.ai_messages_thread_fk",
+        "n|con|public.ai_messages.ai_messages_thread_fk"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "n|col|public.ai_messages.tenant_id",
+        "n|col|public.ai_messages.thread_id",
+        "n|col|public.ai_threads.tenant_id",
+        "n|col|public.ai_threads.id",
+        "e|uniqueness|public.ai_threads.id.tenant_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_threads"
+      ],
+      "writes": [
+        "s|fk|public.ai_threads.ai_threads_tenant_id_tenants_id_fkey",
+        "n|fk|public.ai_threads.ai_threads_tenant_id_tenants_id_fkey",
+        "e|fk|public.ai_threads.ai_threads_tenant_id_tenants_id_fkey",
+        "n|con|public.ai_threads.ai_threads_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.ai_threads.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|pol|public.ai_messages.ai_messages_tenant_select",
+        "n|pol|public.ai_messages.ai_messages_tenant_select",
+        "e|pol|public.ai_messages.ai_messages_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "e|rls|public.ai_messages"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|pol|public.ai_messages.ai_messages_tenant_insert",
+        "n|pol|public.ai_messages.ai_messages_tenant_insert",
+        "e|pol|public.ai_messages.ai_messages_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "e|rls|public.ai_messages"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|pol|public.ai_messages.ai_messages_tenant_update",
+        "n|pol|public.ai_messages.ai_messages_tenant_update",
+        "e|pol|public.ai_messages.ai_messages_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "e|rls|public.ai_messages"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_messages"
+      ],
+      "writes": [
+        "s|pol|public.ai_messages.ai_messages_tenant_delete",
+        "n|pol|public.ai_messages.ai_messages_tenant_delete",
+        "e|pol|public.ai_messages.ai_messages_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.ai_messages",
+        "n|sch|public",
+        "e|rls|public.ai_messages"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_threads"
+      ],
+      "writes": [
+        "s|pol|public.ai_threads.ai_threads_tenant_select",
+        "n|pol|public.ai_threads.ai_threads_tenant_select",
+        "e|pol|public.ai_threads.ai_threads_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "e|rls|public.ai_threads"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_threads"
+      ],
+      "writes": [
+        "s|pol|public.ai_threads.ai_threads_tenant_insert",
+        "n|pol|public.ai_threads.ai_threads_tenant_insert",
+        "e|pol|public.ai_threads.ai_threads_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "e|rls|public.ai_threads"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_threads"
+      ],
+      "writes": [
+        "s|pol|public.ai_threads.ai_threads_tenant_update",
+        "n|pol|public.ai_threads.ai_threads_tenant_update",
+        "e|pol|public.ai_threads.ai_threads_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "e|rls|public.ai_threads"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "ai_threads"
+      ],
+      "writes": [
+        "s|pol|public.ai_threads.ai_threads_tenant_delete",
+        "n|pol|public.ai_threads.ai_threads_tenant_delete",
+        "e|pol|public.ai_threads.ai_threads_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.ai_threads",
+        "n|sch|public",
+        "e|rls|public.ai_threads"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "ai_messages",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "ai_threads",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "thread_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "role",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "parts",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "model",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "input_tokens",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "output_tokens",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "cached_input_tokens",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "created_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "owner_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "last_message_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "created_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_tenant_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_thread_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "thread_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_owner_active_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "owner_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "last_message_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_thread_fk",
+        "nameExplicit": true,
+        "columns": [
+          "tenant_id",
+          "thread_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "ai_threads",
+        "columnsTo": [
+          "tenant_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_id_id_key",
+        "nameExplicit": true,
+        "columns": [
+          "tenant_id",
+          "id"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"ai_messages\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"ai_messages\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"ai_messages\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"ai_messages\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_messages",
+        "name": "ai_messages_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"ai_messages\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"ai_threads\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"ai_threads\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"ai_threads\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"ai_threads\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_threads",
+        "name": "ai_threads_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"ai_threads\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

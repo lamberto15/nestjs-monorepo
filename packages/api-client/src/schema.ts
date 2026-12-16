@@ -4378,6 +4378,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your AI assistant conversation threads
+         * @description Returns your own conversation threads in the active tenant, most recently active first (keyset-paginated via `cursor`).
+         */
+        get: operations["AiController_listThreads_v1"];
+        put?: never;
+        /**
+         * Create an AI assistant conversation thread
+         * @description Creates a private conversation thread in the active tenant. Pass its `id` as `threadId` to `POST /v1/ai/chat` to persist turns.
+         */
+        post: operations["AiController_createThread_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one AI assistant conversation thread with its messages
+         * @description Returns the thread metadata and its messages in canonical AI SDK UIMessage shape. Only the principal who created it may read it.
+         */
+        get: operations["AiController_getThread_v1"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an AI assistant conversation thread and its messages
+         * @description Permanently deletes the thread and all of its messages. Audited (`ai.threadDeleted`).
+         */
+        delete: operations["AiController_deleteThread_v1"];
+        options?: never;
+        head?: never;
+        /** Rename an AI assistant conversation thread */
+        patch: operations["AiController_updateThread_v1"];
+        trace?: never;
+    };
     "/v1/ai/chat": {
         parameters: {
             query?: never;
@@ -4389,7 +4438,7 @@ export interface paths {
         put?: never;
         /**
          * Stream a permission-aware AI assistant reply (SSE)
-         * @description Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Conversation state is ephemeral on the client; no prompts or replies are stored. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`) and metered against `ai.tokensPerDay`.
+         * @description Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Pass `threadId` to load history from the server and persist the turn; omit `threadId` for a stateless call. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`, metadata only) and metered against `ai.tokensPerDay`.
          */
         post: operations["AiController_chat_v1"];
         delete?: never;
@@ -25997,6 +26046,250 @@ export interface operations {
             };
         };
     };
+    AiController_listThreads_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description `nextCursor` from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            title: string;
+                            /** Format: date-time */
+                            lastMessageAt: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                        }[];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiController_createThread_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Optional title. When omitted, derived automatically from the first user message. */
+                    title?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** Format: date-time */
+                        lastMessageAt: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The tenant has not turned it on (ai_disabled). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The helper is not set up on this server (ai_unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiController_getThread_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** Format: date-time */
+                        lastMessageAt: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        messages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            role: "user" | "assistant";
+                            parts: ({
+                                type: string;
+                                text?: string;
+                            } & {
+                                [key: string]: unknown;
+                            })[];
+                            model: string | null;
+                            inputTokens: number;
+                            outputTokens: number;
+                            cachedInputTokens: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiController_deleteThread_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiController_updateThread_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** Format: date-time */
+                        lastMessageAt: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AiController_chat_v1: {
         parameters: {
             query?: never;
@@ -26008,6 +26301,11 @@ export interface operations {
             content: {
                 "application/json": {
                     id?: string;
+                    /**
+                     * Format: uuid
+                     * @description Optional persisted thread id. When set, conversation history is loaded from the server and the new turn is saved atomically.
+                     */
+                    threadId?: string;
                     messages: {
                         id?: string;
                         /** @enum {string} */
@@ -26042,6 +26340,13 @@ export interface operations {
             };
             /** @description The tenant has not turned it on (ai_disabled). */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The referenced `threadId` does not exist or is not yours. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

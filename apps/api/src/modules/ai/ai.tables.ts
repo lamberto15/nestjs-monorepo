@@ -1,14 +1,19 @@
+import type { UIMessage } from 'ai';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
   integer,
+  jsonb,
   text,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { timestamps, uuidPk } from '../../core/database/columns.js';
-import { tenantTable } from '../../core/tenancy/tenant-tables.js';
+import { at, timestamps, uuidPk } from '../../core/database/columns.js';
+import {
+  tenantReference,
+  tenantTable,
+} from '../../core/tenancy/tenant-tables.js';
 
 export const AI_RUN_STATUSES = [
   'queued',
@@ -64,3 +69,69 @@ export const aiRuns = tenantTable(
 );
 
 export type AiRunRow = typeof aiRuns.$inferSelect;
+
+export const AI_MESSAGE_ROLES = ['user', 'assistant'] as const;
+export type AiMessageRole = (typeof AI_MESSAGE_ROLES)[number];
+
+/**
+ * A persisted in-app AI assistant conversation thread, private to its owner
+ * (`owner_key`, e.g. `user:<id>`) inside one tenant. Deleted automatically on
+ * retention expiry (AI_THREAD_RETENTION_DAYS) and on GDPR account erasure.
+ */
+export const aiThreads = tenantTable(
+  'ai_threads',
+  {
+    id: uuidPk(),
+    /** `user:<id>` or `client:<id>`. */
+    ownerKey: text('owner_key').notNull(),
+    /** Short human-readable title, auto-derived from the first user prompt or renamed. */
+    title: text('title').notNull().default(''),
+    lastMessageAt: at('last_message_at').notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('ai_threads_tenant_idx').on(t.tenantId),
+    index('ai_threads_owner_active_idx').on(
+      t.tenantId,
+      t.ownerKey,
+      t.lastMessageAt,
+      t.id,
+    ),
+  ],
+  { referenced: true },
+);
+
+export type AiThreadRow = typeof aiThreads.$inferSelect;
+
+/**
+ * One persisted turn inside an `ai_threads` conversation, stored in canonical
+ * AI SDK `UIMessage.parts` format so `useChat()` hydrates tool calls, outputs,
+ * and assistant prose without a lossy translation layer.
+ */
+export const aiMessages = tenantTable(
+  'ai_messages',
+  {
+    id: uuidPk(),
+    threadId: uuid('thread_id').notNull(),
+    role: text('role').$type<AiMessageRole>().notNull(),
+    parts: jsonb('parts').$type<UIMessage['parts']>().notNull(),
+    /** The provider model id that produced this message (null for user turns). */
+    model: text('model'),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantReference(
+      'ai_messages_thread_fk',
+      [t.tenantId, t.threadId],
+      [aiThreads.tenantId, aiThreads.id],
+      'cascade',
+    ),
+    index('ai_messages_tenant_idx').on(t.tenantId),
+    index('ai_messages_thread_idx').on(t.tenantId, t.threadId, t.id),
+  ],
+);
+
+export type AiMessageRow = typeof aiMessages.$inferSelect;

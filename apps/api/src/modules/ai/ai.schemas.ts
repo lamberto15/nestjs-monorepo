@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AI_RUN_STATUSES } from './ai.tables.js';
+import { AI_MESSAGE_ROLES, AI_RUN_STATUSES } from './ai.tables.js';
 import { AI_TASK_NAMES } from './ai.tasks.js';
 
 export const aiRequestSchema = z.object({
@@ -85,8 +85,74 @@ const aiChatMessageSchema = z
 /** Conversation turns sent to `POST /v1/ai/chat` (AI SDK UIMessage format). */
 export const aiChatRequestSchema = z.object({
   id: z.string().max(128).optional(),
+  threadId: z
+    .uuid()
+    .optional()
+    .describe(
+      'Optional persisted thread id. When set, conversation history is loaded from the server and the new turn is saved atomically.',
+    ),
   messages: z.array(aiChatMessageSchema).min(1).max(50),
   trigger: z.string().max(64).optional(),
   messageId: z.string().max(128).optional(),
 });
 export type AiChatRequest = z.infer<typeof aiChatRequestSchema>;
+
+export const aiThreadCreateSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe(
+      'Optional title. When omitted, derived automatically from the first user message.',
+    ),
+});
+export type AiThreadCreate = z.infer<typeof aiThreadCreateSchema>;
+
+export const aiThreadUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+});
+export type AiThreadUpdate = z.infer<typeof aiThreadUpdateSchema>;
+
+export const aiThreadListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe('`nextCursor` from the previous page.'),
+});
+export type AiThreadListQuery = z.infer<typeof aiThreadListQuerySchema>;
+
+export const aiThreadSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  lastMessageAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AiThreadView = z.infer<typeof aiThreadSchema>;
+
+export const aiThreadPageSchema = z.object({
+  items: z.array(aiThreadSchema),
+  nextCursor: z.string().nullable(),
+});
+export type AiThreadPageView = z.infer<typeof aiThreadPageSchema>;
+
+export const aiMessageSchema = z.object({
+  id: z.uuid(),
+  role: z.enum(AI_MESSAGE_ROLES),
+  parts: z.array(aiChatPartSchema),
+  model: z.string().nullable(),
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cachedInputTokens: z.int(),
+  createdAt: z.iso.datetime(),
+});
+export type AiMessageView = z.infer<typeof aiMessageSchema>;
+
+export const aiThreadDetailSchema = aiThreadSchema.extend({
+  messages: z.array(aiMessageSchema),
+});
+export type AiThreadDetailView = z.infer<typeof aiThreadDetailSchema>;

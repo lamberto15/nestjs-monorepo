@@ -28,13 +28,21 @@ The request names the record by its collection path (`source: 'notes'`).
   `inputTokens`, `outputTokens`, `cachedInputTokens`, `cached`, `error`,
   `errorCode`, `output` for an hour after the run finished, null after that);
   only its requester.
-- `POST /v1/ai/chat { messages }`: 200 `text/event-stream` (AI SDK UI message
-  stream) for the in-app assistant. Ephemeral conversation state (no prompts or
-  replies stored in Postgres); audited as `ai.chat` with token and tool counts,
-  and metered against `ai.tokensPerDay`. Every discovered `@AgentFunction()`
-  runs as the caller inside their tenant (`@Can()` and RLS enforced);
-  `AiToolChecks` refuses startup if any agent function lacks a permission check
-  or requires a write ability.
+- `POST /v1/ai/chat { threadId?, messages }`: 200 `text/event-stream` (AI SDK UI
+  message stream) for the in-app assistant. When `threadId` is set, the server
+  loads the thread's stored history from Postgres (`ai_threads`/`ai_messages`)
+  and atomically saves the user message and canonical assistant `UIMessage`
+  parts before closing the stream; omit `threadId` for a stateless call.
+  Audited as `ai.chat` with token and tool counts only (no prompt or reply text
+  in `audit_log`), and metered against `ai.tokensPerDay`. Every discovered
+  `@AgentFunction()` runs as the caller inside their tenant (`@Can()` and RLS
+  enforced); `AiToolChecks` refuses startup if any agent function lacks a
+  permission check or requires a write ability.
+- `GET /v1/ai/threads`, `POST /v1/ai/threads`, `GET /v1/ai/threads/{id}`,
+  `PATCH /v1/ai/threads/{id}`, `DELETE /v1/ai/threads/{id}`: manage the
+  caller's own persisted assistant conversation threads inside the active
+  tenant. Included in personal-data exports (`ai`) and permanently deleted on
+  account erasure or after `AI_THREAD_RETENTION_DAYS` of inactivity.
 
 A worker (queue `ai`) checks the requester again and whether the helper is
 still on for them (switched off since, by the tenant or the operators, the run
@@ -66,10 +74,11 @@ OpenAI and Gemini cache prefixes automatically.
 `openai-compatible`), `AI_MODEL` and `AI_MODEL_CHEAP` (pinned defaults per
 hosted provider; `AI_MODEL` required for `openai-compatible`), `AI_TIMEOUT_MS`,
 `AI_MAX_OUTPUT_TOKENS`, `AI_ATTEMPTS`, `AI_CACHE_TTL_SECONDS`,
-`AI_RUN_RETENTION_DAYS` (400, as the audit log: a run is the usage record).
-`AiRunRetentionJob` deletes the ended runs (`completed`, `failed`) older than
-that every night at 04:50 UTC, on one instance, across tenants; a queued or
-running one stays.
+`AI_RUN_RETENTION_DAYS` (400, as the audit log: a run is the usage record),
+`AI_THREAD_RETENTION_DAYS` (90, for inactive assistant threads).
+`AiRunRetentionJob` deletes ended runs (`completed`, `failed`) and inactive
+assistant threads older than their retention windows every night at 04:50 UTC,
+on one instance, across tenants; a queued or running run stays.
 
 Prompts, messages, and completions are declared to log redaction. A task is
 added in `ai.tasks.ts` with its version, tier, prompt and schema.

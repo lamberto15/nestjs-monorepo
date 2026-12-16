@@ -9,6 +9,7 @@ import {
 } from '@nestjs/ai';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -22,7 +23,12 @@ import {
 import type { ConfigType } from '@nestjs/config';
 import type { NodeResponse } from '@nestjs/platform-node';
 import { t } from '@nestjs/i18n';
-import { APICallError, convertToModelMessages, type UIMessage } from 'ai';
+import {
+  APICallError,
+  convertToModelMessages,
+  readUIMessageStream,
+  type UIMessage,
+} from 'ai';
 import { type Queue, UnrecoverableError } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { DatabaseTransactions } from '../../core/database/database.js';
@@ -47,11 +53,31 @@ import { AI_ASSISTANT_PROMPT } from './ai.assistant-prompt.js';
 import { aiFailed, aiReady } from './ai.events.js';
 import { aiEnabled } from './ai.models.js';
 import { AI_TOKENS } from './ai.quota.js';
-import type { AiChatRequest, AiRequest, AiRunView } from './ai.schemas.js';
+import type {
+  AiChatRequest,
+  AiMessageView,
+  AiRequest,
+  AiRunView,
+  AiThreadCreate,
+  AiThreadDetailView,
+  AiThreadListQuery,
+  AiThreadPageView,
+  AiThreadUpdate,
+  AiThreadView,
+} from './ai.schemas.js';
 import { AI_ENABLED } from './ai.settings.js';
 import { AiSources } from './ai.source.js';
 import { AiRepository } from './ai.repository.js';
-import type { AiRunRow, AiRunStatus } from './ai.tables.js';
+import {
+  AiThreadsRepository,
+  type ThreadCursor,
+} from './ai-threads.repository.js';
+import type {
+  AiMessageRow,
+  AiRunRow,
+  AiRunStatus,
+  AiThreadRow,
+} from './ai.tables.js';
 import { AI_TASKS, type AiTask } from './ai.tasks.js';
 
 /** The queue of AI runs. */
@@ -104,6 +130,7 @@ export class AiService {
 
   constructor(
     private readonly repository: AiRepository,
+    private readonly threads: AiThreadsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     @InjectQueue(AI) private readonly queue: Queue<AiJob>,
     private readonly sources: AiSources,
@@ -216,13 +243,102 @@ export class AiService {
     return { id: row.id, status: 'queued' as const };
   }
 
+  /** Lists the caller's persisted chat threads, most recently active first. */
+  async listThreads(
+    principal: Principal,
+    query: AiThreadListQuery,
+  ): Promise<AiThreadPageView> {
+    const cursor = query.cursor ? decodeThreadCursor(query.cursor) : undefined;
+    const rows = await this.threads.listThreads(
+      principalKey(principal),
+      cursor,
+      query.limit,
+    );
+    const more = rows.length > query.limit;
+    const items = rows.slice(0, query.limit);
+    const last = items[items.length - 1];
+    return {
+      items: items.map(threadView),
+      nextCursor: more && last ? encodeThreadCursor(last) : null,
+    };
+  }
+
+  /** Creates a new persisted assistant conversation thread for the caller. */
+  async createThread(
+    principal: RequestPrincipal,
+    input: AiThreadCreate,
+  ): Promise<AiThreadView> {
+    await this.assertChatAvailable(principal);
+    const row = await this.threads.createThread(
+      principalKey(principal),
+      input.title ?? '',
+    );
+    return threadView(row);
+  }
+
+  /** Loads one of the caller's threads with its full message history. */
+  async getThread(
+    principal: Principal,
+    id: string,
+  ): Promise<AiThreadDetailView> {
+    const thread = await this.threads.findThread(id, principalKey(principal));
+    if (!thread) {
+      throw new NotFoundException(t('ai.threadNotFound'));
+    }
+    const messages = await this.threads.listMessages(thread.id);
+    return {
+      ...threadView(thread),
+      messages: messages.map(messageView),
+    };
+  }
+
+  /** Renames one of the caller's threads. */
+  async updateThread(
+    principal: Principal,
+    id: string,
+    input: AiThreadUpdate,
+  ): Promise<AiThreadView> {
+    const updated = await this.threads.updateThread(
+      id,
+      principalKey(principal),
+      { title: input.title },
+    );
+    if (!updated) {
+      throw new NotFoundException(t('ai.threadNotFound'));
+    }
+    return threadView(updated);
+  }
+
+  /** Deletes one of the caller's threads and all its messages (cascades). */
+  async deleteThread(
+    principal: Principal,
+    id: string,
+    ip?: string,
+  ): Promise<void> {
+    const deleted = await this.txHost.withTransaction(async () => {
+      const gone = await this.threads.deleteThread(id, principalKey(principal));
+      if (!gone) return false;
+      await this.audit.record(principal, {
+        action: 'ai.threadDeleted',
+        targetType: 'ai_thread',
+        targetId: id,
+        ip,
+      });
+      return true;
+    });
+    if (!deleted) {
+      throw new NotFoundException(t('ai.threadNotFound'));
+    }
+  }
+
   /**
    * Streams a permission-aware assistant reply over SSE (AI SDK UI message
    * stream). Checked up front before any headers are sent: 503
    * `ai_unavailable` when no provider is configured, 403 `ai_disabled` until
    * the tenant opts in, 429 `ai_quota_exceeded` once daily tokens are spent.
-   * Every `@AgentFunction()` executes as the caller inside their tenant; no
-   * prompt or reply text is ever stored or logged.
+   * When `threadId` is supplied, server-side history is loaded from Postgres
+   * and the new turn is saved atomically before closing the stream; otherwise
+   * the call runs statelessly. Audit logs record metadata only, never text.
    */
   async chat(
     principal: RequestPrincipal,
@@ -231,31 +347,44 @@ export class AiService {
     response: NodeResponse,
     ip?: string,
   ): Promise<void> {
-    const off = await this.offFor(principal);
-    if (off === 'unavailable') {
-      throw new ServiceUnavailableException({
-        code: 'ai_unavailable',
-        message: t('ai.unavailable'),
-      });
-    }
-    if (off === 'disabled') {
-      throw new ForbiddenException({
-        code: 'ai_disabled',
-        message: t('ai.disabled'),
-      });
-    }
-    const tenantId = requireTenantId('An AI chat');
-    if (principal.tenantId !== tenantId) {
-      throw new Error("An AI chat runs in its requester's tenant only.");
-    }
+    await this.assertChatAvailable(principal);
     await this.assertQuota();
 
-    const uiMessages: Omit<UIMessage, 'id'>[] = request.messages.map((msg) => ({
-      role: msg.role,
-      parts: (msg.parts ?? [
-        { type: 'text', text: msg.content ?? '' },
-      ]) as UIMessage['parts'],
-    }));
+    const ownerKey = principalKey(principal);
+    let thread: AiThreadRow | undefined;
+    let incomingUserParts: UIMessage['parts'] | undefined;
+    let uiMessages: Omit<UIMessage, 'id'>[];
+
+    if (request.threadId) {
+      thread = await this.threads.findThread(request.threadId, ownerKey);
+      if (!thread) {
+        throw new NotFoundException(t('ai.threadNotFound'));
+      }
+      const latestUser = [...request.messages]
+        .reverse()
+        .find((msg) => msg.role === 'user');
+      if (!latestUser) {
+        throw new BadRequestException({
+          code: 'validation_failed',
+          message: 'The request is invalid.',
+        });
+      }
+      incomingUserParts = normalizeParts(latestUser);
+      const history = await this.threads.listMessages(
+        thread.id,
+        MAX_THREAD_CONTEXT_MESSAGES,
+      );
+      uiMessages = [
+        ...history.map((msg) => ({ role: msg.role, parts: msg.parts })),
+        { role: 'user' as const, parts: incomingUserParts },
+      ];
+    } else {
+      uiMessages = request.messages.map((msg) => ({
+        role: msg.role,
+        parts: normalizeParts(msg),
+      }));
+    }
+
     const modelMessages = await convertToModelMessages(uiMessages);
     const toolNames = [...this.agentTools.tools.keys()];
 
@@ -295,16 +424,55 @@ export class AiService {
           }
         }
       }
+      let assistantParts: UIMessage['parts'] = [];
+      if (thread && (finalResult || spent.steps > 0)) {
+        assistantParts = await collectAssistantParts(stream);
+      }
       const totalTokens = spent.inputTokens + spent.outputTokens;
       if (totalTokens > 0) {
         await this.spend(totalTokens);
       }
-      if (spent.steps > 0) {
+      if (spent.steps > 0 || assistantParts.length > 0) {
         await this.txHost
-          .withTransaction(() =>
-            this.audit.record(principal, {
+          .withTransaction(async () => {
+            if (thread && incomingUserParts) {
+              const now = new Date();
+              const rows = [
+                {
+                  threadId: thread.id,
+                  role: 'user' as const,
+                  parts: incomingUserParts,
+                  model: null,
+                  inputTokens: 0,
+                  outputTokens: 0,
+                  cachedInputTokens: 0,
+                },
+                ...(assistantParts.length > 0
+                  ? [
+                      {
+                        threadId: thread.id,
+                        role: 'assistant' as const,
+                        parts: assistantParts,
+                        model: spent.model,
+                        inputTokens: spent.inputTokens,
+                        outputTokens: spent.outputTokens,
+                        cachedInputTokens: spent.cachedInputTokens,
+                      },
+                    ]
+                  : []),
+              ];
+              await this.threads.appendMessages(rows);
+              const derivedTitle =
+                thread.title || deriveThreadTitle(incomingUserParts);
+              await this.threads.updateThread(thread.id, ownerKey, {
+                lastMessageAt: now,
+                ...(derivedTitle !== thread.title && { title: derivedTitle }),
+              });
+            }
+            await this.audit.record(principal, {
               action: 'ai.chat',
-              targetType: 'ai_chat',
+              targetType: thread ? 'ai_thread' : 'ai_chat',
+              targetId: thread?.id,
               details: {
                 model: spent.model,
                 steps: spent.steps,
@@ -314,14 +482,15 @@ export class AiService {
                 toolsCalled: [...toolsCalled],
               },
               ip,
-            }),
-          )
+            });
+          })
           .catch((error: unknown) => {
-            this.logger.warn('Failed to audit AI chat turn', {
+            this.logger.warn('Failed to persist or audit AI chat turn', {
               error: String(error),
             });
           });
         this.logger.log('AI chat completed', {
+          threadId: thread?.id,
           model: spent.model,
           steps: spent.steps,
           inputTokens: spent.inputTokens,
@@ -404,6 +573,26 @@ export class AiService {
       throw error;
     } finally {
       response.off('close', onClose);
+    }
+  }
+
+  private async assertChatAvailable(principal: RequestPrincipal) {
+    const off = await this.offFor(principal);
+    if (off === 'unavailable') {
+      throw new ServiceUnavailableException({
+        code: 'ai_unavailable',
+        message: t('ai.unavailable'),
+      });
+    }
+    if (off === 'disabled') {
+      throw new ForbiddenException({
+        code: 'ai_disabled',
+        message: t('ai.disabled'),
+      });
+    }
+    const tenantId = requireTenantId('An AI chat');
+    if (principal.tenantId !== tenantId) {
+      throw new Error("An AI chat runs in its requester's tenant only.");
     }
   }
 
@@ -810,4 +999,100 @@ const view = (
   errorCode: row.error,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+});
+
+/** Maximum prior persisted messages sent to the model per turn. */
+const MAX_THREAD_CONTEXT_MESSAGES = 50;
+
+/** Maximum length for an auto-derived thread title. */
+const MAX_DERIVED_TITLE_LENGTH = 80;
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeParts(
+  msg: AiChatRequest['messages'][number],
+): UIMessage['parts'] {
+  return (msg.parts ?? [
+    { type: 'text', text: msg.content ?? '' },
+  ]) as UIMessage['parts'];
+}
+
+/**
+ * Replays the stream's buffered UI message chunks through AI SDK's
+ * `readUIMessageStream` to produce the exact canonical `UIMessage.parts`
+ * (including tool calls, outputs, and prose) for persistence.
+ */
+async function collectAssistantParts(
+  stream: ReturnType<Models['streamText']>,
+): Promise<UIMessage['parts']> {
+  let latest: UIMessage | undefined;
+  try {
+    for await (const snapshot of readUIMessageStream({
+      stream: stream.toUIMessageStream(),
+    })) {
+      latest = snapshot;
+    }
+  } catch {
+    // Keep the last valid snapshot if the stream aborted or ended with an error chunk.
+  }
+  return latest?.parts ?? [];
+}
+
+function deriveThreadTitle(parts: UIMessage['parts']): string {
+  const raw = parts
+    .filter(
+      (part): part is Extract<UIMessage['parts'][number], { type: 'text' }> =>
+        part.type === 'text',
+    )
+    .map((part) => part.text)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) return '';
+  if (raw.length <= MAX_DERIVED_TITLE_LENGTH) return raw;
+  return `${raw.slice(0, MAX_DERIVED_TITLE_LENGTH - 1).trimEnd()}…`;
+}
+
+function encodeThreadCursor(row: AiThreadRow): string {
+  return `${row.lastMessageAt.toISOString()}|${row.id}`;
+}
+
+function decodeThreadCursor(raw: string): ThreadCursor {
+  const sep = raw.indexOf('|');
+  if (sep <= 0) {
+    throw new BadRequestException({
+      code: 'validation_failed',
+      message: t('ai.invalidCursor'),
+    });
+  }
+  const iso = raw.slice(0, sep);
+  const id = raw.slice(sep + 1);
+  const lastMessageAt = new Date(iso);
+  if (Number.isNaN(lastMessageAt.getTime()) || !UUID_RE.test(id)) {
+    throw new BadRequestException({
+      code: 'validation_failed',
+      message: t('ai.invalidCursor'),
+    });
+  }
+  return { lastMessageAt, id };
+}
+
+const threadView = (row: AiThreadRow): AiThreadView => ({
+  id: row.id,
+  title: row.title,
+  lastMessageAt: row.lastMessageAt.toISOString(),
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+const messageView = (row: AiMessageRow): AiMessageView => ({
+  id: row.id,
+  role: row.role,
+  parts: row.parts as AiMessageView['parts'],
+  model: row.model,
+  inputTokens: row.inputTokens,
+  outputTokens: row.outputTokens,
+  cachedInputTokens: row.cachedInputTokens,
+  createdAt: row.createdAt.toISOString(),
 });

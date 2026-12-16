@@ -1,6 +1,7 @@
 import { AiPersonalData } from './ai.personal-data.js';
 import { AiRepository } from './ai.repository.js';
-import { aiRuns } from './ai.tables.js';
+import { AiThreadsRepository } from './ai-threads.repository.js';
+import { aiMessages, aiRuns, aiThreads } from './ai.tables.js';
 import { personalDataSection, uuid } from '../../../test/personal-data.js';
 
 vi.hoisted(() => {
@@ -15,7 +16,7 @@ vi.hoisted(() => {
 });
 
 /** The `ai` section (ai.personal-data.ts): what the person's export holds, and their deletion. */
-personalDataSection('ai', [AiPersonalData, AiRepository], {
+personalDataSection('ai', [AiPersonalData, AiRepository, AiThreadsRepository], {
   seed: async (c) => {
     const base = {
       source: 'test-items',
@@ -25,15 +26,35 @@ personalDataSection('ai', [AiPersonalData, AiRepository], {
       promptVersion: '1',
       status: 'completed' as const,
     };
-    await c.inTenant(() =>
-      c.db.insert(aiRuns).values([
+    await c.inTenant(async () => {
+      await c.db.insert(aiRuns).values([
         { ...base, requestedBy: c.a.key },
         { ...base, recordId: uuid(), requestedBy: c.b.key },
-      ]),
-    );
+      ]);
+      const [threadA, threadB] = await c.db
+        .insert(aiThreads)
+        .values([
+          { ownerKey: c.a.key, title: 'A chat' },
+          { ownerKey: c.b.key, title: 'B chat' },
+        ])
+        .returning();
+      await c.db.insert(aiMessages).values([
+        {
+          threadId: threadA!.id,
+          role: 'user',
+          parts: [{ type: 'text', text: 'Hello from A' }],
+        },
+        {
+          threadId: threadB!.id,
+          role: 'user',
+          parts: [{ type: 'text', text: 'Hello from B' }],
+        },
+      ]);
+    });
   },
   exported: async (c) => {
-    expect(await c.exported(c.a.id, 'ai')).toHaveLength(1);
+    const rows = await c.exported(c.a.id, 'ai');
+    expect(rows.map((r) => r.kind)).toEqual(['run', 'thread', 'message']);
   },
   erased: async (c) => {
     const rows = await c.inTenant(() => c.db.select().from(aiRuns));
@@ -46,5 +67,10 @@ personalDataSection('ai', [AiPersonalData, AiRepository], {
         String(x).localeCompare(String(y)),
       ),
     );
+    const threads = await c.inTenant(() => c.db.select().from(aiThreads));
+    expect(threads.map((r) => r.ownerKey)).toEqual([c.b.key]);
+    const messages = await c.inTenant(() => c.db.select().from(aiMessages));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.threadId).toBe(threads[0]!.id);
   },
 });

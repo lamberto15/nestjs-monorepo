@@ -7,6 +7,7 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { AiRepository } from './ai.repository.js';
+import { AiThreadsRepository } from './ai-threads.repository.js';
 import { AI, AI_ERRORS, AiService } from './ai.service.js';
 
 /** AiService's rules on a stubbed repository: no database, no model. */
@@ -35,6 +36,7 @@ describe('AiService', () => {
       providers: [
         AiService,
         { provide: AiRepository, useValue: repository },
+        { provide: AiThreadsRepository, useValue: {} },
         { provide: AuditService, useValue: audit },
         { provide: Realtime, useValue: realtime },
         { provide: getQueueToken(AI), useValue: queue },

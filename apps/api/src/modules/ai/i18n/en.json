@@ -13,6 +13,8 @@
     "unknownSource": "No record takes the AI helper under the name \"{source}\".",
     "pending": "This is already being done for you: wait for it.",
     "quotaExceeded": "The tenant's daily AI quota of {limit} tokens is used up; it starts again at {resetsAt}.",
-    "runNotFound": "AI run not found."
+    "runNotFound": "AI run not found.",
+    "threadNotFound": "Conversation thread not found.",
+    "invalidCursor": "The pagination cursor is invalid."
   }
 }
