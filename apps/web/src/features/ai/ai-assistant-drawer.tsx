@@ -14,6 +14,8 @@ import {
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
 } from '@nestjs-monorepo/ui/components/code-block';
 import {
   InputGroup,
@@ -24,6 +26,7 @@ import {
 import {
   Message,
   MessageContent,
+  MessageFooter,
 } from '@nestjs-monorepo/ui/components/message';
 import {
   MessageScroller,
@@ -61,6 +64,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckIcon,
   CircleAlertIcon,
+  CopyIcon,
   HistoryIcon,
   PlusIcon,
   SendHorizontalIcon,
@@ -71,9 +75,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Markdown from 'react-markdown';
-import remarkBreaks from 'remark-breaks';
+import {
+  Streamdown,
+  type Components as StreamdownComponents,
+} from 'streamdown';
 import { i18n } from '@/i18n';
+import 'streamdown/styles.css';
 import { useMe } from '@/lib/features';
 import {
   aiKeys,
@@ -226,45 +233,109 @@ function ToolTraceRow({ part }: { part: ToolPart }) {
   );
 }
 
-function AssistantMarkdown({ text }: { text: string }) {
+function FencedCodeBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language: string;
+}) {
   return (
-    <div className="prose prose-sm max-w-none dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-      <Markdown
-        remarkPlugins={[remarkBreaks]}
-        components={{
-          pre({ children }) {
-            return <>{children}</>;
-          },
-          code({ className, children, ...rest }) {
-            const raw = String(children).replace(/\n$/, '');
-            const isBlock = Boolean(className) || raw.includes('\n');
-            if (!isBlock) {
-              return (
-                <code className={className} {...rest}>
-                  {children}
-                </code>
-              );
-            }
-            return (
-              <CodeBlock className="not-prose my-2">
-                <CodeBlockActions>
-                  <CodeBlockCopyButton value={raw} />
-                </CodeBlockActions>
-                <CodeBlockContent wrap className="max-h-72">
-                  {raw}
-                </CodeBlockContent>
-              </CodeBlock>
-            );
-          },
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
+    <CodeBlock className="my-2">
+      {language ? (
+        <CodeBlockHeader>
+          <CodeBlockTitle>{language}</CodeBlockTitle>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={code} />
+          </CodeBlockActions>
+        </CodeBlockHeader>
+      ) : (
+        <CodeBlockActions>
+          <CodeBlockCopyButton value={code} />
+        </CodeBlockActions>
+      )}
+      <CodeBlockContent wrap className="max-h-72">
+        {code}
+      </CodeBlockContent>
+    </CodeBlock>
   );
 }
 
-function ChatMessageRow({ message }: { message: UIMessage }) {
+const streamdownComponents: StreamdownComponents = {
+  pre({ children }) {
+    return <>{children}</>;
+  },
+  code({ className, children, node: _node, ...rest }) {
+    const raw = String(children).replace(/\n$/, '');
+    const langMatch = /language-([^\s]+)/.exec(className ?? '');
+    const isBlock = Boolean(langMatch) || raw.includes('\n');
+    if (!isBlock) {
+      return (
+        <code
+          className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
+          {...rest}
+        >
+          {children}
+        </code>
+      );
+    }
+    return <FencedCodeBlock code={raw} language={langMatch?.[1] ?? ''} />;
+  },
+};
+
+function AssistantMarkdown({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming: boolean;
+}) {
+  return (
+    <Streamdown
+      isAnimating={streaming}
+      components={streamdownComponents}
+      className="flex flex-col gap-2 text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+    >
+      {text}
+    </Streamdown>
+  );
+}
+
+function CopyMessageButton({ text }: { text: string }) {
+  const { t } = useTranslation('ai');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timeout);
+  }, [copied]);
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      aria-label={copied ? t('assistant.copied') : t('assistant.copy')}
+      onClick={() => {
+        navigator.clipboard
+          ?.writeText(text)
+          .then(() => setCopied(true))
+          .catch(() => {});
+      }}
+    >
+      {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+    </Button>
+  );
+}
+
+function ChatMessageRow({
+  message,
+  streaming,
+}: {
+  message: UIMessage;
+  streaming: boolean;
+}) {
   const isUser = message.role === 'user';
 
   if (isUser) {
@@ -288,6 +359,13 @@ function ChatMessageRow({ message }: { message: UIMessage }) {
   const groups = groupMessageParts(message.parts);
   if (groups.length === 0) return null;
 
+  const fullText = groups
+    .filter(
+      (g): g is Extract<GroupedPart, { kind: 'text' }> => g.kind === 'text',
+    )
+    .map((g) => g.text)
+    .join('\n\n');
+
   return (
     <Message align="start">
       <MessageContent>
@@ -301,10 +379,15 @@ function ChatMessageRow({ message }: { message: UIMessage }) {
           ) : (
             <Bubble key={group.key} variant="ghost" align="start">
               <BubbleContent>
-                <AssistantMarkdown text={group.text} />
+                <AssistantMarkdown text={group.text} streaming={streaming} />
               </BubbleContent>
             </Bubble>
           ),
+        )}
+        {!streaming && fullText && (
+          <MessageFooter>
+            <CopyMessageButton text={fullText} />
+          </MessageFooter>
         )}
       </MessageContent>
     </Message>
@@ -653,13 +736,19 @@ export default function AiAssistantDrawer(props: {
                     </div>
                   </div>
                 ) : (
-                  messages.map((message) => (
+                  messages.map((message, index) => (
                     <MessageScrollerItem
                       key={message.id}
                       messageId={message.id}
                       scrollAnchor={message.role === 'user'}
                     >
-                      <ChatMessageRow message={message} />
+                      <ChatMessageRow
+                        message={message}
+                        streaming={
+                          status === 'streaming' &&
+                          index === messages.length - 1
+                        }
+                      />
                     </MessageScrollerItem>
                   ))
                 )}

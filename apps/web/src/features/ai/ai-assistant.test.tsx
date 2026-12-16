@@ -162,8 +162,12 @@ describe('AiAssistant', () => {
           { type: 'finish-step' },
           { type: 'start-step' },
           { type: 'text-start', id: 'text-0' },
-          { type: 'text-delta', id: 'text-0', delta: 'You have the ' },
-          { type: 'text-delta', id: 'text-0', delta: 'Administrator role.' },
+          {
+            type: 'text-delta',
+            id: 'text-0',
+            delta:
+              '## Roles\n\n| Role | Access |\n| --- | --- |\n| **Administrator** | Full |\n',
+          },
           { type: 'text-end', id: 'text-0' },
           { type: 'finish-step' },
           { type: 'finish', finishReason: 'stop' },
@@ -189,7 +193,11 @@ describe('AiAssistant', () => {
 
     expect(await screen.findByText('What roles exist?')).toBeInTheDocument();
     expect(
-      await screen.findByText('You have the Administrator role.'),
+      await screen.findByRole('heading', { name: 'Roles' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Copy response' }),
     ).toBeInTheDocument();
     expect(capturedBody?.threadId).toBe('01950000-0000-7000-8000-000000000099');
 

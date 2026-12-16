@@ -49,6 +49,8 @@
     "inputLabel": "Message the AI assistant",
     "send": "Send",
     "stop": "Stop",
+    "copy": "Copy response",
+    "copied": "Copied",
     "thinking": "Thinking…",
     "toolRunning": "Checking {{name}}…",
     "toolDone": "Checked {{name}}",
