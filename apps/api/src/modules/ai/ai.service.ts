@@ -5,6 +5,7 @@ import {
   AiOutputError,
   type AiSchema,
   AiService as Models,
+  AiTools,
 } from '@nestjs/ai';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
@@ -19,8 +20,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import type { NodeResponse } from '@nestjs/platform-node';
 import { t } from '@nestjs/i18n';
-import { APICallError } from 'ai';
+import { APICallError, convertToModelMessages, type UIMessage } from 'ai';
 import { type Queue, UnrecoverableError } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { DatabaseTransactions } from '../../core/database/database.js';
@@ -41,10 +43,11 @@ import { Records } from '../records/records.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { aiConfig } from './ai.config.js';
+import { AI_ASSISTANT_PROMPT } from './ai.assistant-prompt.js';
 import { aiFailed, aiReady } from './ai.events.js';
 import { aiEnabled } from './ai.models.js';
 import { AI_TOKENS } from './ai.quota.js';
-import type { AiRequest, AiRunView } from './ai.schemas.js';
+import type { AiChatRequest, AiRequest, AiRunView } from './ai.schemas.js';
 import { AI_ENABLED } from './ai.settings.js';
 import { AiSources } from './ai.source.js';
 import { AiRepository } from './ai.repository.js';
@@ -106,6 +109,7 @@ export class AiService {
     private readonly sources: AiSources,
     private readonly records: Records,
     private readonly models: Models,
+    private readonly agentTools: AiTools,
     private readonly audit: AuditService,
     private readonly realtime: Realtime,
     private readonly settings: SettingsService,
@@ -210,6 +214,197 @@ export class AiService {
       throw error;
     }
     return { id: row.id, status: 'queued' as const };
+  }
+
+  /**
+   * Streams a permission-aware assistant reply over SSE (AI SDK UI message
+   * stream). Checked up front before any headers are sent: 503
+   * `ai_unavailable` when no provider is configured, 403 `ai_disabled` until
+   * the tenant opts in, 429 `ai_quota_exceeded` once daily tokens are spent.
+   * Every `@AgentFunction()` executes as the caller inside their tenant; no
+   * prompt or reply text is ever stored or logged.
+   */
+  async chat(
+    principal: RequestPrincipal,
+    request: AiChatRequest,
+    httpRequest: unknown,
+    response: NodeResponse,
+    ip?: string,
+  ): Promise<void> {
+    const off = await this.offFor(principal);
+    if (off === 'unavailable') {
+      throw new ServiceUnavailableException({
+        code: 'ai_unavailable',
+        message: t('ai.unavailable'),
+      });
+    }
+    if (off === 'disabled') {
+      throw new ForbiddenException({
+        code: 'ai_disabled',
+        message: t('ai.disabled'),
+      });
+    }
+    const tenantId = requireTenantId('An AI chat');
+    if (principal.tenantId !== tenantId) {
+      throw new Error("An AI chat runs in its requester's tenant only.");
+    }
+    await this.assertQuota();
+
+    const uiMessages: Omit<UIMessage, 'id'>[] = request.messages.map((msg) => ({
+      role: msg.role,
+      parts: (msg.parts ?? [
+        { type: 'text', text: msg.content ?? '' },
+      ]) as UIMessage['parts'],
+    }));
+    const modelMessages = await convertToModelMessages(uiMessages);
+    const toolNames = [...this.agentTools.tools.keys()];
+
+    const spent = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      steps: 0,
+      model: this.config.model,
+    };
+
+    const stream = this.models.streamText({
+      model: 'default',
+      label: 'chat',
+      instructions: AI_ASSISTANT_PROMPT,
+      messages: modelMessages,
+      ...(toolNames.length > 0 && { tools: toolNames }),
+      caller: { request: httpRequest, user: principal },
+      maxSteps: 6,
+      maxOutputTokens: this.config.maxOutputTokens,
+      onUsage: (event) => {
+        spent.steps += 1;
+        spent.model = event.model.modelId;
+        spent.inputTokens += event.usage.inputTokens;
+        spent.outputTokens += event.usage.outputTokens;
+        spent.cachedInputTokens += event.usage.cachedInputTokens;
+      },
+    });
+
+    const recordTurn = async () => {
+      const finalResult = await stream.result.catch(() => undefined);
+      const toolsCalled = new Set<string>();
+      if (finalResult) {
+        for (const step of finalResult.steps) {
+          for (const call of step.toolCalls) {
+            toolsCalled.add(call.toolName);
+          }
+        }
+      }
+      const totalTokens = spent.inputTokens + spent.outputTokens;
+      if (totalTokens > 0) {
+        await this.spend(totalTokens);
+      }
+      if (spent.steps > 0) {
+        await this.txHost
+          .withTransaction(() =>
+            this.audit.record(principal, {
+              action: 'ai.chat',
+              targetType: 'ai_chat',
+              details: {
+                model: spent.model,
+                steps: spent.steps,
+                inputTokens: spent.inputTokens,
+                outputTokens: spent.outputTokens,
+                cachedInputTokens: spent.cachedInputTokens,
+                toolsCalled: [...toolsCalled],
+              },
+              ip,
+            }),
+          )
+          .catch((error: unknown) => {
+            this.logger.warn('Failed to audit AI chat turn', {
+              error: String(error),
+            });
+          });
+        this.logger.log('AI chat completed', {
+          model: spent.model,
+          steps: spent.steps,
+          inputTokens: spent.inputTokens,
+          outputTokens: spent.outputTokens,
+          cachedInputTokens: spent.cachedInputTokens,
+        });
+      }
+    };
+
+    let gone = false;
+    const onClose = () => {
+      if (!response.writableFinished) {
+        gone = true;
+        stream.abort();
+      }
+    };
+    response.once('close', onClose);
+    try {
+      // Wait for the first chunk before sending headers so pre-stream failures
+      // (provider 5xx/4xx) answer as Problem Details instead of a 200 SSE stream.
+      const webResponse = stream.toUIMessageStreamResponse({
+        headers: { 'Cache-Control': 'no-cache, no-transform' },
+        errorText: () => t('ai.errors.unavailable'),
+      });
+      const reader = webResponse.body?.getReader();
+      let first: ReadableStreamReadResult<Uint8Array> | undefined;
+      if (reader) {
+        first = await reader.read();
+        // If the call failed before emitting any chunk, surface the underlying error.
+        if (
+          first.value &&
+          new TextDecoder().decode(first.value).includes('"type":"error"')
+        ) {
+          await stream.result;
+        }
+      }
+      webResponse.headers.forEach((value, name) => {
+        response.setHeader(name, value);
+      });
+      response.writeHead(webResponse.status);
+      response.flushHeaders();
+      if (reader) {
+        try {
+          if (first && !first.done && !gone) {
+            response.write(first.value);
+          }
+          while (!gone) {
+            const next = await reader.read();
+            if (next.done || gone) break;
+            if (!response.write(next.value)) {
+              await new Promise<void>((resolve) => {
+                response.once('drain', resolve);
+              });
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+      // Commit quota and audit before closing the response so subsequent
+      // requests immediately see updated token usage.
+      await recordTurn();
+      if (gone) {
+        response.destroy();
+      } else {
+        response.end();
+      }
+    } catch (error) {
+      stream.abort(error);
+      await recordTurn();
+      if (error instanceof AiModelError) {
+        this.logger.warn('AI chat failed before stream opened', {
+          error: String(error),
+        });
+        throw new ServiceUnavailableException({
+          code: 'ai_unavailable',
+          message: t('ai.errors.unavailable'),
+        });
+      }
+      throw error;
+    } finally {
+      response.off('close', onClose);
+    }
   }
 
   /**

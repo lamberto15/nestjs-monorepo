@@ -5,6 +5,7 @@ import { Tool } from '@nestjs/mcp';
 import { Test } from '@nestjs/testing';
 import { MCP_TOOL_METADATA } from '../mode/mode.guard.js';
 import { CAN, CAN_ANYONE, McpToolChecks, McpTools } from './mcp-tools.js';
+import { McpAppTools } from './mcp.tools.js';
 
 @McpTools()
 @Injectable()
@@ -137,5 +138,22 @@ describe('McpToolChecks', () => {
     await expect(start(Unmarked)).rejects.toThrow(
       'Unmarked.unmarked: its class has no @McpTools()',
     );
+  });
+
+  it('stacks @AgentFunction() on read-only McpAppTools methods', () => {
+    const proto = McpAppTools.prototype;
+    for (const [method, name] of [
+      ['whoami', 'whoami'],
+      ['describeList', 'describe_list'],
+      ['search', 'search'],
+    ] as const) {
+      const fn = Object.getOwnPropertyDescriptor(proto, method)!
+        .value as object;
+      expect(Reflect.getMetadata('nestjs:ai:agent-function', fn)).toMatchObject(
+        {
+          name,
+        },
+      );
+    }
   });
 });

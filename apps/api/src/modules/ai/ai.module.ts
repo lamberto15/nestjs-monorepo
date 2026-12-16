@@ -4,6 +4,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
 import { DEFAULT_JOB_OPTIONS } from '../../core/queues/queues.js';
+import { AccessModule } from '../../iam/access/access.module.js';
 import { ApiClientsModule } from '../../iam/api-clients/api-clients.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import { QuotasModule } from '../quotas/quotas.module.js';
@@ -23,6 +24,7 @@ import { AI_SETTINGS } from './ai.settings.js';
 import { AiSourceRegistration, AiSources } from './ai.source.js';
 import { AiPersonalData } from './ai.personal-data.js';
 import { AiFeature } from './ai.feature.js';
+import { AiAssistantTools, AiToolChecks } from './ai.tools.js';
 
 /**
  * The AI helper (README.md): runs of a model over a record, their routes,
@@ -46,6 +48,7 @@ import { AiFeature } from './ai.feature.js';
     }),
     SettingsModule.forFeature(AI_SETTINGS),
     QuotasModule.forFeature(AI_TOKENS),
+    AccessModule,
     RecordsModule,
     AuditModule,
     RealtimeModule,
@@ -61,6 +64,8 @@ import { AiFeature } from './ai.feature.js';
     AiPersonalData,
     AiFeature,
     AiRunRetentionJob,
+    AiAssistantTools,
+    AiToolChecks,
   ],
 })
 export class AiModule {

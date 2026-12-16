@@ -20990,7 +20990,7 @@
                     },
                     "ai": {
                       "type": "boolean",
-                      "description": "The AI helper has a provider (ANTHROPIC_API_KEY). Off: `POST /v1/ai/runs` answers 503 `ai_unavailable`. On, a tenant still opts in with its setting (403 `ai_disabled`)."
+                      "description": "The AI helper has a provider (AI_PROVIDER). Off: `POST /v1/ai/runs` and `POST /v1/ai/chat` answer 503 `ai_unavailable`. On, a tenant still opts in with its setting (403 `ai_disabled`)."
                     },
                     "presignedUploads": {
                       "type": "boolean",
@@ -35080,6 +35080,11 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "cachedInputTokens": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "cached": {
                       "type": "boolean"
                     },
@@ -35116,6 +35121,7 @@
                     "output",
                     "inputTokens",
                     "outputTokens",
+                    "cachedInputTokens",
                     "cached",
                     "error",
                     "errorCode",
@@ -35146,6 +35152,122 @@
           }
         ],
         "summary": "A run you asked for: its state, then the answer",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/chat": {
+      "post": {
+        "description": "Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Conversation state is ephemeral on the client; no prompts or replies are stored. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`) and metered against `ai.tokensPerDay`.",
+        "operationId": "AiController_chat_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "messages": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "parts": {
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "text": {
+                                "type": "string",
+                                "maxLength": 20000
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "content": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "role"
+                      ]
+                    }
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "messageId": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "messages"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events UI message stream (`text/event-stream`)."
+          },
+          "401": {
+            "description": "No valid API key or session."
+          },
+          "403": {
+            "description": "The tenant has not turned it on (ai_disabled)."
+          },
+          "429": {
+            "description": "More than 20 a minute from one user (rate_limited), or the tenant's daily token quota is used up (ai_quota_exceeded)."
+          },
+          "503": {
+            "description": "The helper is not set up on this server (ai_unavailable)."
+          }
+        },
+        "security": [
+          {
+            "user-session": []
+          },
+          {
+            "user-token": []
+          },
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Stream a permission-aware AI assistant reply (SSE)",
         "tags": [
           "ai"
         ]

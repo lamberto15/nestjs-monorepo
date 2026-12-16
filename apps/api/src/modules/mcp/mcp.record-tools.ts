@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { AgentFunction } from '@nestjs/ai';
 import {
   ConflictException,
   Inject,
@@ -158,6 +159,7 @@ function fingerprintOf(value: unknown) {
  */
 export function recordTools(record: RecordDeclaration): Type {
   const list = recordList(record, recordTableOf(record));
+  const listSchema = listInput(list);
   const id = z.uuid().describe(`The ${record.noun}'s id.`);
   const idInput = z.object({ id });
   const deleteInput = z.object({ id, ifMatch });
@@ -218,8 +220,13 @@ export function recordTools(record: RecordDeclaration): Type {
       name: `${record.path}_list`,
       title: `List ${record.noun} records`,
       description: `The ${record.noun} records you may read, newest first, a page at a time ({ items, nextCursor }): every argument is a query parameter of GET ${route}, filters, sort, search (q), fields, deleted. describe_list tells the filters and their operators.`,
-      inputSchema: listInput(list),
+      inputSchema: listSchema,
       annotations: { readOnlyHint: true },
+    })
+    @AgentFunction({
+      name: `${record.path}_list`,
+      description: `The ${record.noun} records you may read, newest first, a page at a time ({ items, nextCursor }): every argument is a query parameter of GET ${route}, filters, sort, search (q), fields, deleted. describe_list tells the filters and their operators.`,
+      inputSchema: listSchema,
     })
     @Can.Anyone() // Only those the caller may read: filtered in the query.
     async list(
@@ -239,6 +246,11 @@ export function recordTools(record: RecordDeclaration): Type {
       description: `One ${record.noun} by its id, as GET ${route}/{id} answers it: { etag, record }. Pass the etag as ifMatch to change or delete it.`,
       inputSchema: idInput,
       annotations: { readOnlyHint: true },
+    })
+    @AgentFunction({
+      name: `${record.path}_get`,
+      description: `One ${record.noun} by its id, as GET ${route}/{id} answers it: { etag, record }.`,
+      inputSchema: idInput,
     })
     @Can.Anyone() // Checked below, on the record itself.
     async get(

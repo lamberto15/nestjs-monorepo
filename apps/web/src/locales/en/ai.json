@@ -30,6 +30,28 @@
     "disabled": "The AI helper is off for this workspace. An administrator can turn it on in the settings.",
     "unavailable": "The AI helper is not available on this server right now.",
     "pending": "This request is already running. Try again in a moment.",
-    "quota": "The daily limit of the AI helper has been reached. Try again tomorrow."
+    "quota": "The daily limit of the AI helper has been reached. Try again tomorrow.",
+    "rateLimited": "Too many requests right now. Please wait a moment and try again.",
+    "generic": "The assistant could not complete this request. Please try again."
+  },
+  "assistant": {
+    "trigger": "Open AI assistant",
+    "title": "AI assistant",
+    "description": "Ask how to configure this workspace or query live data you have permission to view. Read-only.",
+    "clear": "New chat",
+    "placeholder": "Ask about roles, settings, approvals, or your records…",
+    "inputLabel": "Message the AI assistant",
+    "send": "Send",
+    "stop": "Stop",
+    "thinking": "Thinking…",
+    "toolRunning": "Checking {{name}}…",
+    "toolDone": "Checked {{name}}",
+    "emptyTitle": "How can I help?",
+    "emptyDescription": "I can guide you through workspace setup and inspect live data within your permissions. Conversation history stays in this browser tab only.",
+    "starters": {
+      "permissions": "What permissions does my account have?",
+      "setup": "How do I configure roles, invite users, and require MFA?",
+      "workspace": "Show my workspace settings and any pending approvals."
+    }
   }
 }

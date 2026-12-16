@@ -62,3 +62,31 @@ export const aiRunSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 export type AiRunView = z.infer<typeof aiRunSchema>;
+
+const aiChatPartSchema = z
+  .object({
+    type: z.string().min(1).max(64),
+    text: z.string().max(20_000).optional(),
+  })
+  .loose();
+
+const aiChatMessageSchema = z
+  .object({
+    id: z.string().max(128).optional(),
+    role: z.enum(['user', 'assistant']),
+    parts: z.array(aiChatPartSchema).max(50).optional(),
+    content: z.string().max(20_000).optional(),
+  })
+  .refine(
+    (msg) => (msg.parts && msg.parts.length > 0) || msg.content !== undefined,
+    { message: 'Each message must include parts or content.' },
+  );
+
+/** Conversation turns sent to `POST /v1/ai/chat` (AI SDK UIMessage format). */
+export const aiChatRequestSchema = z.object({
+  id: z.string().max(128).optional(),
+  messages: z.array(aiChatMessageSchema).min(1).max(50),
+  trigger: z.string().max(64).optional(),
+  messageId: z.string().max(128).optional(),
+});
+export type AiChatRequest = z.infer<typeof aiChatRequestSchema>;

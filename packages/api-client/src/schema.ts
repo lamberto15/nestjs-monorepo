@@ -4378,6 +4378,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream a permission-aware AI assistant reply (SSE)
+         * @description Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Conversation state is ephemeral on the client; no prompts or replies are stored. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`) and metered against `ai.tokensPerDay`.
+         */
+        post: operations["AiController_chat_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/automation-rules": {
         parameters: {
             query?: never;
@@ -18389,7 +18409,7 @@ export interface operations {
                          * @enum {string}
                          */
                         tenancy: "multi" | "single";
-                        /** @description The AI helper has a provider (ANTHROPIC_API_KEY). Off: `POST /v1/ai/runs` answers 503 `ai_unavailable`. On, a tenant still opts in with its setting (403 `ai_disabled`). */
+                        /** @description The AI helper has a provider (AI_PROVIDER). Off: `POST /v1/ai/runs` and `POST /v1/ai/chat` answer 503 `ai_unavailable`. On, a tenant still opts in with its setting (403 `ai_disabled`). */
                         ai: boolean;
                         /** @description Uploads straight to the object store (`STORAGE_DRIVER=s3`): `…/attachments/presign`, then `…/complete`. Off: upload with the multipart `POST …/attachments`. */
                         presignedUploads: boolean;
@@ -25949,6 +25969,7 @@ export interface operations {
                         } | null;
                         inputTokens: number;
                         outputTokens: number;
+                        cachedInputTokens: number;
                         cached: boolean;
                         /** @description Why it failed, written for people (in the request’s language). */
                         error: string | null;
@@ -25969,6 +25990,72 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AiController_chat_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id?: string;
+                    messages: {
+                        id?: string;
+                        /** @enum {string} */
+                        role: "user" | "assistant";
+                        parts?: ({
+                            type: string;
+                            text?: string;
+                        } & {
+                            [key: string]: unknown;
+                        })[];
+                        content?: string;
+                    }[];
+                    trigger?: string;
+                    messageId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Server-Sent Events UI message stream (`text/event-stream`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The tenant has not turned it on (ai_disabled). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description More than 20 a minute from one user (rate_limited), or the tenant's daily token quota is used up (ai_quota_exceeded). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The helper is not set up on this server (ai_unavailable). */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

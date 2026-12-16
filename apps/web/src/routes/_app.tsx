@@ -25,6 +25,9 @@ import { ModeBanner } from '@/components/mode-banner';
 import { SessionIdleWarning } from '@/components/session-idle-warning';
 import { UnverifiedBanner } from '@/components/unverified-banner';
 import { SearchPalette } from '@/features/search/palette';
+// capability:ai begin
+import { AiAssistant } from '@/features/ai/ai-assistant';
+// capability:ai end
 import { NotificationsBell } from '@/features/notifications/bell';
 import { languages } from '@/i18n';
 import { BrandTheme } from '@/lib/branding';
@@ -125,6 +128,9 @@ function AppLayout() {
               <HeaderBreadcrumb />
               <div className="ms-auto flex items-center gap-1">
                 <SearchPalette />
+                {/* capability:ai begin */}
+                <AiAssistant />
+                {/* capability:ai end */}
                 <NotificationsBell />
               </div>
             </header>

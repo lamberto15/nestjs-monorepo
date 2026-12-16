@@ -10,7 +10,10 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
+  Res,
 } from '@nestjs/common';
+import type { NodeRequest, NodeResponse } from '@nestjs/platform-node';
 import { minutes } from '@nestjs/throttler';
 import {
   ApiAcceptedResponse,
@@ -29,6 +32,8 @@ import {
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import {
+  type AiChatRequest,
+  aiChatRequestSchema,
   type AiRequest,
   aiQueuedSchema,
   aiRequestSchema,
@@ -99,5 +104,36 @@ export class AiController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.ai.status(user, id);
+  }
+
+  @Post('chat')
+  @HttpCode(HttpStatus.OK)
+  @UserThrottle({ limit: 20, ttl: minutes(1) })
+  @ApiOperation({
+    summary: 'Stream a permission-aware AI assistant reply (SSE)',
+    description:
+      'Streams an AI SDK UI message stream (`text/event-stream`) with read-only workspace tools executed as the signed-in caller inside their tenant. Conversation state is ephemeral on the client; no prompts or replies are stored. Off until `AI_PROVIDER` is configured and the tenant enables `ai.enabled`. Audited (`ai.chat`) and metered against `ai.tokensPerDay`.',
+  })
+  @ApiOkResponse({
+    description: 'Server-Sent Events UI message stream (`text/event-stream`).',
+  })
+  @ApiForbiddenResponse({
+    description: 'The tenant has not turned it on (ai_disabled).',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      "More than 20 a minute from one user (rate_limited), or the tenant's daily token quota is used up (ai_quota_exceeded).",
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'The helper is not set up on this server (ai_unavailable).',
+  })
+  chat(
+    @CurrentUser() user: RequestPrincipal,
+    @Body({ schema: aiChatRequestSchema }) body: AiChatRequest,
+    @Req() req: NodeRequest,
+    @Res() res: NodeResponse,
+    @Ip() ip: string,
+  ) {
+    return this.ai.chat(user, body, req, res, ip);
   }
 }

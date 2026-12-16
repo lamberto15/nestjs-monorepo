@@ -78,6 +78,7 @@ import {
   requestActionSchema,
 } from './approvals.schemas.js';
 import { ApprovalsService } from './approvals.service.js';
+import { ApprovalsAgentTools } from './approvals.tools.js';
 import { APPROVAL_SETTINGS } from './approvals.settings.js';
 import { Approvers } from './approvers.js';
 import { ApprovalsRepository } from './approvals.repository.js';
@@ -198,6 +199,7 @@ export class ApprovalsExtension implements RecordHooks {
     ApprovalsPersonalData,
     ApprovalsErasure,
     ApprovalMetrics,
+    ApprovalsAgentTools,
   ],
   exports: [ApprovalsService],
 })
