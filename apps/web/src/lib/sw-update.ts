@@ -1,15 +1,5 @@
-// The existing PWA update prompt and build-information menu share one action.
-// A normal reload alone can keep the old shell while a new service worker waits.
-let activateWaitingWorker: (() => Promise<void>) | undefined;
-
-export function setPendingPwaUpdate(activate?: () => Promise<void>) {
-  activateWaitingWorker = activate;
-}
-
+// A new build: a plain reload loads it (the service worker's navigations are
+// network-only, and a new worker takes over at once: vite.config.ts).
 export function reloadForBuildUpdate(): void {
-  if (activateWaitingWorker) {
-    void activateWaitingWorker();
-  } else {
-    globalThis.location.reload();
-  }
+  globalThis.location.reload();
 }

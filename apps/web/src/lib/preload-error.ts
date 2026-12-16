@@ -4,9 +4,7 @@ import { reloadForBuildUpdate } from '@/lib/sw-update';
 /**
  * A chunk of the build this tab started with is gone (deployed since: Caddy
  * answers 404 for a hashed file it no longer serves). Vite's documented
- * answer is its `vite:preloadError` event and a reload, here through the
- * service worker's update (lib/sw-update.ts: it activates a new worker that
- * waits, which a plain reload would not). The router reloads once by itself
+ * answer is its `vite:preloadError` event and a reload. The router reloads once by itself
  * for a page's chunk (its lazyRouteComponent); this covers the rest: the
  * components loaded with React.lazy (the Markdown editor, dashboard cards)
  * and stylesheets. Once a minute at most: a chunk still missing after the

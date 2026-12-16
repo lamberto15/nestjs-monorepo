@@ -158,6 +158,12 @@ export default defineConfig({
           },
         ],
         cleanupOutdatedCaches: true,
+        // A new deploy's worker takes over at once instead of waiting for
+        // every tab to close: navigations are network-only, so the page is
+        // already the new build, and an old tab that needs a chunk since
+        // removed reloads (lib/preload-error.ts), as without a worker.
+        skipWaiting: true,
+        clientsClaim: true,
         // Handled by the NetworkOnly + precacheFallback route above, not a
         // cache-first NavigationRoute that freezes server response headers.
         navigateFallback: null,
