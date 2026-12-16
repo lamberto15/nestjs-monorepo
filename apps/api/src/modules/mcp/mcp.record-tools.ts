@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { AgentFunction } from '@nestjs/ai';
 import {
   ConflictException,
   Inject,
@@ -223,11 +222,6 @@ export function recordTools(record: RecordDeclaration): Type {
       inputSchema: listSchema,
       annotations: { readOnlyHint: true },
     })
-    @AgentFunction({
-      name: `${record.path}_list`,
-      description: `The ${record.noun} records you may read, newest first, a page at a time ({ items, nextCursor }): every argument is a query parameter of GET ${route}, filters, sort, search (q), fields, deleted. describe_list tells the filters and their operators.`,
-      inputSchema: listSchema,
-    })
     @Can.Anyone() // Only those the caller may read: filtered in the query.
     async list(
       input: Record<string, unknown>,
@@ -246,11 +240,6 @@ export function recordTools(record: RecordDeclaration): Type {
       description: `One ${record.noun} by its id, as GET ${route}/{id} answers it: { etag, record }. Pass the etag as ifMatch to change or delete it.`,
       inputSchema: idInput,
       annotations: { readOnlyHint: true },
-    })
-    @AgentFunction({
-      name: `${record.path}_get`,
-      description: `One ${record.noun} by its id, as GET ${route}/{id} answers it: { etag, record }.`,
-      inputSchema: idInput,
     })
     @Can.Anyone() // Checked below, on the record itself.
     async get(

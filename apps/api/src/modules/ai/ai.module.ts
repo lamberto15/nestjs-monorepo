@@ -24,6 +24,7 @@ import { AI_SETTINGS } from './ai.settings.js';
 import { AiSourceRegistration, AiSources } from './ai.source.js';
 import { AiPersonalData } from './ai.personal-data.js';
 import { AiFeature } from './ai.feature.js';
+import { aiRecordTools } from './ai.record-tools.js';
 import { AiAssistantTools, AiToolChecks } from './ai.tools.js';
 
 /**
@@ -80,12 +81,13 @@ export class AiModule {
   static forRecord(record: RecordDeclaration): DynamicModule {
     return {
       module: AiRecordModule,
-      imports: [AiModule],
+      imports: [AiModule, RecordsModule],
       providers: [
         {
           provide: AiSourceRegistration,
           useValue: new AiSourceRegistration(record),
         },
+        aiRecordTools(record),
       ],
     };
   }

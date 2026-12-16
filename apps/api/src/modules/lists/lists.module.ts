@@ -7,12 +7,13 @@ import { ListPolicy } from './list.policy.js';
 import { ListsController } from './lists.controller.js';
 import { ListsRepository } from './lists.repository.js';
 import { ListsService } from './lists.service.js';
+import { ListsAgentTools } from './lists.tools.js';
 
 /** GET /v1/lists/{subject}: each record's list described at runtime (README.md). */
 @Module({
   imports: [DiscoveryModule, RecordsModule, AccessModule, AuditLogModule],
   controllers: [ListsController],
-  providers: [ListsService, ListsRepository, ListPolicy],
+  providers: [ListsService, ListsRepository, ListPolicy, ListsAgentTools],
   exports: [ListsService],
 })
 export class ListsModule {}

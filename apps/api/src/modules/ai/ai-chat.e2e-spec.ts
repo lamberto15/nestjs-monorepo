@@ -1,7 +1,3 @@
-import { AgentFunction } from '@nestjs/ai';
-import { CurrentUser } from '@nestjs/authentication';
-import { Can } from '@nestjs/authorization';
-import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import {
@@ -11,7 +7,6 @@ import {
   providerError,
 } from '@nestjs/ai/testing';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
 import { bootWithModels } from '../../../test/fixtures/ai/boot-with-models.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
@@ -26,10 +21,7 @@ import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
-import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
-import { Records } from '../records/records.service.js';
-import { RecordsModule } from '../records/records.module.js';
 import { AiModule } from './ai.module.js';
 
 vi.hoisted(() => {
@@ -43,35 +35,6 @@ vi.hoisted(() => {
     AI_API_KEY: 'sk-ant-test',
   });
 });
-
-/** Test-local read-only record lookup tool so ai-chat tests stay decoupled from McpModule. */
-@Injectable()
-class TestItemAgentTool {
-  constructor(private readonly records: Records) {}
-
-  @AgentFunction({
-    name: 'test_items_visible',
-    description: 'Lists test items visible to the caller.',
-    inputSchema: z.object({}),
-  })
-  @Can.Anyone()
-  async listVisible(
-    _input: unknown,
-    _context: unknown,
-    @CurrentUser() user: RequestPrincipal,
-  ) {
-    const { store, presenter } = this.records.of('TestItem');
-    const { list, query } = await presenter.query(user, { limit: '20' });
-    const page = await store.findPage(user, list, query);
-    return presenter.page(user, page, { list, query });
-  }
-}
-
-@Module({
-  imports: [RecordsModule],
-  providers: [TestItemAgentTool],
-})
-class TestItemAgentToolModule {}
 
 const script: ((call: FakeModelCall) => FakeAnswer)[] = [];
 const fake = new FakeModel(
@@ -109,7 +72,6 @@ describe('AI assistant chat (e2e)', () => {
       ...testItemModules(),
       QueuesModule,
       MetricsModule,
-      TestItemAgentToolModule,
       testItemsModule({
         imports: [AiModule.forRecord(TEST_ITEM)],
       }),
@@ -219,9 +181,10 @@ describe('AI assistant chat (e2e)', () => {
     script.push(
       () => ({
         toolCalls: [
+          { name: 'whoami', input: {} },
           { name: 'list_roles', input: {} },
           { name: 'list_settings', input: { q: 'ai.enabled' } },
-          { name: 'test_items_visible', input: {} },
+          { name: 'test-items_list', input: {} },
         ],
         usage: { inputTokens: 40, outputTokens: 20, cachedInputTokens: 25 },
       }),
@@ -241,25 +204,26 @@ describe('AI assistant chat (e2e)', () => {
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[0]!.tools).toEqual(
       expect.arrayContaining([
+        'whoami',
         'list_roles',
         'list_permissions',
         'list_settings',
-        'test_items_visible',
+        'test-items_list',
+        'test-items_get',
       ]),
     );
 
     const results = new Map(
       fake.calls[1]!.toolResults.map((r) => [r.toolName, r.output]),
     );
+    expect(JSON.stringify(results.get('whoami'))).toContain(team.tenantId);
     const rolesJson = JSON.stringify(results.get('list_roles'));
     expect(rolesJson).toContain('Administrator');
     expect(rolesJson).not.toContain('tenantId');
     expect(JSON.stringify(results.get('list_settings'))).toContain(
       'ai.enabled',
     );
-    expect(JSON.stringify(results.get('test_items_visible'))).toContain(
-      item.id,
-    );
+    expect(JSON.stringify(results.get('test-items_list'))).toContain(item.id);
   });
 
   it('enforces permissions on every tool: a non-admin cannot read roles, permissions, or other users records', async () => {
@@ -276,7 +240,7 @@ describe('AI assistant chat (e2e)', () => {
         toolCalls: [
           { name: 'list_roles', input: {} },
           { name: 'list_permissions', input: {} },
-          { name: 'test_items_visible', input: {} },
+          { name: 'test-items_list', input: {} },
         ],
       }),
       () => ({
@@ -300,7 +264,7 @@ describe('AI assistant chat (e2e)', () => {
     expect(JSON.stringify(results.get('list_permissions'))).not.toContain(
       'TestItem',
     );
-    const itemsJson = JSON.stringify(results.get('test_items_visible'));
+    const itemsJson = JSON.stringify(results.get('test-items_list'));
     expect(itemsJson).toContain(editorsItem.id);
     expect(itemsJson).not.toContain(adminsItem.id);
   });

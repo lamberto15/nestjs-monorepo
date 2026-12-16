@@ -1,4 +1,3 @@
-import { AgentFunction } from '@nestjs/ai';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -60,11 +59,6 @@ export class McpAppTools {
       'Who you act as (a user or an API client), the active tenant (id, name, slug) you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
     annotations: { readOnlyHint: true },
   })
-  @AgentFunction({
-    name: 'whoami',
-    description:
-      'Who you act as (a user or an API client), the active tenant (id, name, slug) you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
-  })
   @Can.Anyone() // The caller's own principal.
   async whoami(
     _input: unknown,
@@ -96,12 +90,6 @@ export class McpAppTools {
     inputSchema: describeListInput,
     annotations: { readOnlyHint: true },
   })
-  @AgentFunction({
-    name: 'describe_list',
-    description:
-      "How a kind of record's list may be queried: its fields, the filters and operators each takes, the sorts, whether it searches (q), and the views. The <path>_list tool takes these as its arguments. Fields your permissions hide are left out.",
-    inputSchema: describeListInput,
-  })
   @Can.Anyone() // Checked below, on the subject (as GET /v1/lists/{subject}).
   async describeList(
     { subject }: z.infer<typeof describeListInput>,
@@ -123,12 +111,6 @@ export class McpAppTools {
       'Searches every kind of record you may read, as GET /v1/search: best matches first, across kinds, each hit its subject and id (the <path>_get tool reads it), a title and a snippet with the matches in <b>…</b>.',
     inputSchema: searchInput,
     annotations: { readOnlyHint: true },
-  })
-  @AgentFunction({
-    name: 'search',
-    description:
-      'Searches every kind of record you may read, as GET /v1/search: best matches first, across kinds, each hit its subject and id (the <path>_get tool reads it), a title and a snippet with the matches in <b>…</b>.',
-    inputSchema: searchInput,
   })
   @Can.Anyone() // Each record filters by what the caller may read.
   async search(

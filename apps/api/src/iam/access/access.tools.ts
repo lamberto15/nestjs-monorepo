@@ -4,9 +4,11 @@ import { Can } from '@nestjs/authorization';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import type { ListQuery } from '../../core/http/list-query.js';
-import type { UserPrincipal } from '../auth/principal.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import type { RequestPrincipal, UserPrincipal } from '../auth/principal.js';
 import { USER_LIST } from './access.lists.js';
 import { AccessPolicy } from './access.policy.js';
+import { AccessService } from './access.service.js';
 import { ExplanationService } from './explanation.service.js';
 import { MembersService } from './members.service.js';
 
@@ -55,9 +57,39 @@ const explainAccessInput = z.object({
 @Injectable()
 export class AccessAgentTools {
   constructor(
+    private readonly access: AccessService,
+    private readonly tenancy: Tenancy,
     private readonly members: MembersService,
     private readonly explanations: ExplanationService,
   ) {}
+
+  @AgentFunction({
+    name: 'whoami',
+    description:
+      'Who you act as (a user or an API client), the active tenant (id, name, slug) you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
+  })
+  @Can.Anyone() // The caller's own principal.
+  async whoami(
+    _input: unknown,
+    _context: unknown,
+    @CurrentUser() user: RequestPrincipal,
+  ) {
+    const [tenant, permissions] = await Promise.all([
+      user.tenantId ? this.tenancy.find(user.tenantId) : undefined,
+      this.access.permissions(user),
+    ]);
+    return {
+      principal:
+        user.kind === 'user'
+          ? { kind: user.kind, id: user.id, email: user.email, name: user.name }
+          : { kind: user.kind, id: user.id, name: user.name },
+      tenantId: user.tenantId,
+      tenant: tenant
+        ? { id: tenant.id, name: tenant.name, slug: tenant.slug }
+        : null,
+      permissions,
+    };
+  }
 
   @AgentFunction({
     name: 'list_users',
