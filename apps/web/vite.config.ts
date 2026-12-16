@@ -5,7 +5,7 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { devProxy } from './dev-proxy.ts';
 import { appNavigationMatcher } from './pwa-paths.ts';
@@ -18,6 +18,11 @@ const proxy = devProxy(api);
 
 const gitSha = process.env.GIT_SHA ?? '';
 const webRoot = fileURLToPath(new URL('.', import.meta.url));
+// Behind a local HTTPS proxy (`https://app.example.test` → this dev server):
+// its host name, from the environment or a git-ignored apps/web/.env.local
+// (Vite reads that file itself; `pnpm dev`'s Turborepo passes no variables).
+const devHost =
+  process.env.DEV_HOST ?? loadEnv('development', webRoot, 'DEV_').DEV_HOST;
 const bundleReportDir = fileURLToPath(
   new URL('./.bundle-analysis/', import.meta.url),
 );
@@ -197,6 +202,8 @@ export default defineConfig({
   },
   server: {
     proxy,
+    // The proxy reaches IPv4; `localhost` may listen on ::1 alone.
+    ...(devHost && { host: '127.0.0.1', allowedHosts: [devHost] }),
   },
   // `vite preview` (the built app, what the browser tests open) proxies the
   // same way: one origin, as behind Caddy (docs/development.md, "Browser tests").

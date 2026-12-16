@@ -72,34 +72,41 @@ empty (its old data is in the other project's database). The two `pnpm dev`s
 still share the API's port 3000 and Vite's 5173: run one at a time, or set
 `PORT`, `APP_URL` and `WEB_URL` for the second (and `API_URL` for its Vite).
 
+Behind a local HTTPS proxy that gives the dev server a name of its own
+(`https://app.example.test` → `127.0.0.1:5173`): set `DEV_HOST=app.example.test`
+in `apps/web/.env.local` (git-ignored), which Vite then accepts as a host and
+listens for on `127.0.0.1`, and point `APP_URL`, `WEB_URL`, `PASSKEY_RP_ID`
+and `PASSKEY_ORIGINS` in `apps/api/.env` at that origin. Real HTTPS also makes
+passkeys and the `__Host-` cookies work from another device on the network.
+
 ## Commands
 
 Run from the root. Turborepo runs a script in every package that has it
 (`turbo.json`).
 
-| Command                                     | Does                                                                    |
-| ------------------------------------------- | ----------------------------------------------------------------------- |
-| `pnpm dev`                                  | The API (`nest start --watch -b swc --type-check`) and the web app (Vite). |
-| `pnpm build`                                | Builds every package.                                                   |
-| `pnpm lint`                                 | oxlint in each package (type-aware); the browser tests also type-check. |
+| Command                                     | Does                                                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `pnpm dev`                                  | The API (`nest start --watch -b swc --type-check`) and the web app (Vite).               |
+| `pnpm build`                                | Builds every package.                                                                    |
+| `pnpm lint`                                 | oxlint in each package (type-aware); the browser tests also type-check.                  |
 | `pnpm typecheck`                            | Type-checks every package: the API's tests and fixtures too, which its build leaves out. |
-| `pnpm test`                                 | Unit tests (Vitest) in each package.                                    |
-| `pnpm test:e2e`                             | The API's e2e tests: needs the services.                                |
-| `pnpm test:e2e:web`                         | The browser tests of the web app ([below](#browser-tests)).             |
-| `pnpm test:tools`                           | The tests of `tools/` (Node's test runner).                             |
-| `pnpm services:up`, `pnpm services:down`    | The development PostgreSQL and Redis.                                   |
-| `pnpm storage:up`                           | Garage, an S3-compatible store, ready for `STORAGE_DRIVER=s3`.          |
-| `pnpm traces:up`                            | The Nestrix server, to see where requests spend their time ([below](#traces)). |
-| `pnpm run setup`                            | Writes `apps/api/.env`.                                                 |
-| `pnpm env:example`, `pnpm env:check`        | Writes or checks `apps/api/env.example`.                                |
-| `pnpm feature:add <name> …`                 | Generates a feature ([adding-a-feature.md](adding-a-feature.md)).       |
-| `pnpm module:list`, `pnpm module:remove`    | Removes a module ([removing-a-module.md](removing-a-module.md)).        |
-| `pnpm ops <command>`                        | The operator CLI ([`cli`](../apps/api/src/cli/README.md)).              |
-| `pnpm openapi:dump`                         | Builds the API and writes its OpenAPI document.                         |
-| `pnpm client:generate`, `pnpm client:check` | The typed client ([below](#typed-client)).                              |
-| `pnpm knip`                                 | Unused files, exports and dependencies (`knip.jsonc`).                  |
-| `pnpm raw-sql`                              | The no-raw-SQL check (`tools/ci/raw-sql.mjs`).                          |
-| `pnpm db:seed:demo`, `pnpm db:mark-dev`     | The demo seed ([below](#demo-data)).                                    |
+| `pnpm test`                                 | Unit tests (Vitest) in each package.                                                     |
+| `pnpm test:e2e`                             | The API's e2e tests: needs the services.                                                 |
+| `pnpm test:e2e:web`                         | The browser tests of the web app ([below](#browser-tests)).                              |
+| `pnpm test:tools`                           | The tests of `tools/` (Node's test runner).                                              |
+| `pnpm services:up`, `pnpm services:down`    | The development PostgreSQL and Redis.                                                    |
+| `pnpm storage:up`                           | Garage, an S3-compatible store, ready for `STORAGE_DRIVER=s3`.                           |
+| `pnpm traces:up`                            | The Nestrix server, to see where requests spend their time ([below](#traces)).           |
+| `pnpm run setup`                            | Writes `apps/api/.env`.                                                                  |
+| `pnpm env:example`, `pnpm env:check`        | Writes or checks `apps/api/env.example`.                                                 |
+| `pnpm feature:add <name> …`                 | Generates a feature ([adding-a-feature.md](adding-a-feature.md)).                        |
+| `pnpm module:list`, `pnpm module:remove`    | Removes a module ([removing-a-module.md](removing-a-module.md)).                         |
+| `pnpm ops <command>`                        | The operator CLI ([`cli`](../apps/api/src/cli/README.md)).                               |
+| `pnpm openapi:dump`                         | Builds the API and writes its OpenAPI document.                                          |
+| `pnpm client:generate`, `pnpm client:check` | The typed client ([below](#typed-client)).                                               |
+| `pnpm knip`                                 | Unused files, exports and dependencies (`knip.jsonc`).                                   |
+| `pnpm raw-sql`                              | The no-raw-SQL check (`tools/ci/raw-sql.mjs`).                                           |
+| `pnpm db:seed:demo`, `pnpm db:mark-dev`     | The demo seed ([below](#demo-data)).                                                     |
 
 The API's development scripts (`dev`, `start:debug`, `dev:worker`, `ops`)
 compile with SWC, Nest CLI's `-b swc` builder (`@swc/cli`, `@swc/core`):
