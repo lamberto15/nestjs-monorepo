@@ -13,6 +13,7 @@ import {
   observeConfigured,
   schema,
 } from './observability.config.js';
+import { traceUser } from './trace-user.js';
 
 /**
  * NestJS Observe (@nestjs/observe): traces of every request, job and
@@ -121,6 +122,11 @@ export const observeModule = () =>
         http: {
           tags: { env: config.environment ?? 'development' },
           ignore: ['/health', '/health/live', '/health/ready'],
+          // The caller's id (TRACE_USERS); Observe takes undefined for a
+          // guest though its type says string.
+          ...(config.traceUsers && {
+            getUserId: traceUser as (request: unknown) => string,
+          }),
         },
         // Passwords, tokens and keys never leave the process: the SDK's own
         // rules, plus the names the app's registry (core/logging/redaction.ts)

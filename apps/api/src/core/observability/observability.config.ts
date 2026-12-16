@@ -1,7 +1,7 @@
 import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import { readEnv } from '../config/env.js';
-import { optional, secret, withDefault } from '../config/env.helpers.js';
+import { flag, optional, secret, withDefault } from '../config/env.helpers.js';
 
 /**
  * Every backend is off until its variable is set. Read by the config below
@@ -30,6 +30,9 @@ export const schema = z.object({
   OTEL_EXPORTER_OTLP_HEADERS: secret(optional()).describe(
     "The collector's credential, as `name=value,name=value`.",
   ),
+  TRACE_USERS: flag('on').describe(
+    "Who made a request on its trace: the caller's id (Nestrix and Observe), and with Nestrix its kind and tenant. Personal data, as ids only: `off` keeps every trace anonymous.",
+  ),
 });
 
 export type ObservabilityEnv = Partial<z.output<typeof schema>>;
@@ -55,5 +58,6 @@ export const observabilityConfig = registerAs('observability', () => {
     observeSecret: env.OBSERVE_APP_SECRET,
     otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     nestrix: nestrixEnabled(env),
+    traceUsers: env.TRACE_USERS,
   };
 });

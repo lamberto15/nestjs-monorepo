@@ -12,6 +12,7 @@ import {
   schema,
 } from './observability.config.js';
 import { recordTelemetryFailure } from './telemetry-health.js';
+import { traceContext, traceUser } from './trace-user.js';
 
 /**
  * Nestrix (@nestrix-js/nestjs): the self-hosted backend's own NestJS module.
@@ -56,6 +57,8 @@ export const nestrixModule = () =>
         onFailure: (failure) =>
           recordTelemetryFailure('otlp', failure.httpStatus ?? undefined),
       },
+      // The caller (`user.id`) and its tenant on each trace, to filter by.
+      ...(config.traceUsers && { user: traceUser, context: traceContext }),
       // Health probes every few seconds are no trace worth keeping.
       ignore: { paths: ['/health', /^\/health\//] },
       // The dashboard is the Nestrix server's; this process keeps no copy.

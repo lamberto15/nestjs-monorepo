@@ -1,16 +1,39 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Controller, Get, Module } from '@nestjs/common';
+import {
+  type CanActivate,
+  Controller,
+  type ExecutionContext,
+  Get,
+  Module,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { NestFactory } from '@nestjs/core';
+import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { createHttpAdapter } from '../http/http-setup.js';
 import { nestrixModule } from './nestrix.js';
+import { traceContext, traceUser } from './trace-user.js';
 import { nestrixEnabled, observeConfigured } from './observability.config.js';
 import {
   onTelemetryRejected,
   resetTelemetryHealth,
 } from './telemetry-health.js';
+
+describe('the caller on a trace', () => {
+  it('records the principal by id, kind and tenant, and nothing for a guest', () => {
+    const user = { kind: 'user', id: 'u1', tenantId: 't1', email: 'a@b.c' };
+    expect(traceUser({ user })).toBe('u1');
+    expect(traceContext({ user })).toEqual({
+      'app.principal_kind': 'user',
+      'tenant.id': 't1',
+    });
+    expect(traceUser({ user: null })).toBeUndefined();
+    expect(traceContext({})).toEqual({
+      'app.principal_kind': undefined,
+      'tenant.id': undefined,
+    });
+  });
+});
 
 describe('switches', () => {
   it('turn Nestrix on only when Observe is not there to export', () => {
@@ -24,6 +47,19 @@ describe('switches', () => {
     expect(nestrixEnabled(observe)).toBe(false);
   });
 });
+
+/** As iam/auth's guard: the caller on `request.user`. */
+class SignedInGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    context.switchToHttp().getRequest<{ user?: unknown }>().user = {
+      kind: 'user',
+      id: 'the-user-id',
+      tenantId: 'the-tenant-id',
+      email: 'someone@example.com',
+    };
+    return true;
+  }
+}
 
 @Controller()
 class PingController {
@@ -64,7 +100,7 @@ describe('Nestrix against a collector', () => {
   afterAll(() => new Promise((resolve) => collector.close(resolve)));
 
   it(
-    'exports the trace of a request it served, by route, without its secrets, and counts a refusal',
+    'exports the trace of a request it served, by route and caller, without its secrets, and counts a refusal',
     { timeout: 30_000 },
     async () => {
       const { port } = collector.address() as AddressInfo;
@@ -79,6 +115,7 @@ describe('Nestrix against a collector', () => {
           nestrixModule(),
         ],
         controllers: [PingController],
+        providers: [{ provide: APP_GUARD, useClass: SignedInGuard }],
       })
       class TestModule {}
 
@@ -111,6 +148,11 @@ describe('Nestrix against a collector', () => {
       expect(exported).not.toContain('THE-CODE-1234');
       expect(exported).not.toContain('THE-STATE-5678');
       expect(exported).not.toContain('/health');
+      // The caller, by id, kind and tenant (TRACE_USERS, on by default); never their address.
+      expect(exported).toContain('the-user-id');
+      expect(exported).toContain('the-tenant-id');
+      expect(exported).toContain('app.principal_kind');
+      expect(exported).not.toContain('someone@example.com');
     },
   );
 });
