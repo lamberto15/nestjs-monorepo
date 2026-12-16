@@ -385,7 +385,9 @@ export class AiService {
       }));
     }
 
-    const modelMessages = await convertToModelMessages(uiMessages);
+    const modelMessages = await convertToModelMessages(
+      stripReasoningForModel(uiMessages),
+    );
     const toolNames = [...this.agentTools.tools.keys()];
 
     const spent = {
@@ -1016,6 +1018,37 @@ function normalizeParts(
   return (msg.parts ?? [
     { type: 'text', text: msg.content ?? '' },
   ]) as UIMessage['parts'];
+}
+
+/**
+ * Drops `reasoning` parts and provider-specific metadata from prior turns
+ * before calling `convertToModelMessages()`. Provider thinking signatures
+ * (e.g. Anthropic's `thinking` block binding) are tied to the exact wire
+ * representation of the originating turn and fail validation when replayed
+ * from persisted `UIMessage` rows or across provider switches.
+ */
+function stripReasoningForModel(
+  messages: Omit<UIMessage, 'id'>[],
+): Omit<UIMessage, 'id'>[] {
+  return messages
+    .map((msg) => ({
+      ...msg,
+      parts: msg.parts
+        .filter((part) => part.type !== 'reasoning')
+        .map((part) => {
+          if (
+            !('providerMetadata' in part) &&
+            !('callProviderMetadata' in part)
+          ) {
+            return part;
+          }
+          const copy = { ...(part as Record<string, unknown>) };
+          delete copy.providerMetadata;
+          delete copy.callProviderMetadata;
+          return copy as UIMessage['parts'][number];
+        }),
+    }))
+    .filter((msg) => msg.parts.length > 0);
 }
 
 /**

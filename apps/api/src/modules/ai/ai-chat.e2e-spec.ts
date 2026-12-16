@@ -451,6 +451,41 @@ describe('AI assistant chat (e2e)', () => {
     expect(page2.json().items).toHaveLength(1);
     expect(page2.json().items[0].id).not.toBe(page1.json().items[0].id);
 
+    // Follow-up turn strips reasoning/providerMetadata from prior turns so
+    // provider-bound thinking signatures (e.g. Anthropic) never fail replay.
+    const resWithReasoning = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        messages: [
+          { role: 'user', parts: [{ type: 'text', text: 'First' }] },
+          {
+            role: 'assistant',
+            parts: [
+              {
+                type: 'reasoning',
+                text: 'Internal chain of thought',
+                providerMetadata: { anthropic: { signature: 'sig-123' } },
+              },
+              {
+                type: 'text',
+                text: 'First answer',
+                providerMetadata: { anthropic: { signature: 'sig-456' } },
+              },
+            ],
+          },
+          { role: 'user', parts: [{ type: 'text', text: 'Second' }] },
+        ],
+      },
+    });
+    expect(resWithReasoning.statusCode).toBe(200);
+    const replayPrompt = JSON.stringify(fake.calls.at(-1)!.options.prompt);
+    expect(replayPrompt).toContain('First answer');
+    expect(replayPrompt).not.toContain('Internal chain of thought');
+    expect(replayPrompt).not.toContain('sig-123');
+    expect(replayPrompt).not.toContain('sig-456');
+
     // Deleting removes thread and cascades messages.
     const deleted = await app.inject({
       method: 'DELETE',
