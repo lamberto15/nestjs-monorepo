@@ -1,4 +1,9 @@
-import { createLogger, RedactingConsoleLogger } from './logging.js';
+import {
+  createLogger,
+  type LogRecord,
+  logHooks,
+  RedactingConsoleLogger,
+} from './logging.js';
 import { LogRedaction } from './redaction.js';
 
 const capture = () => {
@@ -32,6 +37,38 @@ describe('the logger', () => {
     );
     expect(lines.join('')).toContain('hello');
     expect(() => JSON.parse(lines.join(''))).toThrow();
+  });
+
+  it('hands every line it writes to logHooks.emit, its secrets masked', () => {
+    capture();
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const records: LogRecord[] = [];
+    logHooks.emit = (record) => records.push(record);
+    try {
+      const logger = createLogger(
+        { level: 'log', json: true },
+        new LogRedaction(),
+      );
+      logger.log(
+        'Called with Bearer abc.def.ghi',
+        { orderId: 7, password: 'hunter2', nested: { a: 1 } },
+        'Billing',
+      );
+      logger.error('Failed', 'Error: at Bearer abc.def.ghi', 'Billing');
+    } finally {
+      delete logHooks.emit;
+    }
+    const sent = JSON.stringify(records);
+    expect(sent).not.toContain('abc.def.ghi');
+    expect(sent).not.toContain('hunter2');
+    expect(records[0]).toMatchObject({
+      level: 'log',
+      context: 'Billing',
+      attributes: { orderId: 7 },
+    });
+    expect(records[0].attributes).not.toHaveProperty('nested');
+    expect(records[1]).toMatchObject({ level: 'error', message: 'Failed' });
+    expect(records[1].error).toContain('Error: at Bearer');
   });
 
   it('drops the levels below the configured one', () => {

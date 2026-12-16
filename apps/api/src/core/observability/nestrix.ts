@@ -58,7 +58,15 @@ export const nestrixModule = () =>
           recordTelemetryFailure('otlp', failure.httpStatus ?? undefined),
       },
       // The caller (`user.id`) and its tenant on each trace, to filter by.
-      ...(config.traceUsers && { user: traceUser, context: traceContext }),
+      ...(config.traceUsers && {
+        user: traceUser,
+        context: traceContext,
+        // A job carries the tenant of the request that queued it (Nestrix's
+        // tenant guide); the worker lists the same keys, as it builds this module.
+        contextPropagation: { keys: ['tenant.id'] },
+      }),
+      // The log lines, also exported over OTLP (/v1/logs): logHooks.emit.
+      logs: { export: true },
       // Health probes every few seconds are no trace worth keeping.
       ignore: { paths: ['/health', /^\/health\//] },
       // The dashboard is the Nestrix server's; this process keeps no copy.

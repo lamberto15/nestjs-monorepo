@@ -20,12 +20,25 @@ const LEVELS: LogLevel[] = [
  * What another module adds to the log without this one knowing it, set when
  * that module's file loads: `correlation` gives fields for every line (the
  * active trace id, from core/observability), `problem` hears every error
- * and warning's message.
+ * and warning's message, `emit` gets every line written, redacted (to send
+ * it beside its trace, core/observability).
  */
 export const logHooks: {
   correlation?: () => Record<string, string>;
   problem?: (message: unknown) => void;
+  emit?: (record: LogRecord) => void;
 } = {};
+
+/** A line as `logHooks.emit` gets it: secrets already masked. */
+export interface LogRecord {
+  level: LogLevel;
+  message: string;
+  context?: string;
+  /** The stack trace of an error. */
+  error?: string;
+  /** The line's structured params with a plain value. */
+  attributes?: Record<string, string | number | boolean>;
+}
 
 /**
  * Nest's ConsoleLogger with the secrets kept out. Its own `redact` option
@@ -95,7 +108,65 @@ export class RedactingConsoleLogger extends ConsoleLogger {
   protected override printStackTrace(stack: string) {
     super.printStackTrace(stack && this.redaction.redactText(stack));
   }
+
+  protected override printMessages(
+    messages: unknown[],
+    context?: string,
+    logLevel: LogLevel = 'log',
+    writeStreamType?: 'stdout' | 'stderr',
+    errorStack?: unknown,
+    params?: Record<string, unknown>,
+  ) {
+    super.printMessages(
+      messages,
+      context,
+      logLevel,
+      writeStreamType,
+      errorStack,
+      params,
+    );
+    const emit = logHooks.emit;
+    if (!emit) {
+      return;
+    }
+    try {
+      const attributes = plainValues(this.redact(params));
+      for (const message of messages) {
+        emit({
+          level: logLevel,
+          message: this.redaction.redactText(this.text(message)),
+          context,
+          ...(typeof errorStack === 'string' && {
+            error: this.redaction.redactText(errorStack),
+          }),
+          ...(attributes && { attributes }),
+        });
+      }
+    } catch {
+      // A line that can't be sent on is still printed above.
+    }
+  }
+
+  /** The message as text, its declared keys masked (`redact`). */
+  private text(message: unknown): string {
+    const value = this.redact(this.resolveMessage(message));
+    if (typeof value === 'string') {
+      return value;
+    }
+    return value instanceof Error ? value.message : JSON.stringify(value);
+  }
 }
+
+const plainValues = (params: unknown) => {
+  if (!params || typeof params !== 'object') {
+    return undefined;
+  }
+  const entries = Object.entries(params).filter(
+    (entry): entry is [string, string | number | boolean] =>
+      ['string', 'number', 'boolean'].includes(typeof entry[1]),
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+};
 
 /**
  * The application's logger: JSON, one object per line, in production; readable
