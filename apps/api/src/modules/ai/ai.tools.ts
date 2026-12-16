@@ -20,19 +20,8 @@ export const AGENT_FUNCTION_METADATA = 'nestjs:ai:agent-function';
 export const CAN_METADATA = 'authorization:can';
 export const CAN_ANYONE_METADATA = 'authorization:can-anyone';
 
-/** Write abilities rejected on Phase 1 read-only assistant tools. */
-const WRITE_ABILITIES = new Set([
-  'create',
-  'update',
-  'delete',
-  'restore',
-  'manageRoles',
-  'manageUsers',
-  'manageOrganizationalUnits',
-  'manageClients',
-  'impersonate',
-  'manageSso',
-]);
+/** Write abilities rejected on Phase 1 read-only assistant tools (mirrors McpToolChecks). */
+const WRITE_ABILITIES = new Set(['create', 'update', 'delete', 'restore']);
 
 const listSettingsInput = z.object({
   q: z

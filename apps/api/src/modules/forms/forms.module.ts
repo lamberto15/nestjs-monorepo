@@ -20,6 +20,7 @@ import { FormSubmissionsPersonalData } from './forms.personal-data.js';
 import { FormPolicy } from './forms.policy.js';
 import { FormsRepository } from './forms.repository.js';
 import { FormsService } from './forms.service.js';
+import { FormsAgentTools } from './forms.tools.js';
 import { FORM_SETTINGS } from './forms.settings.js';
 import { formSubmissions } from './forms.tables.js';
 
@@ -60,6 +61,7 @@ import { formSubmissions } from './forms.tables.js';
     FormPublicLinksService,
     FormOptionSourcesService,
     FormSubmissionsPersonalData,
+    FormsAgentTools,
   ],
 })
 export class FormsModule {}

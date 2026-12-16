@@ -49,6 +49,7 @@ import {
 } from './tags.schemas.js';
 import { TagsRepository } from './tags.repository.js';
 import { TagsService } from './tags.service.js';
+import { TagsAgentTools } from './tags.tools.js';
 
 /**
  * What tags add to a record that takes them: `tags` on it, `?tag=<id>` and
@@ -128,6 +129,7 @@ export class TagsExtension implements RecordHooks {
     TagsRegistry,
     TagsPolicy,
     AddTagAction,
+    TagsAgentTools,
   ],
   exports: [TagsService, TagsRegistry],
 })

@@ -14,6 +14,7 @@ import { invitationsConfig } from './invitations.config.js';
 import { TenantInvitationMail } from './invitations.mail.js';
 import { InvitationsRepository } from './invitations.repository.js';
 import { InvitationsService } from './invitations.service.js';
+import { InvitationsAgentTools } from './invitations.tools.js';
 
 /**
  * Adding people to a tenant by invitation (README.md): inviting, preparing,
@@ -38,6 +39,7 @@ import { InvitationsService } from './invitations.service.js';
     InvitationsRepository,
     InvitationUnits,
     TenantInvitationMail,
+    InvitationsAgentTools,
   ],
   exports: [InvitationsService],
 })

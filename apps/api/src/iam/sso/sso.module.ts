@@ -41,6 +41,7 @@ import { SSO_PERMISSIONS } from './sso.permissions.js';
 import { SsoPolicy } from './sso.policy.js';
 import { SsoDomainsCheckJob, SsoProcessor } from './sso.processor.js';
 import { SSO_QUEUE, SSO_TXT_RESOLVER } from './sso.queue.js';
+import { SsoAgentTools } from './sso.tools.js';
 
 // The identity provider's page posts the SAML response from its own site:
 // the assertion's signature, audience and InResponseTo are what authenticate it.
@@ -106,6 +107,7 @@ csrfExclusions.set('sso.saml-acs', {
     },
     SsoRequiredGuard,
     { provide: APP_GUARD, useExisting: SsoRequiredGuard },
+    SsoAgentTools,
   ],
   exports: [SsoPolicyService],
 })

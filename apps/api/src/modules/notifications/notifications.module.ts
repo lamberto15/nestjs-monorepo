@@ -43,6 +43,7 @@ import { PushProcessor } from './notifications.push.processor.js';
 import { NotificationRetentionJob } from './notifications.retention.job.js';
 import { NotificationsRepository } from './notifications.repository.js';
 import { NotificationsService } from './notifications.service.js';
+import { NotificationsAgentTools } from './notifications.tools.js';
 import { UnsubscribeLinks } from './notifications.unsubscribe.js';
 import { UnsubscribeController } from './notifications.unsubscribe.controller.js';
 import { UnsubscribeService } from './notifications.unsubscribe.service.js';
@@ -137,6 +138,7 @@ import { NotificationsPersonalData } from './notifications.personal-data.js';
     NotificationsPersonalData,
     BreakGlassNotices,
     SecurityNotices,
+    NotificationsAgentTools,
   ],
   exports: [NotificationsService, SubscriptionsService],
 })

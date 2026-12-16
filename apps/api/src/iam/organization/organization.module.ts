@@ -7,6 +7,7 @@ import { ORGANIZATION_PERMISSIONS } from './organization.permissions.js';
 import { OrganizationPolicy } from './organization.policy.js';
 import { OrganizationRepository } from './organization.repository.js';
 import { OrganizationService } from './organization.service.js';
+import { OrganizationAgentTools } from './organization.tools.js';
 import { OrganizationUnitDirectory } from './unit-directory.provider.js';
 
 /**
@@ -28,6 +29,7 @@ import { OrganizationUnitDirectory } from './unit-directory.provider.js';
     OrganizationRepository,
     OrganizationPolicy,
     OrganizationUnitDirectory,
+    OrganizationAgentTools,
   ],
   exports: [OrganizationService],
 })

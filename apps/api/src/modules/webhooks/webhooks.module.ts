@@ -49,6 +49,7 @@ import { WebhookPolicy } from './webhooks.policy.js';
 import { WebhooksErasure } from './webhooks.erasure.js';
 import { WebhooksRepository } from './webhooks.repository.js';
 import { WebhooksService } from './webhooks.service.js';
+import { WebhooksAgentTools } from './webhooks.tools.js';
 
 /**
  * Outgoing webhooks of API clients (subscriptions, signed and retried
@@ -145,6 +146,7 @@ import { WebhooksService } from './webhooks.service.js';
     WebhookDeliveryRetentionJob,
     WebhookMetrics,
     SecurityWebhooks,
+    WebhooksAgentTools,
     switchFeature(
       'webhooks',
       'Webhook endpoints and their deliveries (`/v1/webhook-endpoints`).',

@@ -6,6 +6,7 @@ import { switchFeature } from '../../core/http/feature.js';
 import { httpConfig } from '../../core/http/http.config.js';
 import { AccessModule } from '../access/access.module.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { OperatorGuard } from '../auth/operator-only.js';
 import { InvitationsModule } from '../invitations/invitations.module.js';
 import { SignUpController } from './sign-up.controller.js';
 import { SignUpService } from './sign-up.service.js';
@@ -31,6 +32,7 @@ import { TenantsPolicy } from './tenants.policy.js';
 import { TenantDomainsRepository } from './tenant-domains.repository.js';
 import { TenantsRepository } from './tenants.repository.js';
 import { TenantsService } from './tenants.service.js';
+import { TenantsAgentTools } from './tenants.tools.js';
 
 /**
  * Tenants (README.md): self sign-up, a user's tenants and the switch, the
@@ -70,6 +72,8 @@ import { TenantsService } from './tenants.service.js';
     TenantDomainsRepository,
     TenantDomainsProcessor,
     TenantDomainsCheckJob,
+    OperatorGuard,
+    TenantsAgentTools,
     { provide: TXT_RESOLVER, useValue: systemTxtResolver },
     switchFeature(
       'signUp',

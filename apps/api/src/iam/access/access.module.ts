@@ -11,6 +11,7 @@ import { AccessPolicy } from './access.policy.js';
 import { AccessSeederRepository } from './access-seeder.repository.js';
 import { AccessSeeder } from './access.seeder.js';
 import { AccessService } from './access.service.js';
+import { AccessAgentTools } from './access.tools.js';
 import { ExplanationService } from './explanation.service.js';
 import { MembersRepository } from './members.repository.js';
 import { MembersService } from './members.service.js';
@@ -56,6 +57,7 @@ import { SystemContext } from './system-context.js';
     SystemContext,
     AccessSeeder,
     AccessSeederRepository,
+    AccessAgentTools,
     {
       provide: PermissionsRegistration,
       useValue: new PermissionsRegistration(ACCESS_PERMISSIONS),

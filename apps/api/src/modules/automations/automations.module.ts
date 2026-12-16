@@ -38,6 +38,7 @@ import {
   AUTOMATIONS_CAPABILITY,
   AutomationsService,
 } from './automations.service.js';
+import { AutomationsAgentTools } from './automations.tools.js';
 
 /**
  * Tenant automation rules (README.md): the /automation-rules routes, the
@@ -68,6 +69,7 @@ import {
     SetFieldAction,
     NotifyAction,
     WebhookAction,
+    AutomationsAgentTools,
   ],
   exports: [AutomationRunner],
 })

@@ -13,6 +13,7 @@ import { ReportsRunner } from './reports.runner.js';
 import { ReportsRepository } from './reports.repository.js';
 import { ReportsService } from './reports.service.js';
 import { ReportsPersonalData } from './reports.personal-data.js';
+import { ReportsAgentTools } from './reports.tools.js';
 
 /**
  * Scheduled reports (README.md): the routes under /v1/reports, the hourly
@@ -37,6 +38,7 @@ import { ReportsPersonalData } from './reports.personal-data.js';
     ReportReadyMail,
     ReportFailedMail,
     ReportsPersonalData,
+    ReportsAgentTools,
     switchFeature('reports', 'Scheduled reports (`/v1/reports`).'),
   ],
 })

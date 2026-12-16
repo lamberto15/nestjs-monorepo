@@ -3,6 +3,7 @@ import { DiscoveryModule } from '@nestjs/core';
 import { InboxController } from './inbox.controller.js';
 import { InboxService } from './inbox.service.js';
 import { InboxSources } from './inbox.source.js';
+import { InboxAgentTools } from './inbox.tools.js';
 
 /**
  * The work inbox (README.md): `GET /v1/inbox`, one list of what waits on the
@@ -12,6 +13,6 @@ import { InboxSources } from './inbox.source.js';
 @Module({
   imports: [DiscoveryModule],
   controllers: [InboxController],
-  providers: [InboxSources, InboxService],
+  providers: [InboxSources, InboxService, InboxAgentTools],
 })
 export class InboxModule {}

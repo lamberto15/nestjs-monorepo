@@ -11,6 +11,7 @@ import { API_CLIENT_PERMISSIONS } from './api-clients.permissions.js';
 import { ApiClientPolicy } from './api-clients.policy.js';
 import { ApiClientsRepository } from './api-clients.repository.js';
 import { ApiClientsService } from './api-clients.service.js';
+import { ApiClientsAgentTools } from './api-clients.tools.js';
 
 /**
  * The tenant's API clients and their keys (README.md): the routes under
@@ -32,6 +33,7 @@ import { ApiClientsService } from './api-clients.service.js';
     ApiClientsService,
     ApiClientPolicy,
     ActiveRequester,
+    ApiClientsAgentTools,
     switchFeature(
       'apiClients',
       'API clients (`/v1/access/clients`) and their keys (API_CLIENTS).',
