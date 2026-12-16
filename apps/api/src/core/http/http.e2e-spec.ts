@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { get as httpGet } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import {
   Body,
   ConflictException,
@@ -11,6 +13,7 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UnauthorizedException,
   UnprocessableEntityException,
   VERSION_NEUTRAL,
@@ -62,6 +65,23 @@ const thingSchema = z.object({
 @Controller('things')
 class ThingsController {
   private current = { id: 'a', title: 'First' };
+  releaseStream?: () => void;
+
+  @Get('stream')
+  stream(@Res() res: ServerResponse) {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+    });
+    res.write('data: first\n\n');
+    const done = new Promise<void>((resolve) => {
+      this.releaseStream = resolve;
+    });
+    void done.then(() => {
+      res.write('data: second\n\n');
+      res.end();
+    });
+  }
 
   @Get()
   @Etag()
@@ -508,6 +528,41 @@ describe('HTTP conventions (e2e)', () => {
         headers: { 'accept-encoding': 'gzip' },
       });
       expect(tiny.headers['content-encoding']).toBeUndefined();
+    });
+
+    it('never compresses or buffers text/event-stream responses', async () => {
+      await app.listen(0, '127.0.0.1');
+      const base = await app.getUrl();
+      const controller = app.get(ThingsController);
+      const chunks: string[] = [];
+
+      const headers = await new Promise<Record<string, unknown>>(
+        (resolve, reject) => {
+          const req = httpGet(
+            `${base}/v1/things/stream`,
+            { headers: { 'accept-encoding': 'gzip' } },
+            (res) => {
+              res.setEncoding('utf8');
+              res.on('data', (chunk: string) => {
+                chunks.push(chunk);
+                // The server waits for this signal before writing the second
+                // chunk and closing: receiving the first chunk proves it was
+                // flushed immediately without gzip buffering.
+                if (chunks.join('').includes('data: first')) {
+                  controller.releaseStream?.();
+                }
+              });
+              res.on('end', () => resolve(res.headers));
+              res.on('error', reject);
+            },
+          );
+          req.on('error', reject);
+        },
+      );
+
+      expect(headers['content-type']).toBe('text/event-stream; charset=utf-8');
+      expect(headers['content-encoding']).toBeUndefined();
+      expect(chunks.join('')).toBe('data: first\n\ndata: second\n\n');
     });
   });
 

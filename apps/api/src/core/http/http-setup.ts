@@ -140,9 +140,18 @@ export function setupHttp(app: NestNodeApplication) {
 
   // gzip, as the Compression chapter shows for Express-style adapters.
   // `compression` leaves ETag and every other header untouched, so a 304
-  // still matches; `text/event-stream` isn't compressible, so event streams
-  // still flush each event unbuffered.
-  app.use(compression());
+  // still matches. `compressible` treats all `text/*` types as compressible,
+  // which would buffer `text/event-stream` (SSE) chunks until the gzip buffer
+  // fills or the response ends, so SSE is explicitly skipped here.
+  app.use(
+    compression({
+      filter: (req, res) => {
+        const type = String(res.getHeader('content-type') ?? '').toLowerCase();
+        if (type.startsWith('text/event-stream')) return false;
+        return compression.filter(req, res);
+      },
+    }),
+  );
 
   // Browser apps on other origins (CORS_ORIGINS) may call the API with the
   // session cookie. Same-origin apps need nothing.
