@@ -44,6 +44,8 @@ export const aiRuns = tenantTable(
     requestedBy: text('requested_by').notNull(),
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
+    /** The part of inputTokens served from the provider's prompt cache. */
+    cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
     /** Answered from the cache: no tokens were spent. */
     cached: boolean('cached').notNull().default(false),
     /** Why it failed: a code of `ai.errors` in the catalog. */

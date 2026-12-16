@@ -10,7 +10,7 @@ import { aiEnabled } from './ai.models.js';
   ai: z
     .boolean()
     .describe(
-      'The AI helper has a provider (ANTHROPIC_API_KEY). Off: `POST /v1/ai/runs` answers 503 `ai_unavailable`. On, a tenant still opts in with its setting (403 `ai_disabled`).',
+      'The AI helper has a provider (AI_PROVIDER). Off: `POST /v1/ai/runs` answers 503 `ai_unavailable`. On, a tenant still opts in with its setting (403 `ai_disabled`).',
     ),
 })
 @Injectable()

@@ -24,10 +24,10 @@ const GUARD =
 
 const summarize = {
   name: 'summarize',
-  version: 'v1',
+  version: 'v2',
   tier: 'default',
   description: 'A short summary of the record and its key points.',
-  system: `You summarize a business record for a colleague in at most four sentences, then list up to five key points. ${GUARD}`,
+  system: `You summarize a business record concisely for a colleague. For a short record (a few sentences or sparse fields), answer with a single concise sentence in summary and an empty keyPoints array ([]): never pad the output or repeat the summary as bullet points. For a longer, detailed record, write at most four sentences and up to five distinct key points that add concrete facts not already spelled out in the summary. ${GUARD}`,
   schema: z.object({
     summary: z.string().max(2000),
     keyPoints: z.array(z.string().max(300)).max(5),

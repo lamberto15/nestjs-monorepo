@@ -10,7 +10,7 @@ export default {
   call: (c) => `AiModule.forRecord(${c.R})`,
   boot: { QueuesModule: CORE.QueuesModule, MetricsModule: CORE.MetricsModule },
   test: (c) => `
-it('ai: a run is refused while no model is set up (ANTHROPIC_API_KEY)', async () => {
+it('ai: a run is refused while no model is set up (AI_PROVIDER)', async () => {
   const item = await create();
   const run = await call('POST', '/v1/ai/runs', ${c.writer}, { source: '${c.t.plural}', recordId: item.id, task: 'summarize' });
   expect(run.statusCode, run.body).toBe(503);

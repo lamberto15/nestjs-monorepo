@@ -331,7 +331,7 @@ export class AiService {
     const ttl = this.config.cacheTtlSeconds;
     let output: Record<string, unknown> | undefined;
     let cached = false;
-    let usage = { inputTokens: 0, outputTokens: 0 };
+    let usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
     let answeredBy = model;
     if (ttl > 0) {
       const hit = await this.redis.get(cacheKey).catch(() => null);
@@ -342,7 +342,7 @@ export class AiService {
     }
     if (!output) {
       // What the provider reported, even for an answer that is then refused.
-      const spent = { inputTokens: 0, outputTokens: 0 };
+      const spent = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
       let result;
       try {
         // The model is sent the task's JSON Schema; the answer is validated below.
@@ -358,6 +358,7 @@ export class AiService {
           onUsage: (event) => {
             spent.inputTokens += event.usage.inputTokens;
             spent.outputTokens += event.usage.outputTokens;
+            spent.cachedInputTokens += event.usage.cachedInputTokens;
           },
         });
       } catch (error) {
@@ -387,6 +388,7 @@ export class AiService {
       usage = {
         inputTokens: result.usage.inputTokens,
         outputTokens: result.usage.outputTokens,
+        cachedInputTokens: result.usage.cachedInputTokens,
       };
       answeredBy = result.model.modelId;
       const parsed = task.schema.safeParse(result.object);
@@ -476,7 +478,11 @@ export class AiService {
     principal: RequestPrincipal,
     outcome: {
       status: 'completed' | 'failed';
-      usage: { inputTokens: number; outputTokens: number };
+      usage: {
+        inputTokens: number;
+        outputTokens: number;
+        cachedInputTokens: number;
+      };
       model: string;
       cached?: boolean;
       error?: AiError;
@@ -488,6 +494,7 @@ export class AiService {
         model: outcome.model,
         inputTokens: outcome.usage.inputTokens,
         outputTokens: outcome.usage.outputTokens,
+        cachedInputTokens: outcome.usage.cachedInputTokens,
         cached: outcome.cached ?? false,
         error: outcome.error ?? null,
       });
@@ -602,6 +609,7 @@ const view = (
   output,
   inputTokens: row.inputTokens,
   outputTokens: row.outputTokens,
+  cachedInputTokens: row.cachedInputTokens,
   cached: row.cached,
   error: row.error ? t(`ai.errors.${row.error}`) : null,
   errorCode: row.error,

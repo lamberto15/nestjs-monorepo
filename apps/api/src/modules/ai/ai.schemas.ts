@@ -46,6 +46,7 @@ export const aiRunSchema = z.object({
     ),
   inputTokens: z.int(),
   outputTokens: z.int(),
+  cachedInputTokens: z.int(),
   cached: z.boolean(),
   error: z
     .string()

@@ -35,7 +35,8 @@ vi.hoisted(() => {
     // The seeded tenant is the operators': its administrator sets platform values.
     OPERATOR_TENANT: 'ops',
     REDIS_PREFIX: `test-ai-${process.pid}-${Date.now()}`,
-    ANTHROPIC_API_KEY: 'sk-ant-test', // on; the model is a fake
+    AI_PROVIDER: 'anthropic',
+    AI_API_KEY: 'sk-ant-test', // on; the model is a fake
     AI_ATTEMPTS: '2',
     AI_CACHE_TTL_SECONDS: '600',
   });
@@ -51,7 +52,7 @@ const fake = new FakeModel(
   () =>
     script.shift()?.() ?? {
       object: { summary: 'A summary.', keyPoints: ['one'] },
-      usage: { inputTokens: 10, outputTokens: 10 },
+      usage: { inputTokens: 10, outputTokens: 10, cachedInputTokens: 4 },
     },
   { modelId: 'claude-sonnet-5-5' },
 );
@@ -132,11 +133,12 @@ describe('AI helper (e2e)', () => {
     expect(run).toMatchObject({
       status: 'completed',
       task: 'summarize',
-      promptVersion: 'v1',
+      promptVersion: 'v2',
       model: 'claude-sonnet-5-5',
       output: { summary: 'A summary.', keyPoints: ['one'] },
       inputTokens: 10,
       outputTokens: 10,
+      cachedInputTokens: 4,
       cached: false,
     });
 
@@ -159,7 +161,8 @@ describe('AI helper (e2e)', () => {
     expect(JSON.stringify(row)).not.toContain('A summary.');
     expect(row).toMatchObject({
       model: 'claude-sonnet-5-5',
-      promptVersion: 'v1',
+      promptVersion: 'v2',
+      cachedInputTokens: 4,
     });
 
     const actions = (

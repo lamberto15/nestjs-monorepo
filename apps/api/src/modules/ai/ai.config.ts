@@ -2,22 +2,48 @@ import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import {
   baseUrl,
+  choice,
   integer,
   optional,
   secret,
-  withDefault,
 } from '../../core/config/env.helpers.js';
 import { readEnv } from '../../core/config/env.js';
 
+const AI_PROVIDERS = [
+  'off',
+  'anthropic',
+  'openai',
+  'google',
+  'openai-compatible',
+] as const;
+
+/** Pinned default model ids per hosted provider, used when AI_MODEL / AI_MODEL_CHEAP are unset. */
+export const DEFAULT_AI_MODELS = {
+  anthropic: { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' },
+  openai: { default: 'gpt-5.4', cheap: 'gpt-5.4-mini' },
+  google: { default: 'gemini-3.5-flash', cheap: 'gemini-3.5-flash-lite' },
+} as const;
+
 export const schema = z.object({
-  /** The Anthropic API key. Unset, the AI helper is off: nothing is ever sent anywhere (503 `ai_unavailable`). */
-  ANTHROPIC_API_KEY: secret(optional()),
-  /** The host of an Anthropic-compatible endpoint (`/v1` is added); unset: Anthropic's. */
+  /**
+   * The AI provider: `off` (default: nothing is ever sent anywhere, 503
+   * `ai_unavailable`), `anthropic`, `openai`, `google`, or `openai-compatible`
+   * (Ollama, OpenRouter, LiteLLM, vLLM).
+   */
+  AI_PROVIDER: choice([...AI_PROVIDERS], 'off'),
+  /** The API key for AI_PROVIDER (required for anthropic, openai and google; optional for local openai-compatible endpoints). */
+  AI_API_KEY: secret(optional()),
+  /**
+   * Optional endpoint override for proxies or self-hosted servers (required
+   * for `openai-compatible`, e.g. `http://localhost:11434/v1` or
+   * `https://openrouter.ai/api/v1`). Bare hosts have the provider's version
+   * path (`/v1`, `/v1beta`) appended automatically.
+   */
   AI_BASE_URL: baseUrl(),
-  /** The model of the `default` tier: a pinned id, never `latest`. */
-  AI_MODEL: withDefault('claude-sonnet-5-5'),
-  /** The model of the `cheap` tier (short, simple tasks): a pinned id. */
-  AI_MODEL_CHEAP: withDefault('claude-haiku-5-5'),
+  /** The model of the `default` tier: a pinned id, never `latest`. Required for `openai-compatible`; unset uses the provider's pinned default. */
+  AI_MODEL: optional(),
+  /** The model of the `cheap` tier (short, simple tasks): a pinned id. Unset uses the provider's pinned default (or AI_MODEL for `openai-compatible`). */
+  AI_MODEL_CHEAP: optional(),
   /** Milliseconds one attempt of a model call may take (at most two minutes: the worker's lock is three). */
   AI_TIMEOUT_MS: integer(60_000, { min: 1000, max: 120_000 }),
   /** The most tokens a model may answer with. */
@@ -34,17 +60,44 @@ export const schema = z.object({
   AI_RUN_RETENTION_DAYS: integer(400, { min: 1 }),
 });
 
-export const aiConfig = registerAs('ai', () => {
-  const env = readEnv(schema);
+/** Validates provider-dependent settings at startup and resolves per-provider default models. */
+export function aiSettings(env: z.output<typeof schema>) {
+  const provider = env.AI_PROVIDER;
+  let model = env.AI_MODEL ?? '';
+  let cheapModel = env.AI_MODEL_CHEAP ?? '';
+
+  if (provider === 'openai-compatible') {
+    if (!env.AI_BASE_URL || !env.AI_MODEL) {
+      throw new Error(
+        'Invalid environment:\nAI_PROVIDER=openai-compatible needs AI_BASE_URL and AI_MODEL',
+      );
+    }
+    model = env.AI_MODEL;
+    cheapModel = env.AI_MODEL_CHEAP ?? env.AI_MODEL;
+  } else if (provider !== 'off') {
+    if (!env.AI_API_KEY) {
+      throw new Error(
+        `Invalid environment:\nAI_PROVIDER=${provider} needs AI_API_KEY (or AI_API_KEY_FILE)`,
+      );
+    }
+    const defaults = DEFAULT_AI_MODELS[provider];
+    model = env.AI_MODEL ?? defaults.default;
+    cheapModel = env.AI_MODEL_CHEAP ?? defaults.cheap;
+  }
+
   return {
-    apiKey: env.ANTHROPIC_API_KEY,
+    provider,
+    apiKey: env.AI_API_KEY,
     baseUrl: env.AI_BASE_URL,
-    model: env.AI_MODEL,
-    cheapModel: env.AI_MODEL_CHEAP,
+    model,
+    cheapModel,
     timeoutMs: env.AI_TIMEOUT_MS,
     maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS,
     attempts: env.AI_ATTEMPTS,
     cacheTtlSeconds: env.AI_CACHE_TTL_SECONDS,
     runRetentionDays: env.AI_RUN_RETENTION_DAYS,
   };
-});
+}
+
+export const aiConfig = registerAs('ai', () => aiSettings(readEnv(schema)));
+export type AiConfig = ReturnType<typeof aiSettings>;

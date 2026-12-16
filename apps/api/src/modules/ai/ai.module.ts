@@ -34,7 +34,7 @@ import { AiFeature } from './ai.feature.js';
 @Module({
   imports: [
     ConfigModule.forFeature(aiConfig),
-    // The models of the helper: Anthropic, through @nestjs/ai.
+    // The models of the helper: configured by AI_PROVIDER, through @nestjs/ai.
     NestAiModule.forRootAsync({
       imports: [ConfigModule.forFeature(aiConfig)],
       inject: [aiConfig.KEY],

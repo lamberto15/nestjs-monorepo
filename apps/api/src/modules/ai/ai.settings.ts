@@ -12,7 +12,7 @@ export const AI_ENABLED = setting({
   key: 'ai.enabled',
   label: 'AI helper',
   description:
-    'Let people ask the AI helper to summarize records. Their fields (only those the person may read) are sent to the provider (Anthropic) for each request. Off until you turn it on.',
+    'Let people ask the AI helper to summarize records. Their fields (only those the person may read) are sent to the configured AI provider for each request. Off until you turn it on.',
   schema: z.boolean(),
   default: false,
   // Everyone signed in may read it, so the web app can hide the helper.

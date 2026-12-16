@@ -33,6 +33,9 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.120",
+    "@ai-sdk/google": "4.0.139",
+    "@ai-sdk/openai": "4.0.134",
+    "@ai-sdk/openai-compatible": "3.0.105",
     "@casl/ability": "7.1.4",
     "@modelcontextprotocol/server": "2.5.0",
     "@nest-lab/throttler-storage-redis": "1.2.0",
