@@ -244,6 +244,11 @@ describe('mcp (e2e)', () => {
     expect(value).toMatchObject({
       principal: { kind: 'user', id: team.editor.id },
       tenantId: team.tenantId,
+      tenant: {
+        id: team.tenantId,
+        name: expect.any(String),
+        slug: expect.any(String),
+      },
     });
     expect(value.permissions).toEqual(
       expect.arrayContaining([

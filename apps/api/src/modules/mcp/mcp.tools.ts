@@ -5,6 +5,7 @@ import { Can } from '@nestjs/authorization';
 import { t } from '@nestjs/i18n';
 import { Tool } from '@nestjs/mcp';
 import { z } from 'zod';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { ListsService } from '../lists/lists.service.js';
@@ -47,6 +48,7 @@ const searchInput = z.object({
 export class McpAppTools {
   constructor(
     private readonly access: AccessService,
+    private readonly tenancy: Tenancy,
     private readonly lists: ListsService,
     private readonly searches: SearchService,
   ) {}
@@ -55,13 +57,13 @@ export class McpAppTools {
     name: 'whoami',
     title: 'Who am I',
     description:
-      'Who you act as (a user or an API client), the tenant you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
+      'Who you act as (a user or an API client), the active tenant (id, name, slug) you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
     annotations: { readOnlyHint: true },
   })
   @AgentFunction({
     name: 'whoami',
     description:
-      'Who you act as (a user or an API client), the tenant you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
+      'Who you act as (a user or an API client), the active tenant (id, name, slug) you act in, and your permissions: each subject and action you hold, with its conditions (mine: only your own records). Call it first to learn what you may do.',
   })
   @Can.Anyone() // The caller's own principal.
   async whoami(
@@ -69,13 +71,20 @@ export class McpAppTools {
     _context: unknown,
     @CurrentUser() user: RequestPrincipal,
   ) {
+    const [tenant, permissions] = await Promise.all([
+      user.tenantId ? this.tenancy.find(user.tenantId) : undefined,
+      this.access.permissions(user),
+    ]);
     return {
       principal:
         user.kind === 'user'
           ? { kind: user.kind, id: user.id, email: user.email, name: user.name }
           : { kind: user.kind, id: user.id, name: user.name },
       tenantId: user.tenantId,
-      permissions: await this.access.permissions(user),
+      tenant: tenant
+        ? { id: tenant.id, name: tenant.name, slug: tenant.slug }
+        : null,
+      permissions,
     };
   }
 
