@@ -46,8 +46,8 @@ export const schema = z.object({
   AI_MODEL_CHEAP: optional(),
   /** Milliseconds one attempt of a model call may take (at most two minutes: the worker's lock is three). */
   AI_TIMEOUT_MS: integer(60_000, { min: 1000, max: 120_000 }),
-  /** The most tokens a model may answer with. */
-  AI_MAX_OUTPUT_TOKENS: integer(1024, { min: 64, max: 8192 }),
+  /** The most tokens a model may answer with (includes reasoning tokens on thinking models). */
+  AI_MAX_OUTPUT_TOKENS: integer(4096, { min: 64, max: 16384 }),
   /** Tries of a run the queue makes in all (a transient provider failure is retried). */
   AI_ATTEMPTS: integer(2, { min: 1, max: 5 }),
   /** Seconds an identical prompt is answered from Redis; 0: never. */
