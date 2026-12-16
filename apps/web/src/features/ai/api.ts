@@ -8,13 +8,39 @@ export const AI_TASKS = ['summarize', 'classify'] as const;
 export type AiTask = (typeof AI_TASKS)[number];
 
 export type AiRun = GetResponse<'/v1/ai/runs/{id}'>;
+export type AiThreadDetail = GetResponse<'/v1/ai/threads/{id}'>;
 
 /** The setting that opts a tenant in; public, so every signed-in user reads it. */
 export const AI_ENABLED_KEY = 'ai.enabled';
 
 export const aiKeys = {
   run: (id: string) => ['ai', 'run', id] as const,
+  threads: () => ['ai', 'threads'] as const,
+  thread: (id: string) => ['ai', 'thread', id] as const,
 };
+
+/** `GET /v1/ai/threads`: the caller's recent assistant conversations. */
+export const aiThreadsQuery = queryOptions({
+  queryKey: aiKeys.threads(),
+  queryFn: () =>
+    unwrap(api.GET('/v1/ai/threads', { params: { query: { limit: 30 } } })),
+});
+
+/** `GET /v1/ai/threads/{id}`: one conversation with its persisted messages. */
+export const aiThreadQuery = (id: string) =>
+  queryOptions({
+    queryKey: aiKeys.thread(id),
+    queryFn: () =>
+      unwrap(api.GET('/v1/ai/threads/{id}', { params: { path: { id } } })),
+  });
+
+/** `POST /v1/ai/threads`: creates a private assistant conversation thread. */
+export const createAiThread = (body: { title?: string } = {}) =>
+  unwrap(api.POST('/v1/ai/threads', { body }));
+
+/** `DELETE /v1/ai/threads/{id}`: deletes a thread and all of its messages. */
+export const deleteAiThread = (id: string) =>
+  unwrap(api.DELETE('/v1/ai/threads/{id}', { params: { path: { id } } }));
 
 /**
  * `POST /v1/ai/runs`: 202 with the run's id, a queue worker does the rest.

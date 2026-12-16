@@ -1,13 +1,45 @@
 import { useChat } from '@ai-sdk/react';
 import {
   DefaultChatTransport,
-  isToolUIPart,
   getToolName,
+  isToolUIPart,
   type UIMessage,
 } from 'ai';
+import { isApiError } from '@nestjs-monorepo/api-client';
 import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
-import { Badge } from '@nestjs-monorepo/ui/components/badge';
+import { Bubble, BubbleContent } from '@nestjs-monorepo/ui/components/bubble';
 import { Button } from '@nestjs-monorepo/ui/components/button';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+} from '@nestjs-monorepo/ui/components/code-block';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from '@nestjs-monorepo/ui/components/input-group';
+import {
+  Message,
+  MessageContent,
+} from '@nestjs-monorepo/ui/components/message';
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@nestjs-monorepo/ui/components/message-scroller';
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@nestjs-monorepo/ui/components/popover';
 import {
   Sheet,
   SheetContent,
@@ -15,14 +47,26 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@nestjs-monorepo/ui/components/sheet';
-import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
-import { Textarea } from '@nestjs-monorepo/ui/components/textarea';
+import { Skeleton } from '@nestjs-monorepo/ui/components/skeleton';
 import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '@nestjs-monorepo/ui/components/trace';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CheckIcon,
   CircleAlertIcon,
-  RotateCcwIcon,
+  HistoryIcon,
+  PlusIcon,
   SendHorizontalIcon,
   SparklesIcon,
   SquareIcon,
+  Trash2Icon,
   WrenchIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +75,14 @@ import Markdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import { i18n } from '@/i18n';
 import { useMe } from '@/lib/features';
+import {
+  aiKeys,
+  aiThreadQuery,
+  aiThreadsQuery,
+  createAiThread,
+  deleteAiThread,
+  type AiThreadDetail,
+} from './api';
 
 interface ProblemBody {
   code?: string;
@@ -38,108 +90,282 @@ interface ProblemBody {
   message?: string;
 }
 
-/** Extracts an API Problem Details error code from a `useChat` transport error. */
-function parseChatError(error: Error | undefined): {
+/** Extracts an API Problem Details error code from a `useChat` or API error. */
+function parseChatError(error: unknown): {
   code?: string;
   detail?: string;
 } {
   if (!error) return {};
-  try {
-    const parsed = JSON.parse(error.message) as ProblemBody;
-    if (parsed && typeof parsed === 'object') {
-      return {
-        code: typeof parsed.code === 'string' ? parsed.code : undefined,
-        detail:
-          typeof parsed.detail === 'string'
-            ? parsed.detail
-            : typeof parsed.message === 'string'
-              ? parsed.message
-              : undefined,
-      };
-    }
-  } catch {
-    // Not JSON (e.g. network error or stream errorText).
+  if (isApiError(error)) {
+    return {
+      code: error.code,
+      detail: error.detail ?? error.message,
+    };
   }
-  return { detail: error.message || undefined };
+  if (error instanceof Error) {
+    try {
+      const parsed = JSON.parse(error.message) as ProblemBody;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          code: typeof parsed.code === 'string' ? parsed.code : undefined,
+          detail:
+            typeof parsed.detail === 'string'
+              ? parsed.detail
+              : typeof parsed.message === 'string'
+                ? parsed.message
+                : undefined,
+        };
+      }
+    } catch {
+      // Not JSON (e.g. network error or stream errorText).
+    }
+    return { detail: error.message || undefined };
+  }
+  return {};
 }
 
 function formatToolLabel(name: string): string {
   return name.replaceAll('_', ' ');
 }
 
-function MessageBubble({ message }: { message: UIMessage }) {
+function formatToolOutput(value: unknown): string {
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+type ToolPart = Extract<
+  UIMessage['parts'][number],
+  { state: string; toolCallId: string }
+>;
+
+type GroupedPart =
+  | { kind: 'text'; key: string; text: string }
+  | { kind: 'trace'; key: string; parts: ToolPart[] };
+
+/**
+ * Groups consecutive tool parts into a single `Trace` run, breaking whenever a
+ * text part starts (following shadcn AI Elements Trace composition).
+ */
+function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
+  const groups: GroupedPart[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (part.type === 'text') {
+      if (!part.text) continue;
+      groups.push({ kind: 'text', key: `text-${i}`, text: part.text });
+      continue;
+    }
+    if (isToolUIPart(part)) {
+      const toolPart = part as unknown as ToolPart;
+      const prev = groups.at(-1);
+      if (prev && prev.kind === 'trace') {
+        prev.parts.push(toolPart);
+      } else {
+        groups.push({ kind: 'trace', key: `trace-${i}`, parts: [toolPart] });
+      }
+    }
+  }
+  return groups;
+}
+
+function ToolTraceRow({ part }: { part: ToolPart }) {
   const { t } = useTranslation('ai');
-  const isUser = message.role === 'user';
+  const label = formatToolLabel(getToolName(part as never));
+  const running =
+    part.state === 'input-streaming' || part.state === 'input-available';
+  const isError = part.state === 'output-error';
+  const hasOutput =
+    part.state === 'output-available' || part.state === 'output-error';
+
+  const line = (
+    <TraceLine status={running ? 'running' : isError ? 'error' : undefined}>
+      <TraceIcon>
+        <WrenchIcon />
+      </TraceIcon>
+      <TraceTitle>
+        {running
+          ? t('assistant.toolRunning', { name: label })
+          : isError
+            ? t('assistant.toolFailed', { name: label })
+            : t('assistant.toolDone', { name: label })}
+      </TraceTitle>
+    </TraceLine>
+  );
+
+  if (!hasOutput) {
+    return line;
+  }
+
+  const rawOutput = isError
+    ? 'errorText' in part
+      ? part.errorText
+      : ''
+    : 'output' in part
+      ? part.output
+      : '';
+  const outputText = formatToolOutput(rawOutput);
 
   return (
-    <div
-      className={
-        isUser ? 'flex justify-end' : 'flex flex-col items-start gap-1.5'
-      }
-    >
-      <div
-        className={
-          isUser
-            ? 'max-w-[85%] rounded-lg bg-primary px-3 py-2 text-sm whitespace-pre-wrap text-primary-foreground'
-            : 'max-w-[92%] space-y-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-foreground'
-        }
-      >
-        {message.parts.map((part, index) => {
-          if (part.type === 'text') {
-            if (!part.text) return null;
-            return isUser ? (
-              <p key={index} className="whitespace-pre-wrap">
-                {part.text}
-              </p>
-            ) : (
-              <div
-                key={index}
-                className="prose prose-sm max-w-none dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-              >
-                <Markdown remarkPlugins={[remarkBreaks]}>{part.text}</Markdown>
-              </div>
-            );
-          }
-          if (isToolUIPart(part)) {
-            const label = formatToolLabel(getToolName(part));
-            const running =
-              part.state === 'input-streaming' ||
-              part.state === 'input-available';
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <CodeBlock size="sm" variant={isError ? 'destructive' : 'default'}>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={outputText} />
+          </CodeBlockActions>
+          <CodeBlockContent wrap className="max-h-64">
+            {outputText}
+          </CodeBlockContent>
+        </CodeBlock>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  );
+}
+
+function AssistantMarkdown({ text }: { text: string }) {
+  return (
+    <div className="prose prose-sm max-w-none dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+      <Markdown
+        remarkPlugins={[remarkBreaks]}
+        components={{
+          pre({ children }) {
+            return <>{children}</>;
+          },
+          code({ className, children, ...rest }) {
+            const raw = String(children).replace(/\n$/, '');
+            const isBlock = Boolean(className) || raw.includes('\n');
+            if (!isBlock) {
+              return (
+                <code className={className} {...rest}>
+                  {children}
+                </code>
+              );
+            }
             return (
-              <div key={index} className="flex items-center gap-1.5">
-                <Badge variant="secondary" className="gap-1 font-normal">
-                  {running ? (
-                    <Spinner className="size-3" />
-                  ) : (
-                    <WrenchIcon className="size-3" />
-                  )}
-                  {running
-                    ? t('assistant.toolRunning', { name: label })
-                    : t('assistant.toolDone', { name: label })}
-                </Badge>
-              </div>
+              <CodeBlock className="not-prose my-2">
+                <CodeBlockActions>
+                  <CodeBlockCopyButton value={raw} />
+                </CodeBlockActions>
+                <CodeBlockContent wrap className="max-h-72">
+                  {raw}
+                </CodeBlockContent>
+              </CodeBlock>
             );
-          }
-          return null;
-        })}
-      </div>
+          },
+        }}
+      >
+        {text}
+      </Markdown>
     </div>
   );
 }
 
+function ChatMessageRow({ message }: { message: UIMessage }) {
+  const isUser = message.role === 'user';
+
+  if (isUser) {
+    const text = message.parts
+      .filter((p) => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n');
+    return (
+      <Message align="end">
+        <MessageContent>
+          <Bubble variant="default" align="end">
+            <BubbleContent className="whitespace-pre-wrap">
+              {text}
+            </BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </Message>
+    );
+  }
+
+  const groups = groupMessageParts(message.parts);
+  if (groups.length === 0) return null;
+
+  return (
+    <Message align="start">
+      <MessageContent>
+        {groups.map((group) =>
+          group.kind === 'trace' ? (
+            <Trace key={group.key}>
+              {group.parts.map((part) => (
+                <ToolTraceRow key={part.toolCallId} part={part} />
+              ))}
+            </Trace>
+          ) : (
+            <Bubble key={group.key} variant="ghost" align="start">
+              <BubbleContent>
+                <AssistantMarkdown text={group.text} />
+              </BubbleContent>
+            </Bubble>
+          ),
+        )}
+      </MessageContent>
+    </Message>
+  );
+}
+
+function toUiMessages(messages: AiThreadDetail['messages']): UIMessage[] {
+  return messages.map((msg) => ({
+    id: msg.id,
+    role: msg.role,
+    parts: msg.parts as UIMessage['parts'],
+  }));
+}
+
 /**
  * Lazy-loaded slide-over drawer for the permission-aware In-App AI Assistant
- * (`POST /v1/ai/chat`). Ephemeral conversation state lives only in memory while
- * mounted, resetting automatically if the active tenant changes.
+ * (`POST /v1/ai/chat`, `/v1/ai/threads`), composed with shadcn AI Elements
+ * primitives (`MessageScroller`, `Message`, `Bubble`, `Trace`, `CodeBlock`,
+ * `InputGroup`).
  */
 export default function AiAssistantDrawer(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation('ai');
+  const queryClient = useQueryClient();
   const tenantId = useMe()?.tenant?.id;
   const [input, setInput] = useState('');
-  const endRef = useRef<HTMLDivElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [creatingThread, setCreatingThread] = useState(false);
+  const [localError, setLocalError] = useState<unknown>(null);
+
+  const threadIdRef = useRef<string | null>(null);
+  const hydratedThreadRef = useRef<string | null>(null);
+
+  const threadsQuery = useQuery({
+    ...aiThreadsQuery,
+    enabled: props.open,
+    meta: { errorToast: false },
+  });
+
+  const activeThreadQuery = useQuery({
+    ...aiThreadQuery(activeThreadId ?? ''),
+    enabled:
+      props.open &&
+      activeThreadId !== null &&
+      hydratedThreadRef.current !== activeThreadId,
+    meta: { errorToast: false },
+  });
+
+  const deleteThreadMutation = useMutation({
+    mutationFn: (id: string) => deleteAiThread(id),
+    onSuccess: (_data, deletedId) => {
+      void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
+      queryClient.removeQueries({ queryKey: aiKeys.thread(deletedId) });
+      if (threadIdRef.current === deletedId) {
+        startNewChat();
+      }
+    },
+  });
 
   const transport = useMemo(
     () =>
@@ -147,6 +373,16 @@ export default function AiAssistantDrawer(props: {
         api: `${globalThis.location?.origin ?? ''}/v1/ai/chat`,
         credentials: 'include',
         headers: () => ({ 'Accept-Language': i18n.language }),
+        prepareSendMessagesRequest: ({ messages, body }) => {
+          const threadId = threadIdRef.current;
+          return {
+            body: {
+              ...body,
+              ...(threadId && { threadId }),
+              messages: threadId ? messages.slice(-1) : messages,
+            },
+          };
+        },
       }),
     [],
   );
@@ -159,27 +395,71 @@ export default function AiAssistantDrawer(props: {
     status,
     error,
     clearError,
-  } = useChat({ transport });
+  } = useChat({
+    transport,
+    onFinish: () => {
+      void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
+      if (threadIdRef.current) {
+        void queryClient.invalidateQueries({
+          queryKey: aiKeys.thread(threadIdRef.current),
+        });
+      }
+    },
+  });
 
-  const busy = status === 'submitted' || status === 'streaming';
+  const busy =
+    creatingThread || status === 'submitted' || status === 'streaming';
 
-  // Switching tenants clears ephemeral messages so prior tenant context never rides into another tenant.
+  const startNewChat = () => {
+    void stop();
+    threadIdRef.current = null;
+    hydratedThreadRef.current = null;
+    setActiveThreadId(null);
+    setMessages([]);
+    setLocalError(null);
+    clearError();
+  };
+
+  const selectThread = (id: string) => {
+    setHistoryOpen(false);
+    if (id === activeThreadId) return;
+    void stop();
+    threadIdRef.current = id;
+    hydratedThreadRef.current = null;
+    setActiveThreadId(id);
+    setMessages([]);
+    setLocalError(null);
+    clearError();
+  };
+
+  // Hydrate messages when a saved thread finishes loading from Postgres.
+  useEffect(() => {
+    const data = activeThreadQuery.data;
+    if (!data || data.id !== activeThreadId) return;
+    if (hydratedThreadRef.current === data.id) return;
+    hydratedThreadRef.current = data.id;
+    setMessages(toUiMessages(data.messages));
+  }, [activeThreadQuery.data, activeThreadId, setMessages]);
+
+  // Switching tenants clears active thread state so prior tenant context never rides across tenants.
   const lastTenant = useRef(tenantId);
   useEffect(() => {
     if (lastTenant.current !== tenantId) {
       lastTenant.current = tenantId;
       void stop();
+      threadIdRef.current = null;
+      hydratedThreadRef.current = null;
+      setActiveThreadId(null);
       setMessages([]);
+      setLocalError(null);
       clearError();
+      void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
     }
-  }, [tenantId, stop, setMessages, clearError]);
+  }, [tenantId, stop, setMessages, clearError, queryClient]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, status]);
-
-  const parsedError = parseChatError(error);
-  const errorText = error
+  const activeError = localError ?? error;
+  const parsedError = parseChatError(activeError);
+  const errorText = activeError
     ? parsedError.code === 'ai_disabled'
       ? t('errors.disabled')
       : parsedError.code === 'ai_unavailable'
@@ -194,12 +474,27 @@ export default function AiAssistantDrawer(props: {
   const blocked =
     parsedError.code === 'ai_disabled' || parsedError.code === 'ai_unavailable';
 
-  const submit = (text: string) => {
+  const submit = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || busy || blocked) return;
+    setLocalError(null);
     clearError();
-    void sendMessage({ text: trimmed });
+    if (!threadIdRef.current) {
+      setCreatingThread(true);
+      try {
+        const created = await createAiThread();
+        threadIdRef.current = created.id;
+        hydratedThreadRef.current = created.id;
+        setActiveThreadId(created.id);
+      } catch (err) {
+        setLocalError(err);
+        return;
+      } finally {
+        setCreatingThread(false);
+      }
+    }
     setInput('');
+    void sendMessage({ text: trimmed });
   };
 
   const starters = [
@@ -207,6 +502,12 @@ export default function AiAssistantDrawer(props: {
     t('assistant.starters.setup'),
     t('assistant.starters.workspace'),
   ];
+
+  const threads = threadsQuery.data?.items ?? [];
+  const loadingThread =
+    activeThreadId !== null &&
+    hydratedThreadRef.current !== activeThreadId &&
+    activeThreadQuery.isLoading;
 
   return (
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
@@ -220,96 +521,187 @@ export default function AiAssistantDrawer(props: {
               <SparklesIcon className="size-4" aria-hidden />
               {t('assistant.title')}
             </SheetTitle>
-            {messages.length > 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  void stop();
-                  setMessages([]);
-                  clearError();
-                }}
-              >
-                <RotateCcwIcon className="size-3.5" aria-hidden />
-                {t('assistant.clear')}
-              </Button>
-            )}
+            <div className="flex items-center gap-1">
+              <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t('assistant.history')}
+                    />
+                  }
+                >
+                  <HistoryIcon data-icon="inline-start" aria-hidden />
+                  {t('assistant.history')}
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-80 p-2">
+                  <PopoverHeader className="px-2 py-1">
+                    <PopoverTitle>{t('assistant.historyTitle')}</PopoverTitle>
+                  </PopoverHeader>
+                  {threadsQuery.isLoading ? (
+                    <div className="flex flex-col gap-1.5 p-2">
+                      <Skeleton className="h-8 w-full" />
+                      <Skeleton className="h-8 w-full" />
+                    </div>
+                  ) : threads.length === 0 ? (
+                    <p className="px-2 py-3 text-xs text-muted-foreground">
+                      {t('assistant.noThreads')}
+                    </p>
+                  ) : (
+                    <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
+                      {threads.map((thread) => {
+                        const isActive = thread.id === activeThreadId;
+                        const label = thread.title || t('assistant.untitled');
+                        return (
+                          <div
+                            key={thread.id}
+                            className="flex items-center gap-1 rounded-md hover:bg-muted"
+                          >
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 min-w-0 flex-1 justify-start font-normal"
+                              onClick={() => selectThread(thread.id)}
+                            >
+                              {isActive && (
+                                <CheckIcon
+                                  data-icon="inline-start"
+                                  aria-hidden
+                                />
+                              )}
+                              <span className="truncate">{label}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`${t('assistant.deleteThread')}: ${label}`}
+                              disabled={deleteThreadMutation.isPending}
+                              onClick={() =>
+                                deleteThreadMutation.mutate(thread.id)
+                              }
+                            >
+                              <Trash2Icon aria-hidden />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </PopoverContent>
+              </Popover>
+
+              {(messages.length > 0 || activeThreadId !== null) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={startNewChat}
+                >
+                  <PlusIcon data-icon="inline-start" aria-hidden />
+                  {t('assistant.clear')}
+                </Button>
+              )}
+            </div>
           </div>
           <SheetDescription>{t('assistant.description')}</SheetDescription>
         </SheetHeader>
 
-        <div
-          role="log"
-          aria-live="polite"
-          aria-label={t('assistant.title')}
-          className="flex flex-1 flex-col gap-3 overflow-y-auto p-4"
-        >
-          {messages.length === 0 ? (
-            <div className="my-auto flex flex-col gap-3">
-              <div className="space-y-1">
-                <p className="font-medium text-foreground">
-                  {t('assistant.emptyTitle')}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {t('assistant.emptyDescription')}
-                </p>
-              </div>
-              <div className="flex flex-col gap-2">
-                {starters.map((prompt) => (
-                  <Button
-                    key={prompt}
-                    type="button"
-                    variant="outline"
-                    disabled={busy || blocked}
-                    className="h-auto justify-start py-2 text-start font-normal whitespace-normal"
-                    onClick={() => submit(prompt)}
-                  >
-                    {prompt}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            messages.map((message) => (
-              <MessageBubble key={message.id} message={message} />
-            ))
-          )}
-
-          {status === 'submitted' && (
-            <p
-              role="status"
-              className="flex items-center gap-2 text-xs text-muted-foreground"
+        <MessageScrollerProvider autoScroll>
+          <MessageScroller className="flex-1">
+            <MessageScrollerViewport
+              role="log"
+              aria-live="polite"
+              aria-label={t('assistant.title')}
             >
-              <Spinner className="size-3.5" />
-              {t('assistant.thinking')}
-            </p>
-          )}
+              <MessageScrollerContent className="p-4">
+                {loadingThread ? (
+                  <div
+                    role="status"
+                    aria-label={t('assistant.loadingThread')}
+                    className="flex flex-col gap-3"
+                  >
+                    <Skeleton className="ms-auto h-10 w-2/3" />
+                    <Skeleton className="h-16 w-4/5" />
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className="my-auto flex flex-col gap-4">
+                    <div className="flex flex-col gap-1">
+                      <p className="font-medium text-foreground">
+                        {t('assistant.emptyTitle')}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {t('assistant.emptyDescription')}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      {starters.map((prompt) => (
+                        <Button
+                          key={prompt}
+                          type="button"
+                          variant="outline"
+                          disabled={busy || blocked}
+                          className="h-auto justify-start py-2 text-start font-normal whitespace-normal"
+                          onClick={() => void submit(prompt)}
+                        >
+                          {prompt}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  messages.map((message) => (
+                    <MessageScrollerItem
+                      key={message.id}
+                      messageId={message.id}
+                      scrollAnchor={message.role === 'user'}
+                    >
+                      <ChatMessageRow message={message} />
+                    </MessageScrollerItem>
+                  ))
+                )}
 
-          {errorText && (
-            <Alert variant="destructive" role="alert">
-              <CircleAlertIcon />
-              <AlertDescription>{errorText}</AlertDescription>
-            </Alert>
-          )}
-          <div ref={endRef} />
-        </div>
+                {status === 'submitted' && (
+                  <Trace role="status">
+                    <TraceLine status="running">
+                      <TraceIcon>
+                        <SparklesIcon />
+                      </TraceIcon>
+                      <TraceTitle>{t('assistant.thinking')}</TraceTitle>
+                    </TraceLine>
+                  </Trace>
+                )}
+
+                {errorText && (
+                  <Alert variant="destructive" role="alert">
+                    <CircleAlertIcon />
+                    <AlertDescription>{errorText}</AlertDescription>
+                  </Alert>
+                )}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+            <MessageScrollerButton />
+          </MessageScroller>
+        </MessageScrollerProvider>
 
         <form
           className="flex flex-col gap-2 border-t p-3"
           onSubmit={(event) => {
             event.preventDefault();
-            submit(input);
+            void submit(input);
           }}
         >
-          <div className="flex items-end gap-2">
-            <Textarea
+          <InputGroup>
+            <InputGroupTextarea
               aria-label={t('assistant.inputLabel')}
               placeholder={t('assistant.placeholder')}
               value={input}
               disabled={busy || blocked}
               rows={2}
-              className="min-h-11 max-h-36 resize-none"
+              className="min-h-11 max-h-36"
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (
@@ -318,32 +710,37 @@ export default function AiAssistantDrawer(props: {
                   !event.nativeEvent.isComposing
                 ) {
                   event.preventDefault();
-                  submit(input);
+                  void submit(input);
                 }
               }}
             />
-            {busy ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label={t('assistant.stop')}
-                onClick={() => void stop()}
-              >
-                <SquareIcon className="size-4" />
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="icon"
-                disabled={!input.trim() || blocked}
-                aria-label={t('assistant.send')}
-              >
-                <SendHorizontalIcon className="size-4" />
-              </Button>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground">{t('result.notice')}</p>
+            <InputGroupAddon align="block-end" className="justify-between">
+              <span className="text-xs text-muted-foreground">
+                {t('result.notice')}
+              </span>
+              {busy ? (
+                <InputGroupButton
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={t('assistant.stop')}
+                  onClick={() => void stop()}
+                >
+                  <SquareIcon aria-hidden />
+                </InputGroupButton>
+              ) : (
+                <InputGroupButton
+                  type="submit"
+                  variant="default"
+                  size="icon-sm"
+                  disabled={!input.trim() || blocked}
+                  aria-label={t('assistant.send')}
+                >
+                  <SendHorizontalIcon aria-hidden />
+                </InputGroupButton>
+              )}
+            </InputGroupAddon>
+          </InputGroup>
         </form>
       </SheetContent>
     </Sheet>
