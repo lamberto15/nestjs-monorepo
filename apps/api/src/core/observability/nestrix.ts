@@ -67,6 +67,10 @@ export const nestrixModule = () =>
       }),
       // The log lines, also exported over OTLP (/v1/logs): logHooks.emit.
       logs: { export: true },
+      // The id this API gives a request (core/http/request-id.ts) is in its
+      // response: recorded there too, the trace list finds the id an error
+      // answer quotes (Nestrix records only the request's by default).
+      http: { responseHeaders: ['x-request-id'] },
       // Health probes every few seconds are no trace worth keeping.
       ignore: { paths: ['/health', /^\/health\//] },
       // The dashboard is the Nestrix server's; this process keeps no copy.

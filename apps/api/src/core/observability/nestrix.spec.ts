@@ -5,6 +5,7 @@ import {
   Controller,
   type ExecutionContext,
   Get,
+  Header,
   Module,
 } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -64,6 +65,8 @@ class SignedInGuard implements CanActivate {
 @Controller()
 class PingController {
   @Get('ping')
+  // As core/http/request-id.ts answers every request.
+  @Header('X-Request-Id', 'the-request-id-1234')
   ping() {
     return 'ok';
   }
@@ -153,6 +156,9 @@ describe('Nestrix against a collector', () => {
       expect(exported).toContain('the-tenant-id');
       expect(exported).toContain('app.principal_kind');
       expect(exported).not.toContain('someone@example.com');
+      // The response's request id, for the trace list's search.
+      expect(exported).toContain('http.response.header.x-request-id');
+      expect(exported).toContain('the-request-id-1234');
     },
   );
 });
