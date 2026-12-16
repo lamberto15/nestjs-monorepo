@@ -52,6 +52,7 @@
     "copy": "Copy response",
     "copied": "Copied",
     "thinking": "Thinking…",
+    "thought": "Thought",
     "toolRunning": "Checking {{name}}…",
     "toolDone": "Checked {{name}}",
     "toolFailed": "Failed to check {{name}}",

@@ -62,6 +62,7 @@ import {
 } from '@nestjs-monorepo/ui/components/trace';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BrainIcon,
   CheckIcon,
   CircleAlertIcon,
   CopyIcon,
@@ -149,16 +150,32 @@ type ToolPart = Extract<
   { state: string; toolCallId: string }
 >;
 
+type ReasoningPart = Extract<UIMessage['parts'][number], { type: 'reasoning' }>;
+
+type TraceEntry =
+  | { kind: 'tool'; key: string; part: ToolPart }
+  | { kind: 'reasoning'; key: string; part: ReasoningPart };
+
 type GroupedPart =
   | { kind: 'text'; key: string; text: string }
-  | { kind: 'trace'; key: string; parts: ToolPart[] };
+  | { kind: 'trace'; key: string; entries: TraceEntry[] };
 
 /**
- * Groups consecutive tool parts into a single `Trace` run, breaking whenever a
- * text part starts (following shadcn AI Elements Trace composition).
+ * Groups consecutive assistant activity parts (reasoning and tool calls) into a
+ * single `Trace` run, breaking whenever a text part starts (following shadcn AI
+ * Elements Trace composition).
  */
 function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
   const groups: GroupedPart[] = [];
+  const pushTrace = (entry: TraceEntry, key: string) => {
+    const prev = groups.at(-1);
+    if (prev && prev.kind === 'trace') {
+      prev.entries.push(entry);
+    } else {
+      groups.push({ kind: 'trace', key, entries: [entry] });
+    }
+  };
+
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;
     if (part.type === 'text') {
@@ -166,17 +183,52 @@ function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
       groups.push({ kind: 'text', key: `text-${i}`, text: part.text });
       continue;
     }
+    if (part.type === 'reasoning') {
+      pushTrace(
+        { kind: 'reasoning', key: `reasoning-${i}`, part },
+        `trace-${i}`,
+      );
+      continue;
+    }
     if (isToolUIPart(part)) {
       const toolPart = part as unknown as ToolPart;
-      const prev = groups.at(-1);
-      if (prev && prev.kind === 'trace') {
-        prev.parts.push(toolPart);
-      } else {
-        groups.push({ kind: 'trace', key: `trace-${i}`, parts: [toolPart] });
-      }
+      pushTrace(
+        { kind: 'tool', key: toolPart.toolCallId, part: toolPart },
+        `trace-${i}`,
+      );
     }
   }
   return groups;
+}
+
+function ReasoningTraceRow({ part }: { part: ReasoningPart }) {
+  const { t } = useTranslation('ai');
+  const running = part.state === 'streaming';
+  const text = part.text.trim();
+
+  const line = (
+    <TraceLine status={running ? 'running' : undefined}>
+      <TraceIcon>
+        <BrainIcon />
+      </TraceIcon>
+      <TraceTitle>
+        {running ? t('assistant.thinking') : t('assistant.thought')}
+      </TraceTitle>
+    </TraceLine>
+  );
+
+  if (!text) {
+    return running ? line : null;
+  }
+
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className="text-xs whitespace-pre-wrap">
+        {text}
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  );
 }
 
 function ToolTraceRow({ part }: { part: ToolPart }) {
@@ -336,6 +388,7 @@ function ChatMessageRow({
   message: UIMessage;
   streaming: boolean;
 }) {
+  const { t } = useTranslation('ai');
   const isUser = message.role === 'user';
 
   if (isUser) {
@@ -357,14 +410,27 @@ function ChatMessageRow({
   }
 
   const groups = groupMessageParts(message.parts);
-  if (groups.length === 0) return null;
-
   const fullText = groups
     .filter(
       (g): g is Extract<GroupedPart, { kind: 'text' }> => g.kind === 'text',
     )
     .map((g) => g.text)
     .join('\n\n');
+  const lastGroup = groups.at(-1);
+  const hasActiveTrace =
+    lastGroup?.kind === 'trace' &&
+    lastGroup.entries.some(
+      (entry) =>
+        (entry.kind === 'reasoning' && entry.part.state === 'streaming') ||
+        (entry.kind === 'tool' &&
+          (entry.part.state === 'input-streaming' ||
+            entry.part.state === 'input-available')),
+    );
+  // Show a live activity row while streaming between a finished tool call and the next step's output.
+  const waitingBetweenSteps =
+    streaming && !hasActiveTrace && lastGroup?.kind !== 'text';
+
+  if (groups.length === 0 && !waitingBetweenSteps) return null;
 
   return (
     <Message align="start">
@@ -372,9 +438,13 @@ function ChatMessageRow({
         {groups.map((group) =>
           group.kind === 'trace' ? (
             <Trace key={group.key}>
-              {group.parts.map((part) => (
-                <ToolTraceRow key={part.toolCallId} part={part} />
-              ))}
+              {group.entries.map((entry) =>
+                entry.kind === 'reasoning' ? (
+                  <ReasoningTraceRow key={entry.key} part={entry.part} />
+                ) : (
+                  <ToolTraceRow key={entry.key} part={entry.part} />
+                ),
+              )}
             </Trace>
           ) : (
             <Bubble key={group.key} variant="ghost" align="start">
@@ -383,6 +453,16 @@ function ChatMessageRow({
               </BubbleContent>
             </Bubble>
           ),
+        )}
+        {waitingBetweenSteps && (
+          <Trace role="status">
+            <TraceLine status="running">
+              <TraceIcon>
+                <SparklesIcon />
+              </TraceIcon>
+              <TraceTitle>{t('assistant.thinking')}</TraceTitle>
+            </TraceLine>
+          </Trace>
         )}
         {!streaming && fullText && (
           <MessageFooter>
