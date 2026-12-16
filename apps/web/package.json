@@ -47,7 +47,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@lhci/cli": "0.16.1",
+    "@lhci/cli": "0.17.0",
     "@size-limit/file": "14.3.0",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query-devtools": "5.108.7",
