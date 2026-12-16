@@ -212,6 +212,101 @@ describe('AiAssistant', () => {
     expect(screen.queryByText('What roles exist?')).not.toBeInTheDocument();
   });
 
+  it('renders an interactive shadcn Questionnaire for ask_user and sends the selected choice', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    const sentTexts: string[] = [];
+    let call = 0;
+    server.use(
+      http.post('/v1/ai/chat', async ({ request }) => {
+        const body = (await request.json()) as {
+          messages: { parts?: { type: string; text?: string }[] }[];
+        };
+        const text = body.messages
+          .at(-1)
+          ?.parts?.find((p) => p.type === 'text')?.text;
+        if (text) sentTexts.push(text);
+        call += 1;
+        if (call === 1) {
+          return sseResponse([
+            { type: 'start' },
+            { type: 'start-step' },
+            {
+              type: 'tool-input-available',
+              toolCallId: 'ask-1',
+              toolName: 'ask_user',
+              input: { questions: [] },
+            },
+            {
+              type: 'tool-output-available',
+              toolCallId: 'ask-1',
+              output: {
+                status: 'awaiting_user_response',
+                questions: [
+                  {
+                    id: 'next',
+                    prompt: 'What would you like to inspect?',
+                    multiple: false,
+                    allowCustom: true,
+                    options: [
+                      {
+                        id: 'audit',
+                        label: 'Recent audit logs',
+                        description: 'Latest workspace events',
+                      },
+                      {
+                        id: 'roles',
+                        label: 'Roles & permissions',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'stop' },
+            '[DONE]',
+          ]);
+        }
+        return sseResponse([
+          { type: 'start' },
+          { type: 'start-step' },
+          { type: 'text-start', id: 't1' },
+          {
+            type: 'text-delta',
+            id: 't1',
+            delta: 'Checking recent audit logs.',
+          },
+          { type: 'text-end', id: 't1' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+          '[DONE]',
+        ]);
+      }),
+    );
+
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    const input = screen.getByRole('textbox', {
+      name: 'Message the AI assistant',
+    });
+    await user.type(input, 'Help me choose{Enter}');
+
+    expect(
+      await screen.findByText('What would you like to inspect?'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByText('Recent audit logs'));
+    await user.click(screen.getByRole('button', { name: 'Send answer' }));
+
+    expect(
+      await screen.findByText('Checking recent audit logs.'),
+    ).toBeInTheDocument();
+    expect(sentTexts).toEqual(['Help me choose', 'Recent audit logs']);
+  });
+
   it('loads and deletes persisted threads from the history switcher', async () => {
     mockAiSetting(true);
     mockThreads([THREAD_1]);

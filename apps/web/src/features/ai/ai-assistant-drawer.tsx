@@ -10,6 +10,11 @@ import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
 import { Bubble, BubbleContent } from '@nestjs-monorepo/ui/components/bubble';
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import {
+  Card,
+  CardContent,
+  CardFooter,
+} from '@nestjs-monorepo/ui/components/card';
+import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
@@ -44,6 +49,23 @@ import {
   PopoverTrigger,
 } from '@nestjs-monorepo/ui/components/popover';
 import {
+  Questionnaire,
+  QuestionnaireActions,
+  QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
+  QuestionnaireChoices,
+  QuestionnaireDescription,
+  QuestionnaireError,
+  QuestionnaireInput,
+  QuestionnaireItem,
+  QuestionnaireNext,
+  QuestionnairePrevious,
+  QuestionnaireProgress,
+  QuestionnaireSkip,
+  QuestionnaireSubmit,
+  QuestionnaireTitle,
+} from '@nestjs-monorepo/ui/components/questionnaire';
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -67,6 +89,7 @@ import {
   CircleAlertIcon,
   CopyIcon,
   HistoryIcon,
+  MessageCircleQuestionIcon,
   PlusIcon,
   SendHorizontalIcon,
   SparklesIcon,
@@ -145,6 +168,64 @@ function formatToolOutput(value: unknown): string {
   }
 }
 
+interface AskUserOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+interface AskUserQuestion {
+  id: string;
+  prompt: string;
+  description?: string;
+  multiple?: boolean;
+  allowCustom?: boolean;
+  options: AskUserOption[];
+}
+
+function parseAskUserQuestions(value: unknown): AskUserQuestion[] | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = (value as { questions?: unknown }).questions;
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const questions: AskUserQuestion[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return null;
+    const q = item as Record<string, unknown>;
+    if (
+      typeof q.id !== 'string' ||
+      typeof q.prompt !== 'string' ||
+      !Array.isArray(q.options) ||
+      q.options.length < 2
+    ) {
+      return null;
+    }
+    const options: AskUserOption[] = [];
+    for (const opt of q.options) {
+      if (!opt || typeof opt !== 'object') return null;
+      const o = opt as Record<string, unknown>;
+      if (typeof o.id !== 'string' || typeof o.label !== 'string') return null;
+      options.push({
+        id: o.id,
+        label: o.label,
+        ...(typeof o.description === 'string' && o.description
+          ? { description: o.description }
+          : {}),
+      });
+    }
+    questions.push({
+      id: q.id,
+      prompt: q.prompt,
+      ...(typeof q.description === 'string' && q.description
+        ? { description: q.description }
+        : {}),
+      multiple: q.multiple === true,
+      allowCustom: q.allowCustom !== false,
+      options,
+    });
+  }
+  return questions;
+}
+
 type ToolPart = Extract<
   UIMessage['parts'][number],
   { state: string; toolCallId: string }
@@ -158,12 +239,13 @@ type TraceEntry =
 
 type GroupedPart =
   | { kind: 'text'; key: string; text: string }
-  | { kind: 'trace'; key: string; entries: TraceEntry[] };
+  | { kind: 'trace'; key: string; entries: TraceEntry[] }
+  | { kind: 'questionnaire'; key: string; questions: AskUserQuestion[] };
 
 /**
  * Groups consecutive assistant activity parts (reasoning and tool calls) into a
- * single `Trace` run, breaking whenever a text part starts (following shadcn AI
- * Elements Trace composition).
+ * single `Trace` run, breaking whenever a text part or interactive `ask_user`
+ * questionnaire appears (following shadcn AI Elements composition).
  */
 function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
   const groups: GroupedPart[] = [];
@@ -192,6 +274,21 @@ function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
     }
     if (isToolUIPart(part)) {
       const toolPart = part as unknown as ToolPart;
+      if (
+        getToolName(part) === 'ask_user' &&
+        toolPart.state === 'output-available' &&
+        'output' in toolPart
+      ) {
+        const questions = parseAskUserQuestions(toolPart.output);
+        if (questions) {
+          groups.push({
+            kind: 'questionnaire',
+            key: toolPart.toolCallId,
+            questions,
+          });
+          continue;
+        }
+      }
       pushTrace(
         { kind: 'tool', key: toolPart.toolCallId, part: toolPart },
         `trace-${i}`,
@@ -199,6 +296,137 @@ function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
     }
   }
   return groups;
+}
+
+function AskUserQuestionnaire({
+  questions,
+  interactive,
+  disabled,
+  onAnswer,
+}: {
+  questions: AskUserQuestion[];
+  interactive: boolean;
+  disabled: boolean;
+  onAnswer: (answer: string) => void;
+}) {
+  const { t } = useTranslation('ai');
+
+  if (!interactive) {
+    return (
+      <Trace>
+        {questions.map((q) => (
+          <TraceLine key={q.id}>
+            <TraceIcon>
+              <MessageCircleQuestionIcon />
+            </TraceIcon>
+            <TraceTitle>
+              {t('assistant.questionnaire.asked', { prompt: q.prompt })}
+            </TraceTitle>
+          </TraceLine>
+        ))}
+      </Trace>
+    );
+  }
+
+  const items = questions.map((q) => ({
+    name: q.id,
+    required: true,
+    choices: q.options.map((opt) => ({ value: opt.id })),
+  }));
+
+  return (
+    <Card size="sm" className="w-full">
+      <Questionnaire
+        defaultItem={questions[0]!.id}
+        items={items}
+        shortcuts="numbers"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (disabled) return;
+          const formData = new FormData(event.currentTarget);
+          const lines: string[] = [];
+          for (const q of questions) {
+            const labelById = new Map(q.options.map((o) => [o.id, o.label]));
+            const chosen = formData
+              .getAll(q.id)
+              .map((v) => (typeof v === 'string' ? v.trim() : ''))
+              .filter(Boolean)
+              .map((v) => labelById.get(v) ?? v);
+            if (chosen.length === 0) continue;
+            const joined = chosen.join(', ');
+            lines.push(
+              questions.length === 1 ? joined : `${q.prompt}: ${joined}`,
+            );
+          }
+          const response = lines.join('\n').trim();
+          if (response) {
+            onAnswer(response);
+          }
+        }}
+      >
+        <CardContent className="flex flex-col gap-3 pt-4">
+          {questions.length > 1 && <QuestionnaireProgress />}
+          {questions.map((q) => (
+            <QuestionnaireItem
+              key={q.id}
+              name={q.id}
+              multiple={q.multiple}
+              required
+              disabled={disabled}
+            >
+              <QuestionnaireTitle>{q.prompt}</QuestionnaireTitle>
+              {q.description && (
+                <QuestionnaireDescription>
+                  {q.description}
+                </QuestionnaireDescription>
+              )}
+              <QuestionnaireChoices>
+                {q.options.map((opt) => (
+                  <QuestionnaireChoice key={opt.id} value={opt.id}>
+                    <span className="font-medium">{opt.label}</span>
+                    {opt.description && (
+                      <QuestionnaireChoiceDescription>
+                        {opt.description}
+                      </QuestionnaireChoiceDescription>
+                    )}
+                  </QuestionnaireChoice>
+                ))}
+                {q.allowCustom && (
+                  <QuestionnaireInput
+                    aria-label={t('assistant.questionnaire.otherPlaceholder')}
+                    placeholder={t('assistant.questionnaire.otherPlaceholder')}
+                  />
+                )}
+              </QuestionnaireChoices>
+              <QuestionnaireError />
+            </QuestionnaireItem>
+          ))}
+        </CardContent>
+        <CardFooter>
+          <QuestionnaireActions>
+            {questions.length > 1 && (
+              <QuestionnairePrevious size="sm">
+                {t('assistant.questionnaire.previous')}
+              </QuestionnairePrevious>
+            )}
+            {questions.length > 1 && (
+              <QuestionnaireSkip size="sm">
+                {t('assistant.questionnaire.skip')}
+              </QuestionnaireSkip>
+            )}
+            {questions.length > 1 && (
+              <QuestionnaireNext size="sm">
+                {t('assistant.questionnaire.next')}
+              </QuestionnaireNext>
+            )}
+            <QuestionnaireSubmit size="sm" disabled={disabled}>
+              {t('assistant.questionnaire.submit')}
+            </QuestionnaireSubmit>
+          </QuestionnaireActions>
+        </CardFooter>
+      </Questionnaire>
+    </Card>
+  );
 }
 
 function ReasoningTraceRow({ part }: { part: ReasoningPart }) {
@@ -384,9 +612,15 @@ function CopyMessageButton({ text }: { text: string }) {
 function ChatMessageRow({
   message,
   streaming,
+  isLatest,
+  busy,
+  onAnswer,
 }: {
   message: UIMessage;
   streaming: boolean;
+  isLatest: boolean;
+  busy: boolean;
+  onAnswer: (answer: string) => void;
 }) {
   const { t } = useTranslation('ai');
   const isUser = message.role === 'user';
@@ -428,7 +662,10 @@ function ChatMessageRow({
     );
   // Show a live activity row while streaming between a finished tool call and the next step's output.
   const waitingBetweenSteps =
-    streaming && !hasActiveTrace && lastGroup?.kind !== 'text';
+    streaming &&
+    !hasActiveTrace &&
+    lastGroup?.kind !== 'text' &&
+    lastGroup?.kind !== 'questionnaire';
 
   if (groups.length === 0 && !waitingBetweenSteps) return null;
 
@@ -446,6 +683,14 @@ function ChatMessageRow({
                 ),
               )}
             </Trace>
+          ) : group.kind === 'questionnaire' ? (
+            <AskUserQuestionnaire
+              key={group.key}
+              questions={group.questions}
+              interactive={isLatest && !streaming}
+              disabled={busy}
+              onAnswer={onAnswer}
+            />
           ) : (
             <Bubble key={group.key} variant="ghost" align="start">
               <BubbleContent>
@@ -831,6 +1076,9 @@ export default function AiAssistantDrawer(props: {
                           status === 'streaming' &&
                           index === messages.length - 1
                         }
+                        isLatest={index === messages.length - 1}
+                        busy={busy}
+                        onAnswer={(answer) => void submit(answer)}
                       />
                     </MessageScrollerItem>
                   ))

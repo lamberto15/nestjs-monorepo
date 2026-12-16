@@ -56,6 +56,14 @@
     "toolRunning": "Checking {{name}}…",
     "toolDone": "Checked {{name}}",
     "toolFailed": "Failed to check {{name}}",
+    "questionnaire": {
+      "asked": "Asked: {{prompt}}",
+      "otherPlaceholder": "Or type your own answer…",
+      "previous": "Back",
+      "next": "Next",
+      "skip": "Skip",
+      "submit": "Send answer"
+    },
     "emptyTitle": "How can I help?",
     "emptyDescription": "I can guide you through workspace setup and inspect live data within your permissions. Your conversations are saved privately to your account in this workspace.",
     "starters": {

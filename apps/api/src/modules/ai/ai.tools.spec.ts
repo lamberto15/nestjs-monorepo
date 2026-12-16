@@ -172,5 +172,22 @@ describe('AiAssistantTools', () => {
     const filtered = await tools.listSettings({ q: 'mfa' }, {}, {} as never);
     expect(filtered.items).toHaveLength(1);
     expect(filtered.items[0]!.key).toBe('auth.mfaRequired');
+
+    const prompt = tools.askUser({
+      questions: [
+        {
+          id: 'topic',
+          prompt: 'Which area should we inspect?',
+          multiple: false,
+          allowCustom: true,
+          options: [
+            { id: 'roles', label: 'Roles & permissions' },
+            { id: 'audit', label: 'Recent audit logs' },
+          ],
+        },
+      ],
+    });
+    expect(prompt.status).toBe('awaiting_user_response');
+    expect(prompt.questions).toHaveLength(1);
   });
 });

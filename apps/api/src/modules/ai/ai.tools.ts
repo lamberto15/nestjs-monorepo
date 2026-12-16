@@ -23,6 +23,67 @@ export const CAN_ANYONE_METADATA = 'authorization:can-anyone';
 /** Write abilities rejected on Phase 1 read-only assistant tools (mirrors McpToolChecks). */
 const WRITE_ABILITIES = new Set(['create', 'update', 'delete', 'restore']);
 
+const askUserInput = z.object({
+  questions: z
+    .array(
+      z.object({
+        id: z
+          .string()
+          .trim()
+          .min(1)
+          .max(64)
+          .describe('Short question identifier (e.g. "action", "scope").'),
+        prompt: z
+          .string()
+          .trim()
+          .min(1)
+          .max(300)
+          .describe('The question shown to the user.'),
+        description: z
+          .string()
+          .trim()
+          .max(300)
+          .optional()
+          .describe('Optional short helper text below the question.'),
+        multiple: z
+          .boolean()
+          .default(false)
+          .describe('True if the user may select more than one option.'),
+        allowCustom: z
+          .boolean()
+          .default(true)
+          .describe('True to allow typing a custom answer below the choices.'),
+        options: z
+          .array(
+            z.object({
+              id: z
+                .string()
+                .trim()
+                .min(1)
+                .max(64)
+                .describe('Short option identifier.'),
+              label: z
+                .string()
+                .trim()
+                .min(1)
+                .max(120)
+                .describe('Clickable choice label shown to the user.'),
+              description: z
+                .string()
+                .trim()
+                .max(240)
+                .optional()
+                .describe('Optional secondary description for the choice.'),
+            }),
+          )
+          .min(2)
+          .max(8),
+      }),
+    )
+    .min(1)
+    .max(5),
+});
+
 const listSettingsInput = z.object({
   q: z
     .string()
@@ -46,6 +107,20 @@ export class AiAssistantTools {
     private readonly roles: RolesService,
     private readonly settings: SettingsService,
   ) {}
+
+  @AgentFunction({
+    name: 'ask_user',
+    description:
+      'Displays interactive clickable choice buttons (and an optional custom text input) in the chat UI so the user can answer by clicking instead of typing. Use this whenever asking the user to choose between concrete options or clarifying next steps. After calling ask_user, do not repeat the options as text; wait for the user to reply.',
+    inputSchema: askUserInput,
+  })
+  @Can.Anyone() // Renders interactive UI choices to the caller; performs no reads or writes.
+  askUser(input: z.infer<typeof askUserInput>) {
+    return {
+      status: 'awaiting_user_response' as const,
+      questions: input.questions,
+    };
+  }
 
   @AgentFunction({
     name: 'list_permissions',
