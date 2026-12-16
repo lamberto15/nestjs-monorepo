@@ -693,7 +693,11 @@ export default function AiAssistantDrawer(props: {
           <SheetDescription>{t('assistant.description')}</SheetDescription>
         </SheetHeader>
 
-        <MessageScrollerProvider autoScroll>
+        <MessageScrollerProvider
+          key={activeThreadId ?? 'new'}
+          autoScroll
+          defaultScrollPosition="end"
+        >
           <MessageScroller className="flex-1">
             <MessageScrollerViewport
               role="log"
@@ -740,7 +744,6 @@ export default function AiAssistantDrawer(props: {
                     <MessageScrollerItem
                       key={message.id}
                       messageId={message.id}
-                      scrollAnchor={message.role === 'user'}
                     >
                       <ChatMessageRow
                         message={message}
@@ -754,21 +757,25 @@ export default function AiAssistantDrawer(props: {
                 )}
 
                 {status === 'submitted' && (
-                  <Trace role="status">
-                    <TraceLine status="running">
-                      <TraceIcon>
-                        <SparklesIcon />
-                      </TraceIcon>
-                      <TraceTitle>{t('assistant.thinking')}</TraceTitle>
-                    </TraceLine>
-                  </Trace>
+                  <MessageScrollerItem>
+                    <Trace role="status">
+                      <TraceLine status="running">
+                        <TraceIcon>
+                          <SparklesIcon />
+                        </TraceIcon>
+                        <TraceTitle>{t('assistant.thinking')}</TraceTitle>
+                      </TraceLine>
+                    </Trace>
+                  </MessageScrollerItem>
                 )}
 
                 {errorText && (
-                  <Alert variant="destructive" role="alert">
-                    <CircleAlertIcon />
-                    <AlertDescription>{errorText}</AlertDescription>
-                  </Alert>
+                  <MessageScrollerItem>
+                    <Alert variant="destructive" role="alert">
+                      <CircleAlertIcon />
+                      <AlertDescription>{errorText}</AlertDescription>
+                    </Alert>
+                  </MessageScrollerItem>
                 )}
               </MessageScrollerContent>
             </MessageScrollerViewport>
