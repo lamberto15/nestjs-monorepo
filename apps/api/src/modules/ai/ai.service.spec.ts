@@ -8,7 +8,7 @@ import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { AiRepository } from './ai.repository.js';
 import { AiThreadsRepository } from './ai-threads.repository.js';
-import { AI, AI_ERRORS, AiService } from './ai.service.js';
+import { AI, AI_ERRORS, AiService, billableTokens } from './ai.service.js';
 
 /** AiService's rules on a stubbed repository: no database, no model. */
 describe('AiService', () => {
@@ -95,5 +95,32 @@ describe('AiService', () => {
     repository.updateIn.mockResolvedValueOnce(undefined);
     await service.fail(job, AI_ERRORS.rejected);
     expect(realtime.toPrincipal).toHaveBeenCalledTimes(1);
+  });
+
+  it('weights prompt-cached input tokens at 0.1x in billableTokens()', () => {
+    expect(
+      billableTokens({
+        inputTokens: 1000,
+        cachedInputTokens: 900,
+        outputTokens: 20,
+      }),
+    ).toBe(210);
+    expect(
+      billableTokens({
+        inputTokens: 52_645,
+        cachedInputTokens: 51_196,
+        outputTokens: 738,
+      }),
+    ).toBe(7307);
+    expect(
+      billableTokens({
+        inputTokens: 50,
+        cachedInputTokens: 80,
+        outputTokens: 10,
+      }),
+    ).toBe(15);
+    expect(
+      billableTokens({ inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }),
+    ).toBe(0);
   });
 });

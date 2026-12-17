@@ -501,7 +501,7 @@ export class AiService {
       if (thread && (finalResult || spent.steps > 0)) {
         assistantParts = await collectAssistantParts(stream);
       }
-      const totalTokens = spent.inputTokens + spent.outputTokens;
+      const totalTokens = billableTokens(spent);
       if (totalTokens > 0) {
         await this.spend(totalTokens);
       }
@@ -972,7 +972,7 @@ export class AiService {
         },
       });
     });
-    await this.spend(outcome.usage.inputTokens + outcome.usage.outputTokens);
+    await this.spend(billableTokens(outcome.usage));
   }
 
   /**
@@ -1238,3 +1238,23 @@ const messageView = (row: AiMessageRow): AiMessageView => ({
   cachedInputTokens: row.cachedInputTokens,
   createdAt: row.createdAt.toISOString(),
 });
+
+const CACHED_INPUT_QUOTA_WEIGHT = 0.1;
+
+/**
+ * Tokens metered against `ai.tokensPerDay`: uncached input and output count at
+ * 1.0x, while prompt-cache reads (`cachedInputTokens`, already included in
+ * `inputTokens`) count at 0.1x to reflect provider caching discounts.
+ */
+export function billableTokens(usage: {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+}): number {
+  const input = Math.max(0, usage.inputTokens);
+  const output = Math.max(0, usage.outputTokens);
+  const cached = Math.min(Math.max(0, usage.cachedInputTokens), input);
+  return (
+    input - cached + Math.ceil(cached * CACHED_INPUT_QUOTA_WEIGHT) + output
+  );
+}

@@ -75,7 +75,9 @@ is configured).
 ## Quota, prompt caching, and cache
 
 Tokens count against the quota `ai.tokensPerDay` (modules/quotas, default
-500 000 a day per tenant; operators change it per tenant or plan). Checked
+500 000 a day per tenant; operators change it per tenant or plan): uncached
+input and output tokens count at 1x while prompt-cache reads
+(`cachedInputTokens`) count at 0.1x to reflect provider caching discounts. Checked
 when a run or chat turn is asked for, counted when it ends. An identical
 background-run prompt is answered from Redis for `AI_CACHE_TTL_SECONDS` (no
 tokens). When `AI_PROVIDER=anthropic`, ephemeral prompt caching

@@ -281,12 +281,26 @@ describe('AI assistant chat (e2e)', () => {
     await app.get(Tenancy).run(own.tenantId, () =>
       db.insert(tenantQuotas).values({
         tenantId: own.tenantId,
-        limits: { 'ai.tokensPerDay': 100 },
+        limits: { 'ai.tokensPerDay': 1000 },
       }),
     );
     script.push(() => ({
+      text: 'Cached answer.',
+      usage: { inputTokens: 1000, outputTokens: 20, cachedInputTokens: 900 },
+    }));
+    expect((await chat(own.admin.headers, 'Cached turn')).statusCode).toBe(200);
+
+    // 100 uncached input + ceil(900 * 0.1) cached + 20 output = 210 billed (not 1020).
+    const usageAfterCached = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/usage',
+      headers: own.admin.headers,
+    });
+    expect(usageAfterCached.json().quota.used).toBe(210);
+
+    script.push(() => ({
       text: 'Expensive answer.',
-      usage: { inputTokens: 80, outputTokens: 80 },
+      usage: { inputTokens: 800, outputTokens: 200, cachedInputTokens: 0 },
     }));
     expect((await chat(own.admin.headers, 'Spend quota')).statusCode).toBe(200);
 
