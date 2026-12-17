@@ -238,6 +238,13 @@ describe('AiAssistant', () => {
       await screen.findByRole('heading', { name: 'AI assistant' }),
     ).toBeInTheDocument();
 
+    const input = screen.getByRole('textbox', {
+      name: 'Message the AI assistant',
+    });
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
     // Daily quota usage indicator shows 10% (50k / 500k).
     expect(
       await screen.findByRole('button', { name: 'AI usage & quota' }),
@@ -257,9 +264,6 @@ describe('AiAssistant', () => {
       await screen.findByRole('menuitemradio', { name: /Fast/i }),
     );
 
-    const input = screen.getByRole('textbox', {
-      name: 'Message the AI assistant',
-    });
     await user.type(input, 'What roles exist?{Enter}');
 
     expect(await screen.findByText('What roles exist?')).toBeInTheDocument();
@@ -283,6 +287,9 @@ describe('AiAssistant', () => {
 
     await user.click(screen.getByRole('button', { name: 'New chat' }));
     expect(screen.queryByText('What roles exist?')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
   });
 
   it('renders an interactive shadcn Questionnaire for ask_user and sends the selected choice', async () => {

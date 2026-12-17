@@ -880,6 +880,13 @@ export default function AiAssistantDrawer(props: {
   const threadIdRef = useRef<string | null>(null);
   const modelTierRef = useRef<AiModelTier>('default');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const focusInput = () => {
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+  };
 
   const usageQuery = useQuery({
     ...aiUsageQuery,
@@ -984,11 +991,15 @@ export default function AiAssistantDrawer(props: {
     setAttachments([]);
     setLocalError(null);
     clearError();
+    focusInput();
   };
 
   const selectThread = (id: string) => {
     setHistoryOpen(false);
-    if (id === activeThreadId) return;
+    if (id === activeThreadId) {
+      focusInput();
+      return;
+    }
     void stop();
     threadIdRef.current = id;
     setActiveThreadId(id);
@@ -998,6 +1009,7 @@ export default function AiAssistantDrawer(props: {
     setAttachments([]);
     setLocalError(null);
     clearError();
+    focusInput();
   };
 
   // Hydrate messages when a saved thread finishes loading from Postgres.
@@ -1153,6 +1165,7 @@ export default function AiAssistantDrawer(props: {
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetContent
         side={i18n.dir() === 'rtl' ? 'left' : 'right'}
+        initialFocus={inputRef}
         className={
           expanded
             ? 'flex flex-col gap-0 p-0 transition-all duration-300 ease-out data-[side=left]:w-full data-[side=left]:sm:max-w-4xl data-[side=right]:w-full data-[side=right]:sm:max-w-4xl'
@@ -1465,6 +1478,7 @@ export default function AiAssistantDrawer(props: {
               }
             />
             <InputGroupTextarea
+              ref={inputRef}
               aria-label={t('assistant.inputLabel')}
               placeholder={t('assistant.placeholder')}
               value={input}
