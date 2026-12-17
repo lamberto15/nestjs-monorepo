@@ -30,7 +30,7 @@ import { McpAppTools } from './mcp.tools.js';
       name: 'api',
       version: '1',
       instructions:
-        'You act as the principal whose key or token you sent, with exactly its permissions. Call whoami first. Each kind of record has <path>_list, _get, _create, _update and _delete tools; describe_list tells how a list may be filtered and sorted. A refused call answers the API problem as JSON: status, code, message.',
+        'You act as the principal whose key or token you sent, with exactly its permissions. Call whoami first. Use search_api + describe_api with call_api (GET reads) and mutate_api (writes) to access every workspace API capability automatically; each kind of record also has <path>_list, _get, _create, _update and _delete shortcuts, and describe_list tells how a list may be filtered and sorted. A refused call answers the API problem as JSON: status, code, message.',
       // Every route declares its check: any signed-in principal may open
       // the endpoint, each tool declares its own. In read-only mode the
       // mode's guard decides each call by its tool's readOnlyHint.

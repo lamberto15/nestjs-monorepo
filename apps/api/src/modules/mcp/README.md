@@ -52,6 +52,20 @@ A user's access token works the same way, as that user in the token's tenant.
 ## Tools
 
 - `whoami`: the principal, its tenant and its permissions.
+- `search_api { query?, tag?, method?, limit? }`: searches the live OpenAPI
+  catalog of agent-accessible endpoints (auth mutations, AI approval routes,
+  break-glass, MCP itself, and `@AgentExclude()` routes are excluded).
+- `describe_api { method, path }`: returns parameters, query schema, JSON
+  requestBody schema, and `If-Match` / `Idempotency-Key` support for any
+  cataloged endpoint.
+- `call_api { path, query? }` (`readOnlyHint: true`): executes any cataloged
+  `GET` endpoint in-process (`InternalApiInvoker`) with the bearer's exact
+  `PrincipalGuard`, `@Can()`, RLS, and field-level permissions.
+- `mutate_api { method, path, query?, body?, ifMatch?, idempotencyKey? }`
+  (`readOnlyHint: false`): executes any cataloged `POST` / `PUT` / `PATCH` /
+  `DELETE` endpoint through the real HTTP pipeline (refused in read-only
+  deployment mode and by `@Can()`). Any future module or generated feature is
+  automatically available here without writing custom `*.tools.ts`.
 - `describe_list { subject }`: a list's fields, filters, operators, sorts
   and views (GET /v1/lists/{subject}).
 - `search { q, subject?, limit? }`: the global search (GET /v1/search).

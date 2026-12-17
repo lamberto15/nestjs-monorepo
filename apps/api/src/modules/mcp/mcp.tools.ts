@@ -1,9 +1,23 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { t } from '@nestjs/i18n';
-import { Tool } from '@nestjs/mcp';
+import { type McpContext, Tool } from '@nestjs/mcp';
 import { z } from 'zod';
+import {
+  API_HTTP_METHODS,
+  ApiCatalogService,
+} from '../../core/http/api-catalog.service.js';
+import {
+  extractCallerContext,
+  type IncomingHttpRequestLike,
+  InternalApiInvoker,
+} from '../../core/http/internal-api-invoker.service.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
@@ -37,6 +51,107 @@ const searchInput = z.object({
   limit: z.number().int().min(1).max(50).default(20),
 });
 
+const searchApiInput = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe('Keywords matching path, tag, summary, or description.'),
+  tag: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .describe('Optional OpenAPI tag filter (e.g. access, settings, webhooks).'),
+  method: z
+    .enum(API_HTTP_METHODS)
+    .optional()
+    .describe('Optional HTTP method filter.'),
+  limit: z.number().int().min(1).max(40).default(20),
+});
+
+const describeApiInput = z.object({
+  method: z.enum(API_HTTP_METHODS).describe('HTTP method of the endpoint.'),
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .describe('Endpoint path from search_api, e.g. /v1/access/roles/{id}.'),
+});
+
+const callApiInput = z.object({
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(512)
+    .describe(
+      'Concrete GET endpoint path starting with /, e.g. /v1/access/roles.',
+    ),
+  query: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Optional query parameters object.'),
+});
+
+const WRITE_HTTP_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
+const mutateApiInput = z.object({
+  method: z.enum(WRITE_HTTP_METHODS).describe('HTTP write method.'),
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(512)
+    .describe('Concrete endpoint path starting with /, e.g. /v1/access/roles.'),
+  query: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Optional query parameters object.'),
+  body: z
+    .unknown()
+    .optional()
+    .describe('JSON request body matching describe_api requestBody.schema.'),
+  ifMatch: z
+    .string()
+    .max(256)
+    .optional()
+    .describe('Optional ETag for conditional PATCH/DELETE (If-Match header).'),
+  idempotencyKey: z
+    .string()
+    .max(256)
+    .optional()
+    .describe('Optional Idempotency-Key header for POST creation.'),
+});
+
+function toMcpHttpError(status: number, data: unknown): HttpException {
+  if (typeof data === 'object' && data !== null) {
+    const obj = data as Record<string, unknown>;
+    return new HttpException(
+      {
+        ...(typeof obj.code === 'string' && { code: obj.code }),
+        message:
+          typeof obj.detail === 'string'
+            ? obj.detail
+            : typeof obj.message === 'string'
+              ? obj.message
+              : typeof obj.title === 'string'
+                ? obj.title
+                : 'Request failed.',
+        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
+        ...(Array.isArray(obj.fields) && { fields: obj.fields }),
+      },
+      status,
+    );
+  }
+  return new HttpException(
+    typeof data === 'string' && data ? data : 'Request failed.',
+    status,
+  );
+}
+
 /**
  * Tools of the app as a whole, each one call of the module that owns it:
  * who the caller is, how a list may be queried, the global search. A record's own tools
@@ -50,6 +165,8 @@ export class McpAppTools {
     private readonly tenancy: Tenancy,
     private readonly lists: ListsService,
     private readonly searches: SearchService,
+    private readonly apiCatalog: ApiCatalogService,
+    private readonly invoker: InternalApiInvoker,
   ) {}
 
   @Tool({
@@ -119,5 +236,117 @@ export class McpAppTools {
     @CurrentUser() user: RequestPrincipal,
   ) {
     return { items: await this.searches.search(user, q, { subject, limit }) };
+  }
+
+  @Tool({
+    name: 'search_api',
+    title: 'Search API endpoints',
+    description:
+      'Searches all OpenAPI endpoints available in this application by keyword, tag, or HTTP method. Use this with describe_api + call_api/mutate_api to reach any workspace feature beyond record tools.',
+    inputSchema: searchApiInput,
+    annotations: { readOnlyHint: true },
+  })
+  @Can.Anyone() // Discovery returns public route metadata only; execution checks @Can() and RLS.
+  searchApi(input: z.infer<typeof searchApiInput>) {
+    const result = this.apiCatalog.search(input);
+    return {
+      ...result,
+      ...(result.items.length === 0 && {
+        availableTags: this.apiCatalog.tags(),
+      }),
+    };
+  }
+
+  @Tool({
+    name: 'describe_api',
+    title: 'Describe an API endpoint',
+    description:
+      'Returns parameters, query schema, JSON requestBody schema, and header requirements (If-Match, Idempotency-Key) for one endpoint returned by search_api.',
+    inputSchema: describeApiInput,
+    annotations: { readOnlyHint: true },
+  })
+  @Can.Anyone() // Route metadata only; caller permissions are checked when invoked.
+  describeApi({ method, path }: z.infer<typeof describeApiInput>) {
+    const detail = this.apiCatalog.describe(method, path);
+    if (!detail) {
+      throw new NotFoundException(
+        `Endpoint ${method} ${path} is not in the agent API catalog.`,
+      );
+    }
+    return detail;
+  }
+
+  @Tool({
+    name: 'call_api',
+    title: 'Call a read-only GET API endpoint',
+    description:
+      'Executes any GET endpoint found with search_api as the current principal through the full API guard, RLS, and permission pipeline.',
+    inputSchema: callApiInput,
+    annotations: { readOnlyHint: true },
+  })
+  @Can.Anyone() // Invoker dispatches through PrincipalGuard, @Can(), Tenancy/RLS, and validation.
+  async callApi(
+    { path, query }: z.infer<typeof callApiInput>,
+    context: McpContext<IncomingHttpRequestLike>,
+  ) {
+    const res = await this.invoker.invoke(
+      extractCallerContext(context?.request),
+      {
+        method: 'GET',
+        path,
+        query,
+      },
+    );
+    if (!res.ok) {
+      throw toMcpHttpError(res.status, res.data);
+    }
+    return {
+      status: res.status,
+      ...(res.etag && { etag: res.etag }),
+      ...(res.truncated && { truncated: true }),
+      data: res.data,
+    };
+  }
+
+  @Tool({
+    name: 'mutate_api',
+    title: 'Call a write API endpoint',
+    description:
+      'Executes a POST, PUT, PATCH, or DELETE endpoint found with search_api and inspectable via describe_api, enforced by the current principal permissions, ETag, idempotency, and read-only mode.',
+    inputSchema: mutateApiInput,
+    annotations: { readOnlyHint: false },
+  })
+  @Can.Anyone() // Invoker enforces @Can(), ModeGuard (readOnlyHint: false), and validation on the target route.
+  async mutateApi(
+    {
+      method,
+      path,
+      query,
+      body,
+      ifMatch,
+      idempotencyKey,
+    }: z.infer<typeof mutateApiInput>,
+    context: McpContext<IncomingHttpRequestLike>,
+  ) {
+    const res = await this.invoker.invoke(
+      extractCallerContext(context?.request),
+      {
+        method,
+        path,
+        query,
+        body,
+        ifMatch,
+        idempotencyKey,
+      },
+    );
+    if (!res.ok) {
+      throw toMcpHttpError(res.status, res.data);
+    }
+    return {
+      status: res.status,
+      ...(res.etag && { etag: res.etag }),
+      ...(res.truncated && { truncated: true }),
+      data: res.data,
+    };
   }
 }

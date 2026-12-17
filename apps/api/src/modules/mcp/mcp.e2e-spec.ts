@@ -579,4 +579,116 @@ describe('mcp (e2e)', () => {
       mode.mockRestore();
     }
   });
+
+  it('discovers, describes, reads, and writes arbitrary API endpoints via OpenAPI meta-tools', async () => {
+    const admin = team.admin;
+
+    const searchRes = await call(admin, 'search_api', {
+      query: 'roles',
+      method: 'GET',
+    });
+    expect(searchRes.isError).toBe(false);
+    expect(
+      (searchRes.value.items as { path: string }[]).some(
+        (i) => i.path === '/v1/access/roles',
+      ),
+    ).toBe(true);
+
+    // Denylisted routes are absent from search_api and rejected by describe/call.
+    const authSearch = await call(admin, 'search_api', {
+      query: 'sign-in',
+    });
+    expect(
+      (authSearch.value.items as { path: string }[]).some(
+        (i) => i.path === '/v1/auth/sign-in',
+      ),
+    ).toBe(false);
+
+    const detailRes = await call(admin, 'describe_api', {
+      method: 'POST',
+      path: '/v1/access/roles',
+    });
+    expect(detailRes.isError).toBe(false);
+    expect(detailRes.value.requestBody?.required).toBe(true);
+
+    // GET via call_api enforces @Can() as the real HTTP route does.
+    const adminRoles = await call(admin, 'call_api', {
+      path: '/v1/access/roles',
+    });
+    expect(adminRoles.isError).toBe(false);
+    expect(adminRoles.value.status).toBe(200);
+    expect(Array.isArray(adminRoles.value.data.items)).toBe(true);
+
+    const deniedRoles = await call(team.nobody, 'call_api', {
+      path: '/v1/access/roles',
+    });
+    expect(deniedRoles.isError).toBe(true);
+    expect(deniedRoles.value).toMatchObject({ status: 403 });
+
+    // POST via mutate_api creates a real role with administrator permissions.
+    const roleName = `MCP Role ${randomUUID().slice(0, 6)}`;
+    const createdRole = await call(admin, 'mutate_api', {
+      method: 'POST',
+      path: '/v1/access/roles',
+      body: {
+        name: roleName,
+        permissions: [{ subject: 'TestItem', action: 'read', conditions: [] }],
+      },
+    });
+    expect(createdRole.isError).toBe(false);
+    expect(createdRole.value.status).toBe(201);
+
+    // Member without Access.manageRoles is refused by the route guard.
+    const refusedRole = await call(team.editor, 'mutate_api', {
+      method: 'POST',
+      path: '/v1/access/roles',
+      body: {
+        name: `Refused ${randomUUID().slice(0, 6)}`,
+        permissions: [{ subject: 'TestItem', action: 'read', conditions: [] }],
+      },
+    });
+    expect(refusedRole.isError).toBe(true);
+    expect(refusedRole.value).toMatchObject({ status: 403 });
+
+    // Denylisted routes are refused even for administrators.
+    const deniedAuth = await call(admin, 'mutate_api', {
+      method: 'POST',
+      path: '/v1/auth/sign-in',
+      body: {},
+    });
+    expect(deniedAuth.isError).toBe(true);
+    expect(deniedAuth.value).toMatchObject({
+      status: 403,
+      code: 'api_route_not_allowed',
+    });
+
+    // Read-only mode blocks mutate_api (readOnlyHint: false) while allowing call_api.
+    const mode = vi
+      .spyOn(app.get(ModeService), 'get')
+      .mockResolvedValue('read-only');
+    try {
+      const readInMode = await call(admin, 'call_api', {
+        path: '/v1/access/roles',
+      });
+      expect(readInMode.isError).toBe(false);
+
+      const writeInMode = await call(admin, 'mutate_api', {
+        method: 'POST',
+        path: '/v1/access/roles',
+        body: {
+          name: `Blocked ${randomUUID().slice(0, 6)}`,
+          permissions: [
+            { subject: 'TestItem', action: 'read', conditions: [] },
+          ],
+        },
+      });
+      expect(writeInMode.isError).toBe(true);
+      expect(writeInMode.value).toMatchObject({
+        status: 503,
+        code: 'read_only',
+      });
+    } finally {
+      mode.mockRestore();
+    }
+  });
 });
