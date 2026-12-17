@@ -588,7 +588,10 @@ export class AiService {
       // Wait for the first chunk before sending headers so pre-stream failures
       // (provider 5xx/4xx) answer as Problem Details instead of a 200 SSE stream.
       const webResponse = stream.toUIMessageStreamResponse({
-        headers: { 'Cache-Control': 'no-cache, no-transform' },
+        headers: {
+          'Cache-Control': 'no-cache, no-transform',
+          'X-Accel-Buffering': 'no',
+        },
         errorText: () => t('ai.errors.unavailable'),
       });
       const reader = webResponse.body?.getReader();

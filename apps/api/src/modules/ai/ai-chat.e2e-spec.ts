@@ -151,6 +151,7 @@ describe('AI assistant chat (e2e)', () => {
     expect(res.headers['content-type']).toMatch(/^text\/event-stream/);
     expect(res.headers['content-encoding']).toBeUndefined();
     expect(res.headers['cache-control']).toBe('no-cache, no-transform');
+    expect(res.headers['x-accel-buffering']).toBe('no');
     expect(sseText(res.body)).toBe('Hello from the assistant.');
 
     // Audit entry records metadata only, never prompt or reply text.
