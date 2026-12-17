@@ -309,6 +309,13 @@ export function ConfirmationActionCard({
       queryClient.setQueryData(aiKeys.action(proposal.actionId), updated);
       onDecided?.(updated);
     },
+    onError: () => {
+      // Sync server state: recoverable reauthentication_required leaves status
+      // `pending`, while permanent errors mark the proposal `failed`.
+      void queryClient.invalidateQueries({
+        queryKey: aiKeys.action(proposal.actionId),
+      });
+    },
   });
 
   const denyMutation = useMutation({
