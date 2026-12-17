@@ -29,6 +29,7 @@ import type {
   TransfersQuery,
 } from './data-transfer.schemas.js';
 import {
+  type ChildImportMode,
   type ImportColumn,
   type ImportLimits as Limits,
   TRANSFER_FORMATS,
@@ -132,9 +133,9 @@ export class DataTransferService {
         exports.push({
           name,
           subject,
-          columns: (await this.transfers.exportColumns(registration)).map(
-            (c) => c.header ?? c.key,
-          ),
+          columns: (
+            await this.transfers.exportColumns(registration, principal)
+          ).map((c) => c.header ?? c.key),
           formats: [...TRANSFER_FORMATS],
         });
       }
@@ -215,6 +216,7 @@ export class DataTransferService {
       filters?: Record<string, string>;
       sort?: string | null;
       timezone?: string | null;
+      includeChildren?: boolean;
       /** In the finished event: who asked for it in code (`report:<id>`). */
       tag?: string;
       /** The transfer's id, chosen beforehand (a scheduled report claims its run with it). */
@@ -233,6 +235,7 @@ export class DataTransferService {
         filters: input.filters ?? {},
         ...(input.sort && { sort: input.sort }),
         timezone: readerZone(principal, this.config.timezone, input.timezone),
+        includeChildren: input.includeChildren ?? true,
         ...(input.tag && { tag: input.tag }),
         principal,
       },
@@ -275,6 +278,7 @@ export class DataTransferService {
       format: TransferFormat;
       dryRun: boolean;
       matchOn?: string;
+      childMode?: ChildImportMode;
       mapping?: ImportMapping;
       limits: Limits;
     },
@@ -334,16 +338,28 @@ export class DataTransferService {
     { format, timezone }: { format: TransferFormat; timezone?: string },
   ) {
     const columns = await this.mappableColumns(principal, name);
+    const registration = this.transfers.find(name)!;
+    const writableChildren = await this.transfers.writableChildren(
+      principal,
+      registration,
+    );
     const zone = readerZone(principal, this.config.timezone, timezone);
     return {
-      file: await createTemplate(format, columns, zone, this.guide(zone)),
+      file: await createTemplate(
+        format,
+        columns,
+        zone,
+        this.guide(zone, writableChildren.length > 0),
+        undefined,
+        { continuationPrefixes: writableChildren.map((c) => c.prefix) },
+      ),
       type: CONTENT_TYPES[format],
       filename: `${name}-template.${format}`,
     };
   }
 
   /** The guide's texts (`dataTransfer.template.*`), in the request's language. */
-  private guide(zone: string): TemplateGuide {
+  private guide(zone: string, hasChildren = false): TemplateGuide {
     const t = (key: string, args: Record<string, unknown> = {}) =>
       this.i18n.translate(`dataTransfer.template.${key}`, { args });
     const format = ({ type, min, max, options }: ImportColumn) => {
@@ -399,7 +415,7 @@ export class DataTransferService {
         shown(column.example),
         column.description ?? '',
       ],
-      note: t('note'),
+      note: t(hasChildren ? 'noteWithChildren' : 'note'),
     };
   }
 
@@ -528,6 +544,9 @@ export class DataTransferService {
       result: {
         rows: result.rows,
         imported: result.imported,
+        ...(result.childrenImported !== undefined && {
+          childrenImported: result.childrenImported,
+        }),
         failed: result.failed,
         dryRun: result.dryRun,
         ...(errorsUrl && { errorsUrl }),

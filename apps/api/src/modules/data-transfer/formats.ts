@@ -248,6 +248,9 @@ export async function createTemplate(
   timeZone: string,
   guide: TemplateGuide,
   now = new Date(),
+  {
+    continuationPrefixes = [],
+  }: { continuationPrefixes?: readonly string[] } = {},
 ): Promise<Buffer> {
   const example = Object.fromEntries(
     columns.map((column) => {
@@ -255,6 +258,18 @@ export async function createTemplate(
       return [column.name, Array.isArray(value) ? value.join(', ') : value];
     }),
   );
+  const isChildColumn = (name: string) =>
+    continuationPrefixes.some((prefix) => name.startsWith(`${prefix}.`));
+  const continuation = continuationPrefixes.length
+    ? Object.fromEntries(
+        columns.map((column) => [
+          column.name,
+          isChildColumn(column.name) ? example[column.name] : '',
+        ]),
+      )
+    : undefined;
+  const rows = continuation ? [example, continuation] : [example];
+
   if (format === 'csv') {
     const writer = createWriter(
       format,
@@ -270,7 +285,7 @@ export async function createTemplate(
     const collected = (async () => {
       for await (const chunk of writer.output) chunks.push(chunk as Buffer);
     })();
-    await writer.write([example]);
+    await writer.write(rows);
     await writer.end();
     await collected;
     return Buffer.concat(chunks);
@@ -291,9 +306,9 @@ export async function createTemplate(
     ),
     { font: { bold: true } },
   );
-  data.addRow(
+  const toSheetRow = (values: Record<string, unknown>) =>
     columns.map((column) => {
-      const value = example[column.name];
+      const value = values[column.name];
       if (column.type === 'date' && isDay(value)) {
         return new Date(`${value}T00:00:00Z`);
       }
@@ -301,16 +316,28 @@ export async function createTemplate(
         return excelMoment(value, timeZone);
       }
       return cell(value);
-    }),
-  );
+    });
+  for (const rowValues of rows) data.addRow(toSheetRow(rowValues));
   columns.forEach((column, i) => {
     const sheetColumn = data.getColumn(i + 1);
     sheetColumn.width = Math.max(14, column.name.length + 4);
-    if (column.type === 'datetime') {
-      data.setStyle(2, i + 1, { numFmt: DATETIME_FORMAT });
+    const rowNumbers = continuation ? [2, 3] : [2];
+    if (column.type === 'text') {
+      sheetColumn.style = { numFmt: '@' };
+      for (const r of rowNumbers) data.setStyle(r, i + 1, { numFmt: '@' });
+    } else if (column.type === 'datetime') {
+      for (const r of rowNumbers) {
+        if (r === 2 || isChildColumn(column.name)) {
+          data.setStyle(r, i + 1, { numFmt: DATETIME_FORMAT });
+        }
+      }
       sheetColumn.width = Math.max(sheetColumn.width, 22);
     } else if (column.type === 'date') {
-      data.setStyle(2, i + 1, { numFmt: DAY_FORMAT });
+      for (const r of rowNumbers) {
+        if (r === 2 || isChildColumn(column.name)) {
+          data.setStyle(r, i + 1, { numFmt: DAY_FORMAT });
+        }
+      }
     }
     const choices =
       column.type === 'boolean'

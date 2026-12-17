@@ -121,6 +121,30 @@ export class DataTransferRepository {
     return row?.id as string | undefined;
   }
 
+  /** The live children of `parentIds` (in `parentField`) that `allowed` lets through, oldest first. */
+  async childrenOf(
+    table: AnyTable,
+    parentField: string,
+    parentIds: readonly string[],
+    allowed: SQL | undefined,
+  ) {
+    if (parentIds.length === 0) return [];
+    return (await this.db
+      .select()
+      .from(table as unknown as PgTable)
+      .where(
+        and(
+          inArray(table[parentField]!, [...parentIds]),
+          table.deletedAt ? isNull(table.deletedAt) : undefined,
+          allowed,
+        ),
+      )
+      .orderBy(
+        ...(table.createdAt ? [asc(table.createdAt)] : []),
+        asc(table.id!),
+      )) as Record<string, unknown>[];
+  }
+
   /** The live record whose `column` is `value` that `allowed` lets through. */
   async idWhere(
     table: AnyTable,

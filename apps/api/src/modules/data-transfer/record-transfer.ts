@@ -33,6 +33,20 @@ const money = (value: unknown) => {
   return amount ? `${amount.amount} ${amount.currency}` : '';
 };
 
+function fieldTransferColumn(
+  name: string,
+  f: AnyField,
+  prefix?: string,
+): TransferColumn {
+  const key = prefix ? `${prefix}.${name}` : name;
+  if (f.kind === 'money') {
+    return { key, value: (row) => money(row[key]) };
+  }
+  if (f.kind === 'datetime') return { key, type: 'datetime' };
+  if (f.kind === 'date') return { key, type: 'date' };
+  return { key };
+}
+
 /**
  * The columns of an export: the id, every field (money as `12.50 EUR`,
  * date-times in the reader's zone), what the record's add-ons show
@@ -45,15 +59,7 @@ export function exportColumns(
   const shows = registration.extensions.flatMap((hooks) => hooks.shows ?? []);
   return [
     { key: 'id' },
-    ...Object.entries(fields).map(([name, f]): TransferColumn =>
-      f.kind === 'money'
-        ? { key: name, value: (row) => money(row[name]) }
-        : f.kind === 'datetime'
-          ? { key: name, type: 'datetime' }
-          : f.kind === 'date'
-            ? { key: name, type: 'date' }
-            : { key: name },
-    ),
+    ...Object.entries(fields).map(([name, f]) => fieldTransferColumn(name, f)),
     ...shows.map((key): TransferColumn => ({
       key,
       value: (row) => shownValue(row[key]),
@@ -65,6 +71,42 @@ export function exportColumns(
       : []),
     { key: 'createdAt', type: 'datetime' },
   ];
+}
+
+/** Export columns for an embedded child record, prefixed `<prefix>.<field>` with its parent FK omitted. */
+export function exportChildColumns(
+  child: RecordRegistration,
+  prefix: string,
+  parentField: string,
+): TransferColumn[] {
+  const { fields } = child.declaration;
+  const shows = child.extensions.flatMap((hooks) => hooks.shows ?? []);
+  return [
+    { key: `${prefix}.id` },
+    ...Object.entries(fields)
+      .filter(([name]) => name !== parentField)
+      .map(([name, f]) => fieldTransferColumn(name, f, prefix)),
+    ...shows.map((key): TransferColumn => {
+      const prefixed = `${prefix}.${key}`;
+      return { key: prefixed, value: (row) => shownValue(row[prefixed]) };
+    }),
+    ...(child.declaration.unit
+      ? [{ key: `${prefix}.unitId`, header: `${prefix}.unit` }]
+      : []),
+  ];
+}
+
+/** First non-readOnly field unique within `parentField`, used to match/diff embedded children on update. */
+export function uniqueWithinKey(
+  declaration: RecordDeclaration,
+  parentField: string,
+): string | undefined {
+  return Object.entries(declaration.fields).find(
+    ([, f]) =>
+      f.options.unique &&
+      f.options.uniqueWithin === parentField &&
+      !f.options.readOnly,
+  )?.[0];
 }
 
 /** An import row: the record's create body (its fields, read-only ones left out). */

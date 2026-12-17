@@ -6,6 +6,10 @@ import type { ImportMapping } from './import-mapping.js';
 export const TRANSFER_FORMATS = ['csv', 'xlsx'] as const;
 export type TransferFormat = (typeof TRANSFER_FORMATS)[number];
 
+/** How an import with `matchOn` handles embedded child tables on updated parents. */
+export const CHILD_IMPORT_MODES = ['merge', 'replace'] as const;
+export type ChildImportMode = (typeof CHILD_IMPORT_MODES)[number];
+
 /** A column of an export: a key of the record as the API shows it, and its header (default: the key). */
 export interface TransferColumn {
   key: string;
@@ -64,6 +68,8 @@ export type TransferJob = TenantEnvelope &
         sort?: string;
         /** The file's time zone. */
         timezone: string;
+        /** Include embedded child tables when readable (default: true). */
+        includeChildren?: boolean;
         /** Who asked for it in code (`report:<id>`): in the finished event. */
         tag?: string;
         principal: RequestPrincipal;
@@ -77,6 +83,8 @@ export type TransferJob = TenantEnvelope &
         dryRun: boolean;
         /** Update the record this column finds instead of creating one. */
         matchOn?: string;
+        /** How updated parents handle embedded child rows (`merge` default or `replace`). */
+        childMode?: ChildImportMode;
         mapping?: ImportMapping;
         limits: ImportLimits;
         principal: RequestPrincipal;
@@ -97,6 +105,7 @@ export type TransferResult =
       kind: 'import';
       rows: number;
       imported: number;
+      childrenImported?: number;
       failed: number;
       dryRun: boolean;
       /** The error report (CSV), when some rows failed. */

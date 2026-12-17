@@ -103,6 +103,7 @@ export class DataTransferController {
       filters: body.filters,
       sort: body.sort,
       timezone: body.timezone,
+      includeChildren: body.includeChildren,
     });
   }
 
@@ -142,6 +143,7 @@ export class DataTransferController {
       format,
       dryRun: body.dryRun,
       matchOn: body.matchOn,
+      childMode: body.childMode,
       mapping,
       limits: request.importLimits,
     });

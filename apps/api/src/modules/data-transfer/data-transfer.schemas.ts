@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { jobStatusFilter } from '../../core/jobs/job-status.js';
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../core/http/pagination.js';
-import { TRANSFER_FORMATS } from './data-transfer.types.js';
+import { CHILD_IMPORT_MODES, TRANSFER_FORMATS } from './data-transfer.types.js';
 import {
   TRANSFER_KEPT_MS,
   TRANSFER_LINK_TTL_MS,
@@ -46,6 +46,12 @@ export const exportSchema = z.object({
     .describe(
       "The time zone of the file's dates. Default: the user's own, else the server's (TRANSFER_TIMEZONE).",
     ),
+  includeChildren: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Include embedded child tables as prefixed columns (`<prefix>.<field>`), when the record has any you may read. Default: true.',
+    ),
 });
 export type ExportDto = z.infer<typeof exportSchema>;
 
@@ -78,6 +84,12 @@ export const importFieldsSchema = z.object({
     .optional()
     .describe(
       "Update the record this column finds (one of the import's `matchKeys`) instead of creating one.",
+    ),
+  childMode: z
+    .enum(CHILD_IMPORT_MODES)
+    .default('merge')
+    .describe(
+      'When `matchOn` updates an existing record with embedded child rows: `merge` (default) upserts matching children and keeps unlisted ones; `replace` removes omitted children (diffing by id or within-parent unique key when available). Unmapped or blank child columns never delete existing children.',
     ),
   mapping: z
     .string()
@@ -191,6 +203,7 @@ export const statusSchema = z.object({
           `The file, for ${TRANSFER_LINK_TTL_MS / 60_000} minutes at most and never past \`expiresAt\`. Absent once the transfer has expired, or when you no longer hold the right it was started with.`,
         ),
       imported: z.number().optional(),
+      childrenImported: z.number().optional(),
       failed: z.number().optional(),
       dryRun: z.boolean().optional(),
       errorsUrl: z

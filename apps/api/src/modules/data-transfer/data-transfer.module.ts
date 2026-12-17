@@ -14,7 +14,11 @@ import { SettingsModule } from '../settings/settings.module.js';
 import { dataTransferConfig } from './data-transfer.config.js';
 import { DataTransferController } from './data-transfer.controller.js';
 import { DATA_TRANSFER_PERMISSIONS } from './data-transfer.permissions.js';
-import { TransferExtension } from './data-transfer.extension.js';
+import {
+  TRANSFER_OPTIONS,
+  TransferExtension,
+  type TransferRecordOptions,
+} from './data-transfer.extension.js';
 import { DataTransferProcessor } from './data-transfer.processor.js';
 import { DataTransferRepository } from './data-transfer.repository.js';
 import {
@@ -46,6 +50,8 @@ import { TransferFilesSweep } from './transfer-files.sweep.js';
  * SharedOutboxModule, SharedLocksModule (the sweep of the files), JobsModule's
  * Redis and what AccessModule needs.
  */
+export type { TransferRecordOptions };
+
 @Module({
   imports: [
     ConfigModule.forFeature(dataTransferConfig),
@@ -85,11 +91,18 @@ import { TransferFilesSweep } from './transfer-files.sweep.js';
 })
 export class DataTransferModule {
   /** A record's exports and imports: one import in its feature module. */
-  static forRecord(record: RecordDeclaration): DynamicModule {
+  static forRecord(
+    record: RecordDeclaration,
+    options?: TransferRecordOptions,
+  ): DynamicModule {
     return {
       module: DataTransferRecordModule,
       imports: [DataTransferModule, RecordsModule],
-      providers: [{ provide: RECORD, useValue: record }, TransferExtension],
+      providers: [
+        { provide: RECORD, useValue: record },
+        { provide: TRANSFER_OPTIONS, useValue: options ?? {} },
+        TransferExtension,
+      ],
     };
   }
 }

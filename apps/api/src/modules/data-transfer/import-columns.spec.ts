@@ -150,10 +150,33 @@ describe('createTemplate', () => {
       }),
     ]);
     expect(workbook.getWorksheet('Lists')!.state).toBe('veryHidden');
+    expect(data.getCell('A2').numFmt).toBe('@');
+    expect(data.getColumn(1).style?.numFmt).toBe('@');
     const help = workbook.getWorksheet('Columns')!;
     expect(help.getValue('A1')).toBe('Row 2 is an example.');
     expect(help.getRow(3).values).toEqual([undefined, 'Column', 'Required']);
     expect(help.getRow(4).values).toEqual([undefined, 'title', 'Yes']);
+  });
+
+  it('writes a blank-parent continuation example row when continuationPrefixes is given', async () => {
+    const withChild: ImportColumn[] = [
+      { name: 'title', type: 'text', required: true, example: 'Order 1' },
+      { name: 'lines.item', type: 'text', required: true, example: 'Widget' },
+      { name: 'lines.qty', type: 'number', required: false, example: 2 },
+    ];
+    for (const format of ['csv', 'xlsx'] as const) {
+      const file = await createTemplate(format, withChild, 'UTC', guide, now, {
+        continuationPrefixes: ['lines'],
+      });
+      const records = [];
+      for await (const { record } of readRecords(format, Readable.from(file))) {
+        records.push(record);
+      }
+      expect(records).toEqual([
+        { title: 'Order 1', 'lines.item': 'Widget', 'lines.qty': '2' },
+        { title: '', 'lines.item': 'Widget', 'lines.qty': '2' },
+      ]);
+    }
   });
 });
 

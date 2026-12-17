@@ -21,6 +21,14 @@ import {
   type TransferFinished,
 } from './data-transfer.events.js';
 import {
+  isBlankCell,
+  isContiguousKeyContinuation,
+  MAX_CHILDREN_PER_PARENT,
+  parentFieldConflicts,
+  parentHasData,
+  splitRowByPrefixes,
+} from './child-grouping.js';
+import {
   DATA_TRANSFERS,
   publicReason,
   shownReason,
@@ -49,10 +57,45 @@ import {
 } from './tenant-export.js';
 import { TRANSFER_LINK_TTL_MS } from './transfer-retention.js';
 import { bodyOf, importSchema } from './record-transfer.js';
-import { type ImportRow, RecordTransfers } from './record-transfers.js';
+import {
+  type EmbeddedChild,
+  type ImportChildRow,
+  type ImportGroup,
+  type ImportRow,
+  RecordTransfers,
+} from './record-transfers.js';
 
 type ExportJob = Extract<TransferJob, { kind: 'export' }>;
 type ImportJob = Extract<TransferJob, { kind: 'import' }>;
+
+interface ChildImportContext {
+  embed: EmbeddedChild;
+  allowedFields: Set<string>;
+  schema: ReturnType<typeof importSchema>;
+  addOns: (record: Record<string, unknown>) => Record<string, unknown>;
+  addOnIssues?: (
+    body: Record<string, unknown>,
+    mode: 'create' | 'update',
+  ) => { path: string; message: string }[];
+  referenced: (
+    body: Record<string, unknown>,
+  ) => Promise<{ path: string; message: string }[]>;
+}
+
+interface ActiveParentGroup {
+  row: number;
+  match?: string;
+  rawParent: Record<string, unknown>;
+  body?: Record<string, unknown>;
+  failed: boolean;
+  errors: ImportRowError[];
+  children: Map<string, ImportChildRow[]>;
+  totalChildren: number;
+  seenWithinKeys: Map<string, Set<string>>;
+  seenChildIds: Map<string, Set<string>>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** An import reports its progress every this many rows. */
 const PROGRESS_EVERY = 500;
@@ -190,8 +233,13 @@ export class DataTransferProcessor extends TenantWorkerHost<
         filters,
         sort,
       );
-      columns = await this.transfers.exportColumns(registration);
-      pages = this.transfers.pages(principal, registration, listed);
+      const includeChildren = job.data.includeChildren ?? true;
+      columns = await this.transfers.exportColumns(registration, principal, {
+        includeChildren,
+      });
+      pages = this.transfers.pages(principal, registration, listed, {
+        includeChildren,
+      });
     }
     const key = transferKey(job.data.tenantId!, `${job.id}.${format}`);
     let rows = 0;
@@ -237,7 +285,16 @@ export class DataTransferProcessor extends TenantWorkerHost<
     job: Job<ImportJob>,
     principal: RequestPrincipal,
   ): Promise<TransferResult> {
-    const { name, format, key, dryRun, matchOn, mapping, limits } = job.data;
+    const {
+      name,
+      format,
+      key,
+      dryRun,
+      matchOn,
+      childMode = 'merge',
+      mapping,
+      limits,
+    } = job.data;
     const tenantId = job.data.tenantId!;
     // A payload naming another key (another tenant's file) is refused, neither read nor deleted.
     if (!isTenantFileKey(tenantId, key)) {
@@ -270,19 +327,51 @@ export class DataTransferProcessor extends TenantWorkerHost<
     const dateColumns = new Set(
       columns.filter((column) => column.type === 'date').map((c) => c.name),
     );
+    const embeds = this.transfers.embeddedChildren(registration);
+    const allPrefixes = new Set(embeds.map((embed) => embed.prefix));
+    const childContexts = new Map<string, ChildImportContext>();
+    if (embeds.length > 0) {
+      for (const embed of await this.transfers.writableChildren(
+        principal,
+        registration,
+      )) {
+        const ownCols = await this.transfers.ownImportColumns(
+          principal,
+          embed.child,
+        );
+        const allowedFields = new Set(ownCols.map((c) => c.name));
+        allowedFields.delete(embed.field);
+        childContexts.set(embed.prefix, {
+          embed,
+          allowedFields,
+          schema: importSchema(embed.child.declaration).omit({
+            [embed.field]: true,
+          } as never),
+          addOns: await this.transfers.importReader(embed.child),
+          addOnIssues: dryRun
+            ? await this.transfers.importCheck(embed.child)
+            : undefined,
+          referenced: this.transfers.referenceReader(principal, embed.child),
+        });
+      }
+    }
     const action = matchOn ? 'update' : 'create';
     const errors: ImportRowError[] = [];
-    const group: ImportRow[] = [];
+    const flatGroup: ImportRow[] = [];
+    const parentGroups: ImportGroup[] = [];
     const seen = new Set<string>();
     let rows = 0;
     let imported = 0;
+    let childrenImported = 0;
+    let usesChildren: boolean | undefined;
+    let active: ActiveParentGroup | null = null;
     // Why reading stopped early (a limit). Not a failure: groups already
     // written stay, so the import finishes and its result and errors file
     // say what went in, rather than a bare failure inviting a re-import.
     let stopped: ImportRowError | undefined;
     const refuse = (refused: ImportRowError[]) => {
       errors.push(...refused);
-      if (errors.length > MAX_ERRORS && !stopped) {
+      if (errors.length > MAX_ERRORS && !stopped && refused.length) {
         stopped = {
           row: refused[0]!.row,
           path: '',
@@ -290,16 +379,109 @@ export class DataTransferProcessor extends TenantWorkerHost<
         };
       }
     };
-    const flush = async () => {
-      if (!group.length) return;
+    const flushFlat = async () => {
+      if (!flatGroup.length) return;
       const { written, errors: refused } = await this.transfers.write(
         principal,
         registration,
-        group.splice(0),
+        flatGroup.splice(0),
         matchOn,
       );
       imported += written;
       refuse(refused);
+    };
+    const flushGrouped = async () => {
+      if (!parentGroups.length) return;
+      const {
+        written,
+        childrenWritten,
+        errors: refused,
+      } = await this.transfers.writeGroups(
+        principal,
+        registration,
+        parentGroups.splice(0),
+        matchOn,
+        childMode,
+      );
+      imported += written;
+      childrenImported += childrenWritten;
+      refuse(refused);
+    };
+    const finalizeActive = async () => {
+      if (!active) return;
+      const closing = active;
+      active = null;
+      if (closing.failed) {
+        refuse(closing.errors);
+        return;
+      }
+      if (dryRun) {
+        imported++;
+        childrenImported += closing.totalChildren;
+        return;
+      }
+      parentGroups.push({
+        row: closing.row,
+        body: closing.body!,
+        match: closing.match,
+        children: closing.children,
+      });
+      if (parentGroups.length >= GROUP) await flushGrouped();
+    };
+    const validateParent = async (
+      row: number,
+      parentRecord: Record<string, unknown>,
+    ): Promise<{
+      body?: Record<string, unknown>;
+      errors: ImportRowError[];
+    }> => {
+      const body = bodyOf(declaration, parentRecord);
+      const forbidden = Object.keys(body).filter(
+        (field) => !allowed.has(field),
+      );
+      if (forbidden.length) {
+        return {
+          errors: forbidden.map((field) => ({
+            row,
+            path: field,
+            message: 'You may not set this field.',
+          })),
+        };
+      }
+      const unknown = await referenced(body);
+      if (unknown.length) {
+        return { errors: unknown.map((issue) => ({ row, ...issue })) };
+      }
+      const parsed = (matchOn ? schema.partial() : schema).safeParse(body);
+      if (!parsed.success) {
+        return {
+          errors: parsed.error.issues.map((issue) => ({
+            row,
+            path: issue.path.join('.'),
+            message: issue.message,
+          })),
+        };
+      }
+      const fullBody = { ...parsed.data, ...addOns(parentRecord) };
+      if (dryRun && addOnIssues) {
+        const issues = addOnIssues(addOns(parentRecord), action);
+        if (issues.length) {
+          return { errors: issues.map((issue) => ({ row, ...issue })) };
+        }
+      }
+      return { body: fullBody, errors: [] };
+    };
+    const continuesGroup = (
+      current: ActiveParentGroup,
+      parentRecord: Record<string, unknown>,
+    ) => {
+      if (!parentHasData(parentRecord, declaration, matchOn)) return true;
+      return isContiguousKeyContinuation(
+        current.rawParent,
+        parentRecord,
+        declaration,
+        matchOn,
+      );
     };
     try {
       const { body } = await this.disk.get(key);
@@ -325,7 +507,36 @@ export class DataTransferProcessor extends TenantWorkerHost<
         mapping,
       })) {
         if (stopped) break;
+        if (row === 1) {
+          if (matchOn && !Object.hasOwn(record, matchOn)) {
+            throw new TransferRefused(
+              `The file is missing the match column "${matchOn}".`,
+            );
+          }
+          usesChildren =
+            embeds.length > 0 &&
+            Object.keys(record).some((header) => {
+              const dot = header.indexOf('.');
+              return dot > 0 && allPrefixes.has(header.slice(0, dot));
+            });
+        }
         if (row > limits.maxRows) {
+          if (usesChildren && active) {
+            const { parentRecord } = splitRowByPrefixes(record, allPrefixes);
+            if (continuesGroup(active, parentRecord)) {
+              const discarded = active;
+              active = null;
+              refuse([
+                {
+                  row: discarded.row,
+                  path: '',
+                  message: `The parent group spans past the ${limits.maxRows} row limit and was not imported.`,
+                },
+              ]);
+            } else {
+              await finalizeActive();
+            }
+          }
           stopped = {
             row,
             path: '',
@@ -334,75 +545,274 @@ export class DataTransferProcessor extends TenantWorkerHost<
           break;
         }
         rows = row;
-        if (row === 1 && matchOn && !Object.hasOwn(record, matchOn)) {
-          throw new TransferRefused(
-            `The file is missing the match column "${matchOn}".`,
-          );
-        }
-        let match: string | undefined;
-        if (matchOn) {
-          const key = record[matchOn];
-          match = (
-            typeof key === 'string' ? key : JSON.stringify(key ?? '')
-          ).trim();
-          if (!match) {
-            refuse([
-              { row, path: matchOn, message: 'A match key is required.' },
-            ]);
-            continue;
+        if (!usesChildren) {
+          let match: string | undefined;
+          if (matchOn) {
+            const cellKey = record[matchOn];
+            match = (
+              typeof cellKey === 'string'
+                ? cellKey
+                : JSON.stringify(cellKey ?? '')
+            ).trim();
+            if (!match) {
+              refuse([
+                { row, path: matchOn, message: 'A match key is required.' },
+              ]);
+              continue;
+            }
+            if (seen.has(match)) {
+              refuse([
+                {
+                  row,
+                  path: matchOn,
+                  message: `The ${matchOn} is repeated in this file.`,
+                },
+              ]);
+              continue;
+            }
+            seen.add(match);
           }
-          if (seen.has(match)) {
-            refuse([
-              {
+          const validated = await validateParent(row, record);
+          if (validated.errors.length) {
+            refuse(validated.errors);
+          } else if (dryRun) {
+            imported++;
+          } else {
+            flatGroup.push({ row, body: validated.body!, match });
+            if (flatGroup.length >= GROUP) await flushFlat();
+          }
+        } else {
+          const { parentRecord, childrenByPrefix } = splitRowByPrefixes(
+            record,
+            allPrefixes,
+          );
+          if (active && continuesGroup(active, parentRecord)) {
+            if (parentHasData(parentRecord, declaration, matchOn)) {
+              const conflicts = parentFieldConflicts(
+                active.rawParent,
+                parentRecord,
+                declaration,
+              );
+              if (conflicts.length) {
+                active.failed = true;
+                active.errors.push(
+                  ...conflicts.map((c) => ({
+                    row,
+                    path: c.field,
+                    message: c.message,
+                  })),
+                );
+              }
+            }
+          } else {
+            await finalizeActive();
+            const match = matchOn
+              ? (() => {
+                  const rawKey = parentRecord[matchOn];
+                  return (
+                    typeof rawKey === 'string'
+                      ? rawKey
+                      : JSON.stringify(rawKey ?? '')
+                  ).trim();
+                })()
+              : undefined;
+            const hasParent = parentHasData(parentRecord, declaration, matchOn);
+            const nextGroup: ActiveParentGroup = {
+              row,
+              match,
+              rawParent: parentRecord,
+              failed: false,
+              errors: [],
+              children: new Map(),
+              totalChildren: 0,
+              seenWithinKeys: new Map(),
+              seenChildIds: new Map(),
+            };
+            if (!hasParent && (!matchOn || !match)) {
+              nextGroup.failed = true;
+              nextGroup.errors.push({
+                row,
+                path: matchOn ?? '',
+                message: matchOn
+                  ? 'A match key is required.'
+                  : 'A parent row is required before child rows.',
+              });
+            } else if (matchOn && !match) {
+              nextGroup.failed = true;
+              nextGroup.errors.push({
+                row,
+                path: matchOn,
+                message: 'A match key is required.',
+              });
+            } else if (matchOn && seen.has(match!)) {
+              nextGroup.failed = true;
+              nextGroup.errors.push({
                 row,
                 path: matchOn,
                 message: `The ${matchOn} is repeated in this file.`,
-              },
-            ]);
-            continue;
+              });
+            } else {
+              if (matchOn) seen.add(match!);
+              const validated = await validateParent(row, parentRecord);
+              if (validated.errors.length) {
+                nextGroup.failed = true;
+                nextGroup.errors.push(...validated.errors);
+              } else {
+                nextGroup.body = validated.body;
+              }
+            }
+            active = nextGroup;
           }
-          seen.add(match);
-        }
-        // Each row as one POST (or PATCH) of the record: its schema, the
-        // field-level permissions, then the store (its 4xx refuses the row).
-        const body = bodyOf(declaration, record);
-        const forbidden = Object.keys(body).filter(
-          (field) => !allowed.has(field),
-        );
-        const unknown = forbidden.length ? [] : await referenced(body);
-        const parsed = (matchOn ? schema.partial() : schema).safeParse(body);
-        if (forbidden.length) {
-          refuse(
-            forbidden.map((field) => ({
-              row,
-              path: field,
-              message: 'You may not set this field.',
-            })),
-          );
-        } else if (unknown.length) {
-          refuse(unknown.map((issue) => ({ row, ...issue })));
-        } else if (!parsed.success) {
-          refuse(
-            parsed.error.issues.map((issue) => ({
-              row,
-              path: issue.path.join('.'),
-              message: issue.message,
-            })),
-          );
-        } else if (dryRun) {
-          const issues = addOnIssues!(addOns(record), action);
-          if (issues.length) {
-            refuse(issues.map((issue) => ({ row, ...issue })));
-          } else {
-            imported++;
+
+          for (const [prefix, entry] of childrenByPrefix) {
+            if (!entry.hasData) continue;
+            if (active.totalChildren >= MAX_CHILDREN_PER_PARENT) {
+              active.failed = true;
+              active.errors.push({
+                row,
+                path: prefix,
+                message: `At most ${MAX_CHILDREN_PER_PARENT} child rows per parent.`,
+              });
+              break;
+            }
+            const ctx = childContexts.get(prefix);
+            if (!ctx) {
+              active.failed = true;
+              for (const [field, value] of Object.entries(entry.raw)) {
+                if (isBlankCell(value)) continue;
+                active.errors.push({
+                  row,
+                  path: `${prefix}.${field}`,
+                  message: 'You may not set this field.',
+                });
+              }
+              continue;
+            }
+            const childErrors: ImportRowError[] = [];
+            if (matchOn && entry.childId) {
+              if (!UUID.test(entry.childId)) {
+                childErrors.push({
+                  row,
+                  path: `${prefix}.id`,
+                  message: 'Invalid id.',
+                });
+              } else {
+                const seenIds =
+                  active.seenChildIds.get(prefix) ?? new Set<string>();
+                if (seenIds.has(entry.childId)) {
+                  childErrors.push({
+                    row,
+                    path: `${prefix}.id`,
+                    message: 'Duplicate child id in the same parent group.',
+                  });
+                }
+                seenIds.add(entry.childId);
+                active.seenChildIds.set(prefix, seenIds);
+              }
+            }
+            if (
+              Object.hasOwn(entry.raw, ctx.embed.field) &&
+              !isBlankCell(entry.raw[ctx.embed.field])
+            ) {
+              childErrors.push({
+                row,
+                path: `${prefix}.${ctx.embed.field}`,
+                message: 'You may not set this field.',
+              });
+            }
+            const childBody = bodyOf(ctx.embed.child.declaration, entry.raw);
+            delete childBody[ctx.embed.field];
+            const forbidden = Object.keys(childBody).filter(
+              (field) => !ctx.allowedFields.has(field),
+            );
+            if (forbidden.length) {
+              for (const field of forbidden) {
+                childErrors.push({
+                  row,
+                  path: `${prefix}.${field}`,
+                  message: 'You may not set this field.',
+                });
+              }
+            }
+            const unknown =
+              forbidden.length === 0 ? await ctx.referenced(childBody) : [];
+            for (const issue of unknown) {
+              childErrors.push({
+                row,
+                path: `${prefix}.${issue.path}`,
+                message: issue.message,
+              });
+            }
+            const childAction = matchOn && entry.childId ? 'update' : 'create';
+            const parsed = (
+              childAction === 'update' ? ctx.schema.partial() : ctx.schema
+            ).safeParse(childBody);
+            if (!parsed.success && forbidden.length === 0 && !unknown.length) {
+              for (const issue of parsed.error.issues) {
+                childErrors.push({
+                  row,
+                  path: issue.path.length
+                    ? `${prefix}.${issue.path.join('.')}`
+                    : prefix,
+                  message: issue.message,
+                });
+              }
+            }
+            if (
+              childErrors.length === 0 &&
+              parsed.success &&
+              ctx.embed.withinKey
+            ) {
+              const withinVal = (parsed.data as Record<string, unknown>)[
+                ctx.embed.withinKey
+              ];
+              if (withinVal !== undefined && withinVal !== null) {
+                const seenKeys =
+                  active.seenWithinKeys.get(prefix) ?? new Set<string>();
+                const asKey =
+                  typeof withinVal === 'string' || typeof withinVal === 'number'
+                    ? String(withinVal)
+                    : JSON.stringify(withinVal);
+                if (seenKeys.has(asKey)) {
+                  childErrors.push({
+                    row,
+                    path: `${prefix}.${ctx.embed.withinKey}`,
+                    message: `Duplicate ${ctx.embed.withinKey} in this parent group.`,
+                  });
+                } else {
+                  seenKeys.add(asKey);
+                  active.seenWithinKeys.set(prefix, seenKeys);
+                }
+              }
+            }
+            const childAddOnBody = ctx.addOns(entry.raw);
+            if (childErrors.length === 0 && dryRun && ctx.addOnIssues) {
+              for (const issue of ctx.addOnIssues(
+                childAddOnBody,
+                childAction,
+              )) {
+                childErrors.push({
+                  row,
+                  path: issue.path ? `${prefix}.${issue.path}` : prefix,
+                  message: issue.message,
+                });
+              }
+            }
+            if (childErrors.length) {
+              active.failed = true;
+              active.errors.push(...childErrors);
+            } else if (parsed.success) {
+              active.totalChildren++;
+              const list = active.children.get(prefix) ?? [];
+              list.push({
+                row,
+                prefix,
+                childId: matchOn ? entry.childId : undefined,
+                body: { ...parsed.data, ...childAddOnBody },
+              });
+              active.children.set(prefix, list);
+            }
           }
-        } else {
-          group.push({
-            row,
-            body: { ...parsed.data, ...addOns(record) },
-            match,
-          });
-          if (group.length >= GROUP) await flush();
         }
         if (row % PROGRESS_EVERY === 0) {
           await job.updateProgress({
@@ -420,7 +830,9 @@ export class DataTransferProcessor extends TenantWorkerHost<
           });
         }
       }
-      await flush();
+      await finalizeActive();
+      await flushFlat();
+      await flushGrouped();
       if (stopped) errors.push(stopped);
     } finally {
       // The upload was only a means: it goes, whatever happened.
@@ -450,7 +862,15 @@ export class DataTransferProcessor extends TenantWorkerHost<
       targetId: job.id,
       details: { name, format, rows, imported, failed, action },
     });
-    return { kind: 'import', rows, imported, failed, dryRun, errorsKey };
+    return {
+      kind: 'import',
+      rows,
+      imported,
+      ...(usesChildren && { childrenImported }),
+      failed,
+      dryRun,
+      errorsKey,
+    };
   }
 
   /**

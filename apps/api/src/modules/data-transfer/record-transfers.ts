@@ -1,6 +1,7 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { AuthorizationService } from '@nestjs/authorization';
 import {
+  BadRequestException,
   HttpException,
   Injectable,
   NotFoundException,
@@ -42,6 +43,7 @@ import {
   type TransferColumnSource,
 } from './data-transfer.columns.js';
 import type {
+  ChildImportMode,
   ImportColumn,
   ImportRowError,
   TransferColumn,
@@ -49,13 +51,67 @@ import type {
 import { TransferExtension } from './data-transfer.extension.js';
 import { DataTransferRepository } from './data-transfer.repository.js';
 import { columnsOf } from './import-columns.js';
-import { exportColumns, importSchema, matchKeys } from './record-transfer.js';
+import {
+  exportChildColumns,
+  exportColumns,
+  importSchema,
+  matchKeys,
+  uniqueWithinKey,
+} from './record-transfer.js';
 
 /** One valid row of an import, ready to write: its body, and the value it is matched by. */
 export interface ImportRow {
   row: number;
   body: Record<string, unknown>;
   match?: string;
+}
+
+/** An embedded child relation discovered from `DataTransferModule.forRecord(..., { embedIn })`. */
+export interface EmbeddedChild {
+  readonly child: RecordRegistration;
+  readonly parent: RecordRegistration;
+  readonly field: string;
+  readonly prefix: string;
+  readonly withinKey?: string;
+}
+
+/** One valid child row inside an `ImportGroup`. */
+export interface ImportChildRow {
+  row: number;
+  prefix: string;
+  childId?: string;
+  body: Record<string, unknown>;
+}
+
+/** One parent import group with its valid child rows packed by embed prefix. */
+export interface ImportGroup {
+  row: number;
+  body: Record<string, unknown>;
+  match?: string;
+  children: Map<string, ImportChildRow[]>;
+}
+
+const VALID_PREFIX = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+const RESERVED_PREFIXES = new Set([
+  'id',
+  'owner',
+  'ownerId',
+  'unit',
+  'unitId',
+  'createdAt',
+  'custom',
+]);
+const CHILD_VIEWS = Symbol('CHILD_VIEWS');
+
+/** Carries exact child row number & prefix when a child write rejects with a 4xx. */
+export class ChildWriteError extends Error {
+  constructor(
+    readonly row: number,
+    readonly prefix: string,
+    override readonly cause: unknown,
+  ) {
+    super();
+  }
 }
 
 /**
@@ -68,6 +124,8 @@ export interface ImportRow {
 export class RecordTransfers implements OnModuleInit {
   /** Who names people (modules/people); without it, the owner stays a key. */
   private people?: ActorNames;
+  /** Embedded child tables keyed by parent subject. */
+  private embeddedByParent = new Map<string, EmbeddedChild[]>();
 
   constructor(
     private readonly records: Records,
@@ -84,6 +142,137 @@ export class RecordTransfers implements OnModuleInit {
       ActorNameSource,
       'actor names (@ActorNameSource())',
     );
+    this.discoverEmbedded();
+  }
+
+  /**
+   * Discovers `embedIn` declarations and rejects invalid parent links,
+   * multi-level nesting, invalid/colliding prefixes, or missing parent opt-ins.
+   */
+  private discoverEmbedded() {
+    this.embeddedByParent = new Map();
+    const registrations = this.all();
+    const bySubject = new Map(
+      registrations.map((r) => [r.declaration.subject, r]),
+    );
+    const pending: {
+      child: RecordRegistration;
+      field: string;
+      prefix: string;
+    }[] = [];
+    const childSubjects = new Set<string>();
+    for (const registration of registrations) {
+      const ext = registration.extensions.find(
+        (hooks): hooks is TransferExtension =>
+          hooks instanceof TransferExtension,
+      );
+      const embedIn = ext?.options?.embedIn;
+      if (!embedIn) continue;
+      pending.push({ child: registration, ...embedIn });
+      childSubjects.add(registration.declaration.subject);
+    }
+    const prefixesByParent = new Map<string, Set<string>>();
+    for (const { child, field, prefix } of pending) {
+      const childSubject = child.declaration.subject;
+      if (!VALID_PREFIX.test(prefix) || RESERVED_PREFIXES.has(prefix)) {
+        throw new Error(
+          `${childSubject}: DataTransfer embedIn prefix "${prefix}" is invalid or reserved.`,
+        );
+      }
+      const refField = child.declaration.fields[field] as AnyField | undefined;
+      const target = refField?.options.ref?.();
+      const parentDecl = target && declarationOfTable(target);
+      if (!refField || !target || !parentDecl) {
+        throw new Error(
+          `${childSubject}: DataTransfer embedIn field "${field}" is not a record reference.`,
+        );
+      }
+      const parent = bySubject.get(parentDecl.subject);
+      if (!parent) {
+        throw new Error(
+          `${childSubject}: DataTransfer embedIn target ${parentDecl.subject} did not opt into DataTransferModule.forRecord().`,
+        );
+      }
+      if (parent.declaration.subject === childSubject) {
+        throw new Error(
+          `${childSubject}: DataTransfer embedIn cannot target itself.`,
+        );
+      }
+      if (childSubjects.has(parent.declaration.subject)) {
+        throw new Error(
+          `${childSubject}: DataTransfer embedIn supports single-level children only (cannot embed in "${parent.declaration.subject}", which itself embeds in a parent).`,
+        );
+      }
+      if (Object.hasOwn(parent.declaration.fields, prefix)) {
+        throw new Error(
+          `${childSubject}: DataTransfer embedIn prefix "${prefix}" collides with a field on ${parent.declaration.subject}.`,
+        );
+      }
+      const used =
+        prefixesByParent.get(parent.declaration.subject) ?? new Set();
+      if (used.has(prefix)) {
+        throw new Error(
+          `${childSubject}: duplicate DataTransfer embedIn prefix "${prefix}" on ${parent.declaration.subject}.`,
+        );
+      }
+      used.add(prefix);
+      prefixesByParent.set(parent.declaration.subject, used);
+      const list = this.embeddedByParent.get(parent.declaration.subject) ?? [];
+      list.push({
+        child,
+        parent,
+        field,
+        prefix,
+        withinKey: uniqueWithinKey(child.declaration, field),
+      });
+      this.embeddedByParent.set(parent.declaration.subject, list);
+    }
+  }
+
+  /** Embedded children registered against `parent`. */
+  embeddedChildren(parent: RecordRegistration): readonly EmbeddedChild[] {
+    return this.embeddedByParent.get(parent.declaration.subject) ?? [];
+  }
+
+  /** Embedded children whose rows `principal` may read on exports. */
+  async readableChildren(
+    principal: Principal,
+    parent: RecordRegistration,
+  ): Promise<EmbeddedChild[]> {
+    const out: EmbeddedChild[] = [];
+    for (const embed of this.embeddedChildren(parent)) {
+      if (
+        embed.child.declaration.readThrough === embed.field ||
+        (await this.access.can(
+          principal,
+          'read',
+          embed.child.declaration.subject,
+        ))
+      ) {
+        out.push(embed);
+      }
+    }
+    return out;
+  }
+
+  /** Embedded children whose rows `principal` may create on imports. */
+  async writableChildren(
+    principal: Principal,
+    parent: RecordRegistration,
+  ): Promise<EmbeddedChild[]> {
+    const out: EmbeddedChild[] = [];
+    for (const embed of this.embeddedChildren(parent)) {
+      if (
+        await this.access.can(
+          principal,
+          'create',
+          embed.child.declaration.subject,
+        )
+      ) {
+        out.push(embed);
+      }
+    }
+    return out;
   }
 
   /** The add-ons that bring columns of their own (`@TransferColumns()`). */
@@ -95,8 +284,12 @@ export class RecordTransfers implements OnModuleInit {
       );
   }
 
-  /** The columns of an export: the record's, with the tenant's custom ones the add-ons bring. */
-  async exportColumns(registration: RecordRegistration) {
+  /** The columns of an export: the record's, its tenant custom ones, and readable embedded children. */
+  async exportColumns(
+    registration: RecordRegistration,
+    principal?: Principal,
+    { includeChildren = true }: { includeChildren?: boolean } = {},
+  ) {
     let columns: TransferColumn[] = exportColumns(registration);
     const extra: TransferColumn[] = [];
     for (const source of this.sources()) {
@@ -105,9 +298,43 @@ export class RecordTransfers implements OnModuleInit {
       columns = columns.filter((column) => !more.replaces.includes(column.key));
       extra.push(...more.columns);
     }
-    // Before the owner and the creation time, which close a file.
+    // Before the owner and the creation time, which close the parent columns.
     const at = columns.findIndex((column) => column.key === 'ownerId');
-    return at < 0 ? [...columns, ...extra] : columns.toSpliced(at, 0, ...extra);
+    const parentCols =
+      at < 0 ? [...columns, ...extra] : columns.toSpliced(at, 0, ...extra);
+    if (!principal || !includeChildren) return parentCols;
+
+    const childCols: TransferColumn[] = [];
+    for (const embed of await this.readableChildren(principal, registration)) {
+      let cols = exportChildColumns(embed.child, embed.prefix, embed.field);
+      const added: TransferColumn[] = [];
+      for (const source of this.sources()) {
+        const more = await source.exportColumns?.(embed.child);
+        if (!more) continue;
+        const replaced = new Set(
+          more.replaces.map((key) => `${embed.prefix}.${key}`),
+        );
+        cols = cols.filter((column) => !replaced.has(column.key));
+        added.push(
+          ...more.columns.map((column): TransferColumn => ({
+            key: `${embed.prefix}.${column.key}`,
+            ...(column.header && {
+              header: `${embed.prefix}.${column.header}`,
+            }),
+            ...(column.type && { type: column.type }),
+            value: (row) => {
+              const view = (
+                row as Record<symbol, Record<string, Record<string, unknown>>>
+              )[CHILD_VIEWS]?.[embed.prefix];
+              if (!view) return '';
+              return column.value ? column.value(view) : view[column.key];
+            },
+          })),
+        );
+      }
+      childCols.push(...cols, ...added);
+    }
+    return [...parentCols, ...childCols];
   }
 
   /** Turns a file's row into what the add-ons put in the write's body, once per import. */
@@ -179,13 +406,17 @@ export class RecordTransfers implements OnModuleInit {
    * (`query.sort`, else newest first), WALK_BATCH at a time, by the keyset
    * its cursor uses (never an offset: memory stays one batch), each as the
    * API shows it to them (their add-ons' parts, less the fields they may
-   * not read).
+   * not read), vertically packed with readable embedded children when enabled.
    */
   async *pages(
     principal: Principal,
     registration: RecordRegistration,
     { list, query }: { list: List; query: ListQuery },
+    { includeChildren = true }: { includeChildren?: boolean } = {},
   ): AsyncGenerator<Record<string, unknown>[]> {
+    const children = includeChildren
+      ? await this.readableChildren(principal, registration)
+      : [];
     let current: ListQuery = {
       ...query,
       limit: WALK_BATCH,
@@ -201,14 +432,80 @@ export class RecordTransfers implements OnModuleInit {
         current,
       );
       if (items.length === 0) return;
-      yield await this.withNames(
-        await this.withKeys(
-          principal,
-          registration.declaration,
-          await registration.presenter.many(principal, items),
-        ),
+      const parentViews = await this.presentPage(
+        principal,
         registration.declaration,
+        registration,
+        items,
       );
+      if (children.length === 0) {
+        yield parentViews;
+      } else {
+        const parentIds = items.map((row) => row.id);
+        const byEmbed = new Map<
+          string,
+          Map<string, Record<string, unknown>[]>
+        >();
+        for (const embed of children) {
+          const allowed = await this.childReadFilter(principal, embed);
+          const rawChildren = await this.repository.childrenOf(
+            embed.child.feature.table,
+            embed.field,
+            parentIds,
+            allowed,
+          );
+          // Capture the raw parent UUID before withKeys() replaces FK cells with business keys.
+          const parentOfChild = new Map(
+            rawChildren.map((row) => [
+              row.id as string,
+              row[embed.field] as string,
+            ]),
+          );
+          const childViews = await this.presentPage(
+            principal,
+            embed.child.declaration,
+            embed.child,
+            rawChildren as RecordRow[],
+          );
+          const grouped = new Map<string, Record<string, unknown>[]>();
+          for (const view of childViews) {
+            const parentId = parentOfChild.get(view.id as string);
+            if (!parentId) continue;
+            const listForParent = grouped.get(parentId) ?? [];
+            listForParent.push(view);
+            grouped.set(parentId, listForParent);
+          }
+          byEmbed.set(embed.prefix, grouped);
+        }
+        const packed: Record<string, unknown>[] = [];
+        for (let i = 0; i < parentIds.length; i++) {
+          const parentId = parentIds[i]!;
+          const parentView = parentViews[i]!;
+          const count = Math.max(
+            1,
+            ...children.map(
+              (embed) => byEmbed.get(embed.prefix)!.get(parentId)?.length ?? 0,
+            ),
+          );
+          for (let k = 0; k < count; k++) {
+            const row: Record<string | symbol, unknown> =
+              k === 0 ? { ...parentView } : {};
+            const childViews: Record<string, Record<string, unknown>> = {};
+            for (const embed of children) {
+              const childView = byEmbed.get(embed.prefix)!.get(parentId)?.[k];
+              if (!childView) continue;
+              childViews[embed.prefix] = childView;
+              for (const [key, value] of Object.entries(childView)) {
+                if (key === embed.field) continue;
+                row[`${embed.prefix}.${key}`] = value;
+              }
+            }
+            row[CHILD_VIEWS] = childViews;
+            packed.push(row);
+          }
+        }
+        yield packed;
+      }
       if (items.length < WALK_BATCH) return;
       const last = items.at(-1)!;
       current = {
@@ -219,6 +516,40 @@ export class RecordTransfers implements OnModuleInit {
           : undefined,
       };
     }
+  }
+
+  private async presentPage(
+    principal: Principal,
+    declaration: RecordDeclaration,
+    registration: RecordRegistration,
+    items: RecordRow[],
+  ) {
+    return this.withNames(
+      await this.withKeys(
+        principal,
+        declaration,
+        await registration.presenter.many(principal, items),
+      ),
+      declaration,
+    );
+  }
+
+  private async childReadFilter(principal: Principal, embed: EmbeddedChild) {
+    if (
+      embed.child.declaration.readThrough === embed.field &&
+      !(await this.access.can(
+        principal,
+        'read',
+        embed.child.declaration.subject,
+      ))
+    ) {
+      return undefined;
+    }
+    return this.access.sqlFilter(
+      principal,
+      embed.child.declaration.subject,
+      'read',
+    );
   }
 
   /**
@@ -441,8 +772,33 @@ export class RecordTransfers implements OnModuleInit {
     };
   }
 
-  /** The columns of an import the principal may fill: the record's create body, less the fields they may not set. */
+  /**
+   * The columns of an import the principal may fill: the record's create body
+   * (less the fields they may not set), followed by prefixed columns for any
+   * writable embedded child records (omitting each child's parent FK).
+   */
   async importColumns(
+    principal: Principal,
+    registration: RecordRegistration,
+  ): Promise<ImportColumn[]> {
+    const parentCols = await this.ownImportColumns(principal, registration);
+    const childCols: ImportColumn[] = [];
+    for (const embed of await this.writableChildren(principal, registration)) {
+      const cols = await this.ownImportColumns(principal, embed.child);
+      childCols.push(
+        ...cols
+          .filter((column) => column.name !== embed.field)
+          .map((column) => ({
+            ...column,
+            name: `${embed.prefix}.${column.name}`,
+          })),
+      );
+    }
+    return [...parentCols, ...childCols];
+  }
+
+  /** One record's own writable import columns (fields + `@TransferColumns()`). */
+  async ownImportColumns(
     principal: Principal,
     registration: RecordRegistration,
   ): Promise<ImportColumn[]> {
@@ -544,12 +900,264 @@ export class RecordTransfers implements OnModuleInit {
     return { written, errors };
   }
 
+  /**
+   * Writes a batch of parent+child groups in one transaction; any 4xx rolls
+   * back the batch and retries one parent group at a time so each parent +
+   * all its children stay atomic together.
+   */
+  async writeGroups(
+    principal: Principal,
+    registration: RecordRegistration,
+    groups: readonly ImportGroup[],
+    matchOn?: string,
+    childMode: ChildImportMode = 'merge',
+  ): Promise<{
+    written: number;
+    childrenWritten: number;
+    errors: ImportRowError[];
+  }> {
+    try {
+      let childrenWritten = 0;
+      await this.txHost.withTransaction(async () => {
+        for (const group of groups) {
+          childrenWritten += await this.writeOneGroup(
+            principal,
+            registration,
+            group,
+            matchOn,
+            childMode,
+          );
+        }
+      });
+      return { written: groups.length, childrenWritten, errors: [] };
+    } catch (error) {
+      if (!refusal(error, 0)) throw error;
+    }
+    let written = 0;
+    let childrenWritten = 0;
+    const errors: ImportRowError[] = [];
+    for (const group of groups) {
+      try {
+        childrenWritten += await this.txHost.withTransaction(() =>
+          this.writeOneGroup(
+            principal,
+            registration,
+            group,
+            matchOn,
+            childMode,
+          ),
+        );
+        written++;
+      } catch (error) {
+        const refused = refusal(error, group.row);
+        if (!refused) throw error;
+        errors.push(...refused);
+      }
+    }
+    return { written, childrenWritten, errors };
+  }
+
+  private async writeOneGroup(
+    principal: Principal,
+    registration: RecordRegistration,
+    group: ImportGroup,
+    matchOn: string | undefined,
+    childMode: ChildImportMode,
+  ): Promise<number> {
+    const parentRow = await this.writeOne(
+      principal,
+      registration,
+      { row: group.row, body: group.body, match: group.match },
+      matchOn,
+    );
+    const embeds = new Map(
+      this.embeddedChildren(registration).map((embed) => [embed.prefix, embed]),
+    );
+    let written = 0;
+    for (const [prefix, childRows] of group.children) {
+      if (childRows.length === 0) continue;
+      const embed = embeds.get(prefix);
+      if (!embed) continue;
+      const { declaration: childDecl, store, feature } = embed.child;
+      const inheritedUnitId =
+        childDecl.unit === 'fromRequest' && typeof parentRow.unitId === 'string'
+          ? parentRow.unitId
+          : undefined;
+      if (!matchOn) {
+        for (const item of childRows) {
+          try {
+            await this.createChild(
+              principal,
+              embed,
+              parentRow.id,
+              item.body,
+              inheritedUnitId,
+            );
+            written++;
+          } catch (error) {
+            throw new ChildWriteError(item.row, prefix, error);
+          }
+        }
+        continue;
+      }
+
+      const existing = await this.repository.childrenOf(
+        feature.table,
+        embed.field,
+        [parentRow.id],
+        await this.childReadFilter(principal, embed),
+      );
+      const byId = new Map(existing.map((row) => [row.id as string, row]));
+      const byKey = new Map(
+        embed.withinKey
+          ? existing
+              .filter((row) => row[embed.withinKey!] != null)
+              .map((row) => [String(row[embed.withinKey!]), row])
+          : [],
+      );
+      const matchedIds = new Set<string>();
+      const plan: {
+        item: ImportChildRow;
+        target?: Record<string, unknown>;
+      }[] = [];
+
+      for (const item of childRows) {
+        let target: Record<string, unknown> | undefined;
+        if (item.childId) {
+          target = UUID.test(item.childId) ? byId.get(item.childId) : undefined;
+          if (!target) {
+            throw new ChildWriteError(
+              item.row,
+              prefix,
+              new NotFoundException(
+                `No ${childDecl.noun} ${item.childId} on this ${registration.declaration.noun}.`,
+              ),
+            );
+          }
+          if (matchedIds.has(target.id as string)) {
+            throw new ChildWriteError(
+              item.row,
+              prefix,
+              new BadRequestException(
+                `Duplicate ${prefix}.id "${item.childId}" in the same parent group.`,
+              ),
+            );
+          }
+        } else if (
+          embed.withinKey &&
+          item.body[embed.withinKey] !== undefined
+        ) {
+          target = byKey.get(String(item.body[embed.withinKey]));
+          if (target && matchedIds.has(target.id as string)) {
+            throw new ChildWriteError(
+              item.row,
+              prefix,
+              new BadRequestException(
+                `Duplicate ${prefix}.${embed.withinKey} "${String(item.body[embed.withinKey])}" in the same parent group.`,
+              ),
+            );
+          }
+        }
+        if (target) matchedIds.add(target.id as string);
+        plan.push({ item, target });
+      }
+
+      if (childMode === 'replace') {
+        for (const row of existing) {
+          const existingId = row.id as string;
+          if (matchedIds.has(existingId)) continue;
+          try {
+            await store.delete(principal, existingId, {
+              check: (current) =>
+                this.authorization.authorize(
+                  feature.policy as never,
+                  'delete' as never,
+                  principal,
+                  current,
+                ),
+            });
+          } catch (error) {
+            throw new ChildWriteError(group.row, prefix, error);
+          }
+        }
+      }
+
+      for (const { item, target } of plan) {
+        try {
+          if (target) {
+            await store.update(
+              principal,
+              target.id as string,
+              recordValues(childDecl, item.body),
+              {
+                input: item.body,
+                check: async (current) => {
+                  await this.authorization.authorize(
+                    feature.policy as never,
+                    'update' as never,
+                    principal,
+                    current,
+                  );
+                  await assertWritableFields(
+                    this.access,
+                    principal,
+                    'update',
+                    childDecl,
+                    item.body,
+                    current,
+                  );
+                },
+              },
+            );
+          } else {
+            await this.createChild(
+              principal,
+              embed,
+              parentRow.id,
+              item.body,
+              inheritedUnitId,
+            );
+          }
+          written++;
+        } catch (error) {
+          throw new ChildWriteError(item.row, prefix, error);
+        }
+      }
+    }
+    return written;
+  }
+
+  private async createChild(
+    principal: Principal,
+    embed: EmbeddedChild,
+    parentId: string,
+    body: Record<string, unknown>,
+    inheritedUnitId?: string,
+  ) {
+    const { declaration, store } = embed.child;
+    await assertWritableFields(
+      this.access,
+      principal,
+      'create',
+      declaration,
+      body,
+    );
+    const bodyWithParent = { ...body, [embed.field]: parentId };
+    return store.create(principal, recordValues(declaration, bodyWithParent), {
+      input: {
+        ...bodyWithParent,
+        ...(inheritedUnitId &&
+          body.unitId === undefined && { unitId: inheritedUnitId }),
+      },
+    });
+  }
+
   private async writeOne(
     principal: Principal,
     { declaration, store, feature }: RecordRegistration,
     { body, match }: ImportRow,
     matchOn?: string,
-  ) {
+  ): Promise<RecordRow> {
     if (!matchOn) {
       await assertWritableFields(
         this.access,
@@ -558,10 +1166,9 @@ export class RecordTransfers implements OnModuleInit {
         declaration,
         body,
       );
-      await store.create(principal, recordValues(declaration, body), {
+      return store.create(principal, recordValues(declaration, body), {
         input: body,
       });
-      return;
     }
     const found = await this.matched(
       principal,
@@ -570,7 +1177,7 @@ export class RecordTransfers implements OnModuleInit {
       matchOn,
       match!,
     );
-    await store.update(principal, found.id, recordValues(declaration, body), {
+    return store.update(principal, found.id, recordValues(declaration, body), {
       input: body,
       check: async (row) => {
         await this.authorization.authorize(
@@ -647,6 +1254,13 @@ export function refusal(
   error: unknown,
   row: number,
 ): ImportRowError[] | undefined {
+  if (error instanceof ChildWriteError) {
+    const inner = refusal(error.cause, error.row);
+    return inner?.map((issue) => ({
+      ...issue,
+      path: issue.path ? `${error.prefix}.${issue.path}` : error.prefix,
+    }));
+  }
   if (!(error instanceof HttpException) || error.getStatus() >= 500) {
     return undefined;
   }

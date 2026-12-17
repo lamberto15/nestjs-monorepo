@@ -16,6 +16,7 @@
       "yes": "Yes",
       "no": "No",
       "note": "Fill the Data sheet: replace the example row with your rows, one per record. Leave a column empty to set nothing.",
+      "noteWithChildren": "Fill the Data sheet: replace the example rows with your own. Columns named prefix.field belong to a child table; add extra child rows for the same record by leaving the parent columns empty on the rows right below it. Multiple child tables pack side by side without repeating values. Leave a column empty to set nothing.",
       "types": {
         "text": "Text",
         "number": "Number",
