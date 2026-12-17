@@ -163,18 +163,22 @@ function ImportReport(props: { transfer: Transfer }) {
   const { t } = useTranslation('transfer');
   const { result } = props.transfer;
   const failed = result?.failed ?? 0;
+  const children = result?.childrenImported;
+  const hasChildren = children !== undefined && children > 0;
   return (
     <div className="flex flex-col gap-3">
       <p role="status" className="text-sm font-medium">
         {result?.dryRun
-          ? t('import.checked', {
+          ? t(hasChildren ? 'import.checkedWithChildren' : 'import.checked', {
               rows: result.rows,
               valid: result.imported ?? 0,
+              ...(hasChildren && { children }),
               failed,
             })
-          : t('import.imported', {
+          : t(hasChildren ? 'import.importedWithChildren' : 'import.imported', {
               rows: result?.rows ?? 0,
               imported: result?.imported ?? 0,
+              ...(hasChildren && { children }),
               failed,
             })}
       </p>

@@ -4,7 +4,10 @@ import { Input } from '@nestjs-monorepo/ui/components/input';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@nestjs-monorepo/ui/components/select';
@@ -22,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
   deleteMapping,
+  type EmbeddedChildMeta,
   type ImportMapping,
   mappingsQuery,
   saveMapping,
@@ -30,6 +34,34 @@ import {
 /** A header's choice in the select: its own name, ignored, or a column. */
 const SAME = '__same';
 const IGNORE = '__ignore';
+
+/** Prefixed `<prefix>.<field>` targets eligible for multi-column mapping (only 1 non-id field of that prefix used). */
+function repeatableSingleFieldTargets(
+  targets: readonly (string | null)[],
+  childPrefixes: ReadonlySet<string>,
+): Set<string> {
+  if (childPrefixes.size === 0) return new Set();
+  const fieldsByPrefix = new Map<string, Set<string>>();
+  for (const target of targets) {
+    if (!target) continue;
+    const base = target.replace(/ \([^()]+\)$/, '');
+    const dot = base.indexOf('.');
+    if (dot <= 0) continue;
+    const prefix = base.slice(0, dot);
+    if (!childPrefixes.has(prefix)) continue;
+    const set = fieldsByPrefix.get(prefix) ?? new Set<string>();
+    set.add(base.slice(dot + 1));
+    fieldsByPrefix.set(prefix, set);
+  }
+  const repeatable = new Set<string>();
+  for (const [prefix, fields] of fieldsByPrefix) {
+    if (fields.size === 1) {
+      const [only] = fields;
+      if (only && only !== 'id') repeatable.add(`${prefix}.${only}`);
+    }
+  }
+  return repeatable;
+}
 
 /**
  * The file's headers against the template's columns
@@ -42,6 +74,7 @@ const IGNORE = '__ignore';
 export function ColumnMapping(props: {
   importer: string;
   columns: readonly string[];
+  childPrefixes?: readonly EmbeddedChildMeta[];
   headers: readonly string[];
   samples: readonly string[];
   mapping: ImportMapping;
@@ -82,16 +115,28 @@ export function ColumnMapping(props: {
     else next[header] = value === IGNORE ? null : value;
     props.onChange(next);
   };
-  // Two headers sent to one column: the server refuses it, so say it here.
+  // Two headers sent to one column: single-field child columns expand to multiple
+  // child rows; any other duplicate is refused by the server, so flag it here.
+  const childList = props.childPrefixes ?? [];
+  const childPrefixSet = new Set(childList.map((c) => c.prefix));
   const targets = props.headers.map((header) => {
     const choice = choiceOf(header);
     return choice === SAME ? header : choice === IGNORE ? null : choice;
   });
-  const twice = new Set(
-    targets.filter(
-      (target, index) => target !== null && targets.indexOf(target) !== index,
-    ),
+  const repeatable = repeatableSingleFieldTargets(targets, childPrefixSet);
+  const duplicates = targets.filter(
+    (target, index) => target !== null && targets.indexOf(target) !== index,
   );
+  const twice = new Set(
+    duplicates.filter((target) => !repeatable.has(target!)),
+  );
+  const repeatedSingleField = new Set(
+    duplicates.filter((target) => repeatable.has(target!)),
+  );
+  const prefixOf = (column: string) => {
+    const dot = column.indexOf('.');
+    return dot > 0 ? column.slice(0, dot) : '';
+  };
   const items = saved.data?.items ?? [];
 
   return (
@@ -179,13 +224,57 @@ export function ColumnMapping(props: {
                         <SelectItem value={IGNORE}>
                           {t('mapping.ignore')}
                         </SelectItem>
-                        {props.columns
-                          .filter((column) => column !== header)
-                          .map((column) => (
-                            <SelectItem key={column} value={column}>
-                              {column}
-                            </SelectItem>
-                          ))}
+                        {childList.length > 0 ? (
+                          <>
+                            <SelectSeparator />
+                            <SelectGroup>
+                              <SelectLabel>
+                                {t('mapping.parentGroup')}
+                              </SelectLabel>
+                              {props.columns
+                                .filter(
+                                  (column) =>
+                                    column !== header &&
+                                    !childPrefixSet.has(prefixOf(column)),
+                                )
+                                .map((column) => (
+                                  <SelectItem key={column} value={column}>
+                                    {column}
+                                  </SelectItem>
+                                ))}
+                            </SelectGroup>
+                            {childList.map((child) => {
+                              const childColumns = props.columns.filter(
+                                (column) =>
+                                  column !== header &&
+                                  prefixOf(column) === child.prefix,
+                              );
+                              if (childColumns.length === 0) return null;
+                              return (
+                                <SelectGroup key={child.prefix}>
+                                  <SelectLabel>
+                                    {t('mapping.childGroup', {
+                                      name: child.prefix,
+                                    })}
+                                  </SelectLabel>
+                                  {childColumns.map((column) => (
+                                    <SelectItem key={column} value={column}>
+                                      {column}
+                                    </SelectItem>
+                                  ))}
+                                </SelectGroup>
+                              );
+                            })}
+                          </>
+                        ) : (
+                          props.columns
+                            .filter((column) => column !== header)
+                            .map((column) => (
+                              <SelectItem key={column} value={column}>
+                                {column}
+                              </SelectItem>
+                            ))
+                        )}
                       </SelectContent>
                     </Select>
                   </TableCell>
@@ -195,6 +284,13 @@ export function ColumnMapping(props: {
           </TableBody>
         </Table>
       </div>
+      {repeatedSingleField.size > 0 && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('mapping.multiColumnHint', {
+            columns: [...repeatedSingleField].join(', '),
+          })}
+        </p>
+      )}
       {twice.size > 0 && (
         <p role="alert" className="text-sm text-destructive">
           {t('mapping.twice', { columns: [...twice].join(', ') })}

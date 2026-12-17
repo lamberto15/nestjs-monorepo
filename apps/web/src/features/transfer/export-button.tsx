@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@nestjs-monorepo/ui/components/select';
 import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
+import { Switch } from '@nestjs-monorepo/ui/components/switch';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { DownloadIcon } from 'lucide-react';
@@ -41,7 +42,10 @@ export function ExportButton(props: {
   const catalog = useQuery({ ...catalogQuery, meta: { errorToast: false } });
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<TransferFormat>('csv');
+  const [includeChildren, setIncludeChildren] = useState(true);
   const [jobId, setJobId] = useState<string>();
+  const exporter = catalog.data?.exports.find((e) => e.name === props.exporter);
+  const children = exporter?.children ?? [];
   const start = useMutation({
     mutationFn: () =>
       startExport({
@@ -49,13 +53,13 @@ export function ExportButton(props: {
         format,
         filters: props.filters,
         ...(props.sort && { sort: props.sort }),
+        ...(children.length > 0 && { includeChildren }),
       }),
     onSuccess: (started) => {
       setJobId(started.id);
     },
   });
 
-  const exporter = catalog.data?.exports.find((e) => e.name === props.exporter);
   if (!exporter) return null;
   const filtered = Object.keys(props.filters).length > 0;
 
@@ -71,6 +75,7 @@ export function ExportButton(props: {
           setOpen(next);
           if (!next) {
             setJobId(undefined);
+            setIncludeChildren(true);
             start.reset();
           }
         }}
@@ -119,6 +124,28 @@ export function ExportButton(props: {
                   </SelectContent>
                 </Select>
               </Field>
+              {children.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id="export-include-children"
+                      checked={includeChildren}
+                      onCheckedChange={setIncludeChildren}
+                    />
+                    <label
+                      htmlFor="export-include-children"
+                      className="text-sm"
+                    >
+                      {t('export.includeChildren')}
+                    </label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t('export.includeChildrenHint', {
+                      children: children.map((c) => c.prefix).join(', '),
+                    })}
+                  </p>
+                </div>
+              )}
               <DialogFooter>
                 <Button
                   disabled={start.isPending}

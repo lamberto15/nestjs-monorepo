@@ -108,6 +108,10 @@ function useTransferApi(
         name: part('name') ?? '',
         dryRun: part('dryRun') ?? '',
         ...(part('matchOn') && { matchOn: part('matchOn') }),
+        ...(part('childMode') && { childMode: part('childMode') }),
+        ...(part('childDelimiter') && {
+          childDelimiter: part('childDelimiter'),
+        }),
         ...(part('mapping') && { mapping: part('mapping') }),
         file: /filename="([^"]*)"/.exec(raw)?.[1] ?? '',
       });
@@ -796,5 +800,166 @@ describe('the refused rows report', () => {
     expect(
       parseRowErrors('\uFEFFrow,field,message\n2,title,Too long\n\n'),
     ).toEqual([{ row: '2', field: 'title', message: 'Too long' }]);
+  });
+});
+
+describe('embedded child table transfers', () => {
+  const childCatalog = {
+    importLimits: catalog.importLimits,
+    exports: [
+      {
+        ...catalog.exports[0]!,
+        columns: ['id', 'title', 'stages.code', 'notes.body', 'createdAt'],
+        children: [
+          { prefix: 'stages', name: 'test-stages' },
+          { prefix: 'notes', name: 'test-notes' },
+        ],
+      },
+    ],
+    imports: [
+      {
+        ...catalog.imports[0]!,
+        matchKeys: ['id', 'code'],
+        columns: [
+          ...catalog.imports[0]!.columns,
+          { name: 'stages.code', type: 'string', required: true },
+          { name: 'stages.assigneeId', type: 'string', required: false },
+          { name: 'notes.body', type: 'string', required: true },
+        ],
+        children: [
+          { prefix: 'stages', name: 'test-stages' },
+          { prefix: 'notes', name: 'test-notes' },
+        ],
+      },
+    ],
+  };
+
+  it('toggles includeChildren in ExportButton when child metadata exists', async () => {
+    const calls = useTransferApi({
+      catalog: childCatalog,
+      transfers: {
+        'export-1': {
+          id: 'export-1',
+          kind: 'export',
+          name: 'test-items',
+          format: 'csv',
+          status: 'completed',
+          progress: { processed: 4 },
+          result: { rows: 4, url: 'https://files.test/out.csv' },
+        },
+      },
+    });
+    await renderComponent(<ExportButton exporter="test-items" filters={{}} />, {
+      can: ALL,
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Export' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Export' });
+    const toggle = within(dialog).getByRole('switch', {
+      name: 'Include child tables',
+    });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Start the export' }),
+    );
+    await waitFor(() => expect(calls.exports).toHaveLength(1));
+    expect(calls.exports[0]).toEqual({
+      name: 'test-items',
+      format: 'csv',
+      filters: {},
+      includeChildren: false,
+    });
+  });
+
+  it('supports multi-column child mapping, childMode, childDelimiter, and child report counts', async () => {
+    useSignedIn(ALL);
+    const calls = useTransferApi({
+      catalog: childCatalog,
+      transfers: {
+        'import-1': {
+          id: 'import-1',
+          kind: 'import',
+          name: 'test-items',
+          format: 'csv',
+          status: 'completed',
+          progress: { processed: 2 },
+          result: {
+            rows: 2,
+            imported: 2,
+            childrenImported: 5,
+            failed: 0,
+            dryRun: true,
+          },
+        },
+      },
+    });
+    await renderApp('/transfers/import?name=test-items');
+    const user = userEvent.setup();
+    await screen.findByRole('table', { name: 'Columns it takes' });
+
+    const input = document.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    await user.upload(
+      input,
+      new File(['code,title,col_1,col_2\nP-1,Alpha,"A, B",C\n'], 'wide.csv', {
+        type: 'text/csv',
+      }),
+    );
+
+    // Group labels exist inside the mapping select; map col_1 and col_2 both to `notes.body`.
+    await user.click(
+      screen.getByRole('combobox', { name: 'Column for col_1' }),
+    );
+    expect(await screen.findByText('Record fields')).toBeInTheDocument();
+    expect(screen.getByText('Child table: notes')).toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'notes.body' }));
+
+    await user.click(
+      screen.getByRole('combobox', { name: 'Column for col_2' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'notes.body' }));
+
+    // Multi-column single-field mapping produces informational status instead of a duplicate alert.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Multiple file columns map to notes\.body/),
+    ).toBeVisible();
+
+    // Select childMode=replace and childDelimiter=','.
+    await user.click(
+      screen.getByRole('combobox', { name: 'Existing child rows' }),
+    );
+    await user.click(
+      await screen.findByRole('option', {
+        name: 'Replace (remove omitted child rows)',
+      }),
+    );
+
+    await user.click(
+      screen.getByRole('combobox', {
+        name: 'Split single-column child values',
+      }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'Comma (,)' }));
+
+    await user.click(screen.getByRole('button', { name: 'Check the file' }));
+    await waitFor(() => expect(calls.imports).toHaveLength(1));
+    expect(calls.imports[0]).toMatchObject({
+      matchOn: 'code',
+      childMode: 'replace',
+      childDelimiter: ',',
+    });
+    expect(JSON.parse(calls.imports[0]!.mapping!)).toEqual({
+      col_1: 'notes.body',
+      col_2: 'notes.body',
+    });
+
+    expect(
+      await screen.findByText(
+        'Checked 2 rows: 2 valid (5 child rows), 0 refused. Nothing was written.',
+      ),
+    ).toBeVisible();
   });
 });

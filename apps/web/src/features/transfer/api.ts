@@ -63,6 +63,7 @@ export const startExport = (body: {
   filters: Record<string, string>;
   /** The list's sort, so the file is in the order shown. */
   sort?: string;
+  includeChildren?: boolean;
 }) => unwrap(api.POST('/v1/data/exports', { body }));
 
 /** The template link of an import: a file to fill (an attachment). */
@@ -71,6 +72,12 @@ export const templateUrl = (name: string, format: TransferFormat) =>
 
 /** A file's headers to the template's columns (null: ignore the column). */
 export type ImportMapping = Record<string, string | null>;
+export type ChildImportMode = 'merge' | 'replace';
+export type ChildDelimiter = ',' | ';' | '|';
+export interface EmbeddedChildMeta {
+  prefix: string;
+  name: string;
+}
 
 /** Starts an import (multipart: `name`, `dryRun`, `mapping`, `file`), with upload progress. */
 export function startImport(
@@ -79,6 +86,8 @@ export function startImport(
     file: File;
     dryRun: boolean;
     matchOn?: string;
+    childMode?: ChildImportMode;
+    childDelimiter?: ChildDelimiter;
     mapping?: ImportMapping;
   },
   onProgress: (percent: number) => void,
@@ -87,6 +96,8 @@ export function startImport(
   form.append('name', input.name);
   form.append('dryRun', String(input.dryRun));
   if (input.matchOn) form.append('matchOn', input.matchOn);
+  if (input.childMode) form.append('childMode', input.childMode);
+  if (input.childDelimiter) form.append('childDelimiter', input.childDelimiter);
   // Fields before the file: the server reads them when the file arrives.
   if (input.mapping && Object.keys(input.mapping).length > 0) {
     form.append('mapping', JSON.stringify(input.mapping));

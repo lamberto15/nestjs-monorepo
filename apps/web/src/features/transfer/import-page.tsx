@@ -40,6 +40,8 @@ import { Page, PageHeader } from '@/components/page-header';
 import { formatSize } from '@/lib/format-size';
 import {
   catalogQuery,
+  type ChildDelimiter,
+  type ChildImportMode,
   type ImportMapping,
   startImport,
   templateUrl,
@@ -66,6 +68,8 @@ export function ImportPage(props: { name?: string }) {
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [dryRun, setDryRun] = useState(true);
   const [matchOn, setMatchOn] = useState('');
+  const [childMode, setChildMode] = useState<ChildImportMode>('merge');
+  const [childDelimiter, setChildDelimiter] = useState<ChildDelimiter | ''>('');
   const [percent, setPercent] = useState<number>();
   const [jobId, setJobId] = useState<string>();
   // A refused upload (415, 413, 403) is a toast: the global handler's.
@@ -75,6 +79,8 @@ export function ImportPage(props: { name?: string }) {
       file: File;
       dryRun: boolean;
       matchOn?: string;
+      childMode?: ChildImportMode;
+      childDelimiter?: ChildDelimiter;
       mapping?: ImportMapping;
     }) => startImport(input, setPercent),
     onMutate: () => setPercent(0),
@@ -88,6 +94,8 @@ export function ImportPage(props: { name?: string }) {
         setSamples([]);
         setMapping({});
         setMatchOn('');
+        setChildMode('merge');
+        setChildDelimiter('');
       }
     },
   });
@@ -116,6 +124,32 @@ export function ImportPage(props: { name?: string }) {
         : [mapping[header]!]
       : [header],
   );
+  const childList = importer?.children ?? [];
+  const hasChildSupport = childList.length > 0;
+  const childPrefixSet = new Set(childList.map((child) => child.prefix));
+  const fieldsByMappedPrefix = new Map<string, Set<string>>();
+  for (const target of mappedHeaders) {
+    const base = target.replace(/ \([^()]+\)$/, '');
+    const dot = base.indexOf('.');
+    if (dot <= 0) continue;
+    const prefix = base.slice(0, dot);
+    if (!childPrefixSet.has(prefix)) continue;
+    const set = fieldsByMappedPrefix.get(prefix) ?? new Set<string>();
+    set.add(base.slice(dot + 1));
+    fieldsByMappedPrefix.set(prefix, set);
+  }
+  const hasMappedChildren = fieldsByMappedPrefix.size > 0;
+  const hasSingleFieldChild = [...fieldsByMappedPrefix.values()].some(
+    (fields) => fields.size === 1 && !fields.has('id'),
+  );
+  const showChildMode =
+    Boolean(matchOn) &&
+    hasChildSupport &&
+    (fileHeaders.length === 0 || hasMappedChildren);
+  const showChildDelimiter =
+    Boolean(file) &&
+    hasChildSupport &&
+    (fileHeaders.length === 0 || hasSingleFieldChild);
 
   const start = () => {
     if (importer && file)
@@ -124,6 +158,8 @@ export function ImportPage(props: { name?: string }) {
         file,
         dryRun,
         matchOn: matchOn || undefined,
+        ...(showChildMode && { childMode }),
+        ...(showChildDelimiter && childDelimiter && { childDelimiter }),
         mapping,
       });
   };
@@ -149,6 +185,8 @@ export function ImportPage(props: { name?: string }) {
                 setChosen(value ?? undefined);
                 setMapping({});
                 setMatchOn('');
+                setChildMode('merge');
+                setChildDelimiter('');
                 setJobId(undefined);
               }}
             >
@@ -190,6 +228,39 @@ export function ImportPage(props: { name?: string }) {
                   ))}
                 </SelectContent>
               </Select>
+            </Field>
+          )}
+
+          {showChildMode && (
+            <Field>
+              <FieldLabel htmlFor="import-child-mode">
+                {t('import.childMode')}
+              </FieldLabel>
+              <Select
+                items={[
+                  { value: 'merge', label: t('import.childModeMerge') },
+                  { value: 'replace', label: t('import.childModeReplace') },
+                ]}
+                value={childMode}
+                onValueChange={(value) =>
+                  setChildMode((value ?? 'merge') as ChildImportMode)
+                }
+              >
+                <SelectTrigger id="import-child-mode" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="merge">
+                    {t('import.childModeMerge')}
+                  </SelectItem>
+                  <SelectItem value="replace">
+                    {t('import.childModeReplace')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t('import.childModeHint')}
+              </p>
             </Field>
           )}
 
@@ -241,6 +312,8 @@ export function ImportPage(props: { name?: string }) {
               setSamples([]);
               setMapping({});
               setMatchOn('');
+              setChildMode('merge');
+              setChildDelimiter('');
               setJobId(undefined);
               const chosenFile = selected[0];
               if (chosenFile) {
@@ -314,11 +387,52 @@ export function ImportPage(props: { name?: string }) {
             <ColumnMapping
               importer={importer.name}
               columns={importer.columns.map((column) => column.name)}
+              childPrefixes={importer.children}
               headers={fileHeaders}
               samples={samples}
               mapping={mapping}
               onChange={setMapping}
             />
+          )}
+          {showChildDelimiter && (
+            <Field>
+              <FieldLabel htmlFor="import-child-delimiter">
+                {t('import.childDelimiter')}
+              </FieldLabel>
+              <Select
+                items={[
+                  { value: '__none', label: t('import.delimiterNone') },
+                  { value: ',', label: t('import.delimiterComma') },
+                  { value: ';', label: t('import.delimiterSemicolon') },
+                  { value: '|', label: t('import.delimiterPipe') },
+                ]}
+                value={childDelimiter || '__none'}
+                onValueChange={(value) =>
+                  setChildDelimiter(
+                    value === '__none' ? '' : ((value ?? '') as ChildDelimiter),
+                  )
+                }
+              >
+                <SelectTrigger id="import-child-delimiter" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">
+                    {t('import.delimiterNone')}
+                  </SelectItem>
+                  <SelectItem value=",">
+                    {t('import.delimiterComma')}
+                  </SelectItem>
+                  <SelectItem value=";">
+                    {t('import.delimiterSemicolon')}
+                  </SelectItem>
+                  <SelectItem value="|">{t('import.delimiterPipe')}</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t('import.childDelimiterHint')}
+              </p>
+            </Field>
           )}
           {file && fileHeaders.length > 0 && (
             <p role="status" className="-mt-3 text-xs text-muted-foreground">
