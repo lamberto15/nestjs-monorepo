@@ -31663,6 +31663,11 @@ export interface operations {
                      * @example Asia/Manila
                      */
                     timezone?: string;
+                    /**
+                     * @description Include embedded child tables as prefixed columns (`<prefix>.<field>`), when the record has any you may read. Default: true.
+                     * @default true
+                     */
+                    includeChildren?: boolean;
                 };
             };
         };
@@ -31717,6 +31722,12 @@ export interface operations {
                     name: string;
                     /** @description Update the record this column finds (one of the import's `matchKeys`) instead of creating one. */
                     matchOn?: string;
+                    /**
+                     * @description When `matchOn` updates an existing record with embedded child rows: `merge` (default) upserts matching children and keeps unlisted ones; `replace` removes omitted children (diffing by id or within-parent unique key when available). Unmapped or blank child columns never delete existing children.
+                     * @default merge
+                     * @enum {string}
+                     */
+                    childMode?: "merge" | "replace";
                     /** @description A JSON object: the file's headers to the template's columns (`{"Surname": "lastName", "Notes": null}`; null ignores a column). */
                     mapping?: string;
                     /**
@@ -31844,6 +31855,7 @@ export interface operations {
                                  */
                                 url?: string;
                                 imported?: number;
+                                childrenImported?: number;
                                 failed?: number;
                                 dryRun?: boolean;
                                 /**
@@ -31923,6 +31935,7 @@ export interface operations {
                              */
                             url?: string;
                             imported?: number;
+                            childrenImported?: number;
                             failed?: number;
                             dryRun?: boolean;
                             /**
