@@ -32,7 +32,7 @@ describe('CustomFieldsService', () => {
     extensions: [{ capability: CUSTOM_CAPABILITY }],
     feature: { table: {} },
   };
-  const records = { all: () => [invoice], of: () => invoice };
+  const records = { all: vi.fn(), of: () => invoice };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const field = {
     id: 'f1',
@@ -48,6 +48,7 @@ describe('CustomFieldsService', () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    records.all.mockReturnValue([invoice]);
     const moduleRef = await Test.createTestingModule({
       providers: [
         CustomFieldsService,
@@ -73,6 +74,18 @@ describe('CustomFieldsService', () => {
           label: { singular: 'Invoice', plural: 'Invoices' },
         },
       ],
+    });
+    authorization.can.mockResolvedValue(false);
+    await expect(service.readableSubjects(user)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('returns an empty list for managers and 403 otherwise when no subjects exist', async () => {
+    records.all.mockReturnValue([]);
+    authorization.can.mockResolvedValue(true);
+    await expect(service.readableSubjects(user)).resolves.toEqual({
+      items: [],
     });
     authorization.can.mockResolvedValue(false);
     await expect(service.readableSubjects(user)).rejects.toBeInstanceOf(

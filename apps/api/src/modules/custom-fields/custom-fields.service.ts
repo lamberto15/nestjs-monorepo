@@ -74,6 +74,18 @@ export class CustomFieldsService {
   /** The subjects the caller may read the fields of, named; a 403 when none. */
   async readableSubjects(user: RequestPrincipal) {
     const subjects = this.subjects();
+    if (subjects.length === 0) {
+      if (
+        !(await this.authorization.can(
+          CustomFieldPolicy,
+          'manageCustomFields',
+          user,
+        ))
+      ) {
+        throw new ForbiddenException();
+      }
+      return { items: [] };
+    }
     const allowed = await Promise.all(
       subjects.map(({ subject }) =>
         this.authorization.can(CustomFieldPolicy, 'read', user, subject),
