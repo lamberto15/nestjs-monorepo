@@ -872,6 +872,7 @@ export default function AiAssistantDrawer(props: {
   const [hydratedThreadId, setHydratedThreadId] = useState<string | null>(null);
   const [scrollerSession, setScrollerSession] = useState(0);
   const [scrollTrigger, setScrollTrigger] = useState(0);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [creatingThread, setCreatingThread] = useState(false);
   const [localError, setLocalError] = useState<unknown>(null);
   const [modelTier, setModelTier] = useState<AiModelTier>('default');
@@ -881,11 +882,11 @@ export default function AiAssistantDrawer(props: {
   const modelTierRef = useRef<AiModelTier>('default');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pendingFocusRef = useRef(false);
 
-  const focusInput = () => {
-    window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
+  const requestFocusInput = () => {
+    pendingFocusRef.current = true;
+    setFocusRequest((n) => n + 1);
   };
 
   const usageQuery = useQuery({
@@ -991,13 +992,13 @@ export default function AiAssistantDrawer(props: {
     setAttachments([]);
     setLocalError(null);
     clearError();
-    focusInput();
+    requestFocusInput();
   };
 
   const selectThread = (id: string) => {
     setHistoryOpen(false);
     if (id === activeThreadId) {
-      focusInput();
+      requestFocusInput();
       return;
     }
     void stop();
@@ -1009,7 +1010,7 @@ export default function AiAssistantDrawer(props: {
     setAttachments([]);
     setLocalError(null);
     clearError();
-    focusInput();
+    requestFocusInput();
   };
 
   // Hydrate messages when a saved thread finishes loading from Postgres.
@@ -1068,6 +1069,30 @@ export default function AiAssistantDrawer(props: {
 
   const blocked =
     parsedError.code === 'ai_disabled' || parsedError.code === 'ai_unavailable';
+
+  useEffect(() => {
+    if (props.open) {
+      pendingFocusRef.current = true;
+    }
+  }, [props.open]);
+
+  useEffect(() => {
+    if (
+      !props.open ||
+      historyOpen ||
+      busy ||
+      blocked ||
+      !pendingFocusRef.current
+    ) {
+      return;
+    }
+    pendingFocusRef.current = false;
+    inputRef.current?.focus({ preventScroll: true });
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [props.open, focusRequest, historyOpen, busy, blocked]);
 
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -1198,7 +1223,13 @@ export default function AiAssistantDrawer(props: {
                   <HistoryIcon data-icon="inline-start" aria-hidden />
                   {t('assistant.history')}
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-80 p-2">
+                <PopoverContent
+                  align="end"
+                  className="w-80 p-2"
+                  finalFocus={() =>
+                    pendingFocusRef.current ? inputRef.current : true
+                  }
+                >
                   <PopoverHeader className="px-2 py-1">
                     <PopoverTitle>{t('assistant.historyTitle')}</PopoverTitle>
                   </PopoverHeader>
