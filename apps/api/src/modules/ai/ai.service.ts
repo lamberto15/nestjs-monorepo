@@ -64,6 +64,7 @@ import type {
   AiThreadPageView,
   AiThreadUpdate,
   AiThreadView,
+  AiUsageView,
 } from './ai.schemas.js';
 import { AI_ENABLED } from './ai.settings.js';
 import { AiSources } from './ai.source.js';
@@ -243,6 +244,28 @@ export class AiService {
     return { id: row.id, status: 'queued' as const };
   }
 
+  /** Current provider, configured model tiers, and the active tenant's daily token quota. */
+  async usage(): Promise<AiUsageView> {
+    const [used, limit] = await Promise.all([
+      this.quotas.used(AI_TOKENS),
+      this.quotas.limitOf(AI_TOKENS),
+    ]);
+    const { resetsAt } = periodOf(AI_TOKENS.period);
+    return {
+      provider: this.config.provider,
+      models: {
+        default: this.config.model,
+        cheap: this.config.cheapModel,
+      },
+      quota: {
+        key: AI_TOKENS.key,
+        used,
+        limit,
+        resetsAt: resetsAt.toISOString(),
+      },
+    };
+  }
+
   /** Lists the caller's persisted chat threads, most recently active first. */
   async listThreads(
     principal: Principal,
@@ -307,6 +330,53 @@ export class AiService {
       throw new NotFoundException(t('ai.threadNotFound'));
     }
     return threadView(updated);
+  }
+
+  /** Rewinds one of the caller's threads back to `messageId` (inclusive). */
+  async rewindThread(
+    principal: Principal,
+    id: string,
+    messageId: string,
+    ip?: string,
+  ): Promise<AiThreadDetailView> {
+    const ownerKey = principalKey(principal);
+    const thread = await this.threads.findThread(id, ownerKey);
+    if (!thread) {
+      throw new NotFoundException(t('ai.threadNotFound'));
+    }
+    const target = await this.threads.findMessage(thread.id, messageId);
+    if (!target) {
+      throw new NotFoundException(t('ai.messageNotFound'));
+    }
+    const removed = await this.txHost.withTransaction(async () => {
+      const count = await this.threads.deleteMessagesAfter(
+        thread.id,
+        messageId,
+      );
+      await this.threads.updateThread(thread.id, ownerKey, {
+        lastMessageAt: target.createdAt,
+      });
+      await this.audit.record(principal, {
+        action: 'ai.threadRewound',
+        targetType: 'ai_thread',
+        targetId: thread.id,
+        details: { messageId, removedCount: count },
+        ip,
+      });
+      return count;
+    });
+    const updated =
+      (await this.threads.findThread(thread.id, ownerKey)) ?? thread;
+    const messages = await this.threads.listMessages(thread.id);
+    this.logger.log('AI thread rewound', {
+      threadId: thread.id,
+      messageId,
+      removed,
+    });
+    return {
+      ...threadView(updated),
+      messages: messages.map(messageView),
+    };
   }
 
   /** Deletes one of the caller's threads and all its messages (cascades). */
@@ -390,16 +460,17 @@ export class AiService {
     );
     const toolNames = [...this.agentTools.tools.keys()];
 
+    const tier = request.model ?? 'default';
     const spent = {
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
       steps: 0,
-      model: this.config.model,
+      model: tier === 'cheap' ? this.config.cheapModel : this.config.model,
     };
 
     const stream = this.models.streamText({
-      model: 'default',
+      model: tier,
       label: 'chat',
       instructions: AI_ASSISTANT_PROMPT,
       messages: modelMessages,
@@ -443,7 +514,7 @@ export class AiService {
                 {
                   threadId: thread.id,
                   role: 'user' as const,
-                  parts: incomingUserParts,
+                  parts: sanitizePartsForStorage(incomingUserParts),
                   model: null,
                   inputTokens: 0,
                   outputTokens: 0,
@@ -1021,11 +1092,35 @@ function normalizeParts(
 }
 
 /**
+ * Strips raw base64 data URLs from persisted `file` parts so Postgres `jsonb`
+ * rows stay compact while keeping filename and mediaType metadata for history
+ * rendering. The full file payload is sent live to the provider on its turn.
+ */
+function sanitizePartsForStorage(
+  parts: UIMessage['parts'],
+): UIMessage['parts'] {
+  return parts.map((part) => {
+    if (part.type !== 'file') return part;
+    const file = part as {
+      type: 'file';
+      mediaType?: string;
+      filename?: string;
+      url?: string;
+    };
+    return {
+      type: 'file',
+      mediaType: file.mediaType ?? 'application/octet-stream',
+      ...(file.filename && { filename: file.filename }),
+      url: '',
+    } as UIMessage['parts'][number];
+  });
+}
+
+/**
  * Drops `reasoning` parts and provider-specific metadata from prior turns
- * before calling `convertToModelMessages()`. Provider thinking signatures
- * (e.g. Anthropic's `thinking` block binding) are tied to the exact wire
- * representation of the originating turn and fail validation when replayed
- * from persisted `UIMessage` rows or across provider switches.
+ * before calling `convertToModelMessages()`, and replaces archived `file`
+ * stubs (whose base64 data was stripped at storage time) with a short text
+ * marker so subsequent turns replay cleanly across all providers.
  */
 function stripReasoningForModel(
   messages: Omit<UIMessage, 'id'>[],
@@ -1036,6 +1131,20 @@ function stripReasoningForModel(
       parts: msg.parts
         .filter((part) => part.type !== 'reasoning')
         .map((part) => {
+          if (part.type === 'file') {
+            const file = part as {
+              type: 'file';
+              mediaType?: string;
+              filename?: string;
+              url?: string;
+            };
+            if (!file.url) {
+              return {
+                type: 'text',
+                text: `[Attached file: ${file.filename ?? 'attachment'} (${file.mediaType ?? 'file'})]`,
+              } as UIMessage['parts'][number];
+            }
+          }
           if (
             !('providerMetadata' in part) &&
             !('callProviderMetadata' in part)

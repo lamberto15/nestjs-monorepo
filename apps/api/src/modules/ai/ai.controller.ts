@@ -49,9 +49,12 @@ import {
   type AiThreadListQuery,
   aiThreadListQuerySchema,
   aiThreadPageSchema,
+  type AiThreadRewind,
+  aiThreadRewindSchema,
   aiThreadSchema,
   type AiThreadUpdate,
   aiThreadUpdateSchema,
+  aiUsageSchema,
 } from './ai.schemas.js';
 import { AiService } from './ai.service.js';
 
@@ -120,6 +123,17 @@ export class AiController {
     return this.ai.status(user, id);
   }
 
+  @Get('usage')
+  @ApiOperation({
+    summary: 'Current AI provider, model tiers, and daily token quota usage',
+    description:
+      'Returns the configured provider name, model IDs for `default` and `cheap` tiers, and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.',
+  })
+  @ApiOkResponse({ standardSchema: aiUsageSchema })
+  usage() {
+    return this.ai.usage();
+  }
+
   @Get('threads')
   @ApiOperation({
     summary: 'List your AI assistant conversation threads',
@@ -183,6 +197,24 @@ export class AiController {
     @Body({ schema: aiThreadUpdateSchema }) body: AiThreadUpdate,
   ) {
     return this.ai.updateThread(user, id, body);
+  }
+
+  @Post('threads/:id/rewind')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Rewind an AI assistant thread back to an earlier message',
+    description:
+      'Permanently removes every message after `messageId` in the thread and returns the remaining messages. Audited (`ai.threadRewound`).',
+  })
+  @ApiOkResponse({ standardSchema: aiThreadDetailSchema })
+  @ApiNotFoundResponse()
+  rewindThread(
+    @CurrentUser() user: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: aiThreadRewindSchema }) body: AiThreadRewind,
+    @Ip() ip: string,
+  ) {
+    return this.ai.rewindThread(user, id, body.messageId, ip);
   }
 
   @Delete('threads/:id')

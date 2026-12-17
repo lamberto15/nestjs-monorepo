@@ -1,6 +1,6 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, or } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import {
   type AiMessageRow,
@@ -115,6 +115,33 @@ export class AiThreadsRepository {
   async appendMessages(rows: NewMessage[]): Promise<AiMessageRow[]> {
     if (rows.length === 0) return [];
     return this.db.insert(aiMessages).values(rows).returning();
+  }
+
+  async findMessage(
+    threadId: string,
+    messageId: string,
+  ): Promise<AiMessageRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(aiMessages)
+      .where(
+        and(eq(aiMessages.threadId, threadId), eq(aiMessages.id, messageId)),
+      );
+    return row;
+  }
+
+  /** Deletes every message in `threadId` created after `messageId` (UUIDv7 order). */
+  async deleteMessagesAfter(
+    threadId: string,
+    messageId: string,
+  ): Promise<number> {
+    const rows = await this.db
+      .delete(aiMessages)
+      .where(
+        and(eq(aiMessages.threadId, threadId), gt(aiMessages.id, messageId)),
+      )
+      .returning({ id: aiMessages.id });
+    return rows.length;
   }
 
   /** Deletes up to `limit` threads inactive before `before` (messages cascade). */

@@ -63,12 +63,49 @@ export const aiRunSchema = z.object({
 });
 export type AiRunView = z.infer<typeof aiRunSchema>;
 
+const ALLOWED_FILE_MEDIA_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'text/markdown',
+  'application/json',
+] as const;
+
+const aiStoredPartSchema = z
+  .object({
+    type: z.string().min(1).max(64),
+    text: z.string().optional(),
+    mediaType: z.string().optional(),
+    filename: z.string().optional(),
+    url: z.string().optional(),
+  })
+  .loose();
+
 const aiChatPartSchema = z
   .object({
     type: z.string().min(1).max(64),
     text: z.string().max(20_000).optional(),
+    mediaType: z.enum(ALLOWED_FILE_MEDIA_TYPES).optional(),
+    filename: z.string().max(255).optional(),
+    // Base64 data URL capped at ~4.5 MB raw payload per file.
+    url: z.string().max(6_500_000).optional(),
   })
-  .loose();
+  .loose()
+  .refine(
+    (part) =>
+      part.type !== 'file' ||
+      (typeof part.mediaType === 'string' &&
+        typeof part.url === 'string' &&
+        part.url.startsWith(`data:${part.mediaType};base64,`)),
+    {
+      message:
+        'File parts must include an allowed mediaType and a matching base64 data URL.',
+    },
+  );
 
 const aiChatMessageSchema = z
   .object({
@@ -80,7 +117,14 @@ const aiChatMessageSchema = z
   .refine(
     (msg) => (msg.parts && msg.parts.length > 0) || msg.content !== undefined,
     { message: 'Each message must include parts or content.' },
+  )
+  .refine(
+    (msg) => (msg.parts?.filter((p) => p.type === 'file').length ?? 0) <= 3,
+    { message: 'At most 3 file attachments per message.' },
   );
+
+export const AI_MODEL_TIERS = ['default', 'cheap'] as const;
+export type AiModelTier = (typeof AI_MODEL_TIERS)[number];
 
 /** Conversation turns sent to `POST /v1/ai/chat` (AI SDK UIMessage format). */
 export const aiChatRequestSchema = z.object({
@@ -91,11 +135,41 @@ export const aiChatRequestSchema = z.object({
     .describe(
       'Optional persisted thread id. When set, conversation history is loaded from the server and the new turn is saved atomically.',
     ),
+  model: z
+    .enum(AI_MODEL_TIERS)
+    .default('default')
+    .describe(
+      'Server-configured model tier: `default` (AI_MODEL) or `cheap` (AI_MODEL_CHEAP).',
+    ),
   messages: z.array(aiChatMessageSchema).min(1).max(50),
   trigger: z.string().max(64).optional(),
   messageId: z.string().max(128).optional(),
 });
 export type AiChatRequest = z.infer<typeof aiChatRequestSchema>;
+
+export const aiUsageSchema = z.object({
+  provider: z.string(),
+  models: z.object({
+    default: z.string(),
+    cheap: z.string(),
+  }),
+  quota: z.object({
+    key: z.string(),
+    used: z.int(),
+    limit: z.int().nullable(),
+    resetsAt: z.iso.datetime(),
+  }),
+});
+export type AiUsageView = z.infer<typeof aiUsageSchema>;
+
+export const aiThreadRewindSchema = z.object({
+  messageId: z
+    .uuid()
+    .describe(
+      'The last message to keep; every message after it in the thread is permanently removed.',
+    ),
+});
+export type AiThreadRewind = z.infer<typeof aiThreadRewindSchema>;
 
 export const aiThreadCreateSchema = z.object({
   title: z
@@ -143,7 +217,7 @@ export type AiThreadPageView = z.infer<typeof aiThreadPageSchema>;
 export const aiMessageSchema = z.object({
   id: z.uuid(),
   role: z.enum(AI_MESSAGE_ROLES),
-  parts: z.array(aiChatPartSchema),
+  parts: z.array(aiStoredPartSchema),
   model: z.string().nullable(),
   inputTokens: z.int(),
   outputTokens: z.int(),

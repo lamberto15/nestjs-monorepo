@@ -4378,6 +4378,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current AI provider, model tiers, and daily token quota usage
+         * @description Returns the configured provider name, model IDs for `default` and `cheap` tiers, and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.
+         */
+        get: operations["AiController_usage_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/threads": {
         parameters: {
             query?: never;
@@ -4425,6 +4445,26 @@ export interface paths {
         head?: never;
         /** Rename an AI assistant conversation thread */
         patch: operations["AiController_updateThread_v1"];
+        trace?: never;
+    };
+    "/v1/ai/threads/{id}/rewind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewind an AI assistant thread back to an earlier message
+         * @description Permanently removes every message after `messageId` in the thread and returns the remaining messages. Audited (`ai.threadRewound`).
+         */
+        post: operations["AiController_rewindThread_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/ai/chat": {
@@ -26046,6 +26086,45 @@ export interface operations {
             };
         };
     };
+    AiController_usage_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        provider: string;
+                        models: {
+                            default: string;
+                            cheap: string;
+                        };
+                        quota: {
+                            key: string;
+                            used: number;
+                            limit: number | null;
+                            /** Format: date-time */
+                            resetsAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AiController_listThreads_v1: {
         parameters: {
             query?: {
@@ -26180,6 +26259,9 @@ export interface operations {
                             parts: ({
                                 type: string;
                                 text?: string;
+                                mediaType?: string;
+                                filename?: string;
+                                url?: string;
                             } & {
                                 [key: string]: unknown;
                             })[];
@@ -26290,6 +26372,81 @@ export interface operations {
             };
         };
     };
+    AiController_rewindThread_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The last message to keep; every message after it in the thread is permanently removed.
+                     */
+                    messageId: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** Format: date-time */
+                        lastMessageAt: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        messages: {
+                            /** Format: uuid */
+                            id: string;
+                            /** @enum {string} */
+                            role: "user" | "assistant";
+                            parts: ({
+                                type: string;
+                                text?: string;
+                                mediaType?: string;
+                                filename?: string;
+                                url?: string;
+                            } & {
+                                [key: string]: unknown;
+                            })[];
+                            model: string | null;
+                            inputTokens: number;
+                            outputTokens: number;
+                            cachedInputTokens: number;
+                            /** Format: date-time */
+                            createdAt: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AiController_chat_v1: {
         parameters: {
             query?: never;
@@ -26306,6 +26463,12 @@ export interface operations {
                      * @description Optional persisted thread id. When set, conversation history is loaded from the server and the new turn is saved atomically.
                      */
                     threadId?: string;
+                    /**
+                     * @description Server-configured model tier: `default` (AI_MODEL) or `cheap` (AI_MODEL_CHEAP).
+                     * @default default
+                     * @enum {string}
+                     */
+                    model?: "default" | "cheap";
                     messages: {
                         id?: string;
                         /** @enum {string} */
@@ -26313,6 +26476,10 @@ export interface operations {
                         parts?: ({
                             type: string;
                             text?: string;
+                            /** @enum {string} */
+                            mediaType?: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "application/pdf" | "text/plain" | "text/csv" | "text/markdown" | "application/json";
+                            filename?: string;
+                            url?: string;
                         } & {
                             [key: string]: unknown;
                         })[];

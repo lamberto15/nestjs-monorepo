@@ -15,6 +15,7 @@
     "quotaExceeded": "The tenant's daily AI quota of {limit} tokens is used up; it starts again at {resetsAt}.",
     "runNotFound": "AI run not found.",
     "threadNotFound": "Conversation thread not found.",
+    "messageNotFound": "Conversation message not found.",
     "invalidCursor": "The pagination cursor is invalid."
   }
 }

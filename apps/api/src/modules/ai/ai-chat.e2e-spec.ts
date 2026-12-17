@@ -500,4 +500,106 @@ describe('AI assistant chat (e2e)', () => {
     });
     expect(afterDelete.statusCode).toBe(404);
   });
+
+  it('reports usage/models, supports cheap model tier, file attachments, and thread rewind', async () => {
+    await optIn(true);
+
+    const usageRes = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/usage',
+      headers: team.admin.headers,
+    });
+    expect(usageRes.statusCode).toBe(200);
+    expect(usageRes.json()).toMatchObject({
+      provider: 'anthropic',
+      models: { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' },
+      quota: { key: 'ai.tokensPerDay' },
+    });
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/threads',
+      headers: team.admin.headers,
+      payload: {},
+    });
+    const threadId = (created.json() as { id: string }).id;
+
+    // Turn 1 with a text file attachment and cheap model tier.
+    const dataUrl = `data:text/plain;base64,${Buffer.from('hello csv').toString('base64')}`;
+    const t1 = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        threadId,
+        model: 'cheap',
+        messages: [
+          {
+            role: 'user',
+            parts: [
+              {
+                type: 'file',
+                mediaType: 'text/plain',
+                filename: 'notes.txt',
+                url: dataUrl,
+              },
+              { type: 'text', text: 'Read this note' },
+            ],
+          },
+        ],
+      },
+    });
+    expect(t1.statusCode).toBe(200);
+
+    // Stored message strips raw base64 data URL while preserving filename metadata.
+    const after1 = (
+      await app.inject({
+        method: 'GET',
+        url: `/v1/ai/threads/${threadId}`,
+        headers: team.admin.headers,
+      })
+    ).json() as {
+      messages: {
+        id: string;
+        role: string;
+        parts: { type: string; url?: string; filename?: string }[];
+      }[];
+    };
+    expect(after1.messages).toHaveLength(2);
+    const storedFile = after1.messages[0]!.parts.find((p) => p.type === 'file');
+    expect(storedFile).toMatchObject({ filename: 'notes.txt', url: '' });
+
+    // Turn 2 replays archived attachment cleanly as a text note.
+    const t2 = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        threadId,
+        messages: [
+          { role: 'user', parts: [{ type: 'text', text: 'Second turn' }] },
+        ],
+      },
+    });
+    expect(t2.statusCode).toBe(200);
+    expect(JSON.stringify(fake.calls.at(-1)!.options.prompt)).toContain(
+      '[Attached file: notes.txt (text/plain)]',
+    );
+
+    // Rewind back to turn 1's assistant message removes turn 2.
+    const keepId = after1.messages[1]!.id;
+    const rewound = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/threads/${threadId}/rewind`,
+      headers: team.admin.headers,
+      payload: { messageId: keepId },
+    });
+    expect(rewound.statusCode).toBe(200);
+    expect(
+      (rewound.json() as { messages: { id: string }[] }).messages,
+    ).toHaveLength(2);
+    expect(
+      (rewound.json() as { messages: { id: string }[] }).messages.at(-1)!.id,
+    ).toBe(keepId);
+  });
 });
