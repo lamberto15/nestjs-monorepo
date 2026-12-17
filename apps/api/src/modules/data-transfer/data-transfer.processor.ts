@@ -21,6 +21,7 @@ import {
   type TransferFinished,
 } from './data-transfer.events.js';
 import {
+  expandChildEntries,
   isBlankCell,
   isContiguousKeyContinuation,
   MAX_CHILDREN_PER_PARENT,
@@ -292,6 +293,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       dryRun,
       matchOn,
       childMode = 'merge',
+      childDelimiter,
       mapping,
       limits,
     } = job.data;
@@ -505,6 +507,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       for await (const { row, record } of readRecords(format, sized, {
         dateColumns,
         mapping,
+        repeatablePrefixes: new Set(childContexts.keys()),
       })) {
         if (stopped) break;
         if (row === 1) {
@@ -666,20 +669,14 @@ export class DataTransferProcessor extends TenantWorkerHost<
 
           for (const [prefix, entry] of childrenByPrefix) {
             if (!entry.hasData) continue;
-            if (active.totalChildren >= MAX_CHILDREN_PER_PARENT) {
-              active.failed = true;
-              active.errors.push({
-                row,
-                path: prefix,
-                message: `At most ${MAX_CHILDREN_PER_PARENT} child rows per parent.`,
-              });
-              break;
-            }
             const ctx = childContexts.get(prefix);
             if (!ctx) {
               active.failed = true;
               for (const [field, value] of Object.entries(entry.raw)) {
-                if (isBlankCell(value)) continue;
+                const blank = Array.isArray(value)
+                  ? value.every((item) => isBlankCell(item))
+                  : isBlankCell(value);
+                if (blank) continue;
                 active.errors.push({
                   row,
                   path: `${prefix}.${field}`,
@@ -688,129 +685,149 @@ export class DataTransferProcessor extends TenantWorkerHost<
               }
               continue;
             }
-            const childErrors: ImportRowError[] = [];
-            if (matchOn && entry.childId) {
-              if (!UUID.test(entry.childId)) {
-                childErrors.push({
+            const expanded = expandChildEntries(entry.raw, childDelimiter);
+            const singleEntry =
+              expanded.length === 1 && expanded[0] === entry.raw;
+            for (const childRaw of expanded) {
+              if (active.totalChildren >= MAX_CHILDREN_PER_PARENT) {
+                active.failed = true;
+                active.errors.push({
                   row,
-                  path: `${prefix}.id`,
-                  message: 'Invalid id.',
+                  path: prefix,
+                  message: `At most ${MAX_CHILDREN_PER_PARENT} child rows per parent.`,
                 });
-              } else {
-                const seenIds =
-                  active.seenChildIds.get(prefix) ?? new Set<string>();
-                if (seenIds.has(entry.childId)) {
+                break;
+              }
+              const rowChildId = singleEntry ? entry.childId : undefined;
+              const childErrors: ImportRowError[] = [];
+              if (matchOn && rowChildId) {
+                if (!UUID.test(rowChildId)) {
                   childErrors.push({
                     row,
                     path: `${prefix}.id`,
-                    message: 'Duplicate child id in the same parent group.',
+                    message: 'Invalid id.',
                   });
+                } else {
+                  const seenIds =
+                    active.seenChildIds.get(prefix) ?? new Set<string>();
+                  if (seenIds.has(rowChildId)) {
+                    childErrors.push({
+                      row,
+                      path: `${prefix}.id`,
+                      message: 'Duplicate child id in the same parent group.',
+                    });
+                  }
+                  seenIds.add(rowChildId);
+                  active.seenChildIds.set(prefix, seenIds);
                 }
-                seenIds.add(entry.childId);
-                active.seenChildIds.set(prefix, seenIds);
               }
-            }
-            if (
-              Object.hasOwn(entry.raw, ctx.embed.field) &&
-              !isBlankCell(entry.raw[ctx.embed.field])
-            ) {
-              childErrors.push({
-                row,
-                path: `${prefix}.${ctx.embed.field}`,
-                message: 'You may not set this field.',
-              });
-            }
-            const childBody = bodyOf(ctx.embed.child.declaration, entry.raw);
-            delete childBody[ctx.embed.field];
-            const forbidden = Object.keys(childBody).filter(
-              (field) => !ctx.allowedFields.has(field),
-            );
-            if (forbidden.length) {
-              for (const field of forbidden) {
+              if (
+                Object.hasOwn(childRaw, ctx.embed.field) &&
+                !isBlankCell(childRaw[ctx.embed.field])
+              ) {
                 childErrors.push({
                   row,
-                  path: `${prefix}.${field}`,
+                  path: `${prefix}.${ctx.embed.field}`,
                   message: 'You may not set this field.',
                 });
               }
-            }
-            const unknown =
-              forbidden.length === 0 ? await ctx.referenced(childBody) : [];
-            for (const issue of unknown) {
-              childErrors.push({
-                row,
-                path: `${prefix}.${issue.path}`,
-                message: issue.message,
-              });
-            }
-            const childAction = matchOn && entry.childId ? 'update' : 'create';
-            const parsed = (
-              childAction === 'update' ? ctx.schema.partial() : ctx.schema
-            ).safeParse(childBody);
-            if (!parsed.success && forbidden.length === 0 && !unknown.length) {
-              for (const issue of parsed.error.issues) {
-                childErrors.push({
-                  row,
-                  path: issue.path.length
-                    ? `${prefix}.${issue.path.join('.')}`
-                    : prefix,
-                  message: issue.message,
-                });
-              }
-            }
-            if (
-              childErrors.length === 0 &&
-              parsed.success &&
-              ctx.embed.withinKey
-            ) {
-              const withinVal = (parsed.data as Record<string, unknown>)[
-                ctx.embed.withinKey
-              ];
-              if (withinVal !== undefined && withinVal !== null) {
-                const seenKeys =
-                  active.seenWithinKeys.get(prefix) ?? new Set<string>();
-                const asKey =
-                  typeof withinVal === 'string' || typeof withinVal === 'number'
-                    ? String(withinVal)
-                    : JSON.stringify(withinVal);
-                if (seenKeys.has(asKey)) {
+              const childBody = bodyOf(ctx.embed.child.declaration, childRaw);
+              delete childBody[ctx.embed.field];
+              const forbidden = Object.keys(childBody).filter(
+                (field) => !ctx.allowedFields.has(field),
+              );
+              if (forbidden.length) {
+                for (const field of forbidden) {
                   childErrors.push({
                     row,
-                    path: `${prefix}.${ctx.embed.withinKey}`,
-                    message: `Duplicate ${ctx.embed.withinKey} in this parent group.`,
+                    path: `${prefix}.${field}`,
+                    message: 'You may not set this field.',
                   });
-                } else {
-                  seenKeys.add(asKey);
-                  active.seenWithinKeys.set(prefix, seenKeys);
                 }
               }
-            }
-            const childAddOnBody = ctx.addOns(entry.raw);
-            if (childErrors.length === 0 && dryRun && ctx.addOnIssues) {
-              for (const issue of ctx.addOnIssues(
-                childAddOnBody,
-                childAction,
-              )) {
+              const unknown =
+                forbidden.length === 0 ? await ctx.referenced(childBody) : [];
+              for (const issue of unknown) {
                 childErrors.push({
                   row,
-                  path: issue.path ? `${prefix}.${issue.path}` : prefix,
+                  path: `${prefix}.${issue.path}`,
                   message: issue.message,
                 });
               }
-            }
-            if (childErrors.length) {
-              active.failed = true;
-              active.errors.push(...childErrors);
-            } else if (parsed.success) {
-              active.totalChildren++;
-              const list = active.children.get(prefix) ?? [];
-              list.push({
-                row,
-                prefix,
-                childId: matchOn ? entry.childId : undefined,
-                body: { ...parsed.data, ...childAddOnBody },
-              });
-              active.children.set(prefix, list);
+              const childAction = matchOn && rowChildId ? 'update' : 'create';
+              const parsed = (
+                childAction === 'update' ? ctx.schema.partial() : ctx.schema
+              ).safeParse(childBody);
+              if (
+                !parsed.success &&
+                forbidden.length === 0 &&
+                !unknown.length
+              ) {
+                for (const issue of parsed.error.issues) {
+                  childErrors.push({
+                    row,
+                    path: issue.path.length
+                      ? `${prefix}.${issue.path.join('.')}`
+                      : prefix,
+                    message: issue.message,
+                  });
+                }
+              }
+              if (
+                childErrors.length === 0 &&
+                parsed.success &&
+                ctx.embed.withinKey
+              ) {
+                const withinVal = (parsed.data as Record<string, unknown>)[
+                  ctx.embed.withinKey
+                ];
+                if (withinVal !== undefined && withinVal !== null) {
+                  const seenKeys =
+                    active.seenWithinKeys.get(prefix) ?? new Set<string>();
+                  const asKey =
+                    typeof withinVal === 'string' ||
+                    typeof withinVal === 'number'
+                      ? String(withinVal)
+                      : JSON.stringify(withinVal);
+                  if (seenKeys.has(asKey)) {
+                    childErrors.push({
+                      row,
+                      path: `${prefix}.${ctx.embed.withinKey}`,
+                      message: `Duplicate ${ctx.embed.withinKey} in this parent group.`,
+                    });
+                  } else {
+                    seenKeys.add(asKey);
+                    active.seenWithinKeys.set(prefix, seenKeys);
+                  }
+                }
+              }
+              const childAddOnBody = ctx.addOns(childRaw);
+              if (childErrors.length === 0 && dryRun && ctx.addOnIssues) {
+                for (const issue of ctx.addOnIssues(
+                  childAddOnBody,
+                  childAction,
+                )) {
+                  childErrors.push({
+                    row,
+                    path: issue.path ? `${prefix}.${issue.path}` : prefix,
+                    message: issue.message,
+                  });
+                }
+              }
+              if (childErrors.length) {
+                active.failed = true;
+                active.errors.push(...childErrors);
+              } else if (parsed.success) {
+                active.totalChildren++;
+                const list = active.children.get(prefix) ?? [];
+                list.push({
+                  row,
+                  prefix,
+                  childId: matchOn ? rowChildId : undefined,
+                  body: { ...parsed.data, ...childAddOnBody },
+                });
+                active.children.set(prefix, list);
+              }
             }
           }
         }

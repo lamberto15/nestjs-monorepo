@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { jobStatusFilter } from '../../core/jobs/job-status.js';
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../core/http/pagination.js';
-import { CHILD_IMPORT_MODES, TRANSFER_FORMATS } from './data-transfer.types.js';
+import {
+  CHILD_DELIMITERS,
+  CHILD_IMPORT_MODES,
+  TRANSFER_FORMATS,
+} from './data-transfer.types.js';
 import {
   TRANSFER_KEPT_MS,
   TRANSFER_LINK_TTL_MS,
@@ -91,6 +95,12 @@ export const importFieldsSchema = z.object({
     .describe(
       'When `matchOn` updates an existing record with embedded child rows: `merge` (default) upserts matching children and keeps unlisted ones; `replace` removes omitted children (diffing by id or within-parent unique key when available). Unmapped or blank child columns never delete existing children.',
     ),
+  childDelimiter: z
+    .enum(CHILD_DELIMITERS)
+    .optional()
+    .describe(
+      'Split cells of single-field embedded child columns on this character into multiple child rows. Ignored for child tables with two or more mapped columns.',
+    ),
   mapping: z
     .string()
     .optional()
@@ -123,6 +133,11 @@ export const importColumnSchema = z.object({
   example: z.unknown().optional(),
 });
 
+export const embeddedChildSchema = z.object({
+  prefix: z.string(),
+  name: z.string(),
+});
+
 export const catalogSchema = z.object({
   importLimits: z.object({ maxBytes: z.number(), maxRows: z.number() }),
   exports: z
@@ -136,6 +151,12 @@ export const catalogSchema = z.object({
           ),
         columns: z.array(z.string()).describe("The file's columns, in order."),
         formats: z.array(z.enum(TRANSFER_FORMATS)),
+        children: z
+          .array(embeddedChildSchema)
+          .optional()
+          .describe(
+            'Embedded child tables included in this export, by column prefix.',
+          ),
       }),
     )
     .describe('The data you may export: POST /v1/data/exports { name }.'),
@@ -151,6 +172,12 @@ export const catalogSchema = z.object({
           .array(importColumnSchema)
           .describe(
             'The columns you may fill (fields your permissions hide left out).',
+          ),
+        children: z
+          .array(embeddedChildSchema)
+          .optional()
+          .describe(
+            'Embedded child tables accepted in this import, by column prefix.',
           ),
         template: z
           .string()

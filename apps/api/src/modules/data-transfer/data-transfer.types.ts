@@ -10,6 +10,10 @@ export type TransferFormat = (typeof TRANSFER_FORMATS)[number];
 export const CHILD_IMPORT_MODES = ['merge', 'replace'] as const;
 export type ChildImportMode = (typeof CHILD_IMPORT_MODES)[number];
 
+/** Characters accepted to split cells of a single-field embedded child column. */
+export const CHILD_DELIMITERS = [',', ';', '|'] as const;
+export type ChildDelimiter = (typeof CHILD_DELIMITERS)[number];
+
 /** A column of an export: a key of the record as the API shows it, and its header (default: the key). */
 export interface TransferColumn {
   key: string;
@@ -85,6 +89,8 @@ export type TransferJob = TenantEnvelope &
         matchOn?: string;
         /** How updated parents handle embedded child rows (`merge` default or `replace`). */
         childMode?: ChildImportMode;
+        /** Split single-field embedded child cells into multiple child rows using this character. */
+        childDelimiter?: ChildDelimiter;
         mapping?: ImportMapping;
         limits: ImportLimits;
         principal: RequestPrincipal;

@@ -1,10 +1,19 @@
 import { BadRequestException } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import { Workbook, writeXlsx } from 'turbosheet';
 import {
+  expandChildEntries,
   isContiguousKeyContinuation,
   parentFieldConflicts,
   parentHasData,
   splitRowByPrefixes,
 } from './child-grouping.js';
+import { readRecords } from './formats.js';
+import {
+  mappingProblems,
+  MappingError,
+  renameHeaders,
+} from './import-mapping.js';
 import { TransferExtension } from './data-transfer.extension.js';
 import {
   ChildWriteError,
@@ -258,5 +267,98 @@ describe('RecordTransfers.onModuleInit embedIn validation', () => {
         },
       ]),
     ).toThrow(/is not a record reference/);
+  });
+});
+
+describe('single-field child shorthand', () => {
+  it('expands multi-column arrays and delimited strings for single-field child tables only', () => {
+    expect(expandChildEntries({ body: ['Alpha', 'Beta', '  '] })).toEqual([
+      { body: 'Alpha' },
+      { body: 'Beta' },
+    ]);
+    expect(expandChildEntries({ body: 'First, Second, , Third' }, ',')).toEqual(
+      [{ body: 'First' }, { body: 'Second' }, { body: 'Third' }],
+    );
+    expect(expandChildEntries({ code: 'A, B', assigneeId: '' }, ',')).toEqual([
+      { code: 'A, B', assigneeId: '' },
+    ]);
+    expect(expandChildEntries({ id: 'uuid-1, uuid-2' }, ',')).toEqual([
+      { id: 'uuid-1, uuid-2' },
+    ]);
+  });
+
+  it('allows duplicate mapped headers only for single-field non-id child targets', () => {
+    const repeatable = new Set(['notes', 'stages']);
+    expect(
+      renameHeaders(
+        ['title', 'entry_1', 'entry_2'],
+        { entry_1: 'notes.body', entry_2: 'notes.body' },
+        repeatable,
+      ),
+    ).toEqual(['title', 'notes.body', 'notes.body']);
+
+    expect(() =>
+      renameHeaders(
+        ['title', 'c1', 'c2', 'c3'],
+        { c1: 'stages.code', c2: 'stages.code', c3: 'stages.assigneeId' },
+        repeatable,
+      ),
+    ).toThrow(MappingError);
+
+    expect(
+      mappingProblems(
+        { entry_1: 'notes.body', entry_2: 'notes.body' },
+        [
+          { name: 'title', type: 'text', required: true },
+          { name: 'notes.body', type: 'text', required: true },
+        ],
+        repeatable,
+      ),
+    ).toEqual([]);
+
+    expect(
+      mappingProblems(
+        { a: 'title', b: 'title', c1: 'notes.body', c2: 'notes.body' },
+        [
+          { name: 'title', type: 'text', required: true },
+          { name: 'notes.body', type: 'text', required: true },
+        ],
+        repeatable,
+      ),
+    ).toEqual(['"a" and "b" both map to "title".']);
+  });
+
+  it('collects repeated single-field child headers into arrays in CSV and XLSX', async () => {
+    const csv = 'title,n1,n2\r\nRow 1,Alpha,Beta\r\n';
+    const csvOut = [];
+    for await (const { record } of readRecords('csv', Readable.from(csv), {
+      mapping: { n1: 'notes.body', n2: 'notes.body' },
+      repeatablePrefixes: new Set(['notes']),
+    })) {
+      csvOut.push(record);
+    }
+    expect(csvOut).toEqual([
+      { title: 'Row 1', 'notes.body': ['Alpha', 'Beta'] },
+    ]);
+
+    const wb = new Workbook();
+    const ws = wb.addWorksheet('Data');
+    ws.addRow(['title', 'n1', 'n2']);
+    ws.addRow(['Row 1', 'Alpha', 'Beta']);
+    const xlsxBytes = writeXlsx(wb);
+    const xlsxOut = [];
+    for await (const { record } of readRecords(
+      'xlsx',
+      Readable.from(Buffer.from(xlsxBytes)),
+      {
+        mapping: { n1: 'notes.body', n2: 'notes.body' },
+        repeatablePrefixes: new Set(['notes']),
+      },
+    )) {
+      xlsxOut.push(record);
+    }
+    expect(xlsxOut).toEqual([
+      { title: 'Row 1', 'notes.body': ['Alpha', 'Beta'] },
+    ]);
   });
 });

@@ -144,6 +144,7 @@ export class DataTransferController {
       dryRun: body.dryRun,
       matchOn: body.matchOn,
       childMode: body.childMode,
+      childDelimiter: body.childDelimiter,
       mapping,
       limits: request.importLimits,
     });

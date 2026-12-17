@@ -290,10 +290,22 @@ describe('embedded child table data transfer (e2e)', () => {
 
   it('exposes authorized embedded child columns in catalog and Excel/CSV templates', async () => {
     const fullCat = (await get('/v1/data', fullEditor.headers)).json<{
-      exports: { name: string; columns: string[] }[];
-      imports: { name: string; columns: { name: string }[] }[];
+      exports: {
+        name: string;
+        columns: string[];
+        children?: { prefix: string; name: string }[];
+      }[];
+      imports: {
+        name: string;
+        columns: { name: string }[];
+        children?: { prefix: string; name: string }[];
+      }[];
     }>();
     const expFull = fullCat.exports.find((e) => e.name === 'test-items')!;
+    expect(expFull.children).toEqual([
+      { prefix: 'stages', name: 'test-stages' },
+      { prefix: 'notes', name: 'test-notes' },
+    ]);
     expect(expFull.columns).toEqual(
       expect.arrayContaining([
         'stages.code',
@@ -305,6 +317,10 @@ describe('embedded child table data transfer (e2e)', () => {
     expect(expFull.columns).not.toContain('notes.itemId');
 
     const impFull = fullCat.imports.find((i) => i.name === 'test-items')!;
+    expect(impFull.children).toEqual([
+      { prefix: 'stages', name: 'test-stages' },
+      { prefix: 'notes', name: 'test-notes' },
+    ]);
     const fullImpNames = impFull.columns.map((c) => c.name);
     expect(fullImpNames).toEqual(
       expect.arrayContaining([
@@ -575,5 +591,71 @@ describe('embedded child table data transfer (e2e)', () => {
     ).body;
     expect(capErr).toMatch(/^19,,.*20 row limit/m);
     expect(capErr).toMatch(/^21,,.*20 row limit/m);
+  });
+
+  it('expands multi-column mappings and childDelimiter for single-field child tables', async () => {
+    await resetTables();
+
+    const multiMapping = {
+      note_1: 'notes.body',
+      note_2: 'notes.body',
+      note_3: 'notes.body',
+    };
+    const saveMappingRes = await app.inject({
+      method: 'POST',
+      url: '/v1/data/imports/test-items/mappings',
+      headers: fullEditor.headers,
+      payload: { name: 'Multi note columns', mapping: multiMapping },
+    });
+    expect(saveMappingRes.statusCode).toBe(201);
+
+    const csvMulti = [
+      'code,title,note_1,note_2,note_3',
+      'SH-1,Wide CSV,Alpha,Beta,',
+    ].join('\r\n');
+    const multiCsvRes = await importCsv(csvMulti, {
+      mapping: JSON.stringify(multiMapping),
+    });
+    expect(multiCsvRes).toMatchObject({
+      status: 'completed',
+      result: { imported: 1, childrenImported: 2, failed: 0 },
+    });
+    expect((await snapshotFor('SH-1'))!.notes.map((n) => n.body)).toEqual([
+      'Alpha',
+      'Beta',
+    ]);
+
+    const multiXlsxRes = await importXlsx(
+      [
+        ['code', 'title', 'note_1', 'note_2', 'note_3'],
+        ['SH-2', 'Wide XLSX', 'Gamma', '', 'Delta'],
+      ],
+      { mapping: JSON.stringify(multiMapping) },
+    );
+    expect(multiXlsxRes).toMatchObject({
+      status: 'completed',
+      result: { imported: 1, childrenImported: 2, failed: 0 },
+    });
+    expect((await snapshotFor('SH-2'))!.notes.map((n) => n.body)).toEqual([
+      'Delta',
+      'Gamma',
+    ]);
+
+    // Delimiter splits single-field `notes.body` into 3 notes while leaving
+    // 2-column `stages` (`stages.code` + `stages.assigneeId`) untouched.
+    const delimRes = await importCsv(
+      [
+        'code,title,notes.body,stages.code,stages.assigneeId',
+        'DL-1,Delimited,"One, Two, , Three",OPEN,',
+      ].join('\r\n'),
+      { childDelimiter: ',' },
+    );
+    expect(delimRes).toMatchObject({
+      status: 'completed',
+      result: { imported: 1, childrenImported: 4, failed: 0 },
+    });
+    const dl = (await snapshotFor('DL-1'))!;
+    expect(dl.notes.map((n) => n.body)).toEqual(['One', 'Three', 'Two']);
+    expect(dl.stages.map((s) => s.code)).toEqual(['OPEN']);
   });
 });

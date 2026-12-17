@@ -57,7 +57,11 @@ export class ImportMappingsService {
     ip?: string,
   ) {
     const columns = await this.transfers.mappableColumns(principal, importer);
-    const problems = mappingProblems(dto.mapping, columns);
+    const repeatablePrefixes = await this.transfers.repeatableChildPrefixes?.(
+      principal,
+      importer,
+    );
+    const problems = mappingProblems(dto.mapping, columns, repeatablePrefixes);
     if (problems.length) throw new BadRequestException(problems.join(' '));
     const total = await this.repository.countMappings(importer);
     if (total >= MAX_MAPPINGS_PER_IMPORT) {

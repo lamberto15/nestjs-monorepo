@@ -42,9 +42,14 @@ export function splitRowByPrefixes(
       if (entry) {
         const field = key.slice(dot + 1);
         entry.raw[field] = value;
-        if (!isBlankCell(value)) {
+        const nonBlank = Array.isArray(value)
+          ? value.some((item) => !isBlankCell(item))
+          : !isBlankCell(value);
+        if (nonBlank) {
           entry.hasData = true;
-          if (field === 'id') entry.childId = cellComparable(value);
+          if (field === 'id' && !Array.isArray(value)) {
+            entry.childId = cellComparable(value);
+          }
         }
         continue;
       }
@@ -128,4 +133,32 @@ export function parentFieldConflicts(
     }
   }
   return conflicts;
+}
+
+/**
+ * Expands a single child column's repeated headers (arrays) and optional
+ * cell delimiter into separate child objects; leaves 2+ column child tables
+ * untouched as a single entry.
+ */
+export function expandChildEntries(
+  raw: Record<string, unknown>,
+  delimiter?: string,
+): Record<string, unknown>[] {
+  const keys = Object.keys(raw);
+  if (keys.length === 1 && keys[0] !== 'id') {
+    const field = keys[0]!;
+    const value = raw[field];
+    const items = Array.isArray(value) ? value : [value];
+    const expanded = delimiter
+      ? items.flatMap((item) =>
+          typeof item === 'string'
+            ? item.split(delimiter).map((part) => part.trim())
+            : [item],
+        )
+      : items;
+    return expanded
+      .filter((item) => !isBlankCell(item))
+      .map((item) => ({ [field]: item }));
+  }
+  return Object.values(raw).some((value) => !isBlankCell(value)) ? [raw] : [];
 }

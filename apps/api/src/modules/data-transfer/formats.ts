@@ -383,19 +383,28 @@ export async function* readRecords(
   {
     dateColumns = new Set(),
     mapping,
-  }: { dateColumns?: ReadonlySet<string>; mapping?: ImportMapping } = {},
+    repeatablePrefixes,
+  }: {
+    dateColumns?: ReadonlySet<string>;
+    mapping?: ImportMapping;
+    repeatablePrefixes?: ReadonlySet<string>;
+  } = {},
 ): AsyncGenerator<{ row: number; record: Record<string, unknown> }> {
   try {
     yield* format === 'csv'
-      ? csvRecords(input, mapping)
-      : xlsxRecords(input, dateColumns, mapping);
+      ? csvRecords(input, mapping, repeatablePrefixes)
+      : xlsxRecords(input, dateColumns, mapping, repeatablePrefixes);
   } finally {
     // Read to the end, failed, or left early: the source is released.
     input.destroy();
   }
 }
 
-async function* csvRecords(input: Readable, mapping?: ImportMapping) {
+async function* csvRecords(
+  input: Readable,
+  mapping?: ImportMapping,
+  repeatablePrefixes?: ReadonlySet<string>,
+) {
   let headers: (string | null)[] | undefined;
   let row = 0;
   try {
@@ -404,13 +413,14 @@ async function* csvRecords(input: Readable, mapping?: ImportMapping) {
         headers = renameHeaders(
           cells.map((header) => header.trim()),
           mapping,
+          repeatablePrefixes,
         );
         continue;
       }
       yield {
         row: ++row,
         record: fromCells(
-          Object.fromEntries(
+          collectCells(
             headers.flatMap((header, i) =>
               header === null ? [] : [[header, (cells[i] ?? '').trim()]],
             ),
@@ -435,6 +445,7 @@ async function* xlsxRecords(
   input: Readable,
   dateColumns: ReadonlySet<string>,
   mapping?: ImportMapping,
+  repeatablePrefixes?: ReadonlySet<string>,
 ) {
   const rows = xlsxRows(input as AsyncIterable<Uint8Array>, {
     limits: { maxEntries: MAX_ZIP_ENTRIES, maxTotalBytes: MAX_UNZIPPED_BYTES },
@@ -453,13 +464,14 @@ async function* xlsxRecords(
               : cellText(header).trim(),
           ),
           mapping,
+          repeatablePrefixes,
         );
         continue;
       }
       yield {
         row: ++row,
         record: fromCells(
-          Object.fromEntries(
+          collectCells(
             headers.flatMap((header, i) => {
               if (header === null) return [];
               const value = cells[i];
@@ -514,17 +526,48 @@ function xlsxFormatError(error: unknown) {
   return error;
 }
 
+/** Keeps repeated headers (single-field embedded children) as arrays instead of overwriting. */
+function collectCells(entries: [string, unknown][]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [header, value] of entries) {
+    if (Object.hasOwn(out, header)) {
+      const existing = out[header];
+      out[header] = Array.isArray(existing)
+        ? [...existing, value]
+        : [existing, value];
+    } else {
+      out[header] = value;
+    }
+  }
+  return out;
+}
+
+function normalizeCell(value: unknown, zone?: string): unknown {
+  if (typeof value !== 'string') return value;
+  const text = QUOTED_FORMULA.test(value) ? value.slice(1) : value;
+  if (zone && text === '') return '';
+  return zone ? (instantOf(text, zone) ?? text) : text;
+}
+
 /** A record as its cells mean it (see readRecords). */
 function fromCells(record: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.entries(record).map(([header, value]) => {
-      const { key, zone } = headerColumn(header);
-      if (typeof value !== 'string') return [key, value];
-      const text = QUOTED_FORMULA.test(value) ? value.slice(1) : value;
-      if (zone && text === '') return [key, ''];
-      return [key, zone ? (instantOf(text, zone) ?? text) : text];
-    }),
-  );
+  const out: Record<string, unknown> = {};
+  for (const [header, raw] of Object.entries(record)) {
+    const { key, zone } = headerColumn(header);
+    const normalized = Array.isArray(raw)
+      ? raw.map((item) => normalizeCell(item, zone))
+      : normalizeCell(raw, zone);
+    if (Object.hasOwn(out, key)) {
+      const prev = out[key];
+      out[key] = [
+        ...(Array.isArray(prev) ? prev : [prev]),
+        ...(Array.isArray(normalized) ? normalized : [normalized]),
+      ];
+    } else {
+      out[key] = normalized;
+    }
+  }
+  return out;
 }
 
 /** A spreadsheet cell as text: dates in ISO 8601, formulas by their result, rich text joined. */

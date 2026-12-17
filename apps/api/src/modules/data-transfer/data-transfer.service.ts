@@ -29,6 +29,7 @@ import type {
   TransfersQuery,
 } from './data-transfer.schemas.js';
 import {
+  type ChildDelimiter,
   type ChildImportMode,
   type ImportColumn,
   type ImportLimits as Limits,
@@ -130,6 +131,10 @@ export class DataTransferService {
     for (const registration of this.transfers.all()) {
       const { path: name, subject } = registration.declaration;
       if (await this.mayExport(principal, registration)) {
+        const readableChildren = await this.transfers.readableChildren(
+          principal,
+          registration,
+        );
         exports.push({
           name,
           subject,
@@ -137,9 +142,19 @@ export class DataTransferService {
             await this.transfers.exportColumns(registration, principal)
           ).map((c) => c.header ?? c.key),
           formats: [...TRANSFER_FORMATS],
+          ...(readableChildren.length && {
+            children: readableChildren.map((c) => ({
+              prefix: c.prefix,
+              name: c.child.declaration.path,
+            })),
+          }),
         });
       }
       if (await this.transfers.mayImport(principal, registration)) {
+        const writableChildren = await this.transfers.writableChildren(
+          principal,
+          registration,
+        );
         imports.push({
           name,
           formats: [...TRANSFER_FORMATS],
@@ -147,6 +162,12 @@ export class DataTransferService {
             ? this.transfers.matchKeys(registration)
             : [],
           columns: await this.transfers.importColumns(principal, registration),
+          ...(writableChildren.length && {
+            children: writableChildren.map((c) => ({
+              prefix: c.prefix,
+              name: c.child.declaration.path,
+            })),
+          }),
           template: `/v1/data/imports/${name}/template`,
         });
       }
@@ -279,6 +300,7 @@ export class DataTransferService {
       dryRun: boolean;
       matchOn?: string;
       childMode?: ChildImportMode;
+      childDelimiter?: ChildDelimiter;
       mapping?: ImportMapping;
       limits: Limits;
     },
@@ -302,9 +324,14 @@ export class DataTransferService {
         throw new BadRequestException(`Unknown match key "${input.matchOn}".`);
       }
       if (input.mapping) {
+        const writable = await this.transfers.writableChildren(
+          principal,
+          registration,
+        );
         const problems = mappingProblems(
           input.mapping,
           await this.transfers.importColumns(principal, registration),
+          new Set(writable.map((c) => c.prefix)),
         );
         if (problems.length) throw new BadRequestException(problems.join(' '));
       }
@@ -313,6 +340,20 @@ export class DataTransferService {
       throw error;
     }
     return this.enqueue(principal, { kind: 'import', ...input, principal });
+  }
+
+  /** Prefixes of embedded child tables writable by `principal` for `name`. */
+  async repeatableChildPrefixes(
+    principal: Principal,
+    name: string,
+  ): Promise<Set<string>> {
+    const registration = this.transfers.find(name);
+    if (!registration) return new Set();
+    const writable = await this.transfers.writableChildren(
+      principal,
+      registration,
+    );
+    return new Set(writable.map((c) => c.prefix));
   }
 
   /**
