@@ -14,7 +14,7 @@ StorageModule and SharedOutboxModule in the app.
 
 ## Exports
 
-`POST /v1/data/exports { name, format, filters, sort, timezone }` answers
+`POST /v1/data/exports { name, format, filters, sort, timezone, includeChildren }` answers
 202 with the transfer's id. It takes what the record's list route takes, and
 the same 400s and 403 `field_forbidden`. The worker walks every page of the
 list as the caller (`RecordStore.findPage()` and `RecordPresenter.many()`,
@@ -50,6 +50,8 @@ has a frozen header and date cells.
 - `dryRun`;
 - `matchOn`: the id or a unique field. A row then updates the record that
   key finds among the caller's readable ones.
+- `childMode`: with `matchOn`, `merge` (default; upserts matching embedded child rows and keeps unlisted ones) or `replace` (removes omitted child rows, diffing by child id or `unique({ within })` key when declared). Blank or unmapped child columns leave existing children untouched.
+- `childDelimiter`: `,`, `;`, or `|`, to split multi-value cells into separate child rows when only one non-`id` column of that child table is mapped (ignored when two or more columns of that child table are mapped).
 - `mapping`: JSON, file header to template column, or null to skip a column.
 
 A reference's cell takes its record's key or its id: a key is looked up
@@ -73,8 +75,18 @@ lands in an errors CSV (row, field, message). The upload is deleted when the
 import ends.
 
 `GET /v1/data/imports/{name}/template` gives a file to fill. The Excel
-template has a guide sheet and dropdowns. Saved mappings live under
+template has a guide sheet, Text (`@`) formatting on text columns, and dropdowns. Saved mappings live under
 `/v1/data/imports/{name}/mappings`, at most 50 per import.
+
+## Embedded child tables
+
+A single-level child record can opt into its parent's exports, imports, and templates via child-side registration:
+`DataTransferModule.forRecord(CHILD, { embedIn: { field: '<parentRefField>', prefix: '<prefix>' } })` (with `pnpm feature:add`, `--addons data-transfer --embed-in <parentField>:<prefix>`).
+
+- **Boot checks (`RecordTransfers.onModuleInit()`):** verifies `<parentRefField>` is a `field.ref()` whose target record also opted into `DataTransferModule`, rejects self-embedding and multi-level nesting, and ensures prefixes are unique and do not collide with parent fields or reserved names (`id`, `owner`, `ownerId`, `unit`, `unitId`, `createdAt`, `custom`).
+- **Spreadsheet contract:** child columns sit alongside parent columns as `<prefix>.<field>` (with the parent FK omitted). Continuation rows use either blank parent cells right below the parent row or the same contiguous parent key (conflicting non-blank parent fields on a continuation row fail that row; `seen` only rejects non-contiguous duplicate keys). Multiple embedded child tables pack vertically (`max(1, ...childCounts)` rows per parent, no Cartesian product); child rows are created only when at least one `<prefix>.*` cell is non-empty. Excel templates add a second blank-parent continuation example row when writable children exist.
+- **Single-field shorthand:** when only one non-`id` column of an embedded child is used (e.g. `notes.body`), multiple source headers can map to that column (stored as an array of values in `readRecords()`), and `childDelimiter` can split delimited cells into multiple child rows.
+- **Permissions, transactions & limits:** `GET /v1/data` lists `children` (`{ prefix, name }`) per export/import and filters `<prefix>.*` columns by child permissions (`create` on imports; `read` or `readThrough` on exports). Parent and all child writes commit atomically per parent group (~200 groups per batch with per-group fallback), inheriting `unitId` for `unit: 'fromRequest'` children when `<prefix>.unitId` is omitted, reporting exact 1-based row numbers and `<prefix>.<field>` in `errors.csv`, capping child rows at `MAX_CHILDREN_PER_PARENT` (1,000), and discarding any incomplete parent group straddling `IMPORT_MAX_ROWS`. On exports (`includeChildren`, default `true`), `DataTransferRepository.childrenOf()` batch-loads children per page and packs continuation rows cleanly for export -> edit -> re-import round-trips; import status reports `childrenImported`.
 
 ## A tenant's export (operators)
 

@@ -45,6 +45,7 @@ pnpm feature:add invoices --fields "title:string,amount:money,dueOn:date?,status
 | `--grants none`                     | No seed role gets it: administrators grant it. Default `standard` (editors their own, viewers all).                                    |
 | `--idempotency`                     | `required`, `optional` or `off` for the create's `Idempotency-Key` (default: the deployment's).                                        |
 | `--approvals`                       | With the approvals add-on: the actions that need approval (default `publish`).                                                         |
+| `--embed-in`                        | With the data-transfer add-on: `<parentRefField>:<prefix>` (`invoiceId:lines`) to embed a child record in its parent's CSV/Excel transfers. |
 | `[path]`, `--flat`, `--skip-import` | Another folder (default `src/features`), files in it directly, no app module line.                                                     |
 
 It writes `<item>.record.ts`, `<items>.tables.ts`, `<item>.schemas.ts`,
@@ -107,6 +108,7 @@ always has its invoice.
   service sets it in the same transaction.
 - **A hand-written feature** joins by writing the two files
   (`components/records/record-forms.ts`, `features/watching/record-links.ts`).
+- **Single-file parent + child CSV/Excel transfers:** pass `--addons data-transfer --embed-in invoiceId:lines` on the child feature (requiring a `ref(invoices)` field on the child and `data-transfer` on the parent) to register `DataTransferModule.forRecord(INVOICE_LINE, { embedIn: { field: 'invoiceId', prefix: 'lines' } })`. The parent's exports, imports, and templates then include `lines.*` columns side by side using contiguous blank/repeated-key continuation rows ([data-transfer README](../apps/api/src/modules/data-transfer/README.md#embedded-child-tables)).
 
 A parent with live children can't be deleted (409 `record_referenced`)
 until they are. The parent and its children are saved one at a time: what
