@@ -106,8 +106,9 @@ const askUserInput = z.object({
                 .describe('Optional secondary description for the choice.'),
             }),
           )
-          .min(2)
-          .max(8),
+          .min(1)
+          .max(12)
+          .describe('1 to 12 clickable choices shown to the user.'),
       }),
     )
     .min(1)
