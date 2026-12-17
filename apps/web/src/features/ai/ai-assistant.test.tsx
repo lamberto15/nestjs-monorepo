@@ -243,6 +243,14 @@ describe('AiAssistant', () => {
       await screen.findByRole('button', { name: 'AI usage & quota' }),
     ).toHaveTextContent('10%');
 
+    // Expand & collapse toggle widens the sheet drawer from sm:max-w-xl to sm:max-w-4xl.
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('data-[side=right]:sm:max-w-xl');
+    await user.click(screen.getByRole('button', { name: 'Expand drawer' }));
+    expect(dialog.className).toContain('data-[side=right]:sm:max-w-4xl');
+    await user.click(screen.getByRole('button', { name: 'Collapse drawer' }));
+    expect(dialog.className).toContain('data-[side=right]:sm:max-w-xl');
+
     // Switch model tier to Fast (cheap).
     await user.click(screen.getByRole('button', { name: 'Model tier' }));
     await user.click(

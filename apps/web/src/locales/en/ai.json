@@ -39,6 +39,8 @@
     "title": "AI assistant",
     "description": "Ask how to configure this workspace, query live data, or propose changes with your approval.",
     "clear": "New chat",
+    "expand": "Expand drawer",
+    "collapse": "Collapse drawer",
     "history": "History",
     "historyTitle": "Recent conversations",
     "noThreads": "No saved conversations yet.",

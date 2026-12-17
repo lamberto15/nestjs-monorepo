@@ -90,7 +90,9 @@ import {
   CircleAlertIcon,
   CopyIcon,
   HistoryIcon,
+  Maximize2Icon,
   MessageCircleQuestionIcon,
+  Minimize2Icon,
   PaperclipIcon,
   PlusIcon,
   SendHorizontalIcon,
@@ -840,6 +842,7 @@ export default function AiAssistantDrawer(props: {
   const queryClient = useQueryClient();
   const tenantId = useMe()?.tenant?.id;
   const [input, setInput] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [hydratedThreadId, setHydratedThreadId] = useState<string | null>(null);
@@ -1120,7 +1123,11 @@ export default function AiAssistantDrawer(props: {
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetContent
         side={i18n.dir() === 'rtl' ? 'left' : 'right'}
-        className="flex flex-col gap-0 p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-xl data-[side=left]:lg:max-w-2xl data-[side=right]:w-full data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-2xl"
+        className={
+          expanded
+            ? 'flex flex-col gap-0 p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-4xl data-[side=right]:w-full data-[side=right]:sm:max-w-4xl'
+            : 'flex flex-col gap-0 p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-xl data-[side=right]:w-full data-[side=right]:sm:max-w-xl'
+        }
       >
         <SheetHeader className="border-b pe-12">
           <div className="flex items-center justify-between gap-2">
@@ -1217,6 +1224,27 @@ export default function AiAssistantDrawer(props: {
                   {t('assistant.clear')}
                 </Button>
               )}
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="hidden sm:inline-flex"
+                aria-pressed={expanded}
+                aria-label={
+                  expanded ? t('assistant.collapse') : t('assistant.expand')
+                }
+                title={
+                  expanded ? t('assistant.collapse') : t('assistant.expand')
+                }
+                onClick={() => setExpanded((prev) => !prev)}
+              >
+                {expanded ? (
+                  <Minimize2Icon aria-hidden />
+                ) : (
+                  <Maximize2Icon aria-hidden />
+                )}
+              </Button>
             </div>
           </div>
           <SheetDescription>{t('assistant.description')}</SheetDescription>
