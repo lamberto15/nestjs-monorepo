@@ -1120,7 +1120,7 @@ export default function AiAssistantDrawer(props: {
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetContent
         side={i18n.dir() === 'rtl' ? 'left' : 'right'}
-        className="flex w-full flex-col gap-0 p-0 sm:max-w-lg"
+        className="flex flex-col gap-0 p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-xl data-[side=left]:lg:max-w-2xl data-[side=right]:w-full data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-2xl"
       >
         <SheetHeader className="border-b pe-12">
           <div className="flex items-center justify-between gap-2">
