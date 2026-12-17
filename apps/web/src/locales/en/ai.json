@@ -37,7 +37,7 @@
   "assistant": {
     "trigger": "Open AI assistant",
     "title": "AI assistant",
-    "description": "Ask how to configure this workspace or query live data you have permission to view. Read-only.",
+    "description": "Ask how to configure this workspace, query live data, or propose changes with your approval.",
     "clear": "New chat",
     "history": "History",
     "historyTitle": "Recent conversations",
@@ -45,7 +45,7 @@
     "untitled": "Untitled conversation",
     "deleteThread": "Delete conversation",
     "loadingThread": "Loading conversation…",
-    "placeholder": "Ask about roles, settings, approvals, or your records…",
+    "placeholder": "Ask about roles, settings, approvals, records, or propose a change…",
     "inputLabel": "Message the AI assistant",
     "send": "Send",
     "stop": "Stop",
@@ -56,6 +56,45 @@
     "toolRunning": "Checking {{name}}…",
     "toolDone": "Checked {{name}}",
     "toolFailed": "Failed to check {{name}}",
+    "usage": {
+      "label": "AI usage & quota",
+      "dailyQuota": "Daily workspace quota",
+      "unlimited": "{{used}} tokens used today (unlimited)",
+      "ofLimit": "{{used}} / {{limit}} tokens",
+      "resetsAt": "Resets {{time}}",
+      "threadTokens": "This conversation",
+      "threadBreakdown": "{{input}} in ({{cached}} cached) · {{output}} out"
+    },
+    "models": {
+      "label": "Model tier",
+      "default": "Standard",
+      "cheap": "Fast"
+    },
+    "attachments": {
+      "add": "Attach files",
+      "remove": "Remove {{name}}",
+      "tooMany": "You can attach up to 3 files per message.",
+      "tooLarge": "{{name}} exceeds the 4 MB attachment limit.",
+      "unsupported": "{{name}} is not a supported file type."
+    },
+    "checkpoint": {
+      "rewind": "Rewind here"
+    },
+    "sources": {
+      "used_one": "Used 1 source",
+      "used_other": "Used {{count}} sources",
+      "opensNewTab": " (opens in a new tab)"
+    },
+    "confirmation": {
+      "title": "Approval required",
+      "approve": "Approve",
+      "deny": "Deny",
+      "executed": "Approved & applied",
+      "denied": "Denied",
+      "expired": "Expired",
+      "failed": "Failed",
+      "details": "Details"
+    },
     "questionnaire": {
       "asked": "Asked: {{prompt}}",
       "otherPlaceholder": "Or type your own answer…",
@@ -65,7 +104,7 @@
       "submit": "Send answer"
     },
     "emptyTitle": "How can I help?",
-    "emptyDescription": "I can guide you through workspace setup and inspect live data within your permissions. Your conversations are saved privately to your account in this workspace.",
+    "emptyDescription": "I can guide you through workspace setup, inspect live data, and propose changes that only run after you approve them. Your conversations are saved privately to your account.",
     "starters": {
       "permissions": "What permissions does my account have?",
       "setup": "How do I configure roles, invite users, and require MFA?",

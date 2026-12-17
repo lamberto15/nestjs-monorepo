@@ -52,6 +52,18 @@ function mockAiSetting(enabled: boolean) {
         ],
       }),
     ),
+    http.get('/v1/ai/usage', () =>
+      HttpResponse.json({
+        provider: 'anthropic',
+        models: { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' },
+        quota: {
+          key: 'ai.tokensPerDay',
+          used: 50_000,
+          limit: 500_000,
+          resetsAt: '2026-12-17T00:00:00.000Z',
+        },
+      }),
+    ),
   );
 }
 
@@ -63,8 +75,56 @@ const THREAD_1 = {
   updatedAt: '2026-12-16T08:00:00.000Z',
 };
 
-function mockThreads(items: (typeof THREAD_1)[] = []) {
+const MSG_1 = {
+  id: '01950000-0000-7000-8000-000000000010',
+  role: 'user' as const,
+  parts: [{ type: 'text', text: 'Earlier saved question' }],
+  model: null,
+  inputTokens: 0,
+  outputTokens: 0,
+  cachedInputTokens: 0,
+  createdAt: '2026-12-16T08:00:00.000Z',
+};
+
+const MSG_2 = {
+  id: '01950000-0000-7000-8000-000000000011',
+  role: 'assistant' as const,
+  parts: [{ type: 'text', text: 'Earlier saved answer' }],
+  model: 'claude-sonnet-5-5',
+  inputTokens: 20,
+  outputTokens: 10,
+  cachedInputTokens: 5,
+  createdAt: '2026-12-16T08:00:01.000Z',
+};
+
+const MSG_3 = {
+  id: '01950000-0000-7000-8000-000000000012',
+  role: 'user' as const,
+  parts: [{ type: 'text', text: 'Follow-up question' }],
+  model: null,
+  inputTokens: 0,
+  outputTokens: 0,
+  cachedInputTokens: 0,
+  createdAt: '2026-12-16T08:00:02.000Z',
+};
+
+const MSG_4 = {
+  id: '01950000-0000-7000-8000-000000000013',
+  role: 'assistant' as const,
+  parts: [{ type: 'text', text: 'Follow-up answer' }],
+  model: 'claude-sonnet-5-5',
+  inputTokens: 30,
+  outputTokens: 15,
+  cachedInputTokens: 10,
+  createdAt: '2026-12-16T08:00:03.000Z',
+};
+
+function mockThreads(
+  items: (typeof THREAD_1)[] = [],
+  savedMessages = [MSG_1, MSG_2],
+) {
   const threads = [...items];
+  let messages = [...savedMessages];
   server.use(
     http.get('/v1/ai/threads', () =>
       HttpResponse.json({ items: threads, nextCursor: null }),
@@ -83,29 +143,15 @@ function mockThreads(items: (typeof THREAD_1)[] = []) {
       if (!found) return problem(404, 'not_found');
       return HttpResponse.json({
         ...found,
-        messages: [
-          {
-            id: '01950000-0000-7000-8000-000000000010',
-            role: 'user',
-            parts: [{ type: 'text', text: 'Earlier saved question' }],
-            model: null,
-            inputTokens: 0,
-            outputTokens: 0,
-            cachedInputTokens: 0,
-            createdAt: '2026-12-16T08:00:00.000Z',
-          },
-          {
-            id: '01950000-0000-7000-8000-000000000011',
-            role: 'assistant',
-            parts: [{ type: 'text', text: 'Earlier saved answer' }],
-            model: 'claude-sonnet-5-5',
-            inputTokens: 20,
-            outputTokens: 10,
-            cachedInputTokens: 0,
-            createdAt: '2026-12-16T08:00:01.000Z',
-          },
-        ],
+        messages: params.id === THREAD_1.id ? messages : [],
       });
+    }),
+    http.post('/v1/ai/threads/:id/rewind', async ({ params, request }) => {
+      const body = (await request.json()) as { messageId: string };
+      const idx = messages.findIndex((m) => m.id === body.messageId);
+      if (idx >= 0) messages = messages.slice(0, idx + 1);
+      const found = threads.find((t) => t.id === params.id) ?? THREAD_1;
+      return HttpResponse.json({ ...found, messages });
     }),
     http.delete('/v1/ai/threads/:id', ({ params }) => {
       const idx = threads.findIndex((t) => t.id === params.id);
@@ -138,7 +184,7 @@ describe('AiAssistant', () => {
     });
   });
 
-  it('creates a thread, streams replies with collapsible Trace tool output, and starts a new chat', async () => {
+  it('creates a thread, shows usage badge, switches model tier, streams replies with Trace and sources, and starts a new chat', async () => {
     mockAiSetting(true);
     mockThreads();
     let capturedBody: Record<string, unknown> | undefined;
@@ -161,6 +207,12 @@ describe('AiAssistant', () => {
           },
           { type: 'finish-step' },
           { type: 'start-step' },
+          {
+            type: 'source-url',
+            sourceId: 'src-1',
+            url: 'https://docs.example.com/roles',
+            title: 'Roles guide',
+          },
           { type: 'text-start', id: 'text-0' },
           {
             type: 'text-delta',
@@ -186,6 +238,17 @@ describe('AiAssistant', () => {
       await screen.findByRole('heading', { name: 'AI assistant' }),
     ).toBeInTheDocument();
 
+    // Daily quota usage indicator shows 10% (50k / 500k).
+    expect(
+      await screen.findByRole('button', { name: 'AI usage & quota' }),
+    ).toHaveTextContent('10%');
+
+    // Switch model tier to Fast (cheap).
+    await user.click(screen.getByRole('button', { name: 'Model tier' }));
+    await user.click(
+      await screen.findByRole('menuitemradio', { name: /Fast/i }),
+    );
+
     const input = screen.getByRole('textbox', {
       name: 'Message the AI assistant',
     });
@@ -199,7 +262,9 @@ describe('AiAssistant', () => {
     expect(
       screen.getByRole('button', { name: 'Copy response' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Used 1 source')).toBeInTheDocument();
     expect(capturedBody?.threadId).toBe('01950000-0000-7000-8000-000000000099');
+    expect(capturedBody?.model).toBe('cheap');
 
     // Expand the collapsible Trace tool row to inspect tool output in CodeBlock.
     const toolTrigger = screen.getByRole('button', {
@@ -307,9 +372,96 @@ describe('AiAssistant', () => {
     expect(sentTexts).toEqual(['Help me choose', 'Recent audit logs']);
   });
 
-  it('loads and deletes persisted threads from the history switcher', async () => {
+  it('renders a confirmation Item card for proposed writes and approves it via /v1/ai/actions/:id/approve', async () => {
     mockAiSetting(true);
-    mockThreads([THREAD_1]);
+    mockThreads();
+    const actionId = '01950000-0000-7000-8000-000000000777';
+    let approved = false;
+    server.use(
+      http.get('/v1/ai/actions/:id', () =>
+        HttpResponse.json({
+          id: actionId,
+          action: 'settings.update',
+          summary: 'Update setting auth.mfaRequired (tenant) to true',
+          payload: { key: 'auth.mfaRequired', value: true, scope: 'tenant' },
+          status: approved ? 'executed' : 'pending',
+          result: approved ? { updated: true } : null,
+          decidedAt: approved ? '2026-12-16T08:05:00.000Z' : null,
+          expiresAt: '2026-12-16T08:20:00.000Z',
+          createdAt: '2026-12-16T08:05:00.000Z',
+        }),
+      ),
+      http.post('/v1/ai/actions/:id/approve', () => {
+        approved = true;
+        return HttpResponse.json({
+          id: actionId,
+          action: 'settings.update',
+          summary: 'Update setting auth.mfaRequired (tenant) to true',
+          payload: { key: 'auth.mfaRequired', value: true, scope: 'tenant' },
+          status: 'executed',
+          result: { updated: true },
+          decidedAt: '2026-12-16T08:05:00.000Z',
+          expiresAt: '2026-12-16T08:20:00.000Z',
+          createdAt: '2026-12-16T08:05:00.000Z',
+        });
+      }),
+      http.post('/v1/ai/chat', () =>
+        sseResponse([
+          { type: 'start' },
+          { type: 'start-step' },
+          {
+            type: 'tool-input-available',
+            toolCallId: 'act-1',
+            toolName: 'propose_update_setting',
+            input: { key: 'auth.mfaRequired', value: true },
+          },
+          {
+            type: 'tool-output-available',
+            toolCallId: 'act-1',
+            output: {
+              status: 'approval_required',
+              actionId,
+              action: 'settings.update',
+              summary: 'Update setting auth.mfaRequired (tenant) to true',
+              payload: {
+                key: 'auth.mfaRequired',
+                value: true,
+                scope: 'tenant',
+              },
+              expiresAt: '2026-12-16T08:20:00.000Z',
+            },
+          },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+          '[DONE]',
+        ]),
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message the AI assistant' }),
+      'Require MFA{Enter}',
+    );
+
+    expect(
+      await screen.findByText(
+        'Update setting auth.mfaRequired (tenant) to true',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+
+    expect(await screen.findByText('Approved & applied')).toBeInTheDocument();
+    expect(approved).toBe(true);
+  });
+
+  it('loads persisted threads, rewinds to a checkpoint, and deletes threads from history', async () => {
+    mockAiSetting(true);
+    mockThreads([THREAD_1], [MSG_1, MSG_2, MSG_3, MSG_4]);
 
     const user = userEvent.setup();
     await renderComponent(<AiAssistant />, { features: aiOn });
@@ -325,7 +477,14 @@ describe('AiAssistant', () => {
     expect(
       await screen.findByText('Earlier saved question'),
     ).toBeInTheDocument();
-    expect(await screen.findByText('Earlier saved answer')).toBeInTheDocument();
+    expect(await screen.findByText('Follow-up answer')).toBeInTheDocument();
+
+    // Rewind back to the first assistant turn removes follow-up messages.
+    await user.click(screen.getByRole('button', { name: 'Rewind here' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Follow-up answer')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Earlier saved answer')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'History' }));
     await user.click(

@@ -3,6 +3,7 @@ import {
   DefaultChatTransport,
   getToolName,
   isToolUIPart,
+  type FileUIPart,
   type UIMessage,
 } from 'ai';
 import { isApiError } from '@nestjs-monorepo/api-client';
@@ -90,6 +91,7 @@ import {
   CopyIcon,
   HistoryIcon,
   MessageCircleQuestionIcon,
+  PaperclipIcon,
   PlusIcon,
   SendHorizontalIcon,
   SparklesIcon,
@@ -107,13 +109,67 @@ import { i18n } from '@/i18n';
 import 'streamdown/styles.css';
 import { useMe } from '@/lib/features';
 import {
+  CheckpointMarker,
+  ConfirmationActionCard,
+  MessageAttachments,
+  ModelTierPicker,
+  parseProposedAction,
+  PendingAttachmentsStrip,
+  SourcesTrace,
+  UsageHoverCard,
+  type PendingAttachment,
+  type ProposedActionPart,
+  type SourceUrlItem,
+} from './ai-assistant-elements';
+import {
   aiKeys,
   aiThreadQuery,
   aiThreadsQuery,
+  aiUsageQuery,
   createAiThread,
   deleteAiThread,
+  rewindAiThread,
+  type AiModelTier,
   type AiThreadDetail,
 } from './api';
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'text/markdown',
+  'application/json',
+]);
+
+function resolveMediaType(file: File): string | null {
+  if (file.type && ALLOWED_MIME_TYPES.has(file.type)) return file.type;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.md') || lower.endsWith('.markdown'))
+    return 'text/markdown';
+  if (lower.endsWith('.csv')) return 'text/csv';
+  if (lower.endsWith('.txt')) return 'text/plain';
+  if (lower.endsWith('.json')) return 'application/json';
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  return null;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read'));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface ProblemBody {
   code?: string;
@@ -240,15 +296,23 @@ type TraceEntry =
 type GroupedPart =
   | { kind: 'text'; key: string; text: string }
   | { kind: 'trace'; key: string; entries: TraceEntry[] }
-  | { kind: 'questionnaire'; key: string; questions: AskUserQuestion[] };
+  | { kind: 'questionnaire'; key: string; questions: AskUserQuestion[] }
+  | { kind: 'confirmation'; key: string; proposal: ProposedActionPart };
 
 /**
  * Groups consecutive assistant activity parts (reasoning and tool calls) into a
- * single `Trace` run, breaking whenever a text part or interactive `ask_user`
- * questionnaire appears (following shadcn AI Elements composition).
+ * single `Trace` run, breaking whenever a text part, interactive `ask_user`
+ * questionnaire, or write confirmation card appears (following shadcn AI
+ * Elements composition).
  */
-function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
+function groupMessageParts(parts: UIMessage['parts']): {
+  groups: GroupedPart[];
+  sources: SourceUrlItem[];
+} {
   const groups: GroupedPart[] = [];
+  const sources: SourceUrlItem[] = [];
+  const seenUrls = new Set<string>();
+
   const pushTrace = (entry: TraceEntry, key: string) => {
     const prev = groups.at(-1);
     if (prev && prev.kind === 'trace') {
@@ -265,6 +329,14 @@ function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
       groups.push({ kind: 'text', key: `text-${i}`, text: part.text });
       continue;
     }
+    if (part.type === 'source-url') {
+      const src = part as { url?: string; title?: string };
+      if (src.url && !seenUrls.has(src.url)) {
+        seenUrls.add(src.url);
+        sources.push({ url: src.url, title: src.title });
+      }
+      continue;
+    }
     if (part.type === 'reasoning') {
       pushTrace(
         { kind: 'reasoning', key: `reasoning-${i}`, part },
@@ -274,17 +346,24 @@ function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
     }
     if (isToolUIPart(part)) {
       const toolPart = part as unknown as ToolPart;
-      if (
-        getToolName(part) === 'ask_user' &&
-        toolPart.state === 'output-available' &&
-        'output' in toolPart
-      ) {
-        const questions = parseAskUserQuestions(toolPart.output);
-        if (questions) {
+      if (toolPart.state === 'output-available' && 'output' in toolPart) {
+        if (getToolName(part) === 'ask_user') {
+          const questions = parseAskUserQuestions(toolPart.output);
+          if (questions) {
+            groups.push({
+              kind: 'questionnaire',
+              key: toolPart.toolCallId,
+              questions,
+            });
+            continue;
+          }
+        }
+        const proposal = parseProposedAction(toolPart.output);
+        if (proposal) {
           groups.push({
-            kind: 'questionnaire',
+            kind: 'confirmation',
             key: toolPart.toolCallId,
-            questions,
+            proposal,
           });
           continue;
         }
@@ -295,7 +374,7 @@ function groupMessageParts(parts: UIMessage['parts']): GroupedPart[] {
       );
     }
   }
-  return groups;
+  return { groups, sources };
 }
 
 function AskUserQuestionnaire({
@@ -615,12 +694,14 @@ function ChatMessageRow({
   isLatest,
   busy,
   onAnswer,
+  onActionDecided,
 }: {
   message: UIMessage;
   streaming: boolean;
   isLatest: boolean;
   busy: boolean;
   onAnswer: (answer: string) => void;
+  onActionDecided: () => void;
 }) {
   const { t } = useTranslation('ai');
   const isUser = message.role === 'user';
@@ -630,20 +711,27 @@ function ChatMessageRow({
       .filter((p) => p.type === 'text')
       .map((p) => p.text)
       .join('\n');
+    const files = message.parts
+      .filter((p) => p.type === 'file')
+      .map((p) => p as { filename?: string; mediaType?: string; url?: string });
+
     return (
       <Message align="end">
         <MessageContent>
-          <Bubble variant="default" align="end">
-            <BubbleContent className="whitespace-pre-wrap">
-              {text}
-            </BubbleContent>
-          </Bubble>
+          <MessageAttachments files={files} />
+          {text && (
+            <Bubble variant="default" align="end">
+              <BubbleContent className="whitespace-pre-wrap">
+                {text}
+              </BubbleContent>
+            </Bubble>
+          )}
         </MessageContent>
       </Message>
     );
   }
 
-  const groups = groupMessageParts(message.parts);
+  const { groups, sources } = groupMessageParts(message.parts);
   const fullText = groups
     .filter(
       (g): g is Extract<GroupedPart, { kind: 'text' }> => g.kind === 'text',
@@ -665,9 +753,12 @@ function ChatMessageRow({
     streaming &&
     !hasActiveTrace &&
     lastGroup?.kind !== 'text' &&
-    lastGroup?.kind !== 'questionnaire';
+    lastGroup?.kind !== 'questionnaire' &&
+    lastGroup?.kind !== 'confirmation';
 
-  if (groups.length === 0 && !waitingBetweenSteps) return null;
+  if (groups.length === 0 && sources.length === 0 && !waitingBetweenSteps) {
+    return null;
+  }
 
   return (
     <Message align="start">
@@ -691,6 +782,12 @@ function ChatMessageRow({
               disabled={busy}
               onAnswer={onAnswer}
             />
+          ) : group.kind === 'confirmation' ? (
+            <ConfirmationActionCard
+              key={group.key}
+              proposal={group.proposal}
+              onDecided={onActionDecided}
+            />
           ) : (
             <Bubble key={group.key} variant="ghost" align="start">
               <BubbleContent>
@@ -699,6 +796,7 @@ function ChatMessageRow({
             </Bubble>
           ),
         )}
+        <SourcesTrace sources={sources} />
         {waitingBetweenSteps && (
           <Trace role="status">
             <TraceLine status="running">
@@ -729,9 +827,10 @@ function toUiMessages(messages: AiThreadDetail['messages']): UIMessage[] {
 
 /**
  * Lazy-loaded slide-over drawer for the permission-aware In-App AI Assistant
- * (`POST /v1/ai/chat`, `/v1/ai/threads`), composed with shadcn AI Elements
- * primitives (`MessageScroller`, `Message`, `Bubble`, `Trace`, `CodeBlock`,
- * `InputGroup`).
+ * (`POST /v1/ai/chat`, `/v1/ai/threads`, `/v1/ai/usage`, `/v1/ai/actions`),
+ * composed with the full shadcn AI Elements suite (`MessageScroller`,
+ * `Message`, `Bubble`, `Trace`, `CodeBlock`, `Questionnaire`, `Attachment`,
+ * `Marker`, `Item`, `HoverCard`, `Progress`, `DropdownMenu`, `InputGroup`).
  */
 export default function AiAssistantDrawer(props: {
   open: boolean;
@@ -743,11 +842,21 @@ export default function AiAssistantDrawer(props: {
   const [input, setInput] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [hydratedThreadId, setHydratedThreadId] = useState<string | null>(null);
   const [creatingThread, setCreatingThread] = useState(false);
   const [localError, setLocalError] = useState<unknown>(null);
+  const [modelTier, setModelTier] = useState<AiModelTier>('default');
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
 
   const threadIdRef = useRef<string | null>(null);
-  const hydratedThreadRef = useRef<string | null>(null);
+  const modelTierRef = useRef<AiModelTier>('default');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const usageQuery = useQuery({
+    ...aiUsageQuery,
+    enabled: props.open,
+    meta: { errorToast: false },
+  });
 
   const threadsQuery = useQuery({
     ...aiThreadsQuery,
@@ -757,10 +866,7 @@ export default function AiAssistantDrawer(props: {
 
   const activeThreadQuery = useQuery({
     ...aiThreadQuery(activeThreadId ?? ''),
-    enabled:
-      props.open &&
-      activeThreadId !== null &&
-      hydratedThreadRef.current !== activeThreadId,
+    enabled: props.open && activeThreadId !== null,
     meta: { errorToast: false },
   });
 
@@ -775,6 +881,23 @@ export default function AiAssistantDrawer(props: {
     },
   });
 
+  const rewindMutation = useMutation({
+    mutationFn: (messageId: string) => {
+      const id = threadIdRef.current;
+      if (!id) throw new Error('No active thread.');
+      return rewindAiThread(id, messageId);
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(aiKeys.thread(updated.id), updated);
+      setHydratedThreadId(updated.id);
+      setMessages(toUiMessages(updated.messages));
+      void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
+    },
+    onError: (err) => {
+      setLocalError(err);
+    },
+  });
+
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
@@ -786,6 +909,7 @@ export default function AiAssistantDrawer(props: {
           return {
             body: {
               ...body,
+              model: modelTierRef.current,
               ...(threadId && { threadId }),
               messages: threadId ? messages.slice(-1) : messages,
             },
@@ -807,23 +931,27 @@ export default function AiAssistantDrawer(props: {
     transport,
     onFinish: () => {
       void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
-      if (threadIdRef.current) {
-        void queryClient.invalidateQueries({
-          queryKey: aiKeys.thread(threadIdRef.current),
-        });
+      void queryClient.invalidateQueries({ queryKey: aiKeys.usage() });
+      const tid = threadIdRef.current;
+      if (tid) {
+        void queryClient.invalidateQueries({ queryKey: aiKeys.thread(tid) });
       }
     },
   });
 
   const busy =
-    creatingThread || status === 'submitted' || status === 'streaming';
+    creatingThread ||
+    rewindMutation.isPending ||
+    status === 'submitted' ||
+    status === 'streaming';
 
   const startNewChat = () => {
     void stop();
     threadIdRef.current = null;
-    hydratedThreadRef.current = null;
     setActiveThreadId(null);
+    setHydratedThreadId(null);
     setMessages([]);
+    setAttachments([]);
     setLocalError(null);
     clearError();
   };
@@ -833,9 +961,10 @@ export default function AiAssistantDrawer(props: {
     if (id === activeThreadId) return;
     void stop();
     threadIdRef.current = id;
-    hydratedThreadRef.current = null;
     setActiveThreadId(id);
+    setHydratedThreadId(null);
     setMessages([]);
+    setAttachments([]);
     setLocalError(null);
     clearError();
   };
@@ -844,10 +973,10 @@ export default function AiAssistantDrawer(props: {
   useEffect(() => {
     const data = activeThreadQuery.data;
     if (!data || data.id !== activeThreadId) return;
-    if (hydratedThreadRef.current === data.id) return;
-    hydratedThreadRef.current = data.id;
+    if (hydratedThreadId === data.id) return;
+    setHydratedThreadId(data.id);
     setMessages(toUiMessages(data.messages));
-  }, [activeThreadQuery.data, activeThreadId, setMessages]);
+  }, [activeThreadQuery.data, activeThreadId, hydratedThreadId, setMessages]);
 
   // Switching tenants clears active thread state so prior tenant context never rides across tenants.
   const lastTenant = useRef(tenantId);
@@ -856,14 +985,28 @@ export default function AiAssistantDrawer(props: {
       lastTenant.current = tenantId;
       void stop();
       threadIdRef.current = null;
-      hydratedThreadRef.current = null;
       setActiveThreadId(null);
+      setHydratedThreadId(null);
       setMessages([]);
+      setAttachments([]);
       setLocalError(null);
       clearError();
       void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
+      void queryClient.invalidateQueries({ queryKey: aiKeys.usage() });
     }
   }, [tenantId, stop, setMessages, clearError, queryClient]);
+
+  const threadTokens = useMemo(() => {
+    const rows = activeThreadQuery.data?.messages ?? [];
+    return rows.reduce(
+      (acc, m) => ({
+        input: acc.input + m.inputTokens,
+        cached: acc.cached + m.cachedInputTokens,
+        output: acc.output + m.outputTokens,
+      }),
+      { input: 0, cached: 0, output: 0 },
+    );
+  }, [activeThreadQuery.data?.messages]);
 
   const activeError = localError ?? error;
   const parsedError = parseChatError(activeError);
@@ -882,9 +1025,54 @@ export default function AiAssistantDrawer(props: {
   const blocked =
     parsedError.code === 'ai_disabled' || parsedError.code === 'ai_unavailable';
 
+  const handleFilesSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setLocalError(null);
+    const next: PendingAttachment[] = [...attachments];
+    for (const file of Array.from(fileList)) {
+      if (next.length >= MAX_ATTACHMENTS) {
+        setLocalError(new Error(t('assistant.attachments.tooMany')));
+        break;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setLocalError(
+          new Error(t('assistant.attachments.tooLarge', { name: file.name })),
+        );
+        continue;
+      }
+      const mediaType = resolveMediaType(file);
+      if (!mediaType) {
+        setLocalError(
+          new Error(
+            t('assistant.attachments.unsupported', { name: file.name }),
+          ),
+        );
+        continue;
+      }
+      const rawUrl = await readFileAsDataUrl(file);
+      // Normalize data URL prefix when the browser omitted the MIME type.
+      const comma = rawUrl.indexOf(',');
+      const url =
+        comma > 0
+          ? `data:${mediaType};base64,${rawUrl.slice(comma + 1)}`
+          : rawUrl;
+      next.push({
+        id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        filename: file.name,
+        mediaType,
+        size: file.size,
+        url,
+      });
+    }
+    setAttachments(next);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
   const submit = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || busy || blocked) return;
+    if ((!trimmed && attachments.length === 0) || busy || blocked) return;
     setLocalError(null);
     clearError();
     if (!threadIdRef.current) {
@@ -892,8 +1080,8 @@ export default function AiAssistantDrawer(props: {
       try {
         const created = await createAiThread();
         threadIdRef.current = created.id;
-        hydratedThreadRef.current = created.id;
         setActiveThreadId(created.id);
+        setHydratedThreadId(created.id);
       } catch (err) {
         setLocalError(err);
         return;
@@ -901,8 +1089,19 @@ export default function AiAssistantDrawer(props: {
         setCreatingThread(false);
       }
     }
+    const files: FileUIPart[] = attachments.map((a) => ({
+      type: 'file',
+      mediaType: a.mediaType,
+      filename: a.filename,
+      url: a.url,
+    }));
     setInput('');
-    void sendMessage({ text: trimmed });
+    setAttachments([]);
+    if (files.length > 0) {
+      void sendMessage({ text: trimmed, files });
+    } else {
+      void sendMessage({ text: trimmed });
+    }
   };
 
   const starters = [
@@ -914,7 +1113,7 @@ export default function AiAssistantDrawer(props: {
   const threads = threadsQuery.data?.items ?? [];
   const loadingThread =
     activeThreadId !== null &&
-    hydratedThreadRef.current !== activeThreadId &&
+    hydratedThreadId !== activeThreadId &&
     activeThreadQuery.isLoading;
 
   return (
@@ -930,6 +1129,11 @@ export default function AiAssistantDrawer(props: {
               {t('assistant.title')}
             </SheetTitle>
             <div className="flex items-center gap-1">
+              <UsageHoverCard
+                usage={usageQuery.data}
+                threadTokens={threadTokens}
+              />
+
               <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
                 <PopoverTrigger
                   render={
@@ -1065,23 +1269,55 @@ export default function AiAssistantDrawer(props: {
                     </div>
                   </div>
                 ) : (
-                  messages.map((message, index) => (
-                    <MessageScrollerItem
-                      key={message.id}
-                      messageId={message.id}
-                    >
-                      <ChatMessageRow
-                        message={message}
-                        streaming={
-                          status === 'streaming' &&
-                          index === messages.length - 1
-                        }
-                        isLatest={index === messages.length - 1}
-                        busy={busy}
-                        onAnswer={(answer) => void submit(answer)}
-                      />
-                    </MessageScrollerItem>
-                  ))
+                  messages.map((message, index) => {
+                    const isLast = index === messages.length - 1;
+                    const persistedRow =
+                      activeThreadQuery.data?.id === activeThreadId
+                        ? activeThreadQuery.data.messages[index]
+                        : undefined;
+                    const rewindTargetId = UUID_RE.test(message.id)
+                      ? message.id
+                      : persistedRow?.role === message.role
+                        ? persistedRow.id
+                        : undefined;
+                    const canRewind =
+                      !isLast &&
+                      !busy &&
+                      activeThreadId !== null &&
+                      message.role === 'assistant' &&
+                      Boolean(rewindTargetId);
+
+                    return (
+                      <MessageScrollerItem
+                        key={message.id}
+                        messageId={message.id}
+                      >
+                        <ChatMessageRow
+                          message={message}
+                          streaming={status === 'streaming' && isLast}
+                          isLatest={isLast}
+                          busy={busy}
+                          onAnswer={(answer) => void submit(answer)}
+                          onActionDecided={() => {
+                            void queryClient.invalidateQueries({
+                              queryKey: ['settings'],
+                            });
+                            void queryClient.invalidateQueries({
+                              queryKey: ['access'],
+                            });
+                          }}
+                        />
+                        {canRewind && rewindTargetId && (
+                          <CheckpointMarker
+                            disabled={rewindMutation.isPending}
+                            onRewind={() =>
+                              rewindMutation.mutate(rewindTargetId)
+                            }
+                          />
+                        )}
+                      </MessageScrollerItem>
+                    );
+                  })
                 )}
 
                 {status === 'submitted' && (
@@ -1118,7 +1354,21 @@ export default function AiAssistantDrawer(props: {
             void submit(input);
           }}
         >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.csv,.md,.json"
+            onChange={(event) => void handleFilesSelected(event.target.files)}
+          />
           <InputGroup>
+            <PendingAttachmentsStrip
+              attachments={attachments}
+              onRemove={(id) =>
+                setAttachments((prev) => prev.filter((item) => item.id !== id))
+              }
+            />
             <InputGroupTextarea
               aria-label={t('assistant.inputLabel')}
               placeholder={t('assistant.placeholder')}
@@ -1139,9 +1389,29 @@ export default function AiAssistantDrawer(props: {
               }}
             />
             <InputGroupAddon align="block-end" className="justify-between">
-              <span className="text-xs text-muted-foreground">
-                {t('result.notice')}
-              </span>
+              <div className="flex items-center gap-1">
+                <InputGroupButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={
+                    busy || blocked || attachments.length >= MAX_ATTACHMENTS
+                  }
+                  aria-label={t('assistant.attachments.add')}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <PaperclipIcon aria-hidden />
+                </InputGroupButton>
+                <ModelTierPicker
+                  tier={modelTier}
+                  onChange={(next) => {
+                    modelTierRef.current = next;
+                    setModelTier(next);
+                  }}
+                  models={usageQuery.data?.models}
+                  disabled={busy || blocked}
+                />
+              </div>
               {busy ? (
                 <InputGroupButton
                   type="button"
@@ -1157,7 +1427,9 @@ export default function AiAssistantDrawer(props: {
                   type="submit"
                   variant="default"
                   size="icon-sm"
-                  disabled={!input.trim() || blocked}
+                  disabled={
+                    (!input.trim() && attachments.length === 0) || blocked
+                  }
                   aria-label={t('assistant.send')}
                 >
                   <SendHorizontalIcon aria-hidden />
@@ -1165,6 +1437,7 @@ export default function AiAssistantDrawer(props: {
               )}
             </InputGroupAddon>
           </InputGroup>
+          <p className="text-xs text-muted-foreground">{t('result.notice')}</p>
         </form>
       </SheetContent>
     </Sheet>

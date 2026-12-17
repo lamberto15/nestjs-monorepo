@@ -9,15 +9,26 @@ export type AiTask = (typeof AI_TASKS)[number];
 
 export type AiRun = GetResponse<'/v1/ai/runs/{id}'>;
 export type AiThreadDetail = GetResponse<'/v1/ai/threads/{id}'>;
+export type AiUsage = GetResponse<'/v1/ai/usage'>;
+export type AiAction = GetResponse<'/v1/ai/actions/{id}'>;
+export type AiModelTier = 'default' | 'cheap';
 
 /** The setting that opts a tenant in; public, so every signed-in user reads it. */
 export const AI_ENABLED_KEY = 'ai.enabled';
 
 export const aiKeys = {
   run: (id: string) => ['ai', 'run', id] as const,
+  usage: () => ['ai', 'usage'] as const,
   threads: () => ['ai', 'threads'] as const,
   thread: (id: string) => ['ai', 'thread', id] as const,
+  action: (id: string) => ['ai', 'action', id] as const,
 };
+
+/** `GET /v1/ai/usage`: active provider, model tiers, and daily tenant quota. */
+export const aiUsageQuery = queryOptions({
+  queryKey: aiKeys.usage(),
+  queryFn: () => unwrap(api.GET('/v1/ai/usage')),
+});
 
 /** `GET /v1/ai/threads`: the caller's recent assistant conversations. */
 export const aiThreadsQuery = queryOptions({
@@ -38,9 +49,34 @@ export const aiThreadQuery = (id: string) =>
 export const createAiThread = (body: { title?: string } = {}) =>
   unwrap(api.POST('/v1/ai/threads', { body }));
 
+/** `POST /v1/ai/threads/{id}/rewind`: deletes all messages after `messageId`. */
+export const rewindAiThread = (id: string, messageId: string) =>
+  unwrap(
+    api.POST('/v1/ai/threads/{id}/rewind', {
+      params: { path: { id } },
+      body: { messageId },
+    }),
+  );
+
 /** `DELETE /v1/ai/threads/{id}`: deletes a thread and all of its messages. */
 export const deleteAiThread = (id: string) =>
   unwrap(api.DELETE('/v1/ai/threads/{id}', { params: { path: { id } } }));
+
+/** `GET /v1/ai/actions/{id}`: status of a proposed AI write action. */
+export const aiActionQuery = (id: string) =>
+  queryOptions({
+    queryKey: aiKeys.action(id),
+    queryFn: () =>
+      unwrap(api.GET('/v1/ai/actions/{id}', { params: { path: { id } } })),
+  });
+
+/** `POST /v1/ai/actions/{id}/approve`: approves and executes a proposed write. */
+export const approveAiAction = (id: string) =>
+  unwrap(api.POST('/v1/ai/actions/{id}/approve', { params: { path: { id } } }));
+
+/** `POST /v1/ai/actions/{id}/deny`: denies a proposed write without executing. */
+export const denyAiAction = (id: string) =>
+  unwrap(api.POST('/v1/ai/actions/{id}/deny', { params: { path: { id } } }));
 
 /**
  * `POST /v1/ai/runs`: 202 with the run's id, a queue worker does the rest.
