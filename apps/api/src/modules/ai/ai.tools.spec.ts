@@ -7,6 +7,7 @@ import {
   AGENT_FUNCTION_METADATA,
   AiAssistantTools,
   AiToolChecks,
+  AiWriteProposal,
   CAN_ANYONE_METADATA,
   CAN_METADATA,
 } from './ai.tools.js';
@@ -80,7 +81,7 @@ describe('AiToolChecks', () => {
     );
   });
 
-  it('refuses an agent function requiring a write ability', async () => {
+  it('refuses an agent function requiring a write ability without @AiWriteProposal()', async () => {
     @Injectable()
     class WriteTools {
       @AgentFunction({ name: 'mutate_fn' })
@@ -90,8 +91,21 @@ describe('AiToolChecks', () => {
       }
     }
     await expect(boot(WriteTools)).rejects.toThrow(
-      /WriteTools\.mutate: asks for write ability update/,
+      /WriteTools\.mutate: asks for write ability update without @AiWriteProposal\(\)/,
     );
+  });
+
+  it('accepts a write-ability agent function explicitly marked @AiWriteProposal()', async () => {
+    @Injectable()
+    class ConfirmedWriteTools {
+      @AgentFunction({ name: 'propose_mutate_fn' })
+      @AiWriteProposal()
+      @Can(FakePolicy, 'update')
+      proposeMutate() {
+        return { status: 'approval_required' };
+      }
+    }
+    await expect(boot(ConfirmedWriteTools)).resolves.toBeUndefined();
   });
 });
 
@@ -144,10 +158,21 @@ describe('AiAssistantTools', () => {
       ]),
     };
 
+    const actions = {
+      propose: vi.fn().mockResolvedValue({
+        status: 'approval_required',
+        actionId: 'act-1',
+        action: 'settings.update',
+        summary: 'Update setting',
+        payload: {},
+        expiresAt: new Date().toISOString(),
+      }),
+    };
     const tools = new AiAssistantTools(
       catalog as never,
       roles as never,
       settings as never,
+      actions as never,
     );
 
     expect(tools.listPermissions()).toEqual({

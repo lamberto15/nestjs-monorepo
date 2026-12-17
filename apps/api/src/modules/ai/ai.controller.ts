@@ -37,6 +37,7 @@ import {
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import {
+  aiActionSchema,
   type AiChatRequest,
   aiChatRequestSchema,
   type AiRequest,
@@ -56,6 +57,7 @@ import {
   aiThreadUpdateSchema,
   aiUsageSchema,
 } from './ai.schemas.js';
+import { AiActionsService } from './ai-actions.service.js';
 import { AiService } from './ai.service.js';
 
 /**
@@ -71,7 +73,10 @@ import { AiService } from './ai.service.js';
 @Can.Anyone() // Checked by the service: whoever may read the record.
 @Controller('ai')
 export class AiController {
-  constructor(private readonly ai: AiService) {}
+  constructor(
+    private readonly ai: AiService,
+    private readonly actions: AiActionsService,
+  ) {}
 
   @Post('runs')
   @HttpCode(HttpStatus.ACCEPTED)
@@ -232,6 +237,60 @@ export class AiController {
     @Ip() ip: string,
   ) {
     return this.ai.deleteThread(user, id, ip);
+  }
+
+  @Get('actions/:id')
+  @ApiOperation({
+    summary: 'Get the current status of a proposed AI write action',
+  })
+  @ApiOkResponse({ standardSchema: aiActionSchema })
+  @ApiNotFoundResponse()
+  getAction(
+    @CurrentUser() user: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.actions.get(user, id);
+  }
+
+  @Post('actions/:id/approve')
+  @HttpCode(HttpStatus.OK)
+  @UserThrottle({ limit: 30, ttl: minutes(1) })
+  @ApiOperation({
+    summary: 'Approve and execute a proposed AI write action',
+    description:
+      'Atomically claims the pending proposal, re-checks the caller’s live permissions, executes the proposed write through its domain service, and audits the outcome (`ai.actionApproved`).',
+  })
+  @ApiOkResponse({ standardSchema: aiActionSchema })
+  @ApiNotFoundResponse()
+  @ApiConflictResponse({
+    description: 'The proposal was already decided (ai_action_decided).',
+  })
+  approveAction(
+    @CurrentUser() user: RequestPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Ip() ip: string,
+  ) {
+    return this.actions.approve(user, id, ip);
+  }
+
+  @Post('actions/:id/deny')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Deny a proposed AI write action',
+    description:
+      'Marks the pending proposal as denied without making any changes (`ai.actionDenied`).',
+  })
+  @ApiOkResponse({ standardSchema: aiActionSchema })
+  @ApiNotFoundResponse()
+  @ApiConflictResponse({
+    description: 'The proposal was already decided (ai_action_decided).',
+  })
+  denyAction(
+    @CurrentUser() user: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Ip() ip: string,
+  ) {
+    return this.actions.deny(user, id, ip);
   }
 
   @Post('chat')

@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { AI_MESSAGE_ROLES, AI_RUN_STATUSES } from './ai.tables.js';
+import {
+  AI_ACTION_STATUSES,
+  AI_MESSAGE_ROLES,
+  AI_RUN_STATUSES,
+} from './ai.tables.js';
 import { AI_TASK_NAMES } from './ai.tasks.js';
 
 export const aiRequestSchema = z.object({
@@ -230,3 +234,16 @@ export const aiThreadDetailSchema = aiThreadSchema.extend({
   messages: z.array(aiMessageSchema),
 });
 export type AiThreadDetailView = z.infer<typeof aiThreadDetailSchema>;
+
+export const aiActionSchema = z.object({
+  id: z.uuid(),
+  action: z.string(),
+  summary: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  status: z.enum([...AI_ACTION_STATUSES, 'expired']),
+  result: z.record(z.string(), z.unknown()).nullable(),
+  decidedAt: z.iso.datetime().nullable(),
+  expiresAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+});
+export type AiActionView = z.infer<typeof aiActionSchema>;

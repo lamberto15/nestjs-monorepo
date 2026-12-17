@@ -602,4 +602,117 @@ describe('AI assistant chat (e2e)', () => {
       (rewound.json() as { messages: { id: string }[] }).messages.at(-1)!.id,
     ).toBe(keepId);
   });
+
+  it('queues confirmed write proposals without mutating until approved, enforces ownership, and supports deny', async () => {
+    await optIn(true);
+
+    // Propose creating a TestItem record via the agent tool.
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'test-items_propose_create',
+            input: {
+              data: { title: 'Proposed item', body: 'Proposed via assistant' },
+            },
+          },
+        ],
+      }),
+      () => ({
+        text: 'Please approve creating this test item.',
+      }),
+    );
+
+    const chatRes = await chat(
+      team.admin.headers,
+      'Create a test item saying Proposed via assistant',
+    );
+    expect(chatRes.statusCode).toBe(200);
+    const toolResult = fake.calls[1]!.toolResults.find(
+      (r) => r.toolName === 'test-items_propose_create',
+    );
+    const proposed = toolResult?.output as {
+      status: string;
+      actionId: string;
+      action: string;
+    };
+    expect(proposed).toMatchObject({
+      status: 'approval_required',
+      action: 'record.create',
+    });
+
+    // Nothing was created yet before explicit human approval.
+    const beforeList = await app.inject({
+      method: 'GET',
+      url: '/v1/test-items?q=Proposed',
+      headers: team.admin.headers,
+    });
+    expect((beforeList.json() as { items: unknown[] }).items).toHaveLength(0);
+
+    // Another user cannot view or approve someone else's proposal.
+    const stolen = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${proposed.actionId}/approve`,
+      headers: team.editor.headers,
+    });
+    expect(stolen.statusCode).toBe(404);
+
+    // Owner approves -> record is created and action is marked executed.
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${proposed.actionId}/approve`,
+      headers: team.admin.headers,
+    });
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({
+      id: proposed.actionId,
+      status: 'executed',
+    });
+
+    // Re-approving an already decided action returns 409 ai_action_decided.
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${proposed.actionId}/approve`,
+      headers: team.admin.headers,
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().code).toBe('ai_action_decided');
+
+    // Verify the record now exists.
+    const afterList = await app.inject({
+      method: 'GET',
+      url: '/v1/test-items',
+      headers: team.admin.headers,
+    });
+    expect(JSON.stringify(afterList.json())).toContain(
+      'Proposed via assistant',
+    );
+
+    // Propose updating a setting and deny it -> setting stays unchanged.
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'propose_update_setting',
+            input: { key: 'ai.enabled', value: false, scope: 'tenant' },
+          },
+        ],
+      }),
+      () => ({ text: 'Please confirm turning off ai.enabled.' }),
+    );
+    const denyChat = await chat(team.admin.headers, 'Turn off AI');
+    expect(denyChat.statusCode).toBe(200);
+    const settingProposed = fake.calls
+      .at(-1)!
+      .toolResults.find((r) => r.toolName === 'propose_update_setting')
+      ?.output as { actionId: string };
+
+    const denied = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${settingProposed.actionId}/deny`,
+      headers: team.admin.headers,
+    });
+    expect(denied.statusCode).toBe(200);
+    expect(denied.json().status).toBe('denied');
+  });
 });

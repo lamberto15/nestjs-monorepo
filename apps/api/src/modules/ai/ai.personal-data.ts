@@ -5,16 +5,18 @@ import {
   type PersonalDataSubject,
 } from '../../iam/personal-data/personal-data.js';
 import { AiRepository } from './ai.repository.js';
+import { AiActionsRepository } from './ai-actions.repository.js';
 import { AiThreadsRepository } from './ai-threads.repository.js';
 
 /** Who a run is asked by once its person is gone. */
 const ANONYMIZED = 'anonymized';
 
 /**
- * The person's AI runs (usage metadata) and assistant conversation threads
- * with their messages: all included in their personal-data export. At account
- * erasure, usage rows stay anonymized for quota accounting while chat threads
- * and messages are permanently deleted.
+ * The person's AI runs (usage metadata), assistant conversation threads with
+ * their messages, and proposed write actions: all included in their
+ * personal-data export. At account erasure, usage rows stay anonymized for
+ * quota accounting while chat threads, messages, and write proposals are
+ * permanently deleted.
  */
 @PersonalData({ name: 'ai', scopes: ['tenant'] })
 @Injectable()
@@ -22,6 +24,7 @@ export class AiPersonalData implements PersonalDataSection {
   constructor(
     private readonly repository: AiRepository,
     private readonly threads: AiThreadsRepository,
+    private readonly actions: AiActionsRepository,
   ) {}
 
   async *rows({ key }: PersonalDataSubject) {
@@ -46,10 +49,19 @@ export class AiPersonalData implements PersonalDataSection {
       }
       threadCursor = threads[threads.length - 1]!.id;
     }
+
+    let actionCursor: string | undefined;
+    for (;;) {
+      const actions = await this.actions.ofOwner(key, actionCursor, 500);
+      if (actions.length === 0) break;
+      yield actions.map((row) => ({ kind: 'action', ...row }));
+      actionCursor = actions[actions.length - 1]!.id;
+    }
   }
 
   async erase({ key }: PersonalDataSubject) {
     await this.repository.renameRequester(key, ANONYMIZED);
     await this.threads.deleteAllByOwner(key);
+    await this.actions.deleteAllByOwner(key);
   }
 }

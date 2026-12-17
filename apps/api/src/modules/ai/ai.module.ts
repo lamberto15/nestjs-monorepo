@@ -19,6 +19,8 @@ import { AiProcessor } from './ai.processor.js';
 import { AiRunRetentionJob } from './ai.retention.job.js';
 import { AI_TOKENS } from './ai.quota.js';
 import { AiRepository } from './ai.repository.js';
+import { AiActionsRepository } from './ai-actions.repository.js';
+import { AiActionsService } from './ai-actions.service.js';
 import { AiThreadsRepository } from './ai-threads.repository.js';
 import { AI, AiService } from './ai.service.js';
 import { AI_SETTINGS } from './ai.settings.js';
@@ -63,6 +65,8 @@ import { AiAssistantTools, AiToolChecks } from './ai.tools.js';
     AiService,
     AiRepository,
     AiThreadsRepository,
+    AiActionsRepository,
+    AiActionsService,
     AiProcessor,
     AiPersonalData,
     AiFeature,
@@ -70,6 +74,7 @@ import { AiAssistantTools, AiToolChecks } from './ai.tools.js';
     AiAssistantTools,
     AiToolChecks,
   ],
+  exports: [AiActionsService],
 })
 export class AiModule {
   /**
@@ -83,7 +88,7 @@ export class AiModule {
   static forRecord(record: RecordDeclaration): DynamicModule {
     return {
       module: AiRecordModule,
-      imports: [AiModule, RecordsModule],
+      imports: [AiModule, RecordsModule, AccessModule],
       providers: [
         {
           provide: AiSourceRegistration,

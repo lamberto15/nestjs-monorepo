@@ -135,3 +135,43 @@ export const aiMessages = tenantTable(
 );
 
 export type AiMessageRow = typeof aiMessages.$inferSelect;
+
+export const AI_ACTION_STATUSES = [
+  'pending',
+  'executed',
+  'denied',
+  'failed',
+] as const;
+export type AiActionStatus = (typeof AI_ACTION_STATUSES)[number];
+
+/**
+ * A proposed write action queued by the AI assistant for explicit human
+ * approval (`POST /v1/ai/actions/:id/approve` or `/deny`). Never executed
+ * directly by the model: expires after 15 minutes, private to `owner_key`
+ * inside one tenant, and re-authorized at execution time.
+ */
+export const aiActions = tenantTable(
+  'ai_actions',
+  {
+    id: uuidPk(),
+    /** `user:<id>` or `client:<id>`. */
+    ownerKey: text('owner_key').notNull(),
+    /** Action discriminator, e.g. `settings.update`, `record.create`. */
+    action: text('action').notNull(),
+    /** Short human-readable summary shown in the confirmation card. */
+    summary: text('summary').notNull(),
+    /** Exact validated parameters that will be executed on approval. */
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    status: text('status').$type<AiActionStatus>().notNull().default('pending'),
+    result: jsonb('result').$type<Record<string, unknown> | null>(),
+    decidedAt: at('decided_at'),
+    expiresAt: at('expires_at').notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('ai_actions_tenant_idx').on(t.tenantId),
+    index('ai_actions_owner_idx').on(t.tenantId, t.ownerKey, t.id),
+  ],
+);
+
+export type AiActionRow = typeof aiActions.$inferSelect;

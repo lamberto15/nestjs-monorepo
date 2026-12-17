@@ -1,14 +1,22 @@
 import { AgentFunction } from '@nestjs/ai';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  type OnModuleInit,
+  SetMetadata,
+} from '@nestjs/common';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import { t } from '@nestjs/i18n';
 import { z } from 'zod';
 import { AccessPolicy } from '../../iam/access/access.policy.js';
 import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { RolesService } from '../../iam/access/roles.service.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
+import { SettingsPolicy } from '../settings/settings.policy.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { AiActionsService } from './ai-actions.service.js';
 
 /**
  * Metadata keys of `@nestjs/ai` and `@nestjs/authorization`, checked at boot
@@ -19,8 +27,17 @@ import { SettingsService } from '../settings/settings.service.js';
 export const AGENT_FUNCTION_METADATA = 'nestjs:ai:agent-function';
 export const CAN_METADATA = 'authorization:can';
 export const CAN_ANYONE_METADATA = 'authorization:can-anyone';
+export const AI_WRITE_PROPOSAL_METADATA = 'ai:write-proposal';
 
-/** Write abilities rejected on Phase 1 read-only assistant tools (mirrors McpToolChecks). */
+/**
+ * Marks an `@AgentFunction()` as a human-in-the-loop write proposal tool that
+ * queues an `ai_actions` approval card instead of mutating data directly.
+ * `AiToolChecks` refuses any tool requiring a write ability unless marked.
+ */
+export const AiWriteProposal = () =>
+  SetMetadata(AI_WRITE_PROPOSAL_METADATA, true);
+
+/** Write abilities rejected unless explicitly marked `@AiWriteProposal()` (mirrors McpToolChecks). */
 const WRITE_ABILITIES = new Set(['create', 'update', 'delete', 'restore']);
 
 const askUserInput = z.object({
@@ -95,10 +112,87 @@ const listSettingsInput = z.object({
     ),
 });
 
+const proposeUpdateSettingInput = z.object({
+  key: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe('The setting key to update (e.g. "auth.mfaRequired").'),
+  value: z
+    .unknown()
+    .describe(
+      'The new typed value for the setting (boolean, number, string, or object).',
+    ),
+  scope: z
+    .enum(['tenant', 'unit', 'user'])
+    .default('tenant')
+    .describe('Scope to apply the setting at (default: tenant).'),
+  scopeId: z
+    .uuid()
+    .optional()
+    .describe('Unit id or user id when scope is unit or user.'),
+});
+
+const proposeInviteUserInput = z.object({
+  email: z.email().describe('Email address of the person to invite.'),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe('Optional display name for the new account.'),
+  roleIds: z
+    .array(z.uuid())
+    .max(20)
+    .default([])
+    .describe(
+      'Role UUIDs to assign (call list_roles first to look up valid IDs).',
+    ),
+  unitIds: z
+    .array(z.uuid())
+    .max(20)
+    .optional()
+    .describe('Optional organizational unit UUIDs.'),
+});
+
+const proposeCreateRoleInput = z.object({
+  name: z.string().trim().min(1).max(100).describe('Role display name.'),
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe('Optional short description of what this role grants.'),
+  permissions: z
+    .array(
+      z.object({
+        subject: z.string().trim().min(1).max(100),
+        action: z.string().trim().min(1).max(100),
+        conditions: z
+          .array(
+            z.object({
+              key: z.string().trim().min(1).max(100),
+              params: z.record(z.string(), z.unknown()).optional(),
+            }),
+          )
+          .default([]),
+        fields: z.array(z.string().trim().min(1).max(100)).optional(),
+      }),
+    )
+    .min(1)
+    .max(100)
+    .describe(
+      'Permissions granted to the role (call list_permissions first for valid subjects/actions).',
+    ),
+});
+
 /**
- * Built-in read-only admin & workspace introspection tools for the in-app AI
- * assistant. Every tool executes as `@CurrentUser()` inside the caller's
- * tenant with the same `@Can()` policies and filtering as the HTTP routes.
+ * Built-in admin, introspection, interactive prompt, and confirmed-write
+ * proposal tools for the in-app AI assistant. Every tool executes as
+ * `@CurrentUser()` inside the caller's tenant with the same `@Can()` policies
+ * as the HTTP routes; write proposals never mutate data until approved.
  */
 @Injectable()
 export class AiAssistantTools {
@@ -106,6 +200,7 @@ export class AiAssistantTools {
     private readonly catalog: PermissionCatalog,
     private readonly roles: RolesService,
     private readonly settings: SettingsService,
+    private readonly actions: AiActionsService,
   ) {}
 
   @AgentFunction({
@@ -193,6 +288,84 @@ export class AiAssistantTools {
       })),
     };
   }
+
+  @AgentFunction({
+    name: 'propose_update_setting',
+    description:
+      'Proposes updating a non-secret workspace setting and displays an Approve/Deny confirmation card to the user. Does NOT apply the change until the user clicks Approve. Requires Setting.update.',
+    inputSchema: proposeUpdateSettingInput,
+  })
+  @AiWriteProposal()
+  @Can(SettingsPolicy, 'update')
+  async proposeUpdateSetting(
+    input: z.infer<typeof proposeUpdateSettingInput>,
+    _context: unknown,
+    @CurrentUser() user: RequestPrincipal,
+  ) {
+    const decl = this.settings.declaration(input.key);
+    if (decl.secret) {
+      throw new BadRequestException(t('ai.secretSettingRefused'));
+    }
+    return this.actions.propose(user, {
+      action: 'settings.update',
+      summary: `Update setting ${input.key} (${input.scope}) to ${JSON.stringify(input.value)}`,
+      payload: {
+        key: input.key,
+        value: input.value,
+        scope: input.scope,
+        ...(input.scopeId && { scopeId: input.scopeId }),
+      },
+    });
+  }
+
+  @AgentFunction({
+    name: 'propose_invite_user',
+    description:
+      'Proposes inviting a new member to this tenant and displays an Approve/Deny confirmation card to the user. Does NOT send the invitation until the user clicks Approve. Requires Access.manageUsers.',
+    inputSchema: proposeInviteUserInput,
+  })
+  @AiWriteProposal()
+  @Can(AccessPolicy, 'manageUsers')
+  proposeInviteUser(
+    input: z.infer<typeof proposeInviteUserInput>,
+    _context: unknown,
+    @CurrentUser() user: RequestPrincipal,
+  ) {
+    return this.actions.propose(user, {
+      action: 'invitations.create',
+      summary: `Invite ${input.email}${input.name ? ` (${input.name})` : ''} to this workspace`,
+      payload: {
+        email: input.email,
+        ...(input.name && { name: input.name }),
+        roleIds: input.roleIds,
+        ...(input.unitIds && { unitIds: input.unitIds }),
+      },
+    });
+  }
+
+  @AgentFunction({
+    name: 'propose_create_role',
+    description:
+      'Proposes creating a new role with the given permissions and displays an Approve/Deny confirmation card to the user. Does NOT create the role until the user clicks Approve. Requires Access.manageRoles.',
+    inputSchema: proposeCreateRoleInput,
+  })
+  @AiWriteProposal()
+  @Can(AccessPolicy, 'manageRoles')
+  proposeCreateRole(
+    input: z.infer<typeof proposeCreateRoleInput>,
+    _context: unknown,
+    @CurrentUser() user: RequestPrincipal,
+  ) {
+    return this.actions.propose(user, {
+      action: 'roles.create',
+      summary: `Create role "${input.name}" with ${input.permissions.length} permission(s)`,
+      payload: {
+        name: input.name,
+        ...(input.description && { description: input.description }),
+        permissions: input.permissions,
+      },
+    });
+  }
 }
 
 /**
@@ -245,9 +418,14 @@ export class AiToolChecks implements OnModuleInit {
               ) ?? [],
           )
           .filter(({ ability }) => WRITE_ABILITIES.has(ability));
-        if (writes.length > 0) {
+        const isWriteProposal =
+          this.reflector.get<boolean | undefined>(
+            AI_WRITE_PROPOSAL_METADATA,
+            method,
+          ) === true;
+        if (writes.length > 0 && !isWriteProposal) {
           problems.push(
-            `${where}: asks for write ability ${writes.map((w) => w.ability).join(', ')} (assistant tools must be read-only)`,
+            `${where}: asks for write ability ${writes.map((w) => w.ability).join(', ')} without @AiWriteProposal() (assistant write tools must require user approval)`,
           );
         }
       }

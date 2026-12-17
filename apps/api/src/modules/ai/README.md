@@ -28,21 +28,34 @@ The request names the record by its collection path (`source: 'notes'`).
   `inputTokens`, `outputTokens`, `cachedInputTokens`, `cached`, `error`,
   `errorCode`, `output` for an hour after the run finished, null after that);
   only its requester.
-- `POST /v1/ai/chat { threadId?, messages }`: 200 `text/event-stream` (AI SDK UI
-  message stream) for the in-app assistant. When `threadId` is set, the server
-  loads the thread's stored history from Postgres (`ai_threads`/`ai_messages`)
-  and atomically saves the user message and canonical assistant `UIMessage`
-  parts before closing the stream; omit `threadId` for a stateless call.
-  Audited as `ai.chat` with token and tool counts only (no prompt or reply text
-  in `audit_log`), and metered against `ai.tokensPerDay`. Every discovered
+- `GET /v1/ai/usage`: returns the configured provider, `default` / `cheap`
+  model IDs, and the active tenant's daily `ai.tokensPerDay` usage and reset
+  timestamp.
+- `POST /v1/ai/chat { threadId?, model?, messages }`: 200 `text/event-stream`
+  (AI SDK UI message stream) for the in-app assistant. Accepts `model`
+  (`default` or `cheap`) and up to 3 validated `file` attachments per user turn
+  (images, PDF, plain text, CSV, Markdown, JSON; raw base64 data URLs are
+  stripped on persistence). When `threadId` is set, the server loads the
+  thread's stored history from Postgres (`ai_threads`/`ai_messages`) and
+  atomically saves the user message and canonical assistant `UIMessage` parts
+  before closing the stream; omit `threadId` for a stateless call. Audited as
+  `ai.chat` with token and tool counts only (no prompt or reply text in
+  `audit_log`), and metered against `ai.tokensPerDay`. Every discovered
   `@AgentFunction()` runs as the caller inside their tenant (`@Can()` and RLS
   enforced); `AiToolChecks` refuses startup if any agent function lacks a
-  permission check or requires a write ability.
+  permission check or requires a write ability without `@AiWriteProposal()`.
 - `GET /v1/ai/threads`, `POST /v1/ai/threads`, `GET /v1/ai/threads/{id}`,
-  `PATCH /v1/ai/threads/{id}`, `DELETE /v1/ai/threads/{id}`: manage the
-  caller's own persisted assistant conversation threads inside the active
-  tenant. Included in personal-data exports (`ai`) and permanently deleted on
-  account erasure or after `AI_THREAD_RETENTION_DAYS` of inactivity.
+  `PATCH /v1/ai/threads/{id}`, `POST /v1/ai/threads/{id}/rewind`,
+  `DELETE /v1/ai/threads/{id}`: manage and rewind the caller's own persisted
+  assistant conversation threads inside the active tenant.
+- `GET /v1/ai/actions/{id}`, `POST /v1/ai/actions/{id}/approve`,
+  `POST /v1/ai/actions/{id}/deny`: human-in-the-loop approval for write
+  proposals (`propose_update_setting`, `propose_invite_user`,
+  `propose_create_role`, and `<path>_propose_create`/`_update`/`_delete`).
+  Proposals expire after 15 minutes, never mutate data until explicitly
+  approved via HTTP, and re-verify live `@Can()` permissions at execution time.
+  Threads, messages, and proposals are included in personal-data exports (`ai`)
+  and permanently deleted on account erasure or after `AI_THREAD_RETENTION_DAYS`.
 
 A worker (queue `ai`) checks the requester again and whether the helper is
 still on for them (switched off since, by the tenant or the operators, the run
