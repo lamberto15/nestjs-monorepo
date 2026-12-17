@@ -467,6 +467,93 @@ describe('AiAssistant', () => {
     expect(approved).toBe(true);
   });
 
+  it('renders HTTP method and path badges on api.call confirmation cards and approves cleanly', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    const actionId = '01950000-0000-7000-8000-000000000888';
+    let approved = false;
+    server.use(
+      http.get('/v1/ai/actions/:id', () =>
+        HttpResponse.json({
+          id: actionId,
+          action: 'api.call',
+          summary: 'Delete webhook endpoint',
+          payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+          status: approved ? 'executed' : 'pending',
+          result: approved ? { status: 204 } : null,
+          decidedAt: approved ? '2026-12-16T08:05:00.000Z' : null,
+          expiresAt: '2026-12-16T08:20:00.000Z',
+          createdAt: '2026-12-16T08:05:00.000Z',
+        }),
+      ),
+      http.post('/v1/ai/actions/:id/approve', () => {
+        approved = true;
+        return HttpResponse.json({
+          id: actionId,
+          action: 'api.call',
+          summary: 'Delete webhook endpoint',
+          payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+          status: 'executed',
+          result: { status: 204, method: 'DELETE', path: '/v1/webhooks/wh_1' },
+          decidedAt: '2026-12-16T08:05:00.000Z',
+          expiresAt: '2026-12-16T08:20:00.000Z',
+          createdAt: '2026-12-16T08:05:00.000Z',
+        });
+      }),
+      http.post('/v1/ai/chat', () =>
+        sseResponse([
+          { type: 'start' },
+          { type: 'start-step' },
+          {
+            type: 'tool-input-available',
+            toolCallId: 'act-api-1',
+            toolName: 'propose_api_call',
+            input: {
+              method: 'DELETE',
+              path: '/v1/webhooks/wh_1',
+              summary: 'Delete webhook endpoint',
+            },
+          },
+          {
+            type: 'tool-output-available',
+            toolCallId: 'act-api-1',
+            output: {
+              status: 'approval_required',
+              actionId,
+              action: 'api.call',
+              summary: 'Delete webhook endpoint',
+              payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+              expiresAt: '2026-12-16T08:20:00.000Z',
+            },
+          },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+          '[DONE]',
+        ]),
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Message the AI assistant' }),
+      'Remove webhook wh_1{Enter}',
+    );
+
+    expect(
+      await screen.findByText('Delete webhook endpoint'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('DELETE')).toBeInTheDocument();
+    expect(screen.getByText('/v1/webhooks/wh_1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Approved & applied')).toBeInTheDocument();
+    expect(approved).toBe(true);
+  });
+
   it('loads persisted threads, rewinds to a checkpoint, and deletes threads from history', async () => {
     mockAiSetting(true);
     mockThreads([THREAD_1], [MSG_1, MSG_2, MSG_3, MSG_4]);

@@ -337,6 +337,15 @@ export function ConfirmationActionCard({
     : undefined;
 
   const payloadPreview = JSON.stringify(proposal.payload, null, 2);
+  const apiMethod =
+    proposal.action === 'api.call' &&
+    typeof proposal.payload.method === 'string'
+      ? proposal.payload.method.toUpperCase()
+      : null;
+  const apiPath =
+    proposal.action === 'api.call' && typeof proposal.payload.path === 'string'
+      ? proposal.payload.path
+      : null;
 
   return (
     <div className="flex w-full flex-col gap-2">
@@ -352,7 +361,19 @@ export function ConfirmationActionCard({
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{proposal.summary}</ItemTitle>
-          <ItemDescription>{proposal.action}</ItemDescription>
+          {apiMethod && apiPath ? (
+            <ItemDescription className="flex items-center gap-1.5 font-mono text-xs">
+              <Badge
+                variant={apiMethod === 'DELETE' ? 'destructive' : 'secondary'}
+                className="font-mono text-[10px]"
+              >
+                {apiMethod}
+              </Badge>
+              <span className="truncate">{apiPath}</span>
+            </ItemDescription>
+          ) : (
+            <ItemDescription>{proposal.action}</ItemDescription>
+          )}
         </ItemContent>
         <ItemActions>
           {pending ? (

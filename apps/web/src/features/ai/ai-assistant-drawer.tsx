@@ -131,6 +131,7 @@ import {
   createAiThread,
   deleteAiThread,
   rewindAiThread,
+  type AiAction,
   type AiModelTier,
   type AiThreadDetail,
 } from './api';
@@ -703,7 +704,7 @@ function ChatMessageRow({
   isLatest: boolean;
   busy: boolean;
   onAnswer: (answer: string) => void;
-  onActionDecided: () => void;
+  onActionDecided: (action: AiAction) => void;
 }) {
   const { t } = useTranslation('ai');
   const isUser = message.role === 'user';
@@ -1326,7 +1327,23 @@ export default function AiAssistantDrawer(props: {
                           isLatest={isLast}
                           busy={busy}
                           onAnswer={(answer) => void submit(answer)}
-                          onActionDecided={() => {
+                          onActionDecided={(action) => {
+                            if (
+                              action.action === 'api.call' &&
+                              action.status === 'executed'
+                            ) {
+                              void queryClient.invalidateQueries({
+                                predicate: (q) => {
+                                  const head = q.queryKey[0];
+                                  return (
+                                    head !== 'ai' &&
+                                    head !== 'features' &&
+                                    head !== 'auth'
+                                  );
+                                },
+                              });
+                              return;
+                            }
                             void queryClient.invalidateQueries({
                               queryKey: ['settings'],
                             });
