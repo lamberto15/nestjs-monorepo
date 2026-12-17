@@ -128,7 +128,6 @@ const aiChatMessageSchema = z
   );
 
 export const AI_MODEL_TIERS = ['default', 'cheap'] as const;
-export type AiModelTier = (typeof AI_MODEL_TIERS)[number];
 
 /** Conversation turns sent to `POST /v1/ai/chat` (AI SDK UIMessage format). */
 export const aiChatRequestSchema = z.object({
