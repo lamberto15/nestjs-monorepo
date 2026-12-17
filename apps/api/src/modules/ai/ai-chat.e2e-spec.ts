@@ -849,5 +849,90 @@ describe('AI assistant chat (e2e)', () => {
       headers: team.editor.headers,
     });
     expect(failedAction.json().status).toBe('failed');
+
+    // Verify JSON-string body normalization and claim release on 403 reauthentication_required.
+    const { InternalApiInvoker } =
+      await import('../../core/http/internal-api-invoker.service.js');
+    const invoker = app.get(InternalApiInvoker);
+    const reauthRoleName = `Reauth Role ${Date.now()}`;
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'propose_api_call',
+            input: {
+              method: 'POST',
+              path: '/v1/access/roles',
+              summary: `Create ${reauthRoleName}`,
+              body: JSON.stringify({
+                name: reauthRoleName,
+                permissions: [
+                  { subject: 'TestItem', action: 'read', conditions: [] },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+      () => ({ text: 'Ready for approval.' }),
+    );
+    await chat(team.admin.headers, 'Create role with string body');
+    const reauthProp = fake.calls
+      .at(-1)!
+      .toolResults.find((r) => r.toolName === 'propose_api_call')?.output as {
+      actionId: string;
+      payload: { body: unknown };
+    };
+    expect(typeof reauthProp.payload.body).toBe('object');
+
+    const origInvoke = invoker.invoke.bind(invoker);
+    let simulatedStale = true;
+    const invokeSpy = vi
+      .spyOn(invoker, 'invoke')
+      .mockImplementation(async (caller, input) => {
+        if (simulatedStale) {
+          simulatedStale = false;
+          return {
+            status: 403,
+            ok: false,
+            data: {
+              code: 'reauthentication_required',
+              detail: 'Sign in again to do this.',
+              methods: ['password'],
+            },
+          };
+        }
+        return origInvoke(caller, input);
+      });
+
+    try {
+      const firstTry = await app.inject({
+        method: 'POST',
+        url: `/v1/ai/actions/${reauthProp.actionId}/approve`,
+        headers: team.admin.headers,
+      });
+      expect(firstTry.statusCode).toBe(403);
+      expect(firstTry.json()).toMatchObject({
+        code: 'reauthentication_required',
+        methods: ['password'],
+      });
+
+      const stillPending = await app.inject({
+        method: 'GET',
+        url: `/v1/ai/actions/${reauthProp.actionId}`,
+        headers: team.admin.headers,
+      });
+      expect(stillPending.json().status).toBe('pending');
+
+      const retryOk = await app.inject({
+        method: 'POST',
+        url: `/v1/ai/actions/${reauthProp.actionId}/approve`,
+        headers: team.admin.headers,
+      });
+      expect(retryOk.statusCode).toBe(200);
+      expect(retryOk.json().status).toBe('executed');
+    } finally {
+      invokeSpy.mockRestore();
+    }
   });
 });

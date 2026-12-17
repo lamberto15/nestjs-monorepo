@@ -56,6 +56,24 @@ export class AiActionsRepository {
     return row;
   }
 
+  /**
+   * Releases an in-flight claim back to `pending` when execution failed due to
+   * a recoverable step-up gate (`reauthentication_required`), so the retry after
+   * re-authentication can claim and execute the same proposal.
+   */
+  async releaseClaim(id: string, ownerKey: string): Promise<void> {
+    await this.db
+      .update(aiActions)
+      .set({ decidedAt: null })
+      .where(
+        and(
+          eq(aiActions.id, id),
+          eq(aiActions.ownerKey, ownerKey),
+          eq(aiActions.status, 'pending'),
+        ),
+      );
+  }
+
   async finish(
     id: string,
     ownerKey: string,

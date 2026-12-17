@@ -572,6 +572,7 @@ export class AiAssistantTools {
         message: `Endpoint ${input.method} ${normalized} is not available for agent invocation.`,
       });
     }
+    const body = normalizeJsonBody(input.body);
     return this.actions.propose(user, {
       action: 'api.call',
       summary: input.summary,
@@ -579,11 +580,22 @@ export class AiAssistantTools {
         method: input.method,
         path: input.path,
         ...(input.query && { query: input.query }),
-        ...(input.body !== undefined && { body: input.body }),
+        ...(body !== undefined && { body }),
         ...(input.ifMatch && { ifMatch: input.ifMatch }),
         ...(input.idempotencyKey && { idempotencyKey: input.idempotencyKey }),
       },
     });
+  }
+}
+
+function normalizeJsonBody(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return value;
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return value;
   }
 }
 

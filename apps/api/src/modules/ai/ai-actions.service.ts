@@ -160,6 +160,12 @@ export class AiActionsService {
     try {
       result = await this.execute(principal, claimed, ip, caller);
     } catch (error) {
+      if (isReauthRequired(error)) {
+        await this.repository
+          .releaseClaim(claimed.id, ownerKey)
+          .catch(() => undefined);
+        throw error;
+      }
       const message =
         error instanceof Error ? error.message : 'Action execution failed.';
       await this.txHost
@@ -440,21 +446,41 @@ export class AiActionsService {
   }
 }
 
+const isReauthRequired = (error: unknown): boolean => {
+  if (!(error instanceof HttpException) || error.getStatus() !== 403) {
+    return false;
+  }
+  const body = error.getResponse();
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === 'reauthentication_required'
+  );
+};
+
 const toHttpProblem = (status: number, data: unknown): HttpException => {
   if (typeof data === 'object' && data !== null) {
-    const obj = data as Record<string, unknown>;
+    const {
+      type: _type,
+      title,
+      status: _status,
+      detail,
+      instance: _instance,
+      requestId: _requestId,
+      message,
+      ...extensions
+    } = data as Record<string, unknown>;
     return new HttpException(
       {
-        ...(typeof obj.code === 'string' && { code: obj.code }),
+        ...extensions,
         message:
-          typeof obj.detail === 'string'
-            ? obj.detail
-            : typeof obj.message === 'string'
-              ? obj.message
-              : typeof obj.title === 'string'
-                ? obj.title
+          typeof detail === 'string'
+            ? detail
+            : typeof message === 'string'
+              ? message
+              : typeof title === 'string'
+                ? title
                 : 'Action execution failed.',
-        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
       },
       status,
     );
