@@ -65,6 +65,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useMe } from '@/lib/features';
 import {
   aiActionQuery,
   aiKeys,
@@ -129,6 +130,23 @@ function formatCompact(n: number): string {
   return new Intl.NumberFormat(undefined, { notation: 'compact' }).format(n);
 }
 
+function formatResetTime(
+  iso: string,
+  language: string,
+  timeZone: string | undefined,
+): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(language, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    ...(timeZone && { timeZone }),
+  }).format(date);
+}
+
 /**
  * Context & daily workspace quota indicator (`HoverCard` + `Progress`,
  * matching shadcn AI Elements `/docs/ai-elements/base/context`).
@@ -140,10 +158,12 @@ export function UsageHoverCard({
   usage: AiUsage | undefined;
   threadTokens: { input: number; cached: number; output: number };
 }) {
-  const { t } = useTranslation('ai');
+  const { t, i18n } = useTranslation('ai');
+  const timeZone = useMe()?.user.timezone ?? undefined;
   if (!usage) return null;
 
   const { used, limit, resetsAt } = usage.quota;
+  const resetLabel = formatResetTime(resetsAt, i18n.language, timeZone);
   const pct =
     limit && limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
 
@@ -180,14 +200,13 @@ export function UsageHoverCard({
                 })
               : t('assistant.usage.unlimited', { used: used.toLocaleString() })}
           </p>
-          <p className="text-xs text-muted-foreground">
-            {t('assistant.usage.resetsAt', {
-              time: new Date(resetsAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-            })}
-          </p>
+          {resetLabel && (
+            <p className="text-xs text-muted-foreground">
+              <time dateTime={resetsAt}>
+                {t('assistant.usage.resetsAt', { time: resetLabel })}
+              </time>
+            </p>
+          )}
         </div>
 
         {(threadTokens.input > 0 || threadTokens.output > 0) && (
