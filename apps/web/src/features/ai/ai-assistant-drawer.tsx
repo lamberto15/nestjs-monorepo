@@ -255,7 +255,7 @@ function parseAskUserQuestions(value: unknown): AskUserQuestion[] | null {
       typeof q.id !== 'string' ||
       typeof q.prompt !== 'string' ||
       !Array.isArray(q.options) ||
-      q.options.length < 2
+      q.options.length < 1
     ) {
       return null;
     }
