@@ -31,6 +31,19 @@ export class AiActionsRepository {
     return row;
   }
 
+  async findByIds(
+    ids: readonly string[],
+    ownerKey: string,
+  ): Promise<AiActionRow[]> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select()
+      .from(aiActions)
+      .where(
+        and(inArray(aiActions.id, [...ids]), eq(aiActions.ownerKey, ownerKey)),
+      );
+  }
+
   /**
    * Atomically claims an unexpired pending proposal by stamping `decidedAt` so
    * concurrent Approve/Deny clicks can never execute the same action twice.

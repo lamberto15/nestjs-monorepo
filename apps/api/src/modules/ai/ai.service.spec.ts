@@ -7,6 +7,7 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { AiRepository } from './ai.repository.js';
+import { AiActionsRepository } from './ai-actions.repository.js';
 import { AiThreadsRepository } from './ai-threads.repository.js';
 import { AI, AI_ERRORS, AiService, billableTokens } from './ai.service.js';
 
@@ -37,6 +38,7 @@ describe('AiService', () => {
         AiService,
         { provide: AiRepository, useValue: repository },
         { provide: AiThreadsRepository, useValue: {} },
+        { provide: AiActionsRepository, useValue: {} },
         { provide: AuditService, useValue: audit },
         { provide: Realtime, useValue: realtime },
         { provide: getQueueToken(AI), useValue: queue },

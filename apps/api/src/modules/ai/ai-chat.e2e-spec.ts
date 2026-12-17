@@ -779,7 +779,15 @@ describe('AI assistant chat (e2e)', () => {
     )?.output;
     expect(String(blockedOut)).toContain('not available for agent invocation');
 
-    // 3. propose_api_call queues a generic API write, and Approve executes it.
+    // 3. propose_api_call queues a generic API write, Approve executes it,
+    // and a follow-up chat turn on the thread receives enriched currentStatus & result.
+    const threadRes = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/threads',
+      headers: team.admin.headers,
+      payload: {},
+    });
+    const apiThreadId = (threadRes.json() as { id: string }).id;
     const roleName = `Gateway Role ${Date.now()}`;
     script.push(
       () => ({
@@ -800,9 +808,23 @@ describe('AI assistant chat (e2e)', () => {
           },
         ],
       }),
-      () => ({ text: 'Please approve creating the role.' }),
+      () => ({ text: 'Queued.' }),
     );
-    const propRes = await chat(team.admin.headers, `Create role ${roleName}`);
+    const propRes = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        threadId: apiThreadId,
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            parts: [{ type: 'text', text: `Create role ${roleName}` }],
+          },
+        ],
+      },
+    });
     expect(propRes.statusCode).toBe(200);
     const proposed = fake.calls[5]!.toolResults.find(
       (r) => r.toolName === 'propose_api_call',
@@ -822,6 +844,29 @@ describe('AI assistant chat (e2e)', () => {
       status: 'executed',
       result: { status: 201, method: 'POST', path: '/v1/access/roles' },
     });
+
+    script.push(() => ({ text: 'Confirmed executed!' }));
+    const followUp = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: team.admin.headers,
+      payload: {
+        threadId: apiThreadId,
+        messages: [
+          {
+            id: 'm2',
+            role: 'user',
+            parts: [
+              { type: 'text', text: `Approved: Create role ${roleName}` },
+            ],
+          },
+        ],
+      },
+    });
+    expect(followUp.statusCode).toBe(200);
+    const enrichedPrompt = JSON.stringify(fake.calls.at(-1)!.options.prompt);
+    expect(enrichedPrompt).toContain('"currentStatus":"executed"');
+    expect(enrichedPrompt).toContain('/v1/access/roles');
 
     // Verify live permission check runs at approval time (editor lacks manageRoles).
     script.push(

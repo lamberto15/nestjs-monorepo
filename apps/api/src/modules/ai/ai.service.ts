@@ -69,6 +69,7 @@ import type {
 import { AI_ENABLED } from './ai.settings.js';
 import { AiSources } from './ai.source.js';
 import { AiRepository } from './ai.repository.js';
+import { AiActionsRepository } from './ai-actions.repository.js';
 import {
   AiThreadsRepository,
   type ThreadCursor,
@@ -132,6 +133,7 @@ export class AiService {
   constructor(
     private readonly repository: AiRepository,
     private readonly threads: AiThreadsRepository,
+    private readonly actions: AiActionsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     @InjectQueue(AI) private readonly queue: Queue<AiJob>,
     private readonly sources: AiSources,
@@ -455,8 +457,9 @@ export class AiService {
       }));
     }
 
+    const enriched = await this.enrichActionOutcomes(ownerKey, uiMessages);
     const modelMessages = await convertToModelMessages(
-      stripReasoningForModel(uiMessages),
+      stripReasoningForModel(enriched),
     );
     const toolNames = [...this.agentTools.tools.keys()];
 
@@ -681,6 +684,76 @@ export class AiService {
       return 'disabled' as const;
     }
     return null;
+  }
+
+  /**
+   * Attaches live `currentStatus` and `result` from `ai_actions` onto prior
+   * `approval_required` tool outputs passed to the model, so follow-up turns
+   * immediately know whether a proposal was approved, denied, or failed.
+   */
+  private async enrichActionOutcomes(
+    ownerKey: string,
+    messages: Omit<UIMessage, 'id'>[],
+  ): Promise<Omit<UIMessage, 'id'>[]> {
+    const ids = new Set<string>();
+    for (const msg of messages) {
+      if (msg.role !== 'assistant') continue;
+      for (const part of msg.parts) {
+        const rec = part as Record<string, unknown>;
+        if (
+          rec.state === 'output-available' &&
+          rec.output &&
+          typeof rec.output === 'object'
+        ) {
+          const out = rec.output as Record<string, unknown>;
+          if (
+            out.status === 'approval_required' &&
+            typeof out.actionId === 'string' &&
+            UUID_RE.test(out.actionId)
+          ) {
+            ids.add(out.actionId);
+          }
+        }
+      }
+    }
+    if (ids.size === 0) return messages;
+    const rows = await this.actions.findByIds([...ids], ownerKey);
+    if (rows.length === 0) return messages;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+
+    return messages.map((msg) => {
+      if (msg.role !== 'assistant') return msg;
+      return {
+        ...msg,
+        parts: msg.parts.map((part) => {
+          const rec = part as Record<string, unknown>;
+          if (
+            rec.state !== 'output-available' ||
+            !rec.output ||
+            typeof rec.output !== 'object'
+          ) {
+            return part;
+          }
+          const out = rec.output as Record<string, unknown>;
+          if (
+            out.status !== 'approval_required' ||
+            typeof out.actionId !== 'string'
+          ) {
+            return part;
+          }
+          const row = byId.get(out.actionId);
+          if (!row) return part;
+          return {
+            ...rec,
+            output: {
+              ...out,
+              currentStatus: row.status,
+              ...(row.result !== null && { result: row.result }),
+            },
+          } as UIMessage['parts'][number];
+        }),
+      };
+    });
   }
 
   /** 429 `ai_quota_exceeded` once the tenant's tokens today reach its limit. */
