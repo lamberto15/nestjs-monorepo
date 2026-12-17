@@ -251,7 +251,8 @@ export class AiActionsService {
         if (!caller) {
           throw new ServiceUnavailableException(t('ai.actionUnavailable'));
         }
-        const method = String(p.method ?? '').toUpperCase();
+        const method =
+          typeof p.method === 'string' ? p.method.toUpperCase() : '';
         if (
           method !== 'POST' &&
           method !== 'PUT' &&
@@ -260,19 +261,18 @@ export class AiActionsService {
         ) {
           throw new BadRequestException(t('ai.actionNotFound'));
         }
-        const path = String(p.path ?? '');
+        const path = typeof p.path === 'string' ? p.path : '';
         const res = await this.invoker.invoke(caller, {
           method,
           path,
-          ...(p.query &&
-            typeof p.query === 'object' && {
-              query: p.query as Record<string, unknown>,
-            }),
-          ...(p.body !== undefined && { body: p.body }),
-          ...(typeof p.ifMatch === 'string' && { ifMatch: p.ifMatch }),
-          ...(typeof p.idempotencyKey === 'string' && {
-            idempotencyKey: p.idempotencyKey,
-          }),
+          ...(p.query && typeof p.query === 'object'
+            ? { query: p.query as Record<string, unknown> }
+            : {}),
+          ...(p.body !== undefined ? { body: p.body } : {}),
+          ...(typeof p.ifMatch === 'string' ? { ifMatch: p.ifMatch } : {}),
+          ...(typeof p.idempotencyKey === 'string'
+            ? { idempotencyKey: p.idempotencyKey }
+            : {}),
         });
         if (!res.ok) {
           throw toHttpProblem(res.status, res.data);
