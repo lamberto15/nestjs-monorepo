@@ -110,7 +110,7 @@ export class AccessAgentTools {
   @AgentFunction({
     name: 'explain_user_access',
     description:
-      'Explains why a member can or cannot perform each action on a subject (or a specific record), including which roles and conditions apply (same as GET /v1/access/users/{id}/explanation).',
+      'Explains why a member can or cannot perform each action on a subject (or a specific record), including which roles and conditions apply (same as GET /v1/access/users/{id}/explanation). Use an exact subject name from list_permissions instead of guessing.',
     inputSchema: explainAccessInput,
   })
   @Can(AccessPolicy, 'explain')
