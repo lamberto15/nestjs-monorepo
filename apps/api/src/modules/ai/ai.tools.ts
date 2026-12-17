@@ -1,15 +1,28 @@
-import { AgentFunction } from '@nestjs/ai';
+import { AgentFunction, type AgentFunctionContext } from '@nestjs/ai';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
   BadRequestException,
+  ForbiddenException,
+  HttpException,
   Injectable,
+  NotFoundException,
   type OnModuleInit,
   SetMetadata,
 } from '@nestjs/common';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { t } from '@nestjs/i18n';
 import { z } from 'zod';
+import {
+  API_HTTP_METHODS,
+  ApiCatalogService,
+  normalizePath,
+} from '../../core/http/api-catalog.service.js';
+import {
+  extractCallerContext,
+  type IncomingHttpRequestLike,
+  InternalApiInvoker,
+} from '../../core/http/internal-api-invoker.service.js';
 import { AccessPolicy } from '../../iam/access/access.policy.js';
 import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { RolesService } from '../../iam/access/roles.service.js';
@@ -188,6 +201,114 @@ const proposeCreateRoleInput = z.object({
     ),
 });
 
+const searchApiInput = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .describe('Keywords matching endpoint path, tag, summary, or description.'),
+  tag: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .describe('Optional OpenAPI tag filter (e.g. access, settings, webhooks).'),
+  method: z
+    .enum(API_HTTP_METHODS)
+    .optional()
+    .describe('Optional HTTP method filter.'),
+  limit: z.number().int().min(1).max(40).default(20),
+});
+
+const describeApiInput = z.object({
+  method: z.enum(API_HTTP_METHODS).describe('HTTP method of the endpoint.'),
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .describe('Endpoint path from search_api, e.g. /v1/access/roles/{id}.'),
+});
+
+const callApiInput = z.object({
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(512)
+    .describe(
+      'Concrete GET endpoint path starting with /, e.g. /v1/access/roles.',
+    ),
+  query: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Optional query parameters object.'),
+});
+
+const WRITE_HTTP_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
+const proposeApiCallInput = z.object({
+  method: z.enum(WRITE_HTTP_METHODS).describe('HTTP write method.'),
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .max(512)
+    .describe('Concrete endpoint path starting with /, e.g. /v1/webhooks.'),
+  summary: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe(
+      'Short plain-language description of what this change does for the Approve/Deny card.',
+    ),
+  query: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Optional query parameters object.'),
+  body: z
+    .unknown()
+    .optional()
+    .describe('JSON request body matching describe_api requestBody.schema.'),
+  ifMatch: z
+    .string()
+    .max(256)
+    .optional()
+    .describe('Optional ETag header value when the endpoint accepts If-Match.'),
+  idempotencyKey: z
+    .string()
+    .max(256)
+    .optional()
+    .describe('Optional Idempotency-Key header value for POST calls.'),
+});
+
+function toApiToolError(status: number, data: unknown): HttpException {
+  if (typeof data === 'object' && data !== null) {
+    const obj = data as Record<string, unknown>;
+    return new HttpException(
+      {
+        ...(typeof obj.code === 'string' && { code: obj.code }),
+        message:
+          typeof obj.detail === 'string'
+            ? obj.detail
+            : typeof obj.message === 'string'
+              ? obj.message
+              : typeof obj.title === 'string'
+                ? obj.title
+                : 'Request failed.',
+        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
+      },
+      status,
+    );
+  }
+  return new HttpException(
+    typeof data === 'string' && data ? data : 'Request failed.',
+    status,
+  );
+}
+
 /**
  * Built-in admin, introspection, interactive prompt, and confirmed-write
  * proposal tools for the in-app AI assistant. Every tool executes as
@@ -201,6 +322,8 @@ export class AiAssistantTools {
     private readonly roles: RolesService,
     private readonly settings: SettingsService,
     private readonly actions: AiActionsService,
+    private readonly apiCatalog: ApiCatalogService,
+    private readonly invoker: InternalApiInvoker,
   ) {}
 
   @AgentFunction({
@@ -363,6 +486,102 @@ export class AiAssistantTools {
         name: input.name,
         ...(input.description && { description: input.description }),
         permissions: input.permissions,
+      },
+    });
+  }
+
+  @AgentFunction({
+    name: 'search_api',
+    description:
+      'Searches all OpenAPI endpoints in this workspace by keyword, tag, or HTTP method. Use with describe_api and call_api/propose_api_call whenever no dedicated shortcut tool covers what the user wants.',
+    inputSchema: searchApiInput,
+  })
+  @Can.Anyone() // Public route catalog metadata only; calls enforce @Can() and RLS.
+  searchApi(input: z.infer<typeof searchApiInput>) {
+    const result = this.apiCatalog.search(input);
+    return {
+      ...result,
+      ...(result.items.length === 0 && {
+        availableTags: this.apiCatalog.tags(),
+      }),
+    };
+  }
+
+  @AgentFunction({
+    name: 'describe_api',
+    description:
+      'Returns parameters, query schema, JSON requestBody schema, and header requirements (If-Match, Idempotency-Key) for one endpoint returned by search_api.',
+    inputSchema: describeApiInput,
+  })
+  @Can.Anyone() // Route metadata only; execution checks caller permissions.
+  describeApi({ method, path }: z.infer<typeof describeApiInput>) {
+    const detail = this.apiCatalog.describe(method, path);
+    if (!detail) {
+      throw new NotFoundException(
+        `Endpoint ${method} ${path} is not in the agent API catalog.`,
+      );
+    }
+    return detail;
+  }
+
+  @AgentFunction({
+    name: 'call_api',
+    description:
+      'Executes any read-only GET endpoint discovered via search_api as the signed-in caller inside their tenant, enforcing all route guards, @Can() policies, and field permissions.',
+    inputSchema: callApiInput,
+  })
+  @Can.Anyone() // Invoker runs the full HTTP guard, @Can(), Tenancy/RLS, and validation pipeline.
+  async callApi(
+    { path, query }: z.infer<typeof callApiInput>,
+    context: AgentFunctionContext<IncomingHttpRequestLike>,
+  ) {
+    const res = await this.invoker.invoke(
+      extractCallerContext(context?.request),
+      { method: 'GET', path, query },
+    );
+    if (!res.ok) {
+      throw toApiToolError(res.status, res.data);
+    }
+    return {
+      status: res.status,
+      ...(res.etag && { etag: res.etag }),
+      ...(res.truncated && { truncated: true }),
+      data: res.data,
+    };
+  }
+
+  @AgentFunction({
+    name: 'propose_api_call',
+    description:
+      'Proposes any write API call (POST, PUT, PATCH, DELETE) found via search_api and describe_api, and displays an interactive Approve/Deny confirmation card in the chat UI. Does NOT mutate data until the user clicks Approve.',
+    inputSchema: proposeApiCallInput,
+  })
+  @AiWriteProposal()
+  @Can.Anyone() // Queues a confirmation proposal only; execution runs via caller HTTP request on Approve.
+  proposeApiCall(
+    input: z.infer<typeof proposeApiCallInput>,
+    _context: unknown,
+    @CurrentUser() user: RequestPrincipal,
+  ) {
+    const [basePath] = input.path.split('?', 1);
+    const normalized = normalizePath(basePath ?? input.path);
+    const matched = this.apiCatalog.match(input.method, normalized);
+    if (!matched) {
+      throw new ForbiddenException({
+        code: 'api_route_not_allowed',
+        message: `Endpoint ${input.method} ${normalized} is not available for agent invocation.`,
+      });
+    }
+    return this.actions.propose(user, {
+      action: 'api.call',
+      summary: input.summary,
+      payload: {
+        method: input.method,
+        path: input.path,
+        ...(input.query && { query: input.query }),
+        ...(input.body !== undefined && { body: input.body }),
+        ...(input.ifMatch && { ifMatch: input.ifMatch }),
+        ...(input.idempotencyKey && { idempotencyKey: input.idempotencyKey }),
       },
     });
   }

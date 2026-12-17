@@ -51,11 +51,15 @@ The request names the record by its collection path (`source: 'notes'`).
 - `GET /v1/ai/actions/{id}`, `POST /v1/ai/actions/{id}/approve`,
   `POST /v1/ai/actions/{id}/deny`: human-in-the-loop approval for write
   proposals (`propose_update_setting`, `propose_invite_user`,
-  `propose_create_role`, and `<path>_propose_create`/`_update`/`_delete`).
-  Proposals expire after 15 minutes, never mutate data until explicitly
-  approved via HTTP, and re-verify live `@Can()` permissions at execution time.
-  Threads, messages, and proposals are included in personal-data exports (`ai`)
-  and permanently deleted on account erasure or after `AI_THREAD_RETENTION_DAYS`.
+  `propose_create_role`, `<path>_propose_create`/`_update`/`_delete`, and
+  `propose_api_call` for any OpenAPI-cataloged `POST`/`PUT`/`PATCH`/`DELETE`
+  route alongside `search_api`/`describe_api`/`call_api`). Future modules and
+  generated features are automatically covered without writing custom
+  `*.tools.ts`. Proposals expire after 15 minutes, never mutate data until
+  explicitly approved via HTTP, and re-verify live caller permissions at
+  execution time. Threads, messages, and proposals are included in
+  personal-data exports (`ai`) and permanently deleted on account erasure or
+  after `AI_THREAD_RETENTION_DAYS`.
 
 A worker (queue `ai`) checks the requester again and whether the helper is
 still on for them (switched off since, by the tenant or the operators, the run

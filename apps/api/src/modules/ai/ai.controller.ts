@@ -35,6 +35,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
+import { extractCallerContext } from '../../core/http/internal-api-invoker.service.js';
 import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import {
   aiActionSchema,
@@ -268,9 +269,10 @@ export class AiController {
   approveAction(
     @CurrentUser() user: RequestPrincipal,
     @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: NodeRequest,
     @Ip() ip: string,
   ) {
-    return this.actions.approve(user, id, ip);
+    return this.actions.approve(user, id, ip, extractCallerContext(req));
   }
 
   @Post('actions/:id/deny')

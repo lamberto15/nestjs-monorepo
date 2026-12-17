@@ -4,6 +4,7 @@ import {
   ConflictException,
   ForbiddenException,
   GoneException,
+  HttpException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -13,6 +14,10 @@ import { ModuleRef } from '@nestjs/core';
 import { t } from '@nestjs/i18n';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { etagOf } from '../../core/http/etag.js';
+import {
+  type CallerHttpContext,
+  InternalApiInvoker,
+} from '../../core/http/internal-api-invoker.service.js';
 import { AccessPolicy } from '../../iam/access/access.policy.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { PermissionInput } from '../../iam/access/permissions.js';
@@ -38,6 +43,7 @@ import type { AiActionRow } from './ai.tables.js';
 const ACTION_TTL_MS = 15 * 60 * 1000;
 
 export type AiActionKind =
+  | 'api.call'
   | 'settings.update'
   | 'invitations.create'
   | 'roles.create'
@@ -74,6 +80,7 @@ export class AiActionsService {
     private readonly roles: RolesService,
     private readonly records: Records,
     private readonly moduleRef: ModuleRef,
+    private readonly invoker: InternalApiInvoker,
   ) {}
 
   async propose(
@@ -143,6 +150,7 @@ export class AiActionsService {
     principal: RequestPrincipal,
     id: string,
     ip?: string,
+    caller?: CallerHttpContext,
   ): Promise<AiActionView> {
     const ownerKey = principalKey(principal);
     const now = new Date();
@@ -150,7 +158,7 @@ export class AiActionsService {
 
     let result: Record<string, unknown>;
     try {
-      result = await this.execute(principal, claimed, ip);
+      result = await this.execute(principal, claimed, ip, caller);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Action execution failed.';
@@ -167,7 +175,14 @@ export class AiActionsService {
             action: 'ai.actionFailed',
             targetType: 'ai_action',
             targetId: claimed.id,
-            details: { proposedAction: claimed.action, error: message },
+            details: {
+              proposedAction: claimed.action,
+              ...(claimed.action === 'api.call' && {
+                method: claimed.payload.method,
+                path: claimed.payload.path,
+              }),
+              error: message,
+            },
             ip,
           });
         })
@@ -187,7 +202,13 @@ export class AiActionsService {
         action: 'ai.actionApproved',
         targetType: 'ai_action',
         targetId: claimed.id,
-        details: { proposedAction: claimed.action },
+        details: {
+          proposedAction: claimed.action,
+          ...(claimed.action === 'api.call' && {
+            method: claimed.payload.method,
+            path: claimed.payload.path,
+          }),
+        },
         ip,
       });
       return done!;
@@ -222,9 +243,49 @@ export class AiActionsService {
     principal: RequestPrincipal,
     row: AiActionRow,
     ip?: string,
+    caller?: CallerHttpContext,
   ): Promise<Record<string, unknown>> {
     const p = row.payload;
     switch (row.action as AiActionKind) {
+      case 'api.call': {
+        if (!caller) {
+          throw new ServiceUnavailableException(t('ai.actionUnavailable'));
+        }
+        const method = String(p.method ?? '').toUpperCase();
+        if (
+          method !== 'POST' &&
+          method !== 'PUT' &&
+          method !== 'PATCH' &&
+          method !== 'DELETE'
+        ) {
+          throw new BadRequestException(t('ai.actionNotFound'));
+        }
+        const path = String(p.path ?? '');
+        const res = await this.invoker.invoke(caller, {
+          method,
+          path,
+          ...(p.query &&
+            typeof p.query === 'object' && {
+              query: p.query as Record<string, unknown>,
+            }),
+          ...(p.body !== undefined && { body: p.body }),
+          ...(typeof p.ifMatch === 'string' && { ifMatch: p.ifMatch }),
+          ...(typeof p.idempotencyKey === 'string' && {
+            idempotencyKey: p.idempotencyKey,
+          }),
+        });
+        if (!res.ok) {
+          throw toHttpProblem(res.status, res.data);
+        }
+        return {
+          status: res.status,
+          method,
+          path,
+          ...(res.etag && { etag: res.etag }),
+          data: res.data,
+        };
+      }
+
       case 'settings.update': {
         await this.authorization.authorize(SettingsPolicy, 'update', principal);
         const key = String(p.key);
@@ -378,6 +439,31 @@ export class AiActionsService {
     }
   }
 }
+
+const toHttpProblem = (status: number, data: unknown): HttpException => {
+  if (typeof data === 'object' && data !== null) {
+    const obj = data as Record<string, unknown>;
+    return new HttpException(
+      {
+        ...(typeof obj.code === 'string' && { code: obj.code }),
+        message:
+          typeof obj.detail === 'string'
+            ? obj.detail
+            : typeof obj.message === 'string'
+              ? obj.message
+              : typeof obj.title === 'string'
+                ? obj.title
+                : 'Action execution failed.',
+        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
+      },
+      status,
+    );
+  }
+  return new HttpException(
+    typeof data === 'string' && data ? data : 'Action execution failed.',
+    status,
+  );
+};
 
 const actionView = (row: AiActionRow): AiActionView => {
   const expired =

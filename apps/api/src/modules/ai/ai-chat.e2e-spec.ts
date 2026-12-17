@@ -715,4 +715,139 @@ describe('AI assistant chat (e2e)', () => {
     expect(denied.statusCode).toBe(200);
     expect(denied.json().status).toBe('denied');
   });
+
+  it('discovers API routes via search_api, reads with call_api, and executes api.call writes only on live-authorized approval', async () => {
+    await optIn(true);
+
+    // 1. search_api + describe_api + call_api work end-to-end inside chat.
+    script.push(
+      () => ({
+        toolCalls: [
+          { name: 'search_api', input: { query: 'roles', method: 'GET' } },
+          {
+            name: 'describe_api',
+            input: { method: 'POST', path: '/v1/access/roles' },
+          },
+          { name: 'call_api', input: { path: '/v1/access/roles' } },
+        ],
+      }),
+      () => ({ text: 'Read roles via OpenAPI gateway.' }),
+    );
+    const readRes = await chat(team.admin.headers, 'Inspect roles API');
+    expect(readRes.statusCode).toBe(200);
+    const readCall = fake.calls[1]!.toolResults.find(
+      (r) => r.toolName === 'call_api',
+    )?.output as { status: number; data: { items: unknown[] } };
+    expect(readCall.status).toBe(200);
+    expect(Array.isArray(readCall.data.items)).toBe(true);
+
+    // 2. propose_api_call refuses denylisted routes immediately.
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'propose_api_call',
+            input: {
+              method: 'POST',
+              path: '/v1/auth/sign-in',
+              summary: 'Should be blocked',
+              body: {},
+            },
+          },
+        ],
+      }),
+      () => ({ text: 'Refused.' }),
+    );
+    const blockedRes = await chat(team.admin.headers, 'Sign in via agent');
+    expect(blockedRes.statusCode).toBe(200);
+    const blockedOut = fake.calls[3]!.toolResults.find(
+      (r) => r.toolName === 'propose_api_call',
+    )?.output;
+    expect(String(blockedOut)).toContain('not available for agent invocation');
+
+    // 3. propose_api_call queues a generic API write, and Approve executes it.
+    const roleName = `Gateway Role ${Date.now()}`;
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'propose_api_call',
+            input: {
+              method: 'POST',
+              path: '/v1/access/roles',
+              summary: `Create role ${roleName}`,
+              body: {
+                name: roleName,
+                permissions: [
+                  { subject: 'TestItem', action: 'read', conditions: [] },
+                ],
+              },
+            },
+          },
+        ],
+      }),
+      () => ({ text: 'Please approve creating the role.' }),
+    );
+    const propRes = await chat(team.admin.headers, `Create role ${roleName}`);
+    expect(propRes.statusCode).toBe(200);
+    const proposed = fake.calls[5]!.toolResults.find(
+      (r) => r.toolName === 'propose_api_call',
+    )?.output as { status: string; actionId: string; action: string };
+    expect(proposed).toMatchObject({
+      status: 'approval_required',
+      action: 'api.call',
+    });
+
+    const approveOk = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${proposed.actionId}/approve`,
+      headers: team.admin.headers,
+    });
+    expect(approveOk.statusCode).toBe(200);
+    expect(approveOk.json()).toMatchObject({
+      status: 'executed',
+      result: { status: 201, method: 'POST', path: '/v1/access/roles' },
+    });
+
+    // Verify live permission check runs at approval time (editor lacks manageRoles).
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'propose_api_call',
+            input: {
+              method: 'POST',
+              path: '/v1/access/roles',
+              summary: 'Unauthorized role create',
+              body: {
+                name: `Denied ${Date.now()}`,
+                permissions: [
+                  { subject: 'TestItem', action: 'read', conditions: [] },
+                ],
+              },
+            },
+          },
+        ],
+      }),
+      () => ({ text: 'Pending approval.' }),
+    );
+    await chat(team.editor.headers, 'Create role as editor');
+    const editorProposed = fake.calls
+      .at(-1)!
+      .toolResults.find((r) => r.toolName === 'propose_api_call')?.output as {
+      actionId: string;
+    };
+    const approveDenied = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${editorProposed.actionId}/approve`,
+      headers: team.editor.headers,
+    });
+    expect(approveDenied.statusCode).toBe(403);
+    const failedAction = await app.inject({
+      method: 'GET',
+      url: `/v1/ai/actions/${editorProposed.actionId}`,
+      headers: team.editor.headers,
+    });
+    expect(failedAction.json().status).toBe('failed');
+  });
 });
