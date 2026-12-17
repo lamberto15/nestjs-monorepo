@@ -1342,14 +1342,32 @@ export default function AiAssistantDrawer(props: {
                                   );
                                 },
                               });
-                              return;
+                            } else {
+                              void queryClient.invalidateQueries({
+                                queryKey: ['settings'],
+                              });
+                              void queryClient.invalidateQueries({
+                                queryKey: ['access'],
+                              });
                             }
-                            void queryClient.invalidateQueries({
-                              queryKey: ['settings'],
-                            });
-                            void queryClient.invalidateQueries({
-                              queryKey: ['access'],
-                            });
+                            if (
+                              !busy &&
+                              (action.status === 'executed' ||
+                                action.status === 'denied')
+                            ) {
+                              void submit(
+                                action.status === 'executed'
+                                  ? t(
+                                      'assistant.confirmation.approvedFollowUp',
+                                      {
+                                        summary: action.summary,
+                                      },
+                                    )
+                                  : t('assistant.confirmation.deniedFollowUp', {
+                                      summary: action.summary,
+                                    }),
+                              );
+                            }
                           }}
                         />
                         {canRewind && rewindTargetId && (

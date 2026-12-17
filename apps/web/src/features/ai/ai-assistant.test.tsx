@@ -385,6 +385,8 @@ describe('AiAssistant', () => {
     mockThreads();
     const actionId = '01950000-0000-7000-8000-000000000777';
     let approved = false;
+    const sentTexts: string[] = [];
+    let chatCall = 0;
     server.use(
       http.get('/v1/ai/actions/:id', () =>
         HttpResponse.json({
@@ -413,37 +415,57 @@ describe('AiAssistant', () => {
           createdAt: '2026-12-16T08:05:00.000Z',
         });
       }),
-      http.post('/v1/ai/chat', () =>
-        sseResponse([
+      http.post('/v1/ai/chat', async ({ request }) => {
+        const body = (await request.json()) as {
+          messages: { parts?: { type: string; text?: string }[] }[];
+        };
+        const text = body.messages
+          .at(-1)
+          ?.parts?.find((p) => p.type === 'text')?.text;
+        if (text) sentTexts.push(text);
+        chatCall += 1;
+        if (chatCall === 1) {
+          return sseResponse([
+            { type: 'start' },
+            { type: 'start-step' },
+            {
+              type: 'tool-input-available',
+              toolCallId: 'act-1',
+              toolName: 'propose_update_setting',
+              input: { key: 'auth.mfaRequired', value: true },
+            },
+            {
+              type: 'tool-output-available',
+              toolCallId: 'act-1',
+              output: {
+                status: 'approval_required',
+                actionId,
+                action: 'settings.update',
+                summary: 'Update setting auth.mfaRequired (tenant) to true',
+                payload: {
+                  key: 'auth.mfaRequired',
+                  value: true,
+                  scope: 'tenant',
+                },
+                expiresAt: '2026-12-16T08:20:00.000Z',
+              },
+            },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'stop' },
+            '[DONE]',
+          ]);
+        }
+        return sseResponse([
           { type: 'start' },
           { type: 'start-step' },
-          {
-            type: 'tool-input-available',
-            toolCallId: 'act-1',
-            toolName: 'propose_update_setting',
-            input: { key: 'auth.mfaRequired', value: true },
-          },
-          {
-            type: 'tool-output-available',
-            toolCallId: 'act-1',
-            output: {
-              status: 'approval_required',
-              actionId,
-              action: 'settings.update',
-              summary: 'Update setting auth.mfaRequired (tenant) to true',
-              payload: {
-                key: 'auth.mfaRequired',
-                value: true,
-                scope: 'tenant',
-              },
-              expiresAt: '2026-12-16T08:20:00.000Z',
-            },
-          },
+          { type: 'text-start', id: 'done-1' },
+          { type: 'text-delta', id: 'done-1', delta: 'MFA is now required.' },
+          { type: 'text-end', id: 'done-1' },
           { type: 'finish-step' },
           { type: 'finish', finishReason: 'stop' },
           '[DONE]',
-        ]),
-      ),
+        ]);
+      }),
     );
 
     const user = userEvent.setup();
@@ -464,7 +486,13 @@ describe('AiAssistant', () => {
     await user.click(screen.getByRole('button', { name: 'Approve' }));
 
     expect(await screen.findByText('Approved & applied')).toBeInTheDocument();
+    expect(screen.getByText('Result')).toBeInTheDocument();
+    expect(await screen.findByText('MFA is now required.')).toBeInTheDocument();
     expect(approved).toBe(true);
+    expect(sentTexts).toEqual([
+      'Require MFA',
+      'Approved: Update setting auth.mfaRequired (tenant) to true',
+    ]);
   });
 
   it('renders HTTP method and path badges on api.call confirmation cards and approves cleanly', async () => {
@@ -472,6 +500,7 @@ describe('AiAssistant', () => {
     mockThreads();
     const actionId = '01950000-0000-7000-8000-000000000888';
     let approved = false;
+    let chatCall = 0;
     server.use(
       http.get('/v1/ai/actions/:id', () =>
         HttpResponse.json({
@@ -480,7 +509,9 @@ describe('AiAssistant', () => {
           summary: 'Delete webhook endpoint',
           payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
           status: approved ? 'executed' : 'pending',
-          result: approved ? { status: 204 } : null,
+          result: approved
+            ? { status: 204, method: 'DELETE', path: '/v1/webhooks/wh_1' }
+            : null,
           decidedAt: approved ? '2026-12-16T08:05:00.000Z' : null,
           expiresAt: '2026-12-16T08:20:00.000Z',
           createdAt: '2026-12-16T08:05:00.000Z',
@@ -500,37 +531,50 @@ describe('AiAssistant', () => {
           createdAt: '2026-12-16T08:05:00.000Z',
         });
       }),
-      http.post('/v1/ai/chat', () =>
-        sseResponse([
+      http.post('/v1/ai/chat', () => {
+        chatCall += 1;
+        if (chatCall === 1) {
+          return sseResponse([
+            { type: 'start' },
+            { type: 'start-step' },
+            {
+              type: 'tool-input-available',
+              toolCallId: 'act-api-1',
+              toolName: 'propose_api_call',
+              input: {
+                method: 'DELETE',
+                path: '/v1/webhooks/wh_1',
+                summary: 'Delete webhook endpoint',
+              },
+            },
+            {
+              type: 'tool-output-available',
+              toolCallId: 'act-api-1',
+              output: {
+                status: 'approval_required',
+                actionId,
+                action: 'api.call',
+                summary: 'Delete webhook endpoint',
+                payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+                expiresAt: '2026-12-16T08:20:00.000Z',
+              },
+            },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'stop' },
+            '[DONE]',
+          ]);
+        }
+        return sseResponse([
           { type: 'start' },
           { type: 'start-step' },
-          {
-            type: 'tool-input-available',
-            toolCallId: 'act-api-1',
-            toolName: 'propose_api_call',
-            input: {
-              method: 'DELETE',
-              path: '/v1/webhooks/wh_1',
-              summary: 'Delete webhook endpoint',
-            },
-          },
-          {
-            type: 'tool-output-available',
-            toolCallId: 'act-api-1',
-            output: {
-              status: 'approval_required',
-              actionId,
-              action: 'api.call',
-              summary: 'Delete webhook endpoint',
-              payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
-              expiresAt: '2026-12-16T08:20:00.000Z',
-            },
-          },
+          { type: 'text-start', id: 'done-2' },
+          { type: 'text-delta', id: 'done-2', delta: 'Webhook removed.' },
+          { type: 'text-end', id: 'done-2' },
           { type: 'finish-step' },
           { type: 'finish', finishReason: 'stop' },
           '[DONE]',
-        ]),
-      ),
+        ]);
+      }),
     );
 
     const user = userEvent.setup();
@@ -551,6 +595,7 @@ describe('AiAssistant', () => {
 
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('Approved & applied')).toBeInTheDocument();
+    expect(await screen.findByText('Webhook removed.')).toBeInTheDocument();
     expect(approved).toBe(true);
   });
 

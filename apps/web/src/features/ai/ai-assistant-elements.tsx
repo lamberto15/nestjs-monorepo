@@ -344,6 +344,10 @@ export function ConfirmationActionCard({
     : undefined;
 
   const payloadPreview = JSON.stringify(proposal.payload, null, 2);
+  const actionResult =
+    approveMutation.data?.result ?? statusQuery.data?.result ?? null;
+  const resultPreview =
+    actionResult !== null ? JSON.stringify(actionResult, null, 2) : null;
   const apiMethod =
     proposal.action === 'api.call' &&
     typeof proposal.payload.method === 'string'
@@ -439,6 +443,22 @@ export function ConfirmationActionCard({
             </CodeBlock>
           </TraceCollapsibleContent>
         </TraceCollapsible>
+        {actionState === 'executed' && resultPreview && (
+          <TraceCollapsible>
+            <TraceCollapsibleTrigger>
+              <TraceLine>
+                <TraceTitle>{t('assistant.confirmation.result')}</TraceTitle>
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <CodeBlock size="sm">
+                <CodeBlockContent wrap className="max-h-48">
+                  {resultPreview}
+                </CodeBlockContent>
+              </CodeBlock>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        )}
       </Trace>
 
       {errorMessage && (

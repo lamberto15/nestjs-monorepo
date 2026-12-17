@@ -95,7 +95,10 @@
       "denied": "Denied",
       "expired": "Expired",
       "failed": "Failed",
-      "details": "Details"
+      "details": "Details",
+      "result": "Result",
+      "approvedFollowUp": "Approved: {{summary}}",
+      "deniedFollowUp": "Denied: {{summary}}"
     },
     "questionnaire": {
       "asked": "Asked: {{prompt}}",
