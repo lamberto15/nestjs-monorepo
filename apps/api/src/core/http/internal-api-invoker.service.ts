@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Injectable,
 } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -295,4 +296,61 @@ export class InternalApiInvoker {
       data: response.body,
     };
   }
+}
+
+const MAX_FORMATTED_ERRORS = 5;
+
+/**
+ * Formats an internal API error payload (RFC 9457 Problem Details) into an
+ * `HttpException` whose message includes specific field validation errors so
+ * AI and MCP tool callers see what parameter or field failed without guessing.
+ */
+export function toAgentHttpException(
+  status: number,
+  data: unknown,
+): HttpException {
+  if (typeof data === 'object' && data !== null) {
+    const obj = data as Record<string, unknown>;
+    const base =
+      typeof obj.detail === 'string'
+        ? obj.detail
+        : typeof obj.message === 'string'
+          ? obj.message
+          : typeof obj.title === 'string'
+            ? obj.title
+            : 'Request failed.';
+    const formatted: string[] = [];
+    if (Array.isArray(obj.errors)) {
+      for (const entry of obj.errors) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = entry as { path?: unknown; message?: unknown };
+        if (typeof item.message !== 'string' || !item.message.trim()) continue;
+        const msg = item.message.trim();
+        formatted.push(
+          typeof item.path === 'string' && item.path.trim()
+            ? `${item.path.trim()}: ${msg}`
+            : msg,
+        );
+      }
+    }
+    const suffix =
+      formatted.length > 0
+        ? ` (${formatted.slice(0, MAX_FORMATTED_ERRORS).join('; ')}${
+            formatted.length > MAX_FORMATTED_ERRORS ? ', …' : ''
+          })`
+        : '';
+    return new HttpException(
+      {
+        ...(typeof obj.code === 'string' && { code: obj.code }),
+        message: `${base}${suffix}`,
+        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
+        ...(Array.isArray(obj.fields) && { fields: obj.fields }),
+      },
+      status,
+    );
+  }
+  return new HttpException(
+    typeof data === 'string' && data ? data : 'Request failed.',
+    status,
+  );
 }

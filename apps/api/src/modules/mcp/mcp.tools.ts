@@ -1,6 +1,5 @@
 import {
   ForbiddenException,
-  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +16,7 @@ import {
   extractCallerContext,
   type IncomingHttpRequestLike,
   InternalApiInvoker,
+  toAgentHttpException,
 } from '../../core/http/internal-api-invoker.service.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessService } from '../../iam/access/access.service.js';
@@ -125,32 +125,6 @@ const mutateApiInput = z.object({
     .optional()
     .describe('Optional Idempotency-Key header for POST creation.'),
 });
-
-function toMcpHttpError(status: number, data: unknown): HttpException {
-  if (typeof data === 'object' && data !== null) {
-    const obj = data as Record<string, unknown>;
-    return new HttpException(
-      {
-        ...(typeof obj.code === 'string' && { code: obj.code }),
-        message:
-          typeof obj.detail === 'string'
-            ? obj.detail
-            : typeof obj.message === 'string'
-              ? obj.message
-              : typeof obj.title === 'string'
-                ? obj.title
-                : 'Request failed.',
-        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
-        ...(Array.isArray(obj.fields) && { fields: obj.fields }),
-      },
-      status,
-    );
-  }
-  return new HttpException(
-    typeof data === 'string' && data ? data : 'Request failed.',
-    status,
-  );
-}
 
 /**
  * Tools of the app as a whole, each one call of the module that owns it:
@@ -280,7 +254,7 @@ export class McpAppTools {
     name: 'call_api',
     title: 'Call a read-only GET API endpoint',
     description:
-      'Executes any GET endpoint found with search_api as the current principal through the full API guard, RLS, and permission pipeline.',
+      'Executes any GET endpoint found with search_api as the current principal through the full API guard, RLS, and permission pipeline. Call describe_api first when unsure of required path or query parameters.',
     inputSchema: callApiInput,
     annotations: { readOnlyHint: true },
   })
@@ -298,7 +272,7 @@ export class McpAppTools {
       },
     );
     if (!res.ok) {
-      throw toMcpHttpError(res.status, res.data);
+      throw toAgentHttpException(res.status, res.data);
     }
     return {
       status: res.status,
@@ -340,7 +314,7 @@ export class McpAppTools {
       },
     );
     if (!res.ok) {
-      throw toMcpHttpError(res.status, res.data);
+      throw toAgentHttpException(res.status, res.data);
     }
     return {
       status: res.status,

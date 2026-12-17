@@ -4,7 +4,6 @@ import { Can } from '@nestjs/authorization';
 import {
   BadRequestException,
   ForbiddenException,
-  HttpException,
   Injectable,
   NotFoundException,
   type OnModuleInit,
@@ -22,6 +21,7 @@ import {
   extractCallerContext,
   type IncomingHttpRequestLike,
   InternalApiInvoker,
+  toAgentHttpException,
 } from '../../core/http/internal-api-invoker.service.js';
 import { AccessPolicy } from '../../iam/access/access.policy.js';
 import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
@@ -284,31 +284,6 @@ const proposeApiCallInput = z.object({
     .describe('Optional Idempotency-Key header value for POST calls.'),
 });
 
-function toApiToolError(status: number, data: unknown): HttpException {
-  if (typeof data === 'object' && data !== null) {
-    const obj = data as Record<string, unknown>;
-    return new HttpException(
-      {
-        ...(typeof obj.code === 'string' && { code: obj.code }),
-        message:
-          typeof obj.detail === 'string'
-            ? obj.detail
-            : typeof obj.message === 'string'
-              ? obj.message
-              : typeof obj.title === 'string'
-                ? obj.title
-                : 'Request failed.',
-        ...(Array.isArray(obj.errors) && { errors: obj.errors }),
-      },
-      status,
-    );
-  }
-  return new HttpException(
-    typeof data === 'string' && data ? data : 'Request failed.',
-    status,
-  );
-}
-
 /**
  * Built-in admin, introspection, interactive prompt, and confirmed-write
  * proposal tools for the in-app AI assistant. Every tool executes as
@@ -527,7 +502,7 @@ export class AiAssistantTools {
   @AgentFunction({
     name: 'call_api',
     description:
-      'Executes any read-only GET endpoint discovered via search_api as the signed-in caller inside their tenant, enforcing all route guards, @Can() policies, and field permissions.',
+      'Executes any read-only GET endpoint discovered via search_api as the signed-in caller inside their tenant, enforcing all route guards, @Can() policies, and field permissions. Call describe_api first when unsure of required path or query parameters.',
     inputSchema: callApiInput,
   })
   @Can.Anyone() // Invoker runs the full HTTP guard, @Can(), Tenancy/RLS, and validation pipeline.
@@ -540,7 +515,7 @@ export class AiAssistantTools {
       { method: 'GET', path, query },
     );
     if (!res.ok) {
-      throw toApiToolError(res.status, res.data);
+      throw toAgentHttpException(res.status, res.data);
     }
     return {
       status: res.status,
