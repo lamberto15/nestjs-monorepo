@@ -30,10 +30,18 @@ export function context(options) {
     throw new Error(
       '--fields: !numbered needs the sequences module, which this project has removed.',
     );
+  const embedIn = String(options.embedIn ?? '').trim();
+  if (embedIn && !ADDONS['data-transfer']) {
+    throw new Error(
+      '--embed-in needs the data-transfer module, which this project has removed.',
+    );
+  }
+  const extraAddons = [
+    ...(numbered && !parsed.includes('sequences') ? ['sequences'] : []),
+    ...(embedIn && !parsed.includes('data-transfer') ? ['data-transfer'] : []),
+  ];
   const addons =
-    numbered && !parsed.includes('sequences')
-      ? parseAddons([...parsed, 'sequences'])
-      : parsed;
+    extraAddons.length > 0 ? parseAddons([...parsed, ...extraAddons]) : parsed;
   const sourceRoot = clean(options.sourceRoot || 'src');
   const base = clean(options.path || posix.join(sourceRoot, 'features'));
   const dir = options.flat ? base : posix.join(base, t.plural);
@@ -73,6 +81,7 @@ export function context(options) {
     grants: options.grants ?? 'standard',
     idempotency: options.idempotency || undefined,
     approvals: [],
+    embedIn: null,
     R: t.SINGULAR,
     T: t.pluralCamel,
     src: posix.relative(dir, sourceRoot),

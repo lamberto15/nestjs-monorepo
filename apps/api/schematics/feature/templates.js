@@ -706,6 +706,7 @@ export function e2e(c) {
         ['recordsTenant', c.test + '/records.js'],
         ['testItemModules', c.test + '/records.js'],
         ...boot.map(([n, path]) => [n, src(c, path)]),
+        ...(c.embedIn ? [[c.embedIn.parentModule, c.embedIn.parentPath]] : []),
         [t.Plural + 'Module', './' + t.plural + '.module.js'],
       ],
       new Set(['NestNodeApplication']),
@@ -724,7 +725,11 @@ export function e2e(c) {
     " (e2e)', () => {\n" +
     'let app: NestNodeApplication;\nlet team: Awaited<ReturnType<typeof recordsTenant>>;\n\n' +
     'beforeAll(async () => {\napp = await bootModules(...testItemModules(), ' +
-    [...boot.map(([n]) => n), t.Plural + 'Module'].join(', ') +
+    [
+      ...boot.map(([n]) => n),
+      ...(c.embedIn ? [c.embedIn.parentModule] : []),
+      t.Plural + 'Module',
+    ].join(', ') +
     ');\n' +
     'team = await recordsTenant(app);\n});\n\nafterAll(async () => {\nawait app?.close();\n});\n\n' +
     "const call = (\nmethod: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',\nurl: string,\nheaders: Record<string, string>,\npayload?: object,\n) => app.inject({ method, url, headers, ...(payload && { payload }) });\n\n" +

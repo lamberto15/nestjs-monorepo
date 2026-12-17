@@ -93,6 +93,10 @@
       "default": "publish",
       "description": "With the approvals add-on: the actions that need approval, comma-separated camelCase (publish, markPaid)."
     },
+    "embedIn": {
+      "type": "string",
+      "description": "With the data-transfer add-on: embed this child record in its parent's CSV/Excel imports, exports and templates (<parentRefField>:<prefix>, e.g. invoiceId:lines)."
+    },
     "sourceRoot": {
       "type": "string",
       "description": "The project's source root (Nest's CLI passes it)."
