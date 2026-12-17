@@ -31598,6 +31598,11 @@ export interface operations {
                             /** @description The file's columns, in order. */
                             columns: string[];
                             formats: ("csv" | "xlsx")[];
+                            /** @description Embedded child tables included in this export, by column prefix. */
+                            children?: {
+                                prefix: string;
+                                name: string;
+                            }[];
                         }[];
                         /** @description The data you may import: POST /v1/data/imports (name, file). */
                         imports: {
@@ -31616,6 +31621,11 @@ export interface operations {
                                 min?: number;
                                 max?: number;
                                 example?: unknown;
+                            }[];
+                            /** @description Embedded child tables accepted in this import, by column prefix. */
+                            children?: {
+                                prefix: string;
+                                name: string;
                             }[];
                             /** @example /v1/data/imports/test-items/template */
                             template: string;
@@ -31728,6 +31738,11 @@ export interface operations {
                      * @enum {string}
                      */
                     childMode?: "merge" | "replace";
+                    /**
+                     * @description Split cells of single-field embedded child columns on this character into multiple child rows. Ignored for child tables with two or more mapped columns.
+                     * @enum {string}
+                     */
+                    childDelimiter?: "," | ";" | "|";
                     /** @description A JSON object: the file's headers to the template's columns (`{"Surname": "lastName", "Notes": null}`; null ignores a column). */
                     mapping?: string;
                     /**

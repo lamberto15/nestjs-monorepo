@@ -46907,6 +46907,26 @@
                                 "xlsx"
                               ]
                             }
+                          },
+                          "children": {
+                            "description": "Embedded child tables included in this export, by column prefix.",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "prefix",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -46991,6 +47011,26 @@
                               "additionalProperties": false
                             },
                             "description": "The columns you may fill (fields your permissions hide left out)."
+                          },
+                          "children": {
+                            "description": "Embedded child tables accepted in this import, by column prefix.",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "prefix",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "template": {
                             "type": "string",
@@ -47183,6 +47223,15 @@
                     "enum": [
                       "merge",
                       "replace"
+                    ]
+                  },
+                  "childDelimiter": {
+                    "description": "Split cells of single-field embedded child columns on this character into multiple child rows. Ignored for child tables with two or more mapped columns.",
+                    "type": "string",
+                    "enum": [
+                      ",",
+                      ";",
+                      "|"
                     ]
                   },
                   "mapping": {
