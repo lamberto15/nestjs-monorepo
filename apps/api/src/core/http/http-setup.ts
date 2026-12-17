@@ -14,6 +14,7 @@ import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { type NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
 import { json as jsonBodyParser } from '@nestjs/platform-node/body-parser/body-parser.js';
 import compression from 'compression';
+import { ApiCatalogService } from './api-catalog.service.js';
 import { JSON_BODY_LIMIT, JSON_BODY_LIMIT_METADATA } from './body-limit.js';
 import { readEnv } from '../config/env.js';
 import {
@@ -21,6 +22,7 @@ import {
   httpConfig,
   schema as httpSchema,
 } from './http.config.js';
+import { InternalApiInvoker } from './internal-api-invoker.service.js';
 import { assignRequestId } from './request-id.js';
 import { recordMatchedRoutes } from './route-key.js';
 
@@ -173,6 +175,15 @@ export function setupHttp(app: NestNodeApplication) {
   });
 
   setupVersioning(app);
+
+  // Lazy OpenAPI catalog + in-process invoker for MCP and the in-app AI
+  // assistant; zero boot cost when no agent inspects or invokes endpoints.
+  try {
+    app.get(ApiCatalogService, { strict: false }).attach(app);
+    app.get(InternalApiInvoker, { strict: false }).attach(app);
+  } catch {
+    // Isolated apps booted without HttpConventionsModule omit agent gateway services.
+  }
 }
 
 /**

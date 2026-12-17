@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { Inject, Module, Optional, type OnModuleInit } from '@nestjs/common';
+import {
+  Global,
+  Inject,
+  Module,
+  Optional,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import {
   APP_FILTER,
@@ -10,8 +16,10 @@ import {
 import { I18nStandardSchemaValidationPipe } from '@nestjs/i18n';
 import { I18nModule } from '../i18n/i18n.module.js';
 import { Secrets } from '../secrets/secrets.service.js';
+import { ApiCatalogService } from './api-catalog.service.js';
 import { useCursorKeys } from './cursor-seal.js';
 import { httpConfig } from './http.config.js';
+import { InternalApiInvoker } from './internal-api-invoker.service.js';
 import {
   ProblemDetailsFilter,
   validationException,
@@ -25,9 +33,12 @@ import { ResponseSchemaInterceptor } from './response-schema.interceptor.js';
  * (ResponseSchemaInterceptor), and the keys list cursors are sealed with. What applies to the
  * app itself (headers, CORS, CSRF, versioning) is `setupHttp()`.
  */
+@Global()
 @Module({
   imports: [ConfigModule.forFeature(httpConfig), DiscoveryModule, I18nModule],
   providers: [
+    ApiCatalogService,
+    InternalApiInvoker,
     { provide: APP_FILTER, useClass: ProblemDetailsFilter },
     { provide: APP_INTERCEPTOR, useClass: ResponseSchemaInterceptor },
     // transform: the handler gets the parsed value. One entry per field,
@@ -41,6 +52,7 @@ import { ResponseSchemaInterceptor } from './response-schema.interceptor.js';
       }),
     },
   ],
+  exports: [ApiCatalogService, InternalApiInvoker],
 })
 export class HttpConventionsModule implements OnModuleInit {
   constructor(
