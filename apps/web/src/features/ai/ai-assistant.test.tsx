@@ -730,7 +730,12 @@ describe('AiAssistant', () => {
         name: 'What permissions does my account have?',
       }),
     );
-    expect(await screen.findByText('Partial answer…')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        (_content, element) =>
+          element?.tagName === 'P' && element.textContent === 'Partial answer…',
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => {
       expect(aborted).toBe(true);

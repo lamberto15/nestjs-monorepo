@@ -41,6 +41,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from '@nestjs-monorepo/ui/components/message-scroller';
 import {
   Popover,
@@ -655,6 +656,8 @@ function AssistantMarkdown({
   return (
     <Streamdown
       isAnimating={streaming}
+      animated={{ animation: 'fadeIn', duration: 150, sep: 'word' }}
+      caret="block"
       components={streamdownComponents}
       className="flex flex-col gap-2 text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
@@ -804,7 +807,7 @@ function ChatMessageRow({
           <Trace role="status">
             <TraceLine status="running">
               <TraceIcon>
-                <SparklesIcon />
+                <SparklesIcon className="motion-safe:animate-pulse" />
               </TraceIcon>
               <TraceTitle>{t('assistant.thinking')}</TraceTitle>
             </TraceLine>
@@ -828,6 +831,26 @@ function toUiMessages(messages: AiThreadDetail['messages']): UIMessage[] {
   }));
 }
 
+function AutoScrollFollower({
+  scrollTrigger,
+  status,
+}: {
+  scrollTrigger: number;
+  status: string;
+}) {
+  const { scrollToEnd } = useMessageScroller();
+
+  useEffect(() => {
+    if (scrollTrigger === 0 && status !== 'submitted') return;
+    const raf = window.requestAnimationFrame(() => {
+      scrollToEnd({ behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scrollTrigger, status, scrollToEnd]);
+
+  return null;
+}
+
 /**
  * Lazy-loaded slide-over drawer for the permission-aware In-App AI Assistant
  * (`POST /v1/ai/chat`, `/v1/ai/threads`, `/v1/ai/usage`, `/v1/ai/actions`),
@@ -847,6 +870,8 @@ export default function AiAssistantDrawer(props: {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [hydratedThreadId, setHydratedThreadId] = useState<string | null>(null);
+  const [scrollerSession, setScrollerSession] = useState(0);
+  const [scrollTrigger, setScrollTrigger] = useState(0);
   const [creatingThread, setCreatingThread] = useState(false);
   const [localError, setLocalError] = useState<unknown>(null);
   const [modelTier, setModelTier] = useState<AiModelTier>('default');
@@ -954,6 +979,7 @@ export default function AiAssistantDrawer(props: {
     threadIdRef.current = null;
     setActiveThreadId(null);
     setHydratedThreadId(null);
+    setScrollerSession((n) => n + 1);
     setMessages([]);
     setAttachments([]);
     setLocalError(null);
@@ -967,6 +993,7 @@ export default function AiAssistantDrawer(props: {
     threadIdRef.current = id;
     setActiveThreadId(id);
     setHydratedThreadId(null);
+    setScrollerSession((n) => n + 1);
     setMessages([]);
     setAttachments([]);
     setLocalError(null);
@@ -991,6 +1018,7 @@ export default function AiAssistantDrawer(props: {
       threadIdRef.current = null;
       setActiveThreadId(null);
       setHydratedThreadId(null);
+      setScrollerSession((n) => n + 1);
       setMessages([]);
       setAttachments([]);
       setLocalError(null);
@@ -1101,6 +1129,7 @@ export default function AiAssistantDrawer(props: {
     }));
     setInput('');
     setAttachments([]);
+    setScrollTrigger((n) => n + 1);
     if (files.length > 0) {
       void sendMessage({ text: trimmed, files });
     } else {
@@ -1126,8 +1155,8 @@ export default function AiAssistantDrawer(props: {
         side={i18n.dir() === 'rtl' ? 'left' : 'right'}
         className={
           expanded
-            ? 'flex flex-col gap-0 p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-4xl data-[side=right]:w-full data-[side=right]:sm:max-w-4xl'
-            : 'flex flex-col gap-0 p-0 data-[side=left]:w-full data-[side=left]:sm:max-w-xl data-[side=right]:w-full data-[side=right]:sm:max-w-xl'
+            ? 'flex flex-col gap-0 p-0 transition-all duration-300 ease-out data-[side=left]:w-full data-[side=left]:sm:max-w-4xl data-[side=right]:w-full data-[side=right]:sm:max-w-4xl'
+            : 'flex flex-col gap-0 p-0 transition-all duration-300 ease-out data-[side=left]:w-full data-[side=left]:sm:max-w-xl data-[side=right]:w-full data-[side=right]:sm:max-w-xl'
         }
       >
         <SheetHeader className="border-b pe-12">
@@ -1252,10 +1281,12 @@ export default function AiAssistantDrawer(props: {
         </SheetHeader>
 
         <MessageScrollerProvider
-          key={activeThreadId ?? 'new'}
+          key={scrollerSession}
           autoScroll
           defaultScrollPosition="end"
+          scrollEdgeThreshold={64}
         >
+          <AutoScrollFollower scrollTrigger={scrollTrigger} status={status} />
           <MessageScroller className="flex-1">
             <MessageScrollerViewport
               role="log"
@@ -1320,6 +1351,7 @@ export default function AiAssistantDrawer(props: {
                       <MessageScrollerItem
                         key={message.id}
                         messageId={message.id}
+                        className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
                       >
                         <ChatMessageRow
                           message={message}
@@ -1384,11 +1416,11 @@ export default function AiAssistantDrawer(props: {
                 )}
 
                 {status === 'submitted' && (
-                  <MessageScrollerItem>
+                  <MessageScrollerItem className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200">
                     <Trace role="status">
                       <TraceLine status="running">
                         <TraceIcon>
-                          <SparklesIcon />
+                          <SparklesIcon className="motion-safe:animate-pulse" />
                         </TraceIcon>
                         <TraceTitle>{t('assistant.thinking')}</TraceTitle>
                       </TraceLine>

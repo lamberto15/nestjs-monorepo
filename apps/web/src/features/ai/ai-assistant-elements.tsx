@@ -359,7 +359,7 @@ export function ConfirmationActionCard({
       : null;
 
   return (
-    <div className="flex w-full flex-col gap-2">
+    <div className="flex w-full flex-col gap-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200">
       <Item variant="outline" size="sm">
         <ItemMedia variant="icon">
           {actionState === 'executed' ? (
@@ -550,7 +550,7 @@ export function PendingAttachmentsStrip({
   if (attachments.length === 0) return null;
 
   return (
-    <AttachmentGroup className="px-2.5 pt-2">
+    <AttachmentGroup className="px-2.5 pt-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200">
       {attachments.map((file) => {
         const isImage = file.mediaType.startsWith('image/');
         return (
