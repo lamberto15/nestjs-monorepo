@@ -152,12 +152,17 @@ export class MessagingRepository {
     return removed.length > 0;
   }
 
-  /** Marks the user's number verified; false when there is none. */
-  async verifyPhone(userId: string) {
+  /** Marks the user's number verified if it is still `normalized`; false otherwise. */
+  async verifyPhone(userId: string, normalized: string) {
     const verified = await this.db
       .update(phoneNumbers)
       .set({ verifiedAt: new Date() })
-      .where(eq(phoneNumbers.userId, userId))
+      .where(
+        and(
+          eq(phoneNumbers.userId, userId),
+          this.encryption.lookup(phoneNumbers.phone, normalized),
+        ),
+      )
       .returning({ id: phoneNumbers.id });
     return verified.length > 0;
   }

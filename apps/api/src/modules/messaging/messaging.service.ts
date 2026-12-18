@@ -263,16 +263,18 @@ export class MessagingService {
     return `messaging:code:${userId}`;
   }
 
-  private hash(userId: string, code: string) {
-    return createHash('sha256').update(`${userId}:${code}`).digest('hex');
+  private hash(userId: string, phone: string, code: string) {
+    return createHash('sha256')
+      .update(`${userId}:${phone}:${code}`)
+      .digest('hex');
   }
 
-  /** A new six-digit code for the user, kept hashed for ten minutes; the worker texts it. */
-  async issueCode(userId: string) {
+  /** A new six-digit code for the user's `phone`, kept hashed with it for ten minutes; the worker texts it. */
+  async issueCode(userId: string, phone: string) {
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.redis.set(
       this.codeKey(userId),
-      JSON.stringify({ hash: this.hash(userId, code), attempts: 0 }),
+      JSON.stringify({ hash: this.hash(userId, phone, code), attempts: 0 }),
       'EX',
       CODE_TTL_SECONDS,
     );
@@ -292,7 +294,10 @@ export class MessagingService {
         errors: [{ path: 'code', message: 'Wrong or expired.' }],
       });
     if (!stored) throw fail();
-    const given = Buffer.from(this.hash(user.id, code));
+    // A code counts only for the number it was texted to: the number may have changed since.
+    const row = await this.repository.phoneOf(user.id);
+    const phone = row && this.encryption.decrypt(phoneNumbers.phone, row.phone);
+    const given = Buffer.from(this.hash(user.id, phone ?? '', code));
     const expected = Buffer.from(stored.hash);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
       if (stored.attempts + 1 >= CODE_MAX_ATTEMPTS) {
@@ -308,7 +313,7 @@ export class MessagingService {
     }
     await this.redis.del(this.codeKey(user.id));
     await this.txHost.withTransaction(async () => {
-      if (!(await this.repository.verifyPhone(user.id))) {
+      if (!phone || !(await this.repository.verifyPhone(user.id, phone))) {
         throw new NotFoundException('Set a phone number first.');
       }
       await this.audit.record(user, {
