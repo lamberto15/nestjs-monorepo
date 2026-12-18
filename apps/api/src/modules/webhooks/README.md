@@ -30,7 +30,11 @@ retried by the worker.
   `…/webhook-deliveries/retry` redeliver with the same `webhook-id`;
   `POST …/webhook-endpoints/:id/test` sends `webhook.test`.
 - The log keeps each delivery's attempts and the last request sent (headers
-  and which secrets signed it, never a secret). Finished deliveries older than
+  and which secrets signed it, never a secret). The request is a row of the
+  client's tenant (`webhook_delivery_requests`): it moves with a tenant's
+  export and goes with its erase; the worker finds the client's tenant as the
+  maintenance role (DATABASE_MAINTENANCE_URL), without which the request is
+  not recorded (a warning; the webhook still goes). Finished deliveries older than
   WEBHOOKS_DELIVERY_RETENTION_DAYS (30; 1 at least, for a project that keeps
   payloads briefly) go every night at 03:35 UTC. An erased tenant's
   endpoints, deliveries and messages go after the commit.

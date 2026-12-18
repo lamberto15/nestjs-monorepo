@@ -19,6 +19,7 @@ import {
 import type { Database } from '../../core/database/database.js';
 import { defineEvent, Events } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { tenantTables } from '../../core/tenancy/tenant-tables.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { apiClientDeleted } from '../../iam/api-clients/api-clients.events.js';
@@ -689,22 +690,29 @@ describe('outgoing webhooks (e2e)', () => {
         .set({ createdAt: now - 60 * DAY })
         .where(eq(storeDeliveries.id, retrying));
       const orphan = `dlv_${randomUUID().replaceAll('-', '')}`;
-      await db()
-        .insert(webhookDeliveryRequests)
-        .values(
-          [oldFailed, retrying, orphan].map((deliveryId) => ({
-            deliveryId,
-            attempt: 1,
-            headers: { 'webhook-id': 'msg_1' },
-          })),
-        );
+      // The recorded requests are the tenant's rows (a tenant table).
+      const inTenant = <T>(work: () => Promise<T>) =>
+        app.get(Tenancy).run(tenantId, work);
+      await inTenant(() =>
+        db()
+          .insert(webhookDeliveryRequests)
+          .values(
+            [oldFailed, retrying, orphan].map((deliveryId) => ({
+              deliveryId,
+              attempt: 1,
+              headers: { 'webhook-id': 'msg_1' },
+            })),
+          ),
+      );
       const ids = [old, recent, oldFailed, retrying, orphan];
       const requests = async () =>
         (
-          await db()
-            .select({ id: webhookDeliveryRequests.deliveryId })
-            .from(webhookDeliveryRequests)
-            .where(inArray(webhookDeliveryRequests.deliveryId, ids))
+          await inTenant(() =>
+            db()
+              .select({ id: webhookDeliveryRequests.deliveryId })
+              .from(webhookDeliveryRequests)
+              .where(inArray(webhookDeliveryRequests.deliveryId, ids)),
+          )
         )
           .map((row) => row.id)
           .sort();
@@ -731,6 +739,46 @@ describe('outgoing webhooks (e2e)', () => {
         deliveries: 0,
         requests: 0,
       });
+    } finally {
+      await receiver.close();
+    }
+  });
+
+  it("records a delivery's request in its client's tenant: no other tenant reads it, and the tenant's export takes it", async () => {
+    const receiver = await webhookReceiver();
+    try {
+      const owner = await client();
+      const endpoint = await call(
+        'POST',
+        '/v1/webhook-endpoints',
+        owner.headers,
+        { url: receiver.url, eventTypes: ['*'] },
+      );
+      const sent = await call(
+        'POST',
+        `/v1/webhook-endpoints/${endpoint.json().id}/test`,
+        owner.headers,
+      );
+      await deliverWebhooks(app);
+      const other = (await tenantWithAdmin(app)).tenantId;
+      const seenIn = (scope: string | null) =>
+        app
+          .get(Tenancy)
+          .run(scope, () =>
+            db()
+              .select({ tenantId: webhookDeliveryRequests.tenantId })
+              .from(webhookDeliveryRequests)
+              .where(eq(webhookDeliveryRequests.deliveryId, sent.json().id)),
+          );
+      expect(await seenIn(tenantId)).toEqual([{ tenantId }]);
+      expect(await seenIn(other)).toEqual([]);
+      expect(await seenIn(null)).toEqual([]);
+      // What a tenant's export and import walk (modules/tenant-move).
+      expect(
+        tenantTables().find(
+          (entry) => entry.name === 'webhook_delivery_requests',
+        )?.kind,
+      ).toBe('tenant');
     } finally {
       await receiver.close();
     }

@@ -1,0 +1,300 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "11ba0857-6fe3-43c6-8fbc-2f1356b312fa",
+  "prevIds": [
+    "89f40f6e-a729-401a-b501-2f7e10ad7251"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_rls",
+      "statementTarget": [
+        "table",
+        "public",
+        "webhook_delivery_requests"
+      ],
+      "writes": [
+        "s|rls|public.webhook_delivery_requests"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public"
+      ],
+      "sqlHash": "e4935bf8d761345d"
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "webhook_delivery_requests",
+        "tenant_id"
+      ],
+      "writes": [
+        "s|col|public.webhook_delivery_requests.tenant_id",
+        "n|col|public.webhook_delivery_requests.tenant_id",
+        "e|col|public.webhook_delivery_requests.tenant_id"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "webhook_delivery_requests",
+        "webhook_delivery_requests_tenant_idx"
+      ],
+      "writes": [
+        "s|idx|public.webhook_delivery_requests_tenant_idx",
+        "n|idx|public.webhook_delivery_requests_tenant_idx",
+        "e|idx|public.webhook_delivery_requests_tenant_idx",
+        "n|rel|public.webhook_delivery_requests_tenant_idx"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public",
+        "n|col|public.webhook_delivery_requests.tenant_id",
+        "n|col|public.webhook_delivery_requests.delivery_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "webhook_delivery_requests"
+      ],
+      "writes": [
+        "s|fk|public.webhook_delivery_requests.webhook_delivery_requests_tenant_id_tenants_id_fkey",
+        "n|fk|public.webhook_delivery_requests.webhook_delivery_requests_tenant_id_tenants_id_fkey",
+        "e|fk|public.webhook_delivery_requests.webhook_delivery_requests_tenant_id_tenants_id_fkey",
+        "n|con|public.webhook_delivery_requests.webhook_delivery_requests_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.webhook_delivery_requests.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "webhook_delivery_requests"
+      ],
+      "writes": [
+        "s|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_select",
+        "n|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_select",
+        "e|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public",
+        "e|rls|public.webhook_delivery_requests"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "webhook_delivery_requests"
+      ],
+      "writes": [
+        "s|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_insert",
+        "n|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_insert",
+        "e|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public",
+        "e|rls|public.webhook_delivery_requests"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "webhook_delivery_requests"
+      ],
+      "writes": [
+        "s|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_update",
+        "n|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_update",
+        "e|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public",
+        "e|rls|public.webhook_delivery_requests"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "webhook_delivery_requests"
+      ],
+      "writes": [
+        "s|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_delete",
+        "n|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_delete",
+        "e|pol|public.webhook_delivery_requests.webhook_delivery_requests_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.webhook_delivery_requests",
+        "n|sch|public",
+        "e|rls|public.webhook_delivery_requests"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "webhook_delivery_requests_tenant_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "delivery_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "webhook_delivery_requests_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "webhook_delivery_requests_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"webhook_delivery_requests\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "webhook_delivery_requests_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"webhook_delivery_requests\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "webhook_delivery_requests_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"webhook_delivery_requests\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"webhook_delivery_requests\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "webhook_delivery_requests",
+        "name": "webhook_delivery_requests_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"webhook_delivery_requests\".\"tenant_id\" = (select nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "tables\u0000[\"public\",\"webhook_delivery_requests\"]",
+      "set": {
+        "isRlsEnabled": true
+      }
+    }
+  ]
+}

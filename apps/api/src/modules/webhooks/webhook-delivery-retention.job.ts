@@ -3,6 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
 import { WebhookDeliveries } from '@nestjs/webhooks';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { webhooksConfig } from './webhooks.config.js';
 import { WebhooksRepository } from './webhooks.repository.js';
 
@@ -13,7 +14,8 @@ import { WebhooksRepository } from './webhooks.repository.js';
  * touched. The package prunes (`WebhookDeliveries.prune()`: the deliveries,
  * their attempt logs, the messages left without one) but never on its own;
  * this job then deletes the recorded requests (webhook.transport.ts) whose
- * delivery is gone. Both tables are global: one rule for every tenant.
+ * delivery is gone, across tenants (`Tenancy.acrossTenants`): one rule for
+ * every tenant.
  */
 @Injectable()
 export class WebhookDeliveryRetentionJob {
@@ -24,6 +26,7 @@ export class WebhookDeliveryRetentionJob {
     private readonly config: ConfigType<typeof webhooksConfig>,
     private readonly deliveries: WebhookDeliveries,
     private readonly repository: WebhooksRepository,
+    private readonly tenancy: Tenancy,
   ) {}
 
   /** Returns how many deliveries and recorded requests were deleted. */
@@ -35,7 +38,10 @@ export class WebhookDeliveryRetentionJob {
     const deliveries = await this.deliveries.prune(`${days}d`);
     // After the package: a request row outlives its delivery by a night at most.
     // A nightly job has no ambient transaction: the delete commits on its own.
-    const requests = await this.repository.deleteOrphanRequests();
+    const requests = await this.tenancy.acrossTenants(
+      'webhook-delivery-retention',
+      () => this.repository.deleteOrphanRequests(),
+    );
     this.logger.log(
       `Old webhook deliveries deleted: ${deliveries} deliveries, ${requests} recorded requests (${days} days).`,
     );
