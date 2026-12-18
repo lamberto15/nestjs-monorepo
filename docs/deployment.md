@@ -43,7 +43,11 @@ Set `SERVICE_NAME` when you run it.
   `compose.dev.yaml`. It holds the queues, rate limits, locks, caches and
   the realtime fan-out
   ([core/redis](../apps/api/src/core/redis/README.md)). `rediss://` turns TLS
-  on, and `REDIS_SENTINELS` switches to Sentinel.
+  on, and `REDIS_SENTINELS` switches to Sentinel. It needs
+  `maxmemory-policy noeviction` (Redis's own default, not every managed
+  cache tier's): an evicting policy drops queued jobs, their deduplication
+  ids and rate-limit counters with no error. The app warns at start when
+  `INFO` reports another policy.
 - **Files:** `STORAGE_DRIVER=local` writes under `/app/.data`; `s3` uses a
   bucket ([modules/storage](../apps/api/src/modules/storage/README.md)).
 - **Mail:** `MAIL_TRANSPORT` defaults to `file`, which writes `.eml` files.
