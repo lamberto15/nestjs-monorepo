@@ -100,7 +100,11 @@ jobs:
       # generate: on the checkout as it is, before the generated feature below
       # adds routes of its own.
       - run: pnpm client:check
+      # MODULE_APPLY_TEST: also removes a real module in a copy and checks it
+      # still migrates and builds (tools/module.apply.test.mjs, ~35 s).
       - run: pnpm test:tools
+        env:
+          MODULE_APPLY_TEST: '1'
       # What a new migration does that breaks the release before it
       # (tools/migration-lint, docs/ci.md, "Migration lint"): on a pull
       # request, what it adds to its base branch; on a push to main, the usual
