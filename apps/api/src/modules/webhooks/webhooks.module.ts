@@ -222,7 +222,7 @@ export class WebhooksModule {
         subject: record.subject,
         description: `${noun[0]!.toUpperCase()}${noun.slice(1)} was ${name}.`,
         data,
-        record: true,
+        record,
       })),
     );
   }

@@ -1,6 +1,7 @@
 import { DiscoveryService } from '@nestjs/core';
 import type { z } from 'zod';
 import type { DomainEvent } from '../../core/outbox/events.js';
+import { type RecordDeclaration, recordValues } from '../records/record.js';
 
 /** Canonical outbox identity of the event being turned into webhook/feed `data`. */
 export interface WebhookEventMeta {
@@ -37,12 +38,13 @@ export interface WebhookEvent<P = unknown> {
    */
   subject: string;
   /**
-   * A record's event (`WebhooksModule.forRecord()`): its payload is
-   * `{ subject, id, by, record }`, `data` describes the `record`, and
-   * the client's right to read it is checked as the record was before it
-   * went to the recycle bin, so a deletion reaches who could read it.
+   * A record's event (`WebhooksModule.forRecord()`), its declaration: its
+   * payload is `{ subject, id, by, record }`, `data` describes the
+   * `record`, and the client's right to read it is checked as the record
+   * was before it went to the recycle bin, so a deletion reaches who could
+   * read it.
    */
-  record?: boolean;
+  record?: RecordDeclaration;
   /**
    * Whether `modules/feed` records this event. Defaults to `true` (except for
    * events with `to`, which never enter the feed); set `false` for webhook-only
@@ -82,13 +84,17 @@ export function publicData(
 
 /**
  * What a reader's right to `read` the subject is checked against: the
- * data, and a record's as it was before a deletion (the bin hides it from
+ * data, and a record's as its columns (a money pair, where the data has
+ * one object) as it was before a deletion (the bin hides it from
  * everyone), so a deletion reaches who could read the record.
  */
 export const readableAs = (
   definition: WebhookEvent,
   data: Record<string, unknown>,
-) => (definition.record ? { ...data, deletedAt: null } : data);
+) =>
+  definition.record
+    ? { ...recordValues(definition.record, data), deletedAt: null }
+    : data;
 
 /** The webhook events a provider of `forFeature()` carries: how the catalog finds them. */
 export const WebhookEvents =
