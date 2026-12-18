@@ -435,6 +435,24 @@ describe('tenants (e2e)', () => {
     expect(account).toBeDefined();
   });
 
+  it('never sweeps a sign-up’s tenant whose members all left it', async () => {
+    const email = `left-${randomUUID()}@acme.dev`;
+    await app.inject({
+      method: 'POST',
+      url: '/v1/auth/sign-up',
+      payload: { email, name: 'Ada', password: 'a long enough password' },
+    });
+    const [row] = await db
+      .select({ tenantId: memberships.tenantId, userId: users.id })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(users.email, email));
+    // What erasing the founder's account does (iam/personal-data): no membership left.
+    await db.delete(memberships).where(eq(memberships.userId, row!.userId));
+    await app.get(SignUpSweepJob).sweep(new Date(Date.now() + 8 * 86_400_000));
+    expect(await app.get(Tenancy).find(row!.tenantId)).toBeDefined();
+  });
+
   it('lists a user’s tenants and switches between them', async () => {
     const created = await createUser(app, { tenantId: other.tenantId });
     await db

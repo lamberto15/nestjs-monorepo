@@ -279,8 +279,16 @@ export class TenantsRepository {
       .returning({ sid: tokenSessionId });
   }
 
-  /** The sign-ups' tenants made before `cutoff` with no verified member, `limit` of them. */
+  /**
+   * The sign-ups' tenants made before `cutoff` with members, none of them
+   * verified, `limit` of them. One whose members all left (an erased
+   * account) is no sign-up nobody finished.
+   */
   unverifiedSignUps(cutoff: Date, limit: number) {
+    const member = this.db
+      .select({ one: sql`1` })
+      .from(memberships)
+      .where(eq(memberships.tenantId, tenants.id));
     const verifiedMember = this.db
       .select({ one: sql`1` })
       .from(memberships)
@@ -299,6 +307,7 @@ export class TenantsRepository {
         and(
           eq(tenantLifecycle.createdBySignUp, true),
           lt(tenants.createdAt, cutoff),
+          exists(member),
           not(exists(verifiedMember)),
         ),
       )
@@ -306,15 +315,15 @@ export class TenantsRepository {
       .limit(limit);
   }
 
-  /** Whether a member of the tenant is verified, their accounts locked until the transaction ends. */
-  async anyMemberVerified(tenantId: string) {
+  /** Whether each member of the tenant is verified, their accounts locked until the transaction ends. */
+  async membersVerified(tenantId: string) {
     const members = await this.db
       .select({ verified: users.emailVerified })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(eq(memberships.tenantId, tenantId))
       .for('update', { of: users });
-    return members.some(({ verified }) => verified);
+    return members.map(({ verified }) => verified);
   }
 
   /** The tenants whose erase is due at `now`, oldest schedule first, `limit` of them. */
