@@ -1,7 +1,15 @@
+import {
+  BullModule,
+  getQueueToken,
+  Processor,
+  WorkerHost,
+} from '@nestjs/bullmq';
 import { Injectable, Module } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import type { Queue } from 'bullmq';
 import { bootModules } from '../../../test/boot.js';
 import { DatabaseModule } from '../database/database.module.js';
+import { QueuesModule } from '../queues/queues.module.js';
 import { HealthModule } from './health.module.js';
 import { ReadinessCheck } from './readiness.js';
 
@@ -16,6 +24,25 @@ class ConnectorCheck {
 
 @Module({ providers: [ConnectorCheck] })
 class ConnectorModule {}
+
+const SLOW_QUEUE = 'e2e-health-drain';
+const slowJob = { started: false, finished: false, release: () => {} };
+
+/** A job that runs until the test releases it: a long export at shutdown. */
+@Processor(SLOW_QUEUE)
+class SlowProcessor extends WorkerHost {
+  async process() {
+    slowJob.started = true;
+    await new Promise<void>((resolve) => (slowJob.release = resolve));
+    slowJob.finished = true;
+  }
+}
+
+@Module({
+  imports: [BullModule.registerQueue({ name: SLOW_QUEUE })],
+  providers: [SlowProcessor],
+})
+class SlowJobsModule {}
 
 describe('health', () => {
   let app: NestNodeApplication;
@@ -75,5 +102,39 @@ describe('health', () => {
     } finally {
       await connector.close();
     }
+  });
+
+  it('turns readiness 503 as soon as the shutdown starts, before running jobs end (APP_ROLE=all)', async () => {
+    Object.assign(process.env, {
+      APP_ROLE: 'all',
+      REDIS_PREFIX: `test-health-drain-${process.pid}`,
+    });
+    const both = await bootModules(
+      DatabaseModule,
+      QueuesModule,
+      HealthModule,
+      SlowJobsModule,
+    ).finally(() => {
+      delete process.env.APP_ROLE;
+      delete process.env.REDIS_PREFIX;
+    });
+    const queue = both.get<Queue>(getQueueToken(SLOW_QUEUE));
+    await queue.obliterate({ force: true });
+    await queue.add('export', {});
+    await vi.waitFor(() => expect(slowJob.started).toBe(true));
+    const ready = () => both.inject({ method: 'GET', url: '/health/ready' });
+    expect((await ready()).statusCode).toBe(200);
+
+    const closing = both.close();
+    try {
+      await vi.waitFor(async () =>
+        expect((await ready()).statusCode).toBe(503),
+      );
+      expect(slowJob.finished).toBe(false);
+    } finally {
+      slowJob.release();
+      await closing;
+    }
+    expect(slowJob.finished).toBe(true);
   });
 });

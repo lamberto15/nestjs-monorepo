@@ -173,12 +173,13 @@ module's role, `node dist/worker` refuses `api` and `all`. See
 [Background work](background-work.md).
 
 On SIGTERM both processes shut down gracefully: `/health/ready` answers 503
-for `SHUTDOWN_DRAIN_MS` (5 s) so the load balancer stops sending traffic,
-then the server closes (open event streams end first), workers finish the
-jobs they run, and the modules close what they hold (Redis last). Keep the
-drain above the balancer's health-check interval times its unhealthy
-threshold, and give the orchestrator a stop timeout longer than the drain
-plus your longest job.
+from the signal on, so the load balancer stops sending traffic; the queue
+workers finish the jobs they run (with `APP_ROLE=all` the server keeps
+answering meanwhile); `SHUTDOWN_DRAIN_MS` (5 s) more passes; then the server
+closes (open event streams end first) and the modules close what they hold
+(Redis last). Keep the drain above the balancer's health-check interval
+times its unhealthy threshold, and give the orchestrator a stop timeout
+longer than the drain plus your longest job.
 
 Idle keep-alive connections stay open `KEEP_ALIVE_TIMEOUT_MS` (65 s), longer
 than the load balancer's own idle timeout (AWS ALB 60 s): set it above the

@@ -39,8 +39,9 @@ async function bootstrap() {
   // Sockets on the same server, reaching every instance through Redis.
   setupRealtime(app);
   setupOpenApi(app);
-  // On SIGTERM, /health/ready turns 503 for SHUTDOWN_DRAIN_MS (core/health),
-  // then the server stops and the modules close what they hold.
+  // On SIGTERM, /health/ready turns 503 at once, running jobs end and
+  // SHUTDOWN_DRAIN_MS passes (core/health), then the server stops and the
+  // modules close what they hold.
   app.enableShutdownHooks();
   const { port } = app.get<ConfigType<typeof httpConfig>>(httpConfig.KEY, {
     strict: false,

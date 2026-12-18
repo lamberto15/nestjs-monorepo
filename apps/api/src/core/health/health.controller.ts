@@ -1,4 +1,11 @@
-import { Controller, Get, Inject, VERSION_NEUTRAL } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  type OnModuleDestroy,
+  ServiceUnavailableException,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { DiscoveryService } from '@nestjs/core';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -28,7 +35,9 @@ import { readinessChecks } from './readiness.js';
 @AllowInMaintenance()
 @ApiExcludeController()
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
-export class HealthController {
+export class HealthController implements OnModuleDestroy {
+  private closing = false;
+
   constructor(
     private readonly health: HealthCheckService,
     private readonly indicator: HealthIndicatorService,
@@ -37,9 +46,30 @@ export class HealthController {
     private readonly queues: ConfigType<typeof queuesConfig>,
   ) {}
 
+  /**
+   * Readiness turns 503 as the shutdown starts. Terminus does it only in
+   * beforeApplicationShutdown, after every onModuleDestroy: after the queue
+   * workers (APP_ROLE=all) waited for their running jobs, so the balancer
+   * kept sending requests for the whole wait. This module's hooks run
+   * before those of the global modules that wait (BullMQ, outbox,
+   * workflows).
+   */
+  onModuleDestroy() {
+    this.closing = true;
+  }
+
   @Get(['', 'ready'])
   @HealthCheck()
   ready() {
+    if (this.closing) {
+      // Terminus's own answer while it drains.
+      throw new ServiceUnavailableException({
+        status: 'shutting_down',
+        info: {},
+        error: {},
+        details: {},
+      });
+    }
     const checks = readinessChecks(this.discovery, this.queues.role);
     return this.health.check(
       checks.map(
