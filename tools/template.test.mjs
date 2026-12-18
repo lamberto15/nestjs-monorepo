@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { check } from './template.mjs';
+import { check, conflicts } from './template.mjs';
 
 const git = (cwd, ...args) => {
   const run = spawnSync(
@@ -32,7 +32,12 @@ describe('template:check', () => {
   write(
     root,
     'apps/web/src/nav.ts',
-    'export const a = 1;\nexport const notes = 2;\n',
+    'export const a = 1;\n// capability:notes begin\nexport const notes = 2;\n// capability:notes end\n',
+  );
+  write(
+    root,
+    'apps/api/src/iam/auth/auth.module.ts',
+    'export const a = 1;\nexport const guard = 2;\n',
   );
   git(root, 'add', '.');
   git(root, 'commit', '-q', '-m', 'template');
@@ -55,6 +60,14 @@ describe('template:check', () => {
     rmSync(path.join(root, 'apps/api/src/modules/notes'), { recursive: true });
     // module:remove drops the module's lines from a shared file.
     write(root, 'apps/web/src/nav.ts', 'export const a = 1;\n');
+    // A line deleted by hand is an edit of the template, not a removal.
+    write(
+      root,
+      'apps/api/src/iam/auth/auth.module.ts',
+      'export const a = 1;\n',
+    );
+    // A removed module's tables, kept by module:remove.
+    write(root, 'apps/api/src/removed/notes/notes.tables.ts', 'export {};\n');
     write(
       root,
       'apps/api/src/features/orders/orders.module.ts',
@@ -74,13 +87,17 @@ describe('template:check', () => {
 
     const result = check(root);
     assert.equal(result.tag, 'v0.1.0');
-    assert.deepEqual(result.changed, ['apps/api/src/core/http/http.module.ts']);
+    assert.deepEqual(result.changed.sort(), [
+      'apps/api/src/core/http/http.module.ts',
+      'apps/api/src/iam/auth/auth.module.ts',
+    ]);
     assert.deepEqual(result.removed.sort(), [
       'apps/api/src/modules/notes/notes.module.ts',
       'apps/web/src/nav.ts',
     ]);
     assert.deepEqual(result.expected.sort(), [
       'apps/api/src/app.module.ts',
+      'apps/api/src/removed/notes/notes.tables.ts',
       'package.json',
     ]);
     assert.deepEqual(result.own.sort(), [
@@ -88,5 +105,23 @@ describe('template:check', () => {
       'apps/api/src/features/orders/orders.module.ts',
       'apps/api/src/modules/billing/billing.module.ts',
     ]);
+  });
+
+  it('lists what merging a later tag would conflict in', () => {
+    git(root, 'switch', '-q', '-c', 'later', 'v0.1.0');
+    write(
+      root,
+      'apps/api/src/core/http/http.module.ts',
+      'export const z = 2;\n',
+    );
+    write(root, 'apps/api/src/core/http/new.ts', 'export {};\n');
+    git(root, 'add', 'apps/api/src/core/http');
+    git(root, 'commit', '-q', '-m', 'later');
+    git(root, 'tag', 'v0.2.0');
+    git(root, 'switch', '-q', 'main');
+    assert.deepEqual(conflicts(root, 'v0.2.0'), [
+      'apps/api/src/core/http/http.module.ts',
+    ]);
+    assert.deepEqual(conflicts(root, 'v0.1.0'), []);
   });
 });

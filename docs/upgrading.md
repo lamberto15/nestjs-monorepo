@@ -34,20 +34,27 @@ edit goes away.
 ## See what you changed
 
 ```bash
-pnpm template:check
+pnpm template:check            # what you changed since your release
+pnpm template:check v0.10.0    # and what merging that later tag would conflict in
 ```
 
-It compares the project with the release's tag and sorts the differences:
+It compares the project with the release's tag and sorts the differences,
+each file named:
 
-- **template files you changed**: where an upgrade may conflict;
-- **removed**: template files you deleted, or that only lost lines (what
-  `module:remove` takes out of shared files): the modules you dropped;
+- **template files you changed**: where an upgrade may conflict, a line you
+  deleted by hand included;
+- **removed**: template files you deleted, and shared files that only lost a
+  dropped module's lines (what `module:remove` takes out: its
+  `capability:` blocks, its doc links, its allowlist and knip entries);
 - **expected to differ**: what every project changes or a command writes
   again (`package.json`, the lockfile, `app.module.ts`, the migrations,
-  `env.example`, the typed client, the route tree, the names people see);
+  `env.example`, the typed client, the route tree, the names people see, the
+  kept tables in `apps/api/src/removed`);
 - **your own files**: files the template does not have.
 
-It only reports; it never fails.
+Given a later tag, it also lists the files a merge of it would conflict in
+(`git merge-tree`: your commits only, nothing is written). It only reports;
+it never fails.
 
 ## Merge a release
 
