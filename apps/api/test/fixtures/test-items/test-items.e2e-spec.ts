@@ -20,6 +20,7 @@ import { Events } from '../../../src/core/outbox/events.js';
 import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
 import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
+import { systemPrincipal } from '../../../src/iam/auth/principal.js';
 import {
   RECYCLE_BIN_PURGE,
   RecycleBinPurgeJob,
@@ -677,6 +678,37 @@ describe('records: test items (e2e)', () => {
   });
 
   describe('relations', () => {
+    it('refuses a reference to a record a concurrent delete holds (422), instead of pointing at the bin', async () => {
+      const parent = await create(editor.headers, { title: 'Doomed' });
+      const store = app.get(RecordStore);
+      const by = systemPrincipal({ key: 'test-delete', label: 'Test delete' });
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked = false;
+      // The delete locks the parent, finds no child yet, and waits.
+      const deleting = inTenant(() =>
+        store.delete(by, parent.id, {
+          check: async () => {
+            locked = true;
+            await hold;
+          },
+        }),
+      );
+      await vi.waitFor(() => expect(locked).toBe(true));
+      const child = call('POST', '/v1/test-items', editor.headers, {
+        title: 'Orphan',
+        parentId: parent.id,
+      });
+      await sleep(200);
+      release();
+      await deleting;
+      const answer = await child;
+      expect(answer.statusCode, answer.body).toBe(422);
+      expect(answer.json().code).toBe('reference_not_found');
+    });
+
     it('refers only to a live record the writer may read (422), and includes it', async () => {
       const parent = await create(editor.headers, { title: 'Parent' });
       const hidden = await create(other.headers);

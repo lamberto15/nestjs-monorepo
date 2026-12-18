@@ -436,11 +436,14 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           : await this.access.sqlFilter(by, subject, 'read', {
               deleted: false,
             });
+      // Shared until the write commits: a delete of the target (which locks
+      // it for update) waits for this write, or this one sees it in the bin.
       const [found] = await this.db
         .select({ id: target.id })
         .from(target as unknown as PgTable)
         .where(and(eq(target.id, id), readable))
-        .limit(1);
+        .limit(1)
+        .for('share');
       if (!found) {
         throw new UnprocessableEntityException({
           code: 'reference_not_found',
