@@ -15,6 +15,7 @@ import type { UserPrincipal } from '../auth/principal.js';
 import { OrganizationRepository } from './organization.repository.js';
 import { OrganizationService } from './organization.service.js';
 import { TreeCycleError } from './tree.js';
+import { OrganizationUnitDirectory } from './unit-directory.provider.js';
 
 /** OrganizationService's rules on a stubbed repository: no database. */
 describe('OrganizationService', () => {
@@ -30,7 +31,10 @@ describe('OrganizationService', () => {
     openMembershipOf: vi.fn(),
     insertMembership: vi.fn(),
     unitIdsOf: vi.fn(),
+    affectedByUnitChange: vi.fn(),
+    people: vi.fn(),
   };
+  const directory = { contexts: vi.fn(), unitContext: vi.fn() };
   const audit = { record: vi.fn() };
   const access = { can: vi.fn(), invalidate: vi.fn() };
   const members = { find: vi.fn() };
@@ -49,6 +53,7 @@ describe('OrganizationService', () => {
         { provide: AccessService, useValue: access },
         { provide: MembersService, useValue: members },
         { provide: RolesService, useValue: roles },
+        { provide: OrganizationUnitDirectory, useValue: directory },
         { provide: Tenancy, useValue: { tenantId: () => 'tenant-1' } },
         {
           provide: TransactionHost,
@@ -115,6 +120,45 @@ describe('OrganizationService', () => {
       service.addMember(actor, 'u1', { userId: 'bo' }),
     ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'unit_authority_required' }),
+    });
+  });
+
+  it("previews a move by reading every affected user's units at once, before and after", async () => {
+    const reach = (unitIds: string[]) => ({
+      directUnitIds: [],
+      unitIdsAndBelow: unitIds,
+      unitIdsAndAbove: [],
+      ledUnitIdsAndBelow: [],
+    });
+    repository.affectedByUnitChange.mockResolvedValue(['a', 'b', 'c']);
+    repository.people.mockResolvedValue([
+      { id: 'b', name: 'Bo', email: 'bo@example.com' },
+    ]);
+    directory.contexts
+      .mockResolvedValueOnce(
+        new Map(['a', 'b', 'c'].map((id) => [id, reach(['u1'])])),
+      )
+      .mockResolvedValueOnce(
+        new Map([
+          ['a', reach(['u1'])],
+          ['b', reach(['u1', 'u2'])],
+          ['c', reach(['u1'])],
+        ]),
+      );
+    vi.spyOn(service, 'update').mockResolvedValue(unit as never);
+    const impact = await service.previewUpdate(actor, 'u1', {
+      parentId: 'u2',
+    });
+    expect(directory.contexts).toHaveBeenCalledTimes(2);
+    expect(directory.unitContext).not.toHaveBeenCalled();
+    expect(impact).toEqual({
+      truncated: false,
+      changes: [
+        expect.objectContaining({
+          userId: 'b',
+          andBelow: { gains: ['u2'], loses: [] },
+        }),
+      ],
     });
   });
 });
