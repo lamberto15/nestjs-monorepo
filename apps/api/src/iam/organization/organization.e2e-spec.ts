@@ -615,13 +615,10 @@ describe('organizational units (e2e)', () => {
       userId: user.id,
       validTo,
     });
-    const early = await Promise.race([
-      second,
-      new Promise((resolve) => setTimeout(resolve, 500, undefined)),
-    ]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
     release();
     await holding;
-    expect((early ?? (await second)).statusCode).toBe(409);
+    expect((await second).statusCode).toBe(409);
   });
 
   it("never waits on another tenant's change of its tree", async () => {
