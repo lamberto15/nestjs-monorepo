@@ -8,6 +8,8 @@ export interface FilterAttribute {
   caseInsensitive?: boolean;
   /** A uuid column: another value matches nothing (never a database error). */
   uuid?: boolean;
+  /** A boolean column: compared with `true` or `false` only (a string would be a database error). */
+  boolean?: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,13 +60,13 @@ export function scimFilter(
       const value = node.compValue;
       // A column or an expression (the userName's coalesce), alike to eq().
       const column = sql`${attribute.column}`;
-      if (typeof value === 'boolean') {
+      if (typeof value === 'boolean' && attribute.boolean) {
         return eq(column, value);
       }
-      if (typeof value !== 'string') {
+      if (typeof value !== 'string' || attribute.boolean) {
         throw new ScimException(
           400,
-          `${node.attrPath} compares with a string.`,
+          `${node.attrPath} compares with a ${attribute.boolean ? 'boolean' : 'string'}.`,
           'invalidFilter',
         );
       }
