@@ -280,6 +280,33 @@ describe('revisions (e2e)', () => {
     ).toEqual([2, 1]);
   });
 
+  it('restores only the fields the reader sees, leaving a hidden one as it is', async () => {
+    const role = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `title-only-${randomUUID().slice(0, 8)}`,
+      // Every test item, none of its granted fields (`body`), to read or change.
+      permissions: [
+        { subject: 'TestItem', action: 'read', conditions: [], fields: [] },
+        { subject: 'TestItem', action: 'update', conditions: [], fields: [] },
+      ],
+    });
+    expect(role.statusCode, role.body).toBe(201);
+    const restorer = await member(app, tenantId, [role.json().id]);
+    const item = await createTestItem(app, admin.headers, {
+      title: 'First',
+      body: 'before',
+    });
+    await patch(item.id, admin.headers, { title: 'Second' });
+    await patch(item.id, admin.headers, { body: 'after' });
+    const restored = await call(
+      'POST',
+      `/v1/test-items/${item.id}/revisions/1/restore`,
+      restorer.headers,
+    );
+    expect(restored.statusCode, restored.body).toBe(200);
+    const now = await call('GET', `/v1/test-items/${item.id}`, admin.headers);
+    expect(now.json()).toMatchObject({ title: 'First', body: 'after' });
+  });
+
   it('restores a revision through the record: audited, a new revision, ETag and permissions as a PATCH', async () => {
     const item = await createTestItem(app, editor.headers, {
       title: 'One',
