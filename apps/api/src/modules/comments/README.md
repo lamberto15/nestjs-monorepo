@@ -30,8 +30,9 @@ is the 404 of a missing record. Errors: 400 `comment_reply_too_deep`,
 tenant who may read the record are kept in `mentions` (anyone else is dropped
 silently, so a mention never tells who exists) and get `comment.mentioned`. A
 reply tells the thread's author (`comment.replied`); the record's watchers
-(modules/notifications, `SubscriptionsService`), but the author, those
-mentioned and the thread's author, get `comment.added`, collapsed per record.
+(modules/notifications, `SubscriptionsService`) who may still read the
+record, but the author, those mentioned and the thread's author, get
+`comment.added`, collapsed per record.
 The author watches the record from their first comment on it. Each comment
 carries `authorName` and `mentionNames` (a member who left keeps their name).
 After each write `record.commented` (`{ subject, recordId, commentId, action }`)

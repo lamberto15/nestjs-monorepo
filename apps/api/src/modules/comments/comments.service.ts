@@ -411,9 +411,20 @@ export class CommentsService {
       }
     }
     if (parent) skip.add(parent.author);
-    const to = (await this.subscriptions.watchers(this.ref(record.id))).filter(
-      (watcher) => !skip.has(watcher),
-    );
+    // The notice quotes the comment: a watcher who may no longer read the record hears nothing.
+    // shortcut: an API client watcher is told unchecked (its permissions aren't loadable here); check it too if one is ever reported.
+    const to: string[] = [];
+    for (const watcher of await this.subscriptions.watchers(
+      this.ref(record.id),
+    )) {
+      if (skip.has(watcher)) continue;
+      if (
+        !watcher.startsWith('user:') ||
+        (await this.activeReader(watcher, record.id))
+      ) {
+        to.push(watcher);
+      }
+    }
     await this.notifications.notify({
       type: 'comment.added',
       to,
