@@ -35,6 +35,8 @@ export default defineConfig({
         'src/**/test/**',
         'src/**/*.d.ts',
         'src/routeTree.gen.ts',
+        // The entry: it only mounts the app, and v8's remap can't parse its TSX.
+        'src/main.tsx',
       ],
       reporter: ['text-summary', 'json-summary'],
       thresholds: { statements: 82, branches: 72, functions: 84, lines: 83 },
