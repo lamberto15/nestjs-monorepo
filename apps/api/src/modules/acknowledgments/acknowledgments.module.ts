@@ -254,7 +254,7 @@ function acknowledgmentRoutes(record: RecordDeclaration): Type {
     @ApiOperation({
       summary: 'Remind those who have not acknowledged',
       description:
-        'Whoever may change the record. Everyone still waiting, or the named `recipients`; nobody twice within 24 hours (`skipped`). Told with `acknowledgment.reminder`. Audited.',
+        'Whoever may change the record. Everyone still waiting who may still read the record, or the named `recipients`; nobody twice within 24 hours (`skipped`). Told with `acknowledgment.reminder`. Audited.',
     })
     @ApiOkResponse({ standardSchema: acknowledgmentRemindResultSchema })
     @ApiForbiddenResponse({

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { I18nService } from '@nestjs/i18n';
+import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -34,6 +35,7 @@ describe('AcknowledgmentsService', () => {
   };
   const audit = { record: vi.fn() };
   const notifications = { notify: vi.fn() };
+  const access = { usersWhoCan: vi.fn() };
   const user = { kind: 'user', id: 'user-1', name: 'Ann' } as UserPrincipal;
   const record = { subject: 'Note', row: { id: 'r1', title: 'Policy' } };
   const records = {
@@ -58,16 +60,18 @@ describe('AcknowledgmentsService', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     repository.userNames.mockResolvedValue([]);
+    access.usersWhoCan.mockImplementation(async (ids: string[]) => ids);
     const moduleRef = await Test.createTestingModule({
       providers: [
         AcknowledgmentsService,
         { provide: AcknowledgmentsRepository, useValue: repository },
         { provide: AuditService, useValue: audit },
         { provide: NotificationsService, useValue: notifications },
+        { provide: AccessService, useValue: access },
         { provide: I18nService, useValue: { translate: (key: string) => key } },
       ],
     })
-      // Records' declarations and access: stubbed where used.
+      // Records' declarations: stubbed where used.
       .useMocker(() => records)
       .compile();
     service = moduleRef.get(AcknowledgmentsService);
@@ -117,6 +121,31 @@ describe('AcknowledgmentsService', () => {
       expect.any(Date),
     );
     expect(notifications.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('reminds nobody who may no longer read the record', async () => {
+    repository.openOf.mockResolvedValue([
+      ack({ id: 'a1', recipient: 'user:reader' }),
+      ack({ id: 'a2', recipient: 'user:lost-access' }),
+    ]);
+    access.usersWhoCan.mockResolvedValue(['reader']);
+    await expect(
+      service.remind(user, record as never, undefined),
+    ).resolves.toEqual({ reminded: 1, skipped: 0 });
+    expect(access.usersWhoCan).toHaveBeenCalledWith(
+      ['reader', 'lost-access'],
+      'read',
+      'Note',
+      record.row,
+    );
+    expect(repository.markReminded).toHaveBeenCalledWith(
+      ['a1'],
+      expect.any(Date),
+    );
+    expect(notifications.notify).toHaveBeenCalledTimes(1);
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ to: ['user:reader'] }),
+    );
   });
 
   it('keeps a request that was answered', async () => {

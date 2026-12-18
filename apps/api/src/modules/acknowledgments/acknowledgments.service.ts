@@ -227,9 +227,21 @@ export class AcknowledgmentsService {
     const { subject, row } = record;
     const now = new Date();
     const version = await this.versionOf(subject, row.id);
-    const open = await this.repository.openOf(
+    const waiting = await this.repository.openOf(
       { subject, recordId: row.id, version },
       recipients,
+    );
+    // A reminder names the record: whoever may no longer read it is not reminded.
+    const readers = new Set(
+      await this.access.usersWhoCan(
+        waiting.map((a) => a.recipient.slice('user:'.length)),
+        'read',
+        subject,
+        row,
+      ),
+    );
+    const open = waiting.filter((a) =>
+      readers.has(a.recipient.slice('user:'.length)),
     );
     const due = open.filter(
       (a) =>
