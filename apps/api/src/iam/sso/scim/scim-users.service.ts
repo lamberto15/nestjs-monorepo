@@ -271,6 +271,18 @@ export class ScimUsersService implements ScimMembers {
         await this.lockMembership(tenantId, id);
         const input = await next();
         const before = await this.find(id);
+        // PUT and PATCH alike: a new userName is an address of a domain the tenant verified.
+        if (
+          normalizeEmail(input.userName) !==
+            normalizeEmail(this.resource(before).userName) &&
+          !(await this.isVerifiedAddress(input.userName))
+        ) {
+          throw new ScimException(
+            400,
+            'The userName isn’t an address of a domain the tenant verified.',
+            'invalidValue',
+          );
+        }
         if (input.externalId && input.externalId !== before.externalId) {
           await this.assertExternalIdFree(input.externalId);
         }
@@ -343,17 +355,6 @@ export class ScimUsersService implements ScimMembers {
         `The patched user is invalid: ${parsed.error.issues
           .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
           .join('; ')}`,
-        'invalidValue',
-      );
-    }
-    if (
-      normalizeEmail(parsed.data.userName) !==
-        normalizeEmail(String(current.userName)) &&
-      !(await this.isVerifiedAddress(parsed.data.userName))
-    ) {
-      throw new ScimException(
-        400,
-        'The userName isn’t an address of a domain the tenant verified.',
         'invalidValue',
       );
     }
