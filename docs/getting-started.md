@@ -40,10 +40,11 @@ merged against, when you want one: [upgrading](upgrading.md). The commit hook ch
 
 ### The licence
 
-The template is licensed under the
-[PolyForm Noncommercial License 1.0.0](../LICENSE) (`LICENSE`, and `license`
-in every `package.json`). That licence does not allow commercial use. If your
-product is commercial, get a licence from the licensor before you build on it.
+The template is licensed under the [MIT License](../LICENSE) (`LICENSE`, and
+`license` in every `package.json`), commercial use included. Your project may
+take any licence of its own; MIT asks only that the template's copyright and
+permission notice stay with its code (keep `LICENSE`, or move it to a file
+such as `LICENSE-template` when you add your own).
 
 ### Renaming
 

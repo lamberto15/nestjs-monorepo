@@ -1,6 +1,6 @@
 {
   "name": "nestjs-monorepo",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "packageManager": "pnpm@12.28.0",
   "devEngines": {
     "packageManager": {

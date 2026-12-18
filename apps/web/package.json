@@ -78,5 +78,5 @@
     "workbox-build": "7.4.1"
   },
   "description": "The web app: a React single-page app (Vite, TanStack Router and Query) on the typed client.",
-  "license": "PolyForm-Noncommercial-1.0.0"
+  "license": "MIT"
 }

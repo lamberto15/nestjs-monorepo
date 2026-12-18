@@ -24,5 +24,5 @@ Needs Node 26 or later, git and pnpm. The version in `package.json` is set
 by the release workflow from the tag (`template.json`'s version): the
 package and the template are released together.
 
-Licence: [PolyForm Noncommercial 1.0.0](https://github.com/lamberto15/nestjs-monorepo/blob/main/LICENSE),
+Licence: [MIT](https://github.com/lamberto15/nestjs-monorepo/blob/main/LICENSE),
 the template's.

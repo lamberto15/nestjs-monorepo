@@ -19,4 +19,4 @@ pnpm feature:add          # your first feature
 - [docs/deployment.md](docs/deployment.md): the image and what a deployment needs.
 - [PORTING.md](PORTING.md): what came from the earlier template and what changed.
 
-Licence: [PolyForm Noncommercial 1.0.0](LICENSE).
+Licence: [MIT](LICENSE).

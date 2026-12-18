@@ -153,8 +153,12 @@ from the template (`pnpm create nestjs-monorepo`), not the template. There:
   history, so a project may upgrade by merging a later tag, best-effort, with
   no compatibility promised; `template.json` names the release (the owner,
   2026-11-19).
-- **Git:** commits on `main`, pushed to the private `origin` (the owner,
-  2026-11-19); no pull request until the owner asks.
+- **Licence: MIT** (the owner, 2026-12-19), commercial use included;
+  PolyForm Noncommercial until v0.9.0.
+- **Git:** commits on `main`, pushed to `origin` (the owner, 2026-11-19),
+  public since 2026-12-19; no pull request until the owner asks. A
+  required `ci` check on `main` stops pull requests; the owner's pushes
+  bypass it.
 
 ## Commands
 

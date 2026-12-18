@@ -9,7 +9,7 @@
     "axe:summary": "node scripts/axe-summary.mjs"
   },
   "description": "Playwright end-to-end tests of the web app, against the built SPA and the real API.",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.0",

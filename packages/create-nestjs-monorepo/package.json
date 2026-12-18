@@ -2,7 +2,7 @@
   "name": "create-nestjs-monorepo",
   "version": "0.0.0",
   "description": "Starts a project from the nestjs-monorepo template: pnpm create nestjs-monorepo my-app",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "create-nestjs-monorepo": "index.mjs"

@@ -60,5 +60,5 @@
     "./hooks/*": "./src/hooks/*.ts"
   },
   "description": "The frontends' shared components: shadcn/ui (Base UI) and Dice UI, as source, styled by Tailwind.",
-  "license": "PolyForm-Noncommercial-1.0.0"
+  "license": "MIT"
 }
