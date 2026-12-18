@@ -3,22 +3,13 @@ import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import type { Mailable, MailRenderContext } from '@nestjs/mail';
 import { httpConfig } from '../../core/http/http.config.js';
+import { oneLine } from '../../core/mail/mail.queue.js';
 import { observabilityConfig } from '../../core/observability/observability.config.js';
 import { notificationsConfig } from './notifications.config.js';
 import {
   UnsubscribeLinks,
   unsubscribeHeaders,
 } from './notifications.unsubscribe.js';
-
-/**
- * Text for a mail header (the subject, a recipient's name) on one line.
- * The mailer refuses a control character there (so nothing is injected), but
- * the refusal would fail the whole delivery; a name or title another person
- * wrote can hold a line break.
- */
-export const oneLine = (text: string) =>
-  // eslint-disable-next-line no-control-regex -- control characters are what this replaces
-  text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
 
 /** One notification, mailed at once. */
 export interface NotificationMailData {

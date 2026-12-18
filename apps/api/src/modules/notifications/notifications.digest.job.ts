@@ -5,12 +5,12 @@ import { I18nService } from '@nestjs/i18n';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import { MailQueue } from '../../core/mail/mail.queue.js';
+import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { NotificationCatalog } from './notifications.catalog.js';
 import { notificationsConfig } from './notifications.config.js';
-import { NotificationDigestMail, oneLine } from './notifications.mails.js';
+import { NotificationDigestMail } from './notifications.mails.js';
 import { NotificationsRepository } from './notifications.repository.js';
 import { UnsubscribeLinks } from './notifications.unsubscribe.js';
 

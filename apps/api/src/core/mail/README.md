@@ -30,6 +30,8 @@ export class PasswordResetMail implements Mailable<{ link: string }> {
 - Template names are global (`password-reset`, not per module): two folders holding the same
   name stop the boot with both file paths. Prefix with the module (`account-welcome`) to be safe.
 - Texts (subjects, strings in the context) come from the module's `i18n/` catalog, not the template.
+- A subject or a recipient's name holding text someone typed goes through `oneLine()` (mail.queue.ts):
+  the mailer refuses a line break in a header (nothing is injected), and the refusal would fail the mail.
 - A new template file needs a restart (the file list is read at boot); edits to one show at once in development (production caches the files).
 - `MAIL_TEMPLATE_ROOTS` adds directories to scan (tests use it for `test/fixtures/mail`).
 - `MAIL_DELIVERY` = `all` | `essential` | `off`: the ceiling. A withheld mail is logged, counted in

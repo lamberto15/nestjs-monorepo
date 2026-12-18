@@ -60,6 +60,16 @@ export const MAIL_JOB_OPTIONS: DefaultJobOptions = {
   removeOnFail: { age: 24 * 3600, count: 5000 },
 };
 
+/**
+ * Text for a mail header (a subject, a recipient's name) on one line. The
+ * mailer refuses a control character there, so nothing is injected, but the
+ * refusal fails the whole mail; a name or title someone typed can hold a
+ * line break.
+ */
+export const oneLine = (text: string) =>
+  // eslint-disable-next-line no-control-regex -- control characters are what this replaces
+  text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+
 /** A rendered mail, ready to send: what a job carries. */
 export interface QueuedMail {
   from: MailAddress;
