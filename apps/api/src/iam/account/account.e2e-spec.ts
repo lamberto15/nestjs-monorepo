@@ -241,6 +241,21 @@ describe('account (e2e)', () => {
     ).toBe(200);
   });
 
+  it('refuses a sign-up address longer than mail allows, before storing it', async () => {
+    // Random, so the index can't compress it under its row size.
+    const local = randomBytes(1500).toString('hex');
+    const refused = await browser(app, '203.0.113.62').post(
+      '/v1/auth/sign-up',
+      {
+        email: `${local}@example.com`,
+        name: 'Ada',
+        password: newPassword(),
+      },
+    );
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json().code).toBe('validation_failed');
+  });
+
   it('answers a sign-up with a taken address as any other, and mails its owner instead', async () => {
     const owner = await createUser(app);
     const again = await browser(app).post('/v1/auth/sign-up', {

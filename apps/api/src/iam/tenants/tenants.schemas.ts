@@ -77,7 +77,13 @@ export const requestDeletionSchema = z.object({
 });
 
 export const signUpSchema = z.object({
-  email: z.string().trim().pipe(z.email()).meta({ example: 'ada@example.com' }),
+  // 254: the longest address mail carries (RFC 5321); a longer one overflowed the unique index (500).
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .pipe(z.email())
+    .meta({ example: 'ada@example.com' }),
   name: z.string().trim().min(1).max(120),
   password: z.string().min(12).max(128),
   locale: z.string().min(2).max(35).optional(),
