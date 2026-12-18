@@ -34,6 +34,7 @@ import {
   type TenantDeactivatedEvent,
 } from './tenants.events.js';
 import { TenantsModule } from './tenants.module.js';
+import { TenantsRepository } from './tenants.repository.js';
 import { TenantsService } from './tenants.service.js';
 import { tenantLifecycle } from './tenants.tables.js';
 
@@ -345,6 +346,36 @@ describe('tenants (e2e)', () => {
       slug: tenant.slug,
       reason: 'deletion',
     });
+  });
+
+  it('never erases a tenant whose deletion a cancel holds the lock of', async () => {
+    const tenant = (await create()).json();
+    await call('POST', `/v1/tenants/${tenant.id}/deletion`, operator, {
+      slug: tenant.slug,
+    });
+    const repository = app.get(TenantsRepository);
+    let go!: () => void;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    // What a cancel does: the tenant's row locked, read, then unscheduled.
+    const cancel = app.get(Tenancy).run(null, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await repository.lock(tenant.id);
+        locked();
+        await released;
+        await repository.unscheduleDeletion(tenant.id);
+      }),
+    );
+    await holding;
+    const erasing = app
+      .get(TenantDeletionJob)
+      .eraseDue(new Date(Date.now() + 400 * 86_400_000));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    go();
+    await cancel;
+    await erasing;
+    expect(await app.get(Tenancy).find(tenant.id)).toBeDefined();
   });
 
   it('lets a sign-up make its own tenant, swept when nobody verifies', async () => {
