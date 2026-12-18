@@ -8,6 +8,7 @@ import type {
   SystemPrincipal,
 } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
+import { CalendarsService } from '../calendars/calendars.service.js';
 import { RecurrenceRepository } from './recurrence.repository.js';
 import { RecurrenceService } from './recurrence.service.js';
 import type { RecordScheduleRow } from './recurrence.tables.js';
@@ -26,6 +27,10 @@ describe('RecurrenceService', () => {
   const access = { can: vi.fn(), forbiddenFields: vi.fn() };
   const audit = { record: vi.fn() };
   const users = { inTenant: vi.fn() };
+  const calendars = {
+    row: vi.fn(),
+    addWorkingMinutes: CalendarsService.prototype.addWorkingMinutes,
+  };
   const user = { kind: 'user', id: 'user-1' } as RequestPrincipal;
   const system = { kind: 'system', id: 'record-schedules' } as SystemPrincipal;
   const now = new Date('2026-11-25T10:00:00Z');
@@ -58,13 +63,14 @@ describe('RecurrenceService', () => {
         { provide: AccessService, useValue: access },
         { provide: AuditService, useValue: audit },
         { provide: UsersRepository, useValue: users },
+        { provide: CalendarsService, useValue: calendars },
         {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },
         },
       ],
     })
-      // The queue, calendars, tenancy and locks: unused by these rules.
+      // The queue, tenancy and locks: unused by these rules.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(RecurrenceService);
@@ -116,6 +122,49 @@ describe('RecurrenceService', () => {
     expect(repository.update).toHaveBeenCalledWith(
       's1',
       expect.objectContaining({ occurrences: 1, lastStatus: 'created' }),
+    );
+  });
+
+  /** The stubs for an occurrence that is created. */
+  const creating = (row: RecordScheduleRow) => {
+    repository.lock.mockResolvedValue(row);
+    repository.findClient.mockResolvedValue({ active: true, name: 'c' });
+    access.can.mockResolvedValue(true);
+    access.forbiddenFields.mockResolvedValue([]);
+    targets.find.mockReturnValue({
+      subject: 'Note',
+      schema: { safeParse: (data: unknown) => ({ success: true, data }) },
+      create: vi.fn(),
+    });
+    repository.insertRun.mockResolvedValue(true);
+  };
+
+  it('ends a rule without COUNT at its 1000th record', async () => {
+    creating({ ...schedule, occurrences: 999 });
+    await expect(service.runDue('s1', now, system)).resolves.toBe('created');
+    expect(repository.update).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({
+        occurrences: 1000,
+        nextRunAt: null,
+        status: 'ended',
+        endReason: 'completed',
+      }),
+    );
+  });
+
+  it('ends a schedule whose calendar lost its working time, not the pass', async () => {
+    creating({ ...schedule, calendarId: 'cal-1' });
+    // The occurrence was due; the calendar changed since: no working time left.
+    calendars.row.mockResolvedValue({
+      timezone: 'UTC',
+      hours: [],
+      exceptions: [],
+    });
+    await expect(service.runDue('s1', now, system)).resolves.toBe('created');
+    expect(repository.update).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ status: 'ended', nextRunAt: null }),
     );
   });
 });
