@@ -76,7 +76,8 @@ except mandatory types.
 ## Watching records
 
 `SubscriptionsService`: `subscribe` (in the create's transaction),
-`notifyWatchers({ subject, recordId, type, data, except })`, `watchers`,
+`notifyWatchers({ subject, recordId, row, type, data, except })` (only the
+watchers who may still read `row`), `watchers`,
 `watching`, `forget(subject, ids)` (a purge), `erase(principal)`. Routes:
 `PUT /subscriptions/{subject}/{recordId}` (needs read permission on a record
 found by the subject's `@AccessRecordFinder`), `GET /subscriptions`,

@@ -149,6 +149,34 @@ describe('watching a record (e2e)', () => {
     expect(await inbox(team.admin.headers)).toEqual([]);
   });
 
+  it('tells nothing to a watcher who may no longer read the record', async () => {
+    const { tenantId, editor, admin, nobody } = await recordsTenant(app);
+    const item = await createTestItem(app, editor.headers, {
+      title: 'Secret plan',
+    });
+    // As if they watched it while their role still let them read it.
+    await app.get(Tenancy).run(tenantId, () =>
+      app
+        .get<Database>(getDrizzleToken())
+        .insert(recordSubscriptions)
+        .values({
+          subject: 'TestItem',
+          recordId: item.id,
+          subscriber: `user:${nobody.id}`,
+        }),
+    );
+    const changed = await call(
+      'PATCH',
+      `/v1/test-items/${item.id}`,
+      admin.headers,
+      { title: 'Secret plan v2' },
+    );
+    expect(changed.statusCode).toBe(200);
+    expect(await inbox(nobody.headers)).toEqual([]);
+    const [note] = await inbox(editor.headers);
+    expect(note).toMatchObject({ type: 'record.changed' });
+  });
+
   it('tells a watcher of a bulk run once, opening the list of what it changed', async () => {
     const { editor, admin, tenantId } = await recordsTenant(app);
     const total = 4;

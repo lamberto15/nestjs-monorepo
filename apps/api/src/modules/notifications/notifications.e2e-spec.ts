@@ -75,6 +75,7 @@ class Sender {
     return this.subscriptions.notifyWatchers({
       subject: 'Widget',
       recordId: WIDGET,
+      row: { id: WIDGET },
       type: 'notification.test',
       data: { at: new Date().toISOString() },
       except: by,
@@ -579,18 +580,24 @@ describe('notifications (e2e)', () => {
     );
   });
 
-  it("tells the watchers of a record but the one who changed it; lists and ends one's own watching", async () => {
-    const alice = await person();
-    const bob = await person();
+  it("tells the watchers of a record but the one who changed it, and those who may no longer read it; lists and ends one's own watching", async () => {
+    const alice = await person(['administrator']);
+    const bob = await person(['administrator']);
+    // Watched while they could read it; their role was taken away since.
+    const carol = await person();
     const sender = app.get(Sender);
     await inTenant(tenantId, async () => {
       await sender.watch({ kind: 'user', id: alice.id });
       await sender.watch({ kind: 'user', id: bob.id });
+      await sender.watch({ kind: 'user', id: carol.id });
     });
     const ids = await inTenant(tenantId, () =>
       sender.changeWidget(`user:${bob.id}`),
     );
     expect(ids).toHaveLength(1);
+    expect(
+      (await call('GET', '/v1/notifications', carol.headers)).json().items,
+    ).toEqual([]);
     const mine = (await call('GET', '/v1/notifications', alice.headers)).json()
       .items;
     expect(mine.map((item: { id: string }) => item.id)).toContain(ids[0]);
