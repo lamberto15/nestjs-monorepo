@@ -2,7 +2,6 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
   type OnModuleInit,
@@ -142,22 +141,18 @@ export class MembersService implements OnModuleInit {
     if (grants) {
       await this.roles.checkRoleGrant(actor, grants.changed);
     }
-    // A temporary grant would pass the grant rule through itself: only
-    // someone else may lengthen it, as only someone else deactivates you.
-    const lengthened = (roleId: string, end: Date | null) => {
-      const next = grants?.expiries[roleId];
-      return (
-        !!end &&
-        !!changes.roleIds?.includes(roleId) &&
-        (next ? Date.parse(next) : Infinity) > end.getTime()
-      );
-    };
-    if (
-      grants &&
-      id === actor.id &&
-      [...current].some(([roleId, end]) => lengthened(roleId, end))
-    ) {
-      throw new ForbiddenException('You can’t lengthen your own role grant.');
+    if (grants && id === actor.id) {
+      // A temporary grant passes the grant rule through itself: what you
+      // give yourself (a role, or a later end) needs a grant with no end,
+      // or a temporary one would outlive itself.
+      const gained = grants.changed.filter((roleId) => {
+        if (!changes.roleIds!.includes(roleId)) return false;
+        if (!current.has(roleId)) return true;
+        const end = current.get(roleId);
+        const next = grants.expiries[roleId];
+        return !!end && (next ? Date.parse(next) : Infinity) > end.getTime();
+      });
+      await this.roles.checkRoleGrant(actor, gained, { lasting: true });
     }
     let deactivated = false;
     await this.txHost.withTransaction(async () => {

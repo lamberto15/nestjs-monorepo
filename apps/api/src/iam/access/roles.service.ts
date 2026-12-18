@@ -141,6 +141,7 @@ export class RolesService {
         await this.lock(id, ifMatch);
         // Replacing takes the old permissions away: read under the lock.
         await this.checkTakeAway(actor, id);
+        await this.checkOwnRoleGains(actor, id, permissions);
         await this.repository.update(id, {
           name: input.name,
           description: input.description ?? '',
@@ -267,10 +268,24 @@ export class RolesService {
   /**
    * Validates permissions against the catalog (400) and checks the actor
    * may grant each (403): they hold it without conditions, on every field
-   * it grants. Returns them normalized.
+   * it grants. `lasting`: by a grant with no end, for what the actor gives
+   * themselves (a temporary grant would otherwise outlive itself). Returns
+   * them normalized.
    */
-  async checkGrant(actor: Principal, permissions: PermissionInput[]) {
-    const own = await this.access.permissions(actor);
+  async checkGrant(
+    actor: Principal,
+    permissions: PermissionInput[],
+    { lasting = false }: { lasting?: boolean } = {},
+  ) {
+    const own = lasting
+      ? (
+          await this.repository.grantedPermissions(
+            'user',
+            [actor.id],
+            new Date(),
+          )
+        ).filter((grant) => !grant.expiresAt)
+      : await this.access.permissions(actor);
     const isAdmin = own.some(isAll);
     const valid: PermissionInput[] = [];
     for (const permission of permissions) {
@@ -302,7 +317,7 @@ export class RolesService {
         );
       if (!holds) {
         throw new ForbiddenException(
-          `You can’t grant ${permission.subject}.${permission.action}${granted ? ` on ${granted.join(', ')}` : ''}: you don’t hold it without conditions.`,
+          `You can’t grant ${permission.subject}.${permission.action}${granted ? ` on ${granted.join(', ')}` : ''}${lasting ? ' to yourself' : ''}: you don’t hold it without conditions${lasting ? ' by a grant with no end' : ''}.`,
         );
       }
       valid.push(result.value);
@@ -319,14 +334,43 @@ export class RolesService {
     await this.checkGrant(actor, await this.permissionsOf([roleId]));
   }
 
-  /** The roles exist in this tenant (400 otherwise) and the actor may grant each (403). */
-  async checkRoleGrant(actor: Principal, roleIds: readonly string[]) {
+  /**
+   * A role the actor holds gains only what they hold by a grant with no
+   * end (403): else a temporary grant's permissions, copied into it, would
+   * stay theirs for good. Under the role's lock.
+   */
+  private async checkOwnRoleGains(
+    actor: UserPrincipal,
+    roleId: string,
+    permissions: PermissionInput[],
+  ) {
+    if (!(await this.repository.roleIdsOfUser(actor.id)).includes(roleId)) {
+      return;
+    }
+    const before = new Set(
+      (await this.repository.permissionsOf([roleId])).map(permissionKey),
+    );
+    await this.checkGrant(
+      actor,
+      permissions.filter(
+        (permission) => !before.has(permissionKey(permission)),
+      ),
+      { lasting: true },
+    );
+  }
+
+  /** The roles exist in this tenant (400 otherwise) and the actor may grant each (403; `lasting`: checkGrant()). */
+  async checkRoleGrant(
+    actor: Principal,
+    roleIds: readonly string[],
+    options?: { lasting?: boolean },
+  ) {
     if (!roleIds.length) return;
     const found = await this.repository.existingIds([...roleIds]);
     if (found.length !== new Set(roleIds).size) {
       throw new BadRequestException('Unknown role.');
     }
-    await this.checkGrant(actor, await this.permissionsOf(roleIds));
+    await this.checkGrant(actor, await this.permissionsOf(roleIds), options);
   }
 
   /**
