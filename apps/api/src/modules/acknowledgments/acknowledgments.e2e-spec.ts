@@ -218,6 +218,13 @@ describe('acknowledgments of test items (e2e)', () => {
       );
     expect((await remind()).json()).toEqual({ reminded: 1, skipped: 0 });
     expect((await remind()).json()).toEqual({ reminded: 0, skipped: 1 });
+    const unbounded = await call(
+      'POST',
+      `/v1/test-items/${item.id}/acknowledgments/remind`,
+      team.editor.headers,
+      { recipients: [`user:${'a'.repeat(100_000)}`] },
+    );
+    expect(unbounded.statusCode).toBe(400);
 
     const answered = asked.find((a) => a.recipient === key(team.admin))!;
     const open = asked.find((a) => a.recipient === key(team.viewer))!;
@@ -265,6 +272,12 @@ describe('acknowledgments of test items (e2e)', () => {
       team.editor.headers,
     );
     expect(first.json()).toMatchObject({ version: 1, total: 1 });
+    const beyond = await call(
+      'GET',
+      `/v1/test-items/${item.id}/acknowledgments?version=2147483648`,
+      team.editor.headers,
+    );
+    expect(beyond.statusCode).toBe(400);
   });
 
   it('forgets the acknowledgments of a test item deleted for good', async () => {

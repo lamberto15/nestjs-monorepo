@@ -4,10 +4,13 @@ import { z } from 'zod';
 export const MAX_RECIPIENTS = 100;
 export const MAX_PER_VERSION = 500;
 
+/** A person asked, as `user:<id>`. */
+const recipientKey = z.string().regex(/^user:[0-9a-f-]{36}$/);
+
 /** Body of `POST /v1/<records>/{id}/acknowledgment-requests`. */
 export const acknowledgmentRequestSchema = z.object({
   recipients: z
-    .array(z.string().regex(/^user:[0-9a-f-]{36}$/))
+    .array(recipientKey)
     .min(1)
     .max(MAX_RECIPIENTS)
     .describe('The people asked, as `user:<id>`.'),
@@ -25,7 +28,7 @@ export const acknowledgmentRemindSchema = z.preprocess(
   (body) => body ?? {},
   z.object({
     recipients: z
-      .array(z.string())
+      .array(recipientKey)
       .max(MAX_RECIPIENTS)
       .optional()
       .describe('Only these; default: everyone who has not acknowledged.'),
@@ -35,7 +38,8 @@ export type AcknowledgmentRemindDto = { recipients?: string[] };
 
 /** The version a request or an answer is for (default: the current one). */
 export const acknowledgmentVersionQuerySchema = z.object({
-  version: z.coerce.number().int().min(1).optional(),
+  // The column's (integer) largest: above it the query would fail, a 500.
+  version: z.coerce.number().int().min(1).max(2_147_483_647).optional(),
 });
 export type AcknowledgmentVersionQuery = z.infer<
   typeof acknowledgmentVersionQuerySchema
