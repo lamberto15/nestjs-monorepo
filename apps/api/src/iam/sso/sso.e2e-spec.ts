@@ -28,6 +28,7 @@ import {
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { userRoles } from '../access/access.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
@@ -404,6 +405,137 @@ describe('enterprise SSO (e2e)', () => {
       expect(failed(await callback(b, params))).toBe(true);
       expect((await refusals())[0]).toMatch(/^token_rejected:/);
       expect((await b.get('/probe/me')).statusCode).toBe(401);
+    });
+  });
+
+  describe('roles from the IdP groups', () => {
+    let gamma: Awaited<ReturnType<typeof tenantWithAdmin>>;
+    let idp: Awaited<ReturnType<typeof oidcIdp>>;
+    let connection: { id: string; loginUrl: string };
+    let administrator: string;
+    let editor: string;
+    const GAMMA = 'gamma.test';
+
+    beforeAll(async () => {
+      gamma = await tenantWithAdmin(app);
+      await verifyDomain(app, dns, gamma.admin.headers, gamma.tenantId, GAMMA);
+      [administrator, editor] = await roleIds(
+        app,
+        gamma.tenantId,
+        'administrator',
+        'editor',
+      );
+      idp = await oidcIdp('gamma-app');
+      const created = await call(
+        'POST',
+        '/v1/sso/connections',
+        gamma.admin.headers,
+        {
+          protocol: 'oidc',
+          name: 'gamma',
+          issuer: idp.issuer,
+          clientId: 'gamma-app',
+          clientSecret: newSecret(),
+          jitProvisioning: true,
+          enabled: true,
+          roleMappings: [
+            { group: 'admins', roleId: administrator },
+            { group: 'editors', roleId: editor },
+          ],
+        },
+      );
+      expect(created.statusCode, created.body).toBe(201);
+      connection = created.json();
+      await app.get(SsoProcessor).run({
+        kind: 'oidc-discovery',
+        connectionId: connection.id,
+        tenantId: gamma.tenantId,
+      });
+    });
+    afterAll(() => idp.close());
+
+    /** Signs `sub` in with these groups: the account's id. */
+    const signInWith = async (sub: string, email: string, groups: string[]) => {
+      const b = browser(app);
+      const login = await b.get(local(connection.loginUrl));
+      const params = idp.issue(login.headers.location as string, {
+        sub,
+        email,
+        email_verified: true,
+        groups,
+      });
+      const landed = await b.get(
+        `/v1/auth/sso/${gamma.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
+      );
+      expect(failed(landed.headers.location as string)).toBe(false);
+      return (await b.get('/probe/me')).json<{ id: string }>().id;
+    };
+    const rolesOf = async (userId: string) =>
+      (
+        await app
+          .get(Tenancy)
+          .run(gamma.tenantId, () =>
+            db()
+              .select({ roleId: userRoles.roleId })
+              .from(userRoles)
+              .where(eq(userRoles.userId, userId)),
+          )
+      )
+        .map((row) => row.roleId)
+        .sort();
+    const setAdministrator = (userId: string, held: boolean) =>
+      app.get(Tenancy).run(gamma.tenantId, () =>
+        held
+          ? db().insert(userRoles).values({ userId, roleId: administrator })
+          : db()
+              .delete(userRoles)
+              .where(
+                and(
+                  eq(userRoles.userId, userId),
+                  eq(userRoles.roleId, administrator),
+                ),
+              ),
+      );
+
+    it("grants and takes back a group's role, never the last administrator's", async () => {
+      const sub = randomUUID();
+      const email = `${randomUUID().slice(0, 8)}@${GAMMA}`;
+      const id = await signInWith(sub, email, ['admins', 'editors']);
+      expect(await rolesOf(id)).toEqual([administrator, editor].sort());
+
+      // The IdP drops a group: its role goes at the next sign-in.
+      await signInWith(sub, email, ['admins']);
+      expect(await rolesOf(id)).toEqual([administrator]);
+
+      // The tenant's only administrator: the IdP can't take it back.
+      await setAdministrator(gamma.admin.id, false);
+      await signInWith(sub, email, []);
+      expect(await rolesOf(id)).toEqual([administrator]);
+      const [synced] = await app
+        .get(Tenancy)
+        .run(gamma.tenantId, () =>
+          db()
+            .select({ details: auditLog.details })
+            .from(auditLog)
+            .where(eq(auditLog.action, 'sso.roles-synced'))
+            .orderBy(desc(auditLog.at))
+            .limit(1),
+        );
+      expect(synced?.details).toMatchObject({
+        keptLastAdministrator: [administrator],
+      });
+      await setAdministrator(gamma.admin.id, true);
+
+      // Every group mapping removed: what they granted goes too.
+      const unmapped = await call(
+        'PATCH',
+        `/v1/sso/connections/${connection.id}`,
+        gamma.admin.headers,
+        { roleMappings: [] },
+      );
+      expect(unmapped.statusCode, unmapped.body).toBe(200);
+      await signInWith(sub, email, ['admins', 'editors']);
+      expect(await rolesOf(id)).toEqual([]);
     });
   });
 
