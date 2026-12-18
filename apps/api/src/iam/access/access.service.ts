@@ -11,6 +11,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -329,6 +330,7 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
   private readonly tenantVersions = new Map<string, number>();
   /** This instance, so it ignores its own invalidations coming back. */
   private readonly instanceId = randomUUID();
+  private readonly logger = new Logger('Access');
   private subscriber?: Redis;
   private readonly cache = new Map<string, { loaded: Loaded; until: number }>();
   /** The loads under way, by version and key: concurrent misses share one. */
@@ -379,7 +381,13 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
         this.channel,
         JSON.stringify({ from: this.instanceId, tenantId }),
       )
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        // The other instances keep their cached abilities up to MAX_AGE_MS.
+        this.logger.warn('An abilities invalidation was not published', {
+          tenantId,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
   }
 
   /** The generation of a tenant's abilities (`-` for none): what a cached one must still be of. */

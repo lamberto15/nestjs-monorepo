@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { PgDialect, pgTable, uuid } from 'drizzle-orm/pg-core';
 import { at } from '../../core/database/columns.js';
@@ -219,6 +220,20 @@ describe('the ability cache', () => {
     access.invalidate(null);
     expect(access.cache.size).toBe(0);
     expect(access.generation('b')).not.toBe(beforeB);
+  });
+
+  it('logs an invalidation Redis did not take: the other instances keep theirs a while', async () => {
+    const { access, redis } = service();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockReturnValue();
+    redis.publish.mockRejectedValueOnce(new Error('down'));
+    access.invalidate('a');
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        'An abilities invalidation was not published',
+        { tenantId: 'a', error: 'down' },
+      ),
+    );
+    warn.mockRestore();
   });
 
   it("reads an invalidation of the release before (its instance id alone) as every tenant's", () => {
