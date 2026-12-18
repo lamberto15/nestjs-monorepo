@@ -6,7 +6,7 @@ Who a tenant is and how it lives, on top of core/tenancy (which owns the
 - **Sign-up** (`POST /v1/auth/sign-up`, AUTH_SIGN_UP): an unverified account
   with a password, behind `@Captcha({ action: 'sign-up', count: 'requests' })`
   and five requests per address and email (and per email from everywhere) in
-  15 minutes. With TENANCY=single it joins the one tenant with SIGN_UP_ROLES;
+  15 minutes, and ten a minute per address whatever the emails. With TENANCY=single it joins the one tenant with SIGN_UP_ROLES;
   with TENANT_SIGN_UP it makes a tenant (its slug drawn, never chosen) and is
   its administrator; otherwise it joins no tenant. After the commit it emits
   `tenancy.user-signed-up` (iam/account listens and mails the verification

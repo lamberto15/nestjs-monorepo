@@ -256,6 +256,20 @@ describe('account (e2e)', () => {
     expect(refused.json().code).toBe('validation_failed');
   });
 
+  it('refuses a flood of sign-ups from one address, whatever the emails', async () => {
+    const script = browser(app, '203.0.113.64');
+    const signUp = () =>
+      script.post('/v1/auth/sign-up', {
+        email: `flood-${randomUUID()}@example.com`,
+        name: 'Bot',
+        password: newPassword(),
+      });
+    for (let i = 0; i < 10; i++) {
+      expect((await signUp()).statusCode).toBe(202);
+    }
+    expect((await signUp()).statusCode).toBe(429);
+  });
+
   it('answers a sign-up with a taken address as any other, and mails its owner instead', async () => {
     const owner = await createUser(app);
     const again = await browser(app).post('/v1/auth/sign-up', {
