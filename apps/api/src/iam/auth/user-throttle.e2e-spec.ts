@@ -55,6 +55,8 @@ describe('the default limit per signed-in caller (e2e)', () => {
     const refused = await hit(one.headers);
     expect(refused.statusCode).toBe(429);
     expect(refused.headers['retry-after-user']).toBeDefined();
+    // The standard header too, which clients back off on.
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
     // Another user from the same address has a counter of their own.
     const other = await signedInUser(app);
     expect((await hit(other.headers)).statusCode).toBe(200);

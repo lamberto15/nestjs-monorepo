@@ -12,6 +12,7 @@ import {
   InjectThrottlerOptions,
   InjectThrottlerStorage,
   ThrottlerGuard,
+  type ThrottlerLimitDetail,
   type ThrottlerModuleOptions,
   type ThrottlerRequest,
   type ThrottlerStorage,
@@ -60,6 +61,21 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
   /** The limit after RATE_LIMIT_MULTIPLIER. */
   protected scaled(limit: number) {
     return limit * this.multiplier;
+  }
+
+  /**
+   * Plain `Retry-After` on every 429: @nestjs/throttler sends it for the
+   * throttler named `default` only, and `Retry-After-<name>` for the others
+   * (`user`, `sign-in`…), which clients that back off on the standard header,
+   * and browser apps on CORS_ORIGINS (it is the exposed one), never read.
+   */
+  protected override async throwThrottlingException(
+    context: ExecutionContext,
+    detail: ThrottlerLimitDetail,
+  ) {
+    const { res } = this.getRequestResponse(context);
+    this.setResponseHeader(res, 'Retry-After', detail.timeToBlockExpire);
+    return super.throwThrottlingException(context, detail);
   }
 
   /**
