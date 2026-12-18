@@ -86,6 +86,14 @@ export const csrfExclusions = new Map<
 >();
 
 /**
+ * What a module must set on the app itself before it listens, which no
+ * provider can (modules/realtime: the socket.io adapter, read when the app
+ * initializes): the module adds it here when its file loads, and main.ts
+ * runs them all, so main.ts names no module. Keyed, as csrfExclusions.
+ */
+export const appSetups = new Map<string, (app: INestApplication) => void>();
+
+/**
  * The HTTP conventions applied to the app itself (main.ts and the e2e tests
  * call it before `init()`): keep-alive timeouts, request ids, the JSON body limit, security
  * headers, compression, CORS, CSRF and URI versioning. The global filter and

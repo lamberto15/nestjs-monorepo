@@ -179,8 +179,9 @@ own long-running work (`node dist/worker <role>`: the worker's probes, no
 queue workers). With `all`, one process does both, which suits development and small
 deployments ([`core/queues`](../apps/api/src/core/queues/README.md)). `main.ts`
 starts tracing first, builds the app with the HTTP adapter, applies the HTTP
-conventions (`setupHttp`), attaches sockets (`setupRealtime`), serves the
-OpenAPI document (`setupOpenApi`) and enables shutdown hooks.
+conventions (`setupHttp`), runs what modules set on the app (`appSetups`:
+realtime's socket adapter), serves the OpenAPI document (`setupOpenApi`) and
+enables shutdown hooks.
 
 ## How a request flows
 

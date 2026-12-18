@@ -4,14 +4,17 @@ import type { ConfigType } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { AppModule } from './app.module.js';
-import { createHttpAdapter, setupHttp } from './core/http/http-setup.js';
+import {
+  appSetups,
+  createHttpAdapter,
+  setupHttp,
+} from './core/http/http-setup.js';
 import { httpConfig } from './core/http/http.config.js';
 import { setupOpenApi } from './core/http/openapi.js';
 import { createLogger } from './core/logging/logging.js';
 import { nestrixInstrument } from './core/observability/nestrix.js';
 import { observeInstrument } from './core/observability/observe.js';
 import { queuesConfig, servesHttp } from './core/queues/queues.config.js';
-import { setupRealtime } from './modules/realtime/realtime.adapter.js';
 
 async function bootstrap() {
   const { role } = queuesConfig();
@@ -36,8 +39,8 @@ async function bootstrap() {
   );
   app.useLogger(createLogger());
   setupHttp(app);
-  // Sockets on the same server, reaching every instance through Redis.
-  setupRealtime(app);
+  // What modules set on the app (modules/realtime: its socket adapter).
+  for (const setup of appSetups.values()) setup(app);
   setupOpenApi(app);
   // On SIGTERM, /health/ready turns 503 for SHUTDOWN_DRAIN_MS (core/health),
   // then the server stops and the modules close what they hold.

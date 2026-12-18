@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
 import {
+  importsOf,
   isTest,
   levelOf,
   moduleGraph,
@@ -45,6 +46,16 @@ describe('the module graph', () => {
     };
     for (const module of edges.keys()) walk(module, []);
     expect(cycles).toEqual([]);
+  });
+
+  it('lets main.ts name no module above core', () => {
+    // What a module sets on the app goes through core's appSetups, so it
+    // can be removed with no edit of main.ts.
+    const src = import.meta.dirname;
+    const named = importsOf(join(src, 'main.ts'))
+      .map((file) => moduleOf(src, file))
+      .filter((module) => module && levelOf(module) > 0);
+    expect(named).toEqual([]);
   });
 });
 

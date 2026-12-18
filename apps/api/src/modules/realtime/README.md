@@ -129,12 +129,13 @@ the module rooms its sockets of that tenant are in.
 
 ## Wiring
 
-`setupRealtime(app)` in main.ts before `listen()` (the adapter; an app
-without it serves no gateway). No environment variables. Messages are not
+`setupRealtime(app)` (the adapter; an app without it serves no gateway):
+`realtime.module.ts` adds it to core's `appSetups`, which main.ts runs before
+`listen()`; an e2e test calls it itself. No environment variables. Messages are not
 rate limited (the limit is HTTP's).
 
 Tests: `realtime.e2e-spec.ts` (connections, pushes, sockets that end),
 `realtime-rooms.e2e-spec.ts` (module rooms on two instances: a permission
 revoked mid-subscription, the same key in two tenants, a `@Can()` message).
 
-Remove: `pnpm module:remove realtime` ([removing-a-module](../../../../../docs/removing-a-module.md)). It refuses while `setupRealtime` and the modules that push use it.
+Remove: `pnpm module:remove realtime` ([removing-a-module](../../../../../docs/removing-a-module.md)). It refuses while the modules that push use it.
