@@ -27,6 +27,8 @@ import {
   RecycleBinPurgeJob,
 } from '../records/recycle-bin.job.js';
 import { Records } from '../records/records.service.js';
+import { recordSubscriptions } from '../notifications/notifications.tables.js';
+import { Realtime } from '../realtime/realtime.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
 import { AttachmentsModule } from './attachments.module.js';
@@ -387,6 +389,43 @@ describe('attachments on test items (e2e)', () => {
         )
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('tells the watchers who may read the item of a new file, never one who may not', async () => {
+    const item = await createTestItem(app, editor.headers);
+    // `other` is an editor of their own items only: they watch this one but may not read it.
+    await inTenant(() =>
+      db()
+        .insert(recordSubscriptions)
+        .values(
+          [viewer, other, admin].map((watcher) => ({
+            subject: 'TestItem',
+            recordId: item.id,
+            subscriber: `user:${watcher.id}`,
+          })),
+        ),
+    );
+    const push = vi.spyOn(app.get(Realtime), 'toPrincipals');
+    try {
+      const added = await attach(editor.headers, item.id, {
+        name: 'told.txt',
+        type: 'text/plain',
+        data: TEXT,
+      });
+      const pushed = () =>
+        push.mock.calls.find(
+          ([, event, data]) =>
+            event.name === 'record.attachments.changed' &&
+            (data as { attachmentId?: string }).attachmentId === added.id,
+        );
+      await vi.waitFor(() => expect(pushed()).toBeDefined());
+      const audience = [...(pushed()![0] as Iterable<{ id: string }>)].map(
+        (p) => p.id,
+      );
+      expect(audience.sort()).toEqual([editor.id, viewer.id, admin.id].sort());
+    } finally {
+      push.mockRestore();
+    }
   });
 
   it('is removed by its uploader or whoever may change the item, not by another reader', async () => {
