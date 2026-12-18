@@ -21,7 +21,7 @@ import {
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
-import { Throttle, minutes } from '@nestjs/throttler';
+import { minutes } from '@nestjs/throttler';
 import type { NodeResponse as Response } from '@nestjs/platform-node';
 import { z } from 'zod';
 import type { UserPrincipal } from '../auth/principal.js';
@@ -147,10 +147,8 @@ export class ReauthenticationController {
     };
   }
 
-  // Five tries from an address every 15 minutes, as signing in, and ten for
-  // the account from anywhere (the body names no email for the global guard
-  // to count by); a wrong code counts towards the lockout.
-  @Throttle({ default: { limit: 5, ttl: minutes(15) } })
+  // Ten tries for the account from anywhere, and none counted per address
+  // (an office's people share one); a wrong code counts towards the lockout.
   @UserThrottle({ limit: 10, ttl: minutes(15) })
   @Post()
   @HttpCode(200)

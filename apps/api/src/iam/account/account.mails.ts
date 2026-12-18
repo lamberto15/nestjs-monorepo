@@ -108,7 +108,8 @@ export type SecurityAlertKind =
   | 'passkeyRemoved';
 
 export interface SecurityAlert {
-  kind: SecurityAlertKind;
+  /** A change, or a sign-up tried with the address (mailed only: no change, no notice). */
+  kind: SecurityAlertKind | 'signUpAttempt';
   name: string;
   /** The message's arguments: `ip`, `device`, the passkey's `name`. */
   args: Record<string, string>;

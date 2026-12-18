@@ -118,7 +118,7 @@ export const mfaAuthenticators = pgTable('mfa_authenticators', {
 encrypted(mfaAuthenticators.secret);
 encrypted(mfaAuthenticators.pendingSecret);
 
-/** The SHA-256 of each unused recovery code (MfaService hashes them). */
+/** The hash of each unused recovery code (MfaService hashes them: salted scrypt, `rc1.`). */
 export const mfaRecoveryCodes = pgTable(
   'mfa_recovery_codes',
   {

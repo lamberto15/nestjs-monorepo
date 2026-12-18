@@ -93,16 +93,7 @@ export const signUpSchema = z.object({
     ),
 });
 
-export const signedUpSchema = z.object({
-  id: z.uuid(),
-  email: z.string(),
-  name: z.string(),
-  emailVerified: z.boolean(),
-  tenantId: z
-    .uuid()
-    .nullable()
-    .describe('The tenant it joined (TENANCY=single), else null.'),
-});
+export const signedUpSchema = z.object({ accepted: z.literal(true) });
 
 export const domainSchema = z.object({
   id: z.uuid(),

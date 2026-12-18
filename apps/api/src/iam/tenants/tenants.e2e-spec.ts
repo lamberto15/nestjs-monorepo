@@ -359,8 +359,8 @@ describe('tenants (e2e)', () => {
         tenantName: 'Ada & Co',
       },
     });
-    expect(signedUp.statusCode).toBe(201);
-    expect(signedUp.json()).toMatchObject({ email, emailVerified: false });
+    expect(signedUp.statusCode).toBe(202);
+    expect(signedUp.json()).toEqual({ accepted: true });
 
     const [row] = await db
       .select({ tenantId: memberships.tenantId, slug: tenants.slug })
@@ -380,8 +380,16 @@ describe('tenants (e2e)', () => {
       url: '/v1/auth/sign-up',
       payload: { email, name: 'Ada', password: 'a long enough password' },
     });
-    expect(again.statusCode).toBe(409);
-    expect(again.json().code).toBe('email_taken');
+    // The same answer for a taken address, and no second tenant.
+    expect(again.statusCode).toBe(202);
+    expect(again.json()).toEqual({ accepted: true });
+    expect(
+      await db
+        .select({ tenantId: memberships.tenantId })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(eq(users.email, email)),
+    ).toHaveLength(1);
 
     const sweep = app.get(SignUpSweepJob);
     await sweep.sweep(new Date());

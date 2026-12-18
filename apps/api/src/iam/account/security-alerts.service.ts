@@ -6,7 +6,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { AUTH_EVENTS, type SignedInEvent } from '../auth/auth.events.js';
 import type { Principal } from '../auth/principal.js';
 import { securityAlerted } from './account.events.js';
-import { SecurityAlertMail, type SecurityAlertKind } from './account.mails.js';
+import {
+  type SecurityAlert,
+  SecurityAlertMail,
+  type SecurityAlertKind,
+} from './account.mails.js';
 import { AccountWork } from './account-work.js';
 import { AccountRepository } from './account.repository.js';
 import { deviceOf, normalizeIp } from './devices.js';
@@ -112,7 +116,9 @@ export class SecurityAlerts {
    * After the commit: queues the alert's mail. Its failure is logged, never
    * the change's: the change is done and audited.
    */
-  async tell(alert: PendingAlert | null) {
+  async tell(
+    alert: (Omit<PendingAlert, 'kind'> & Pick<SecurityAlert, 'kind'>) | null,
+  ) {
     if (!alert) {
       return;
     }

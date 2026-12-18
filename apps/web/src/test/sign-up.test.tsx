@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/render-app';
 import { allMethods, server } from '@/test/server';
 
-// The server's answer is not read by the page: any 201 will do.
+// The server's answer is not read by the page: any 202 will do.
 function captureSignUps(bodies: unknown[]) {
   server.use(
     http.post('/v1/auth/sign-up', async ({ request }) => {
       bodies.push(await request.json());
-      return HttpResponse.json({ id: 'u1' }, { status: 201 });
+      return HttpResponse.json({ accepted: true }, { status: 202 });
     }),
   );
 }

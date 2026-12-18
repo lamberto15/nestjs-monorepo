@@ -416,7 +416,10 @@ export class AccountService {
   /**
    * Two-factor on, with a first code from the app; returns the recovery
    * codes. The code's check commits by itself; then the recovery codes,
-   * the audit entry and the owner's alert are one transaction.
+   * the audit entry and the owner's alert are one transaction. The
+   * sessions that never passed a second factor (this browser's just did)
+   * and every token family are signed out: whoever else was signed in
+   * must now give a code too.
    */
   async enableMfa(user: UserPrincipal, code: string, ip: string) {
     // Outside the transaction: a wrong code counts towards the lockout
@@ -424,6 +427,12 @@ export class AccountService {
     if (!(await this.signInService.confirmMfa(user.id, code))) {
       throw new BadRequestException(t('account.invalidCode'));
     }
+    for (const session of await this.sessions.list(user.id)) {
+      if (session.mfa !== 'verified') {
+        await this.sessions.revoke(session.id, { userId: user.id });
+      }
+    }
+    await this.tokens.revokeAll(user.id);
     let recoveryCodes: string[] = [];
     const alert = await this.work.run(async () => {
       recoveryCodes = await this.mfa.generateRecoveryCodes(user.id);

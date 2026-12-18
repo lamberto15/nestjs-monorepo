@@ -5,11 +5,15 @@ Who a tenant is and how it lives, on top of core/tenancy (which owns the
 
 - **Sign-up** (`POST /v1/auth/sign-up`, AUTH_SIGN_UP): an unverified account
   with a password, behind `@Captcha({ action: 'sign-up', count: 'requests' })`
-  and five requests per address and email in 15 minutes. With TENANCY=single
-  it joins the one tenant with SIGN_UP_ROLES; with TENANT_SIGN_UP it makes a
-  tenant (its slug drawn, never chosen) and is its administrator; otherwise it
-  joins no tenant. After the commit it emits `tenancy.user-signed-up`
-  (iam/account listens and mails the verification link).
+  and five requests per address and email (and per email from everywhere) in
+  15 minutes. With TENANCY=single it joins the one tenant with SIGN_UP_ROLES;
+  with TENANT_SIGN_UP it makes a tenant (its slug drawn, never chosen) and is
+  its administrator; otherwise it joins no tenant. After the commit it emits
+  `tenancy.user-signed-up` (iam/account listens and mails the verification
+  link). The answer is always 202 `{ accepted: true }`: an address that has an
+  account is left as it is and `tenancy.sign-up-email-taken` is emitted
+  instead (iam/account mails its owner), so the route tells nobody which
+  addresses have an account.
 - **A user's tenants** (`GET /v1/auth/tenants`) and the **switch**
   (`POST /v1/auth/tenant`): the session is rotated into the chosen tenant;
   never while impersonating. Both answer during maintenance and under "SSO

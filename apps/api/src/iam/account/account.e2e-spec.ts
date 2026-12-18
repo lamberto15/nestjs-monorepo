@@ -219,7 +219,8 @@ describe('account (e2e)', () => {
       name: 'Ada',
       password,
     });
-    expect(signedUp.statusCode, signedUp.body).toBe(201);
+    expect(signedUp.statusCode, signedUp.body).toBe(202);
+    expect(signedUp.json()).toEqual({ accepted: true });
     const early = await browser(app).post('/v1/auth/sign-in', {
       email,
       password,
@@ -234,6 +235,38 @@ describe('account (e2e)', () => {
     expect(
       (await browser(app).post('/v1/auth/sign-in', { email, password }))
         .statusCode,
+    ).toBe(200);
+  });
+
+  it('answers a sign-up with a taken address as any other, and mails its owner instead', async () => {
+    const owner = await createUser(app);
+    const again = await browser(app).post('/v1/auth/sign-up', {
+      email: owner.email.toUpperCase(),
+      name: 'Mallory',
+      password: newPassword(),
+    });
+    expect(again.statusCode, again.body).toBe(202);
+    expect(again.json()).toEqual({ accepted: true });
+    const toOwner = () =>
+      mailbox.mails.filter((m) => m.to.some((a) => a.address === owner.email));
+    await vi.waitFor(
+      () =>
+        expect(toOwner().map((m) => m.subject)).toContain(
+          'Someone tried to sign up with your address',
+        ),
+      { timeout: 15_000 },
+    );
+    // Nothing changed: no verification link, the password still signs in.
+    expect(toOwner().some((m) => m.html?.includes('/verify-email'))).toBe(
+      false,
+    );
+    expect(
+      (
+        await browser(app).post('/v1/auth/sign-in', {
+          email: owner.email,
+          password: owner.password,
+        })
+      ).statusCode,
     ).toBe(200);
   });
 
@@ -290,6 +323,82 @@ describe('account (e2e)', () => {
       recoveryCode: codes[1],
     });
     expect(withCode.statusCode).toBe(200);
+  });
+
+  it('turns on two-factor: the other browsers and the apps signed in without it are signed out', async () => {
+    const user = await signedIn();
+    const credentials = { email: user.email, password: user.password };
+    const other = browser(app);
+    expect((await other.post('/v1/auth/sign-in', credentials)).statusCode).toBe(
+      200,
+    );
+    const { refreshToken } = (
+      await browser(app).post('/v1/auth/token', credentials)
+    ).json<{ refreshToken: string }>();
+
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    expect(
+      (await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) }))
+        .statusCode,
+    ).toBe(200);
+    expect((await user.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
+    expect((await other.get('/v1/auth/sessions')).statusCode).toBe(401);
+    expect(
+      (await browser(app).post('/v1/auth/token/refresh', { refreshToken }))
+        .statusCode,
+    ).toBe(401);
+  });
+
+  it('lets six accounts behind one address finish their sign-ins: the limits are per account', async () => {
+    const office = '203.0.113.60';
+    for (let i = 0; i < 6; i++) {
+      const user = await signedIn();
+      const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+        secret: string;
+      }>();
+      const [first, second] = (
+        await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) })
+      ).json<{ recoveryCodes: string[] }>().recoveryCodes;
+      const credentials = { email: user.email, password: user.password };
+
+      const desk = browser(app, office);
+      expect((await desk.post('/v1/auth/sign-in', credentials)).json()).toEqual(
+        { signedIn: false, mfaRequired: true },
+      );
+      const verified = await desk.post('/v1/auth/mfa/verify', {
+        recoveryCode: first,
+      });
+      expect(verified.statusCode, verified.body).toBe(200);
+
+      // A token client asks twice: without the code, then with it.
+      const phone = browser(app, office);
+      const asked = await phone.post('/v1/auth/token', credentials);
+      expect(asked.statusCode).toBe(401);
+      expect(asked.body).toContain('mfa_required');
+      const issued = await phone.post('/v1/auth/token', {
+        ...credentials,
+        recoveryCode: second,
+      });
+      expect(issued.statusCode, issued.body).toBe(200);
+
+      const link = await desk.post('/v1/auth/magic-link', {
+        email: user.email,
+      });
+      expect(link.statusCode, link.body).toBe(202);
+    }
+    // The link's limit still holds for one address and email.
+    const asking = browser(app, office);
+    const email = `nobody-${randomUUID()}@example.com`;
+    for (let i = 0; i < 5; i++) {
+      expect(
+        (await asking.post('/v1/auth/magic-link', { email })).statusCode,
+      ).toBe(202);
+    }
+    expect(
+      (await asking.post('/v1/auth/magic-link', { email })).statusCode,
+    ).toBe(429);
   });
 
   it('lists browsers and apps, and signs one out', async () => {

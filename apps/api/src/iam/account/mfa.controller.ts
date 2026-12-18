@@ -26,7 +26,6 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle, minutes } from '@nestjs/throttler';
 import { t } from '@nestjs/i18n';
 import { z } from 'zod';
 import { AllowInMaintenance } from '../../core/http/maintenance.js';
@@ -132,7 +131,7 @@ export class MfaController {
   @ApiOperation({
     summary: 'Turn two-factor on with a first code from the app',
     description:
-      'Returns the recovery codes, once. This browser counts as verified.',
+      'Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.',
   })
   @ApiOkResponse({ standardSchema: recoveryCodesSchema })
   async confirm(
@@ -174,8 +173,9 @@ export class MfaController {
   // which @Public() reads without letting it act anywhere).
   // A wrong code is a failed sign-in for bot protection: counted on the
   // address and on the pending session's account, and challenged the same way.
+  // No limit per address: MfaService locks the account after five wrong
+  // codes, and one shared by an office's people would refuse the sixth.
   @Public()
-  @Throttle({ default: { limit: 5, ttl: minutes(15) } })
   @Captcha({ action: 'sign-in', count: 'failures', account: 'session' })
   @Post('verify')
   @AllowInMaintenance()

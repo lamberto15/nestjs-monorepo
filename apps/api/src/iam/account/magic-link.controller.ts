@@ -16,9 +16,10 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle, minutes } from '@nestjs/throttler';
+import { minutes } from '@nestjs/throttler';
 import { z } from 'zod';
 import { AllowInMaintenance } from '../../core/http/maintenance.js';
+import { AddressThrottle } from '../auth/address-throttle.guard.js';
 import { RequiresSwitch } from '../auth/deployment-switch.js';
 import { Captcha } from '../captcha/captcha.decorator.js';
 import { AccountService } from './account.service.js';
@@ -82,7 +83,13 @@ export class MagicLinkController {
     private readonly account: AccountService,
   ) {}
 
-  @Throttle({ default: { limit: 5, ttl: minutes(15) } })
+  // Per address and email: an office's people each ask for their own link.
+  @AddressThrottle({
+    name: 'magic-link',
+    limit: 5,
+    ttl: minutes(15),
+    perEmail: true,
+  })
   @Captcha({ action: 'magic-link', count: 'requests' })
   @Post()
   @HttpCode(202)
@@ -103,7 +110,7 @@ export class MagicLinkController {
   }
 
   // Only the link already mailed: asking for one needs the mail queue, paused while restricted.
-  @Throttle({ default: { limit: 10, ttl: minutes(15) } })
+  // The token is 256 random bits: only the global limit per address.
   @AllowInMaintenance()
   @Post('verify')
   @HttpCode(200)
@@ -122,7 +129,6 @@ export class MagicLinkController {
     return this.account.signInWithMagicLink(body.token, { ip, userAgent });
   }
 
-  @Throttle({ default: { limit: 10, ttl: minutes(15) } })
   @AllowInMaintenance()
   @Post('handoff')
   @HttpCode(200)
