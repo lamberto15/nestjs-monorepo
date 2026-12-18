@@ -1,6 +1,15 @@
-import { existsSync, readdirSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { getDrizzleToken } from '@nestjs/drizzle';
-import { count } from 'drizzle-orm';
+import { count, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { pgSchema, serial, text } from 'drizzle-orm/pg-core';
 import { inject } from 'vitest';
@@ -77,6 +86,69 @@ describe('migrations (e2e)', () => {
     } finally {
       await database.drop();
     }
+  });
+
+  describe('a CONCURRENTLY migration', () => {
+    /** A migrations folder of its own: `migration.sql` per name. */
+    function folder(migrations: Record<string, string>) {
+      const root = mkdtempSync(join(tmpdir(), 'migrations-'));
+      for (const [name, text] of Object.entries(migrations)) {
+        mkdirSync(join(root, name));
+        writeFileSync(join(root, name, 'migration.sql'), text);
+      }
+      return root;
+    }
+
+    it('runs outside the transaction, in order, once; the others with a lock timeout', async () => {
+      const database = await empty();
+      const migrationsFolder = folder({
+        '20260101000000_probe': `CREATE TABLE "probe" ("id" integer PRIMARY KEY, "title" text);--> statement-breakpoint
+CREATE TABLE "probe_lock_timeout" AS SELECT current_setting('lock_timeout') AS "value";`,
+        '20260101000001_probe_index': `CREATE INDEX CONCURRENTLY "probe_title_idx" ON "probe" ("title");`,
+        '20260101000002_after': `CREATE TABLE "probe_after" ("id" integer);`,
+      });
+      const config = {
+        migrationsFolder,
+        migrationsTable: '__probe_migrations',
+      };
+      const db = drizzle({ connection: database.ownerUrl });
+      try {
+        await migrateDatabase(database.ownerUrl, config);
+        await migrateDatabase(database.ownerUrl, config);
+        expect(await applied(database.url, config.migrationsTable)).toBe(3);
+        const { rows } = await db.execute<{ valid: boolean; timeout: string }>(
+          sql`select (select i.indisvalid from pg_index i where i.indexrelid = 'probe_title_idx'::regclass) as valid,
+            (select value from probe_lock_timeout) as timeout`,
+        );
+        expect(rows[0]).toEqual({ valid: true, timeout: '10s' });
+      } finally {
+        await db.$client.end();
+        rmSync(migrationsFolder, { recursive: true });
+        await database.drop();
+      }
+    });
+
+    it('is refused with any other statement, before anything of it runs', async () => {
+      const database = await empty();
+      const migrationsFolder = folder({
+        '20260101000000_probe': `CREATE TABLE "probe" ("id" integer PRIMARY KEY, "title" text);`,
+        '20260101000001_mixed': `CREATE INDEX CONCURRENTLY "probe_title_idx" ON "probe" ("title");--> statement-breakpoint
+CREATE TABLE "probe_after" ("id" integer);`,
+      });
+      const config = {
+        migrationsFolder,
+        migrationsTable: '__probe_migrations',
+      };
+      try {
+        await expect(
+          migrateDatabase(database.ownerUrl, config),
+        ).rejects.toThrow(/20260101000001_mixed: a CONCURRENTLY statement/);
+        expect(await applied(database.url, config.migrationsTable)).toBe(1);
+      } finally {
+        rmSync(migrationsFolder, { recursive: true });
+        await database.drop();
+      }
+    });
   });
 
   it('lets instances starting together migrate without a race (advisory lock)', async () => {
