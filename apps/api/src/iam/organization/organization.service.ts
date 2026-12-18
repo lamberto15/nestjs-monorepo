@@ -470,12 +470,10 @@ export class OrganizationService implements OnModuleInit {
       await this.txHost.withTransaction(async () => {
         const candidates = await userIds();
         const ids = candidates.slice(0, IMPACT_USERS_LIMIT);
-        // One after the other: a transaction is one connection.
+        // One query for all of them: the preview holds the tree's lock meanwhile.
         const reach = async () => {
-          const contexts = [];
-          for (const id of ids)
-            contexts.push(await this.directory.unitContext(id));
-          return contexts;
+          const contexts = await this.directory.contexts(ids, new Date());
+          return ids.map((id) => contexts.get(id)!);
         };
         const before = await reach();
         await apply();

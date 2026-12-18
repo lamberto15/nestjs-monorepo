@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
@@ -18,6 +19,7 @@ import { definePermissions } from '../access/permissions.js';
 import { ApiClientsModule } from '../api-clients/api-clients.module.js';
 import { auditLog } from '../audit/audit.tables.js';
 import type { Principal } from '../auth/principal.js';
+import { OrganizationRepository } from './organization.repository.js';
 import { organizationalUnits } from './organization.tables.js';
 import { UNIT_CONDITION_KEYS, unitConditions } from './unit-conditions.js';
 
@@ -583,5 +585,30 @@ describe('organizational units (e2e)', () => {
     expect((await call('GET', URL, other.admin.headers)).json().items).toEqual(
       [],
     );
+  });
+
+  it("never waits on another tenant's change of its tree", async () => {
+    const busy = await tenantWithAdmin(app);
+    const other = await tenantWithAdmin(app);
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    let started!: () => void;
+    const locked = new Promise<void>((resolve) => (started = resolve));
+    // A tree change of the busy tenant, its transaction (and lock) kept open.
+    const running = app.get(Tenancy).run(busy.tenantId, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await app.get(OrganizationRepository).moveInTree(randomUUID(), null);
+        started();
+        await held;
+      }),
+    );
+    await locked;
+    const created = await Promise.race([
+      call('POST', URL, other.admin.headers, { type: 'team', name: 'Free' }),
+      new Promise((resolve) => setTimeout(resolve, 3000, 'waited')),
+    ]);
+    finish();
+    await running;
+    expect(created).not.toBe('waited');
   });
 });
