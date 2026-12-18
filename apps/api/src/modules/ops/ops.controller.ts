@@ -63,6 +63,7 @@ import {
   workflowSchema,
 } from './ops.schemas.js';
 import { OpsService } from './ops.service.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /**
  * The operators' view of the background work, every tenant's together: the
@@ -118,6 +119,7 @@ export class OpsController {
   }
 
   @Post('queues/:name/pause')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'pauseQueues')
   @HttpCode(200)
   @ApiOperation({
@@ -136,6 +138,7 @@ export class OpsController {
   }
 
   @Post('queues/:name/resume')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'pauseQueues')
   @HttpCode(200)
   @ApiOperation({ summary: 'Resume a paused queue. Audited.' })
@@ -150,6 +153,7 @@ export class OpsController {
   }
 
   @Post('queues/:name/retry-failed')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'retryJobs')
   @HttpCode(200)
   @ApiOperation({ summary: "Run a queue's failed jobs again. Audited." })
@@ -190,6 +194,7 @@ export class OpsController {
   }
 
   @Post('dead-letters/retry')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'retryJobs')
   @HttpCode(200)
   @ApiOperation({
@@ -207,6 +212,7 @@ export class OpsController {
   }
 
   @Post('dead-letters/discard')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'discardJobs')
   @HttpCode(200)
   @ApiOperation({
@@ -288,6 +294,7 @@ export class OpsController {
   }
 
   @Post('backlog/discard')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'discardJobs')
   @HttpCode(200)
   @ApiOperation({
@@ -305,6 +312,7 @@ export class OpsController {
   }
 
   @Post('backlog/retry')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'retryJobs')
   @HttpCode(200)
   @ApiOperation({
@@ -341,6 +349,7 @@ export class OpsController {
   }
 
   @Post('workflows/:id/retry')
+  @AgentExclude() // Queues and jobs of every tenant: the operator's call, not an agent's.
   @Can(OpsPolicy, 'retryJobs')
   @HttpCode(200)
   @ApiOperation({

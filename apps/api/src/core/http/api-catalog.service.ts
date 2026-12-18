@@ -73,6 +73,7 @@ const ALLOWED_AUTH_READS = new Set([
  * invoke: prevents recursion (`/v1/ai/*`, `/v1/mcp`), self-approval
  * (`/v1/ai/actions/*`), session/auth tampering (`/v1/auth/*`), break-glass
  * elevation, destructive account erasure, and non-API infrastructure routes.
+ * Any other route an agent must not call says so itself: `@AgentExclude()`.
  */
 export function isDeniedAgentRoute(
   method: string,
@@ -107,9 +108,7 @@ export function isDeniedAgentRoute(
     normalized.startsWith('/api/') ||
     normalized === '/api-json' ||
     normalized === '/api-yaml' ||
-    normalized.startsWith('/.well-known/') ||
-    normalized === '/metrics' ||
-    normalized.startsWith('/v1/incoming-webhooks/')
+    normalized.startsWith('/.well-known/')
   ) {
     return true;
   }

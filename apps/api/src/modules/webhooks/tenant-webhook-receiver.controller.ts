@@ -28,6 +28,7 @@ import {
 } from './webhooks.schemas.js';
 import { TenantSenderGuard } from './tenant-sender.guard.js';
 import { TENANT_SENDERS_RECEIVER } from './tenant-sender.scheme.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /**
  * Incoming webhooks of a tenant's own senders: the tenant is in the URL, and
@@ -40,6 +41,7 @@ import { TENANT_SENDERS_RECEIVER } from './tenant-sender.scheme.js';
 @ApiTags('incoming webhooks')
 @Public() // Signed by the sender and verified by @VerifyWebhook(): no sign-in.
 @UseGuards(TenantSenderGuard) // Before the signature check: finds the sender and its tenant.
+@AgentExclude() // Called by the tenant's sender, signed: never by an agent.
 @Controller('webhooks/tenants/:tenantId/senders/:name')
 export class TenantWebhookReceiverController {
   constructor(private readonly handlers: IncomingEventHandlers) {}

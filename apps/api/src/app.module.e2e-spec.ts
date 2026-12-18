@@ -1,3 +1,5 @@
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   ApplicationConfig,
   DiscoveryService,
@@ -6,6 +8,8 @@ import {
 import { METHOD_METADATA } from '@nestjs/common/constants.js';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { bootModules } from '../test/boot.js';
+import { ApiCatalogService } from './core/http/api-catalog.service.js';
+import { buildOpenApiDocument } from './core/http/openapi.js';
 import { PermissionCatalog } from './iam/access/permission-catalog.js';
 
 vi.hoisted(() => {
@@ -103,5 +107,95 @@ describe('the whole app (e2e)', () => {
           .map((handler) => `${metatype.name}.${(handler as () => void).name}`);
       });
     expect(undeclared).toEqual([]);
+  });
+
+  // Agents (the assistant, MCP) may call every documented route that is not
+  // denied (api-catalog.service.ts) and not marked @AgentExclude(). The
+  // writes of iam/ and modules/ops an agent may call are listed here, so a
+  // new one is a decision someone made, in this list's diff.
+  it('lists the write routes of iam and ops that agents may call', () => {
+    const controllers = new Set(
+      globSync(['iam/**/*.ts', 'modules/ops/**/*.ts'], {
+        cwd: import.meta.dirname,
+      })
+        .filter((file) => !file.endsWith('spec.ts'))
+        .flatMap((file) =>
+          [
+            ...readFileSync(join(import.meta.dirname, file), 'utf8').matchAll(
+              /@Controller\([\s\S]*?export class (\w+)/g,
+            ),
+          ].map((match) => match[1]!),
+        ),
+    );
+    const catalog = app.get(ApiCatalogService, { strict: false });
+    const callable = Object.entries(buildOpenApiDocument(app).paths).flatMap(
+      ([path, item]) =>
+        (['post', 'put', 'patch', 'delete'] as const)
+          .filter((method) => {
+            // Swagger's operationId: <Controller>_<method>_v1.
+            const owner = item[method]?.operationId?.split('_')[0];
+            return (
+              owner && controllers.has(owner) && catalog.match(method, path)
+            );
+          })
+          .map((method) => `${method.toUpperCase()} ${path}`),
+    );
+    expect(callable.sort()).toEqual([
+      'DELETE /v1/access/clients/{id}',
+      'DELETE /v1/access/clients/{id}/keys/{keyId}',
+      'DELETE /v1/access/invitations/{id}',
+      'DELETE /v1/access/organizational-units/{id}',
+      'DELETE /v1/access/organizational-units/{id}/members/{userId}',
+      'DELETE /v1/access/roles/{id}',
+      'DELETE /v1/account/consents/{kind}',
+      'DELETE /v1/branding/domains/{id}',
+      'DELETE /v1/scim/Groups/{id}',
+      'DELETE /v1/scim/Users/{id}',
+      'DELETE /v1/sso/connections/{id}',
+      'DELETE /v1/sso/domains/{id}',
+      'DELETE /v1/sso/exemptions/{userId}',
+      'DELETE /v1/tenants/{id}/deletion',
+      'PATCH /v1/access/auth-policy',
+      'PATCH /v1/access/clients/{id}',
+      'PATCH /v1/access/invitations/{id}',
+      'PATCH /v1/access/organizational-units/{id}',
+      'PATCH /v1/access/organizational-units/{id}/members/{userId}',
+      'PATCH /v1/access/roles/{id}',
+      'PATCH /v1/access/users/{id}',
+      'PATCH /v1/scim/Groups/{id}',
+      'PATCH /v1/scim/Users/{id}',
+      'PATCH /v1/sso/connections/{id}',
+      'PATCH /v1/tenants/{id}',
+      'POST /v1/access/invitations/{id}/resend',
+      'POST /v1/access/invitations/{id}/send',
+      'POST /v1/access/organizational-units',
+      'POST /v1/access/organizational-units/{id}/impact',
+      'POST /v1/access/organizational-units/{id}/members',
+      'POST /v1/access/organizational-units/{id}/members/{userId}/impact',
+      'POST /v1/access/roles',
+      'POST /v1/access/users',
+      'POST /v1/account/consents',
+      'POST /v1/branding/domains',
+      'POST /v1/branding/domains/{id}/verify',
+      'POST /v1/legal-holds',
+      'POST /v1/legal-holds/{id}/release',
+      'POST /v1/ops/backlog/preview',
+      'POST /v1/ops/diagnostics/{check}/test',
+      'POST /v1/scim/Groups',
+      'POST /v1/scim/Users',
+      'POST /v1/sso/connections',
+      'POST /v1/sso/connections/{id}/refresh',
+      'POST /v1/sso/domains',
+      'POST /v1/sso/domains/{id}/verify',
+      'POST /v1/sso/saml/metadata',
+      'POST /v1/tenants',
+      'POST /v1/tenants/{id}/deletion',
+      'PUT /v1/access/auth-policy/platform',
+      'PUT /v1/access/auth-policy/units/{unitId}',
+      'PUT /v1/scim/Groups/{id}',
+      'PUT /v1/scim/Users/{id}',
+      'PUT /v1/sso/exemptions/{userId}',
+      'PUT /v1/sso/policy',
+    ]);
   });
 });

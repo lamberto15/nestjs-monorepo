@@ -29,9 +29,11 @@ import { RecentAuthentication } from '../auth/recent-authentication.js';
 import { SessionOnly } from '../auth/user-only.decorator.js';
 import { ImpersonationPolicy } from './impersonation.policy.js';
 import { ImpersonationService } from './impersonation.service.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /** Impersonation (IMPERSONATION=on): acting as a member, for support, and back. */
 @ApiCookieAuth('user-session')
+@AgentExclude() // Replaces the caller's session by a cookie an agent's call can't hand back.
 @Controller()
 export class ImpersonationController {
   constructor(private readonly impersonation: ImpersonationService) {}

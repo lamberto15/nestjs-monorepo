@@ -58,6 +58,7 @@ import {
   type UpdateEndpointDto,
 } from './webhooks.schemas.js';
 import { DELIVERY_LIST } from './webhook-store.view.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /**
  * An API client's webhooks, managed by a signed-in administrator on its
@@ -94,6 +95,7 @@ export class ClientWebhooksController {
   constructor(private readonly webhooks: WebhooksService) {}
 
   @Post('webhook-endpoints')
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @RecentAuthentication()
   @IdempotentRoute({ required: false })
   @ApiOperation({
@@ -174,6 +176,7 @@ export class ClientWebhooksController {
   }
 
   @Post('webhook-endpoints/:id/rotate-secret')
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @RecentAuthentication()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
