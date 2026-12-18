@@ -605,11 +605,16 @@ export class AttachmentsRepository {
     return row!;
   }
 
-  /** Moves `received` from `from` to `to` while the upload is open at `from`; the row, or nothing when another request took that offset. */
-  async advanceReceived(id: string, from: number, to: number) {
+  /**
+   * Moves `received` from `from` to `to` while the upload is open at `from`,
+   * and holds it (`completingAt = hold`) until the chunk is in place
+   * (`releaseChunk`); the row, or nothing when another request took that
+   * offset or holds the upload.
+   */
+  async advanceReceived(id: string, from: number, to: number, hold: Date) {
     const [row] = await this.db
       .update(attachmentUploads)
-      .set({ received: to })
+      .set({ received: to, completingAt: hold })
       .where(
         and(
           eq(attachmentUploads.id, id),
@@ -620,6 +625,22 @@ export class AttachmentsRepository {
       )
       .returning();
     return row;
+  }
+
+  /** Lets go of a chunk's hold, still its own, with `received` put back when the chunk was not stored. */
+  async releaseChunk(id: string, hold: Date, received?: number) {
+    await this.db
+      .update(attachmentUploads)
+      .set({
+        completingAt: null,
+        ...(received === undefined ? {} : { received }),
+      })
+      .where(
+        and(
+          eq(attachmentUploads.id, id),
+          eq(attachmentUploads.completingAt, hold),
+        ),
+      );
   }
 
   async updateUpload(id: string, values: Partial<NewUpload>) {

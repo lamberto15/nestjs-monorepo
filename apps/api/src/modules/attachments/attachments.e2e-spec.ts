@@ -1178,6 +1178,50 @@ describe('attachments on test items (e2e)', () => {
       expect(await storedBytes(done.json<Attachment>().id)).toEqual(PDF);
     });
 
+    it('does not complete while the last chunk is still being moved into place', async () => {
+      const item = await createTestItem(app, editor.headers);
+      const { uploadId } = (await start(editor.headers, item.id)).json<{
+        uploadId: string;
+      }>();
+      await chunk(editor.headers, item.id, uploadId, 0, PDF.subarray(0, half));
+      const disk = app.get(StorageDisk);
+      const move = disk.move.bind(disk);
+      let moving!: () => void;
+      const reached = new Promise<void>((resolve) => (moving = resolve));
+      let proceed!: () => void;
+      const released = new Promise<void>((resolve) => (proceed = resolve));
+      const spy = vi
+        .spyOn(disk, 'move')
+        .mockImplementationOnce(async (from, to, options) => {
+          moving();
+          await released;
+          return move(from, to, options);
+        });
+      try {
+        const last = chunk(
+          editor.headers,
+          item.id,
+          uploadId,
+          half,
+          PDF.subarray(half),
+        );
+        await reached;
+        // `received` already says the whole file: the completion must wait, not assemble without the last part.
+        const early = await complete(editor.headers, item.id, uploadId);
+        expect(early.statusCode, early.body).toBe(409);
+        expect(early.json()).toMatchObject({
+          code: 'attachment_upload_in_progress',
+        });
+        proceed();
+        expect((await last).statusCode).toBe(200);
+      } finally {
+        spy.mockRestore();
+      }
+      const done = await complete(editor.headers, item.id, uploadId);
+      expect(done.statusCode, done.body).toBe(201);
+      expect(await storedBytes(done.json<Attachment>().id)).toEqual(PDF);
+    });
+
     it('refuses what an upload refuses on every step, and binds the session to its owner', async () => {
       const item = await createTestItem(app, editor.headers);
       expect(

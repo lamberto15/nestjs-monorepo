@@ -407,7 +407,7 @@ export function recordAttachmentsController(record: RecordDeclaration): Type {
     })
     @ApiConflictResponse({
       description:
-        'Nothing was PUT yet or chunks are missing (attachment_upload_incomplete: try again), or another request is completing it (attachment_upload_in_progress).',
+        'Nothing was PUT yet or chunks are missing (attachment_upload_incomplete: try again), or a chunk is still being stored or another request is completing it (attachment_upload_in_progress: try again).',
     })
     @ApiGoneResponse({
       description:
@@ -548,7 +548,7 @@ export function recordAttachmentsController(record: RecordDeclaration): Type {
     })
     @ApiConflictResponse({
       description:
-        'The upload is being completed (attachment_upload_in_progress).',
+        'A chunk is being stored or the upload is being completed (attachment_upload_in_progress).',
     })
     async cancelSession(
       @CurrentUser() user: Principal,
