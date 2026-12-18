@@ -157,7 +157,12 @@ The contract:
   `@RecordPurge()` yourself); `merged({ from, to, by })` in a merge's
   transaction (modules/merge calls `store.merged()` after the survivor's
   update): move what the add-on keeps about the duplicate `from` to the
-  survivor `to`. `input` is the request's validated body.
+  survivor `to`. `input` is the request's validated body. Hooks run one
+  after another in the order Nest discovers them, the feature module's
+  imports (its own providers among them); a later `creating`/`updating`
+  sees what earlier ones returned. A column has one add-on: two hooks
+  returning the same one in a write fail it (an Error naming both), rather
+  than the later one silently winning.
 - **Columns** on the record's table: export `numberColumns = () => ({ number: text('number') })`;
   the feature writes `recordTable(ITEM, { columns: numberColumns() })`.
 - **Body keys**: export `NUMBER_BODY = { namingSeriesId: z.uuid() }`; the feature

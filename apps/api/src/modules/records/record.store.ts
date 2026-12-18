@@ -224,6 +224,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       // The last place: the quota locks its own row until the commit.
       if (this.feature.quota) await this.quotas!.assertRoom(this.feature.quota);
       let all = { ...values };
+      const given = new Map<string, RecordHooks>();
       for (const hooks of this.hooks) {
         const added = await hooks.creating?.({
           values: all,
@@ -231,7 +232,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           by,
           input: body,
         });
-        if (added) all = { ...all, ...added };
+        if (added) all = { ...all, ...this.claimed(given, hooks, added) };
       }
       await this.assertReferences(by, all);
       const ownerId = principalKey(owner);
@@ -269,6 +270,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       const before = await this.lock(id);
       await check?.(before);
       let all = { ...changes };
+      const given = new Map<string, RecordHooks>();
       for (const hooks of this.hooks) {
         const added = await hooks.updating?.({
           before,
@@ -276,7 +278,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           by,
           input: body,
         });
-        if (added) all = { ...all, ...added };
+        if (added) all = { ...all, ...this.claimed(given, hooks, added) };
       }
       if (Object.keys(all).length === 0) return before;
       await this.assertReferences(by, all, before);
@@ -540,6 +542,28 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         });
       }
     }
+  }
+
+  /**
+   * The columns a `creating`/`updating` hook returns, each claimed by it:
+   * one an earlier hook of this write returned already is refused, since
+   * the order of hooks (the feature module's imports) would decide silently.
+   */
+  private claimed(
+    given: Map<string, RecordHooks>,
+    hooks: RecordHooks,
+    added: object,
+  ) {
+    for (const column of Object.keys(added)) {
+      const earlier = given.get(column);
+      if (earlier) {
+        throw new Error(
+          `${this.declaration.subject}: ${earlier.constructor.name} and ${hooks.constructor.name} both set "${column}" in one write: a column has one add-on.`,
+        );
+      }
+      given.set(column, hooks);
+    }
+    return added;
   }
 
   /** One live record locked until the transaction ends, or a 404. */

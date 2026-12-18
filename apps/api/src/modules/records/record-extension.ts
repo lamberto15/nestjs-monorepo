@@ -60,7 +60,11 @@ export interface RecordHooks {
   /** The record it extends: `@InjectRecord() readonly record: RecordDeclaration`. */
   readonly record: RecordDeclaration;
 
-  /** Before the insert: `values` as they stand (the service's, earlier hooks'). */
+  /**
+   * Before the insert: `values` as they stand (the service's, earlier hooks').
+   * A column an earlier hook of the write returned is refused (an Error):
+   * each column has one add-on, whatever the hooks' order.
+   */
   creating?(change: {
     values: RecordValues;
     owner: Principal;
@@ -68,7 +72,7 @@ export interface RecordHooks {
     input: Record<string, unknown>;
   }): Promise<RecordValues | void>;
   created?(change: RecordChange): Promise<void>;
-  /** Before the update, on the locked row: `changes` as they stand. Runs even when no column changes. */
+  /** Before the update, on the locked row: `changes` as they stand. Runs even when no column changes. One add-on per column, as `creating`. */
   updating?(change: {
     before: RecordRow;
     changes: RecordValues;
