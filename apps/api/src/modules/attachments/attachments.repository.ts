@@ -214,11 +214,16 @@ export class AttachmentsRepository {
       .limit(limit);
   }
 
+  /** The uploader of current files and of earlier versions alike (a restored version brings its uploader back). */
   async renameUploader(from: string, to: string) {
     await this.db
       .update(attachments)
       .set({ uploadedBy: to })
       .where(eq(attachments.uploadedBy, from));
+    await this.db
+      .update(attachmentVersions)
+      .set({ uploadedBy: to })
+      .where(eq(attachmentVersions.uploadedBy, from));
   }
 
   /** Which of these keys are attachments' files. */
