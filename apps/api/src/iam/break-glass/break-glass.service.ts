@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { t } from '@nestjs/i18n';
+import { Locks } from '@nestjs/locks';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { Events } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -72,6 +73,7 @@ export class BreakGlassService implements BreakGlassGrants {
     private readonly operators: OperatorGuard,
     private readonly authPolicy: AuthPolicy,
     private readonly events: Events,
+    private readonly locks: Locks,
   ) {}
 
   /**
@@ -109,6 +111,22 @@ export class BreakGlassService implements BreakGlassGrants {
     if (!(await this.authPolicy.allowsBreakGlass(target.id))) {
       throw disabled();
     }
+    // One start at a time per operator and tenant: the check and the insert
+    // run in two transactions, so two starts at once would both pass it.
+    return this.locks.withLock(
+      `break-glass:${operator.id}:${target.id}`,
+      () => this.grant(operator, target, operatorTenantId, input, ip),
+      { wait: '10s' },
+    );
+  }
+
+  private async grant(
+    operator: UserPrincipal,
+    target: { id: string; slug: string },
+    operatorTenantId: string,
+    input: { reason: string; minutes?: number },
+    ip?: string,
+  ) {
     const now = new Date();
     if (await this.repository.hasRunningGrant(operator.id, target.id, now)) {
       throw new ConflictException({

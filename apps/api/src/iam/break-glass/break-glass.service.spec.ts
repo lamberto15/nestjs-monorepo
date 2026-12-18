@@ -1,3 +1,4 @@
+import { Locks } from '@nestjs/locks';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -43,6 +44,12 @@ describe('BreakGlassService', () => {
         { provide: AccessService, useValue: access },
         { provide: AuditService, useValue: audit },
         { provide: Events, useValue: { publish: vi.fn() } },
+        {
+          provide: Locks,
+          useValue: {
+            withLock: (_key: string, work: () => unknown) => work(),
+          },
+        },
         {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },
