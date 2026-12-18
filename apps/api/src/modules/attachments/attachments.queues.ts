@@ -154,3 +154,6 @@ export class AttachmentTextQueue {
     }
   }
 }
+
+/** What BullMQ fails a job with when its worker died on it more than `maxStalledCount` times. */
+export const STALLED_REASON = 'job stalled more than allowable limit';
