@@ -39,7 +39,10 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
   `drizzle/`. Applied as the owner at start when MIGRATE_ON_START is on (the
   default outside production), else once per deploy with `node dist/migrate`;
   under an advisory lock either way, then the roles and the tenant wall
-  (`migrateAll()`, `migrations.ts`).
+  (`migrateAll()`, `migrations.ts`). The pending migrations run in one
+  transaction with a 10 s lock timeout; a migration whose one statement says
+  `CONCURRENTLY` (an index on a large table, docs/development.md) runs on
+  its own, outside it.
 - **Tenancy:** the pool is core/tenancy's (`isolation.connect()`): every
   query is bound to the tenant scope of its context.
 

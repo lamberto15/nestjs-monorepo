@@ -307,6 +307,7 @@ describe('sign-in and the principal (e2e)', () => {
       const limited = await attempt(email.toUpperCase());
       expect(limited.statusCode).toBe(429);
       expect(limited.json()).toMatchObject({ code: 'rate_limited' });
+      expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
       expect((await attempt('someone-else@acme.dev')).statusCode).toBe(401);
     });
 

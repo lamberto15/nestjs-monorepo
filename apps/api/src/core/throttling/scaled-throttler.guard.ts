@@ -1,7 +1,9 @@
 import {
+  HttpException,
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   type ExecutionContext,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -10,6 +12,7 @@ import {
   InjectThrottlerOptions,
   InjectThrottlerStorage,
   ThrottlerGuard,
+  type ThrottlerLimitDetail,
   type ThrottlerModuleOptions,
   type ThrottlerRequest,
   type ThrottlerStorage,
@@ -60,12 +63,45 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
     return limit * this.multiplier;
   }
 
-  protected override handleRequest(
+  /**
+   * Plain `Retry-After` on every 429: @nestjs/throttler sends it for the
+   * throttler named `default` only, and `Retry-After-<name>` for the others
+   * (`user`, `sign-in`…), which clients that back off on the standard header,
+   * and browser apps on CORS_ORIGINS (it is the exposed one), never read.
+   */
+  protected override async throwThrottlingException(
+    context: ExecutionContext,
+    detail: ThrottlerLimitDetail,
+  ) {
+    const { res } = this.getRequestResponse(context);
+    this.setResponseHeader(res, 'Retry-After', detail.timeToBlockExpire);
+    return super.throwThrottlingException(context, detail);
+  }
+
+  /**
+   * The storage unreachable (Redis down: its connection fails fast,
+   * ThrottlingModule) is a 503 `rate_limit_unavailable` with Retry-After,
+   * logged as an overload. Fail closed: readiness already answers 503
+   * without Redis (core/health), and the sign-in limits must not lapse.
+   */
+  protected override async handleRequest(
     requestProps: ThrottlerRequest,
   ): Promise<boolean> {
-    return super.handleRequest({
-      ...requestProps,
-      limit: this.scaled(requestProps.limit),
-    });
+    try {
+      return await super.handleRequest({
+        ...requestProps,
+        limit: this.scaled(requestProps.limit),
+      });
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException(
+        {
+          code: 'rate_limit_unavailable',
+          message: 'The service is busy: try again shortly.',
+          retryAfter: 2,
+        },
+        { cause: error },
+      );
+    }
   }
 }

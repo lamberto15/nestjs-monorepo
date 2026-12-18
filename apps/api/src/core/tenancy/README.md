@@ -54,9 +54,10 @@ true)`; a query outside a transaction in a tenant's scope gets a
   no row. A connection given back inside a transaction is
   closed. The scope lives in nestjs-cls (AsyncLocalStorage); every request
   has a context of its own (the CLS middleware).
-- Roles (core/database/README.md, "Roles"): the app's role is no superuser,
-  has no BYPASSRLS and owns nothing (checked at every start and every
-  migration); the migrations run as the owner, then force row-level
+- Roles (core/database/README.md, "Roles"): the app's role is no superuser
+  and has no BYPASSRLS (checked at every start and every migration), and
+  owns nothing and belongs to no role (checked at every migration); the
+  migrations run as the owner, then force row-level
   security and refuse a tenant table whose policies differ from the
   declaration (an `ALTER POLICY` by hand, a table with `tenant_id` made
   without `tenantTable()`). Cross-tenant work runs as the maintenance role

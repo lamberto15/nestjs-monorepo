@@ -3,9 +3,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { minutes, ThrottlerModule } from '@nestjs/throttler';
-import type { Redis } from 'ioredis';
-import { REDIS } from '../redis/redis.js';
-import { RedisModule } from '../redis/redis.module.js';
+import { redisConfig } from '../redis/redis.config.js';
+import { producerRedisOptions } from '../redis/redis.js';
 import { ScaledThrottlerGuard } from './scaled-throttler.guard.js';
 import { throttlingConfig } from './throttling.config.js';
 
@@ -17,25 +16,36 @@ import { throttlingConfig } from './throttling.config.js';
  * `@SkipThrottle()` (health does). Over the limit: 429 `rate_limited` with
  * Retry-After, as problem details (the ThrottlerException goes through
  * ProblemDetailsFilter). Every limit is multiplied by RATE_LIMIT_MULTIPLIER.
+ * Redis unreachable: 503 `rate_limit_unavailable` at once (ScaledThrottlerGuard).
  * The limit per signed-in caller runs after authentication (iam/auth,
  * UserThrottlerGuard): this one comes first, before anyone is known.
  */
 @Module({
   imports: [
     ConfigModule.forFeature(throttlingConfig),
-    RedisModule,
     ThrottlerModule.forRootAsync({
-      imports: [ConfigModule.forFeature(throttlingConfig), RedisModule],
-      inject: [throttlingConfig.KEY, REDIS],
+      imports: [
+        ConfigModule.forFeature(throttlingConfig),
+        ConfigModule.forFeature(redisConfig),
+      ],
+      inject: [throttlingConfig.KEY, redisConfig.KEY],
       useFactory: (
         config: ConfigType<typeof throttlingConfig>,
-        redis: Redis,
+        redis: ConfigType<typeof redisConfig>,
       ) => ({
         throttlers: [{ ttl: minutes(1), limit: config.perIp }],
         errorMessage: 'Too many requests: try again later.',
+        // Its own connection, which fails fast (no offline queue, a reply
+        // within a second): on the shared one, which waits for Redis, every
+        // request hung in this guard during an outage and ran when Redis came
+        // back. The storage closes it on shutdown.
         storage:
           config.store === 'redis'
-            ? new ThrottlerStorageRedisService(redis)
+            ? new ThrottlerStorageRedisService({
+                ...producerRedisOptions(redis),
+                keyPrefix: `${redis.prefix}:`,
+                commandTimeout: 1000,
+              })
             : undefined,
       }),
     }),

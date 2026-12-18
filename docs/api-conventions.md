@@ -155,10 +155,11 @@ share a counter. An API client may have its own limit in place of that
 default (`rateLimitPerMinute`, set with `POST`/`PATCH /v1/access/clients`;
 `null` for the default), so an integration's bulk import is sized for it
 alone; the limit per address still applies first. Over
-either: 429 `rate_limited` with `Retry-After` (`Retry-After-user` for the
-second). A route tightens the first with `@Throttle()`, changes the second
+either: 429 `rate_limited` with `Retry-After` (and `Retry-After-user` for
+the second). A route tightens the first with `@Throttle()`, changes the second
 with `@UserThrottle()`, or opts out of both with `@SkipThrottle()`; sign-in
-routes use `@AddressThrottle()`. See [core/throttling](../apps/api/src/core/throttling/README.md).
+routes use `@AddressThrottle()`. While Redis is unreachable, a limited route
+answers 503 `rate_limit_unavailable` with `Retry-After` at once. See [core/throttling](../apps/api/src/core/throttling/README.md).
 The client address comes from `X-Forwarded-For`, trusted only from the
 proxies `TRUST_PROXY` names (loopback and private networks when unset).
 

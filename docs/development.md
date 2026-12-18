@@ -147,7 +147,9 @@ to the tests' template database only, with a migrations table of its own
 Migrations are applied at start while `MIGRATE_ON_START` is on (the default
 outside production), and in a deployment once per deploy with
 `node dist/migrate` (`pnpm --filter api start:migrate`), as the owner role. Both
-run under an advisory lock.
+run under an advisory lock, the pending migrations in one transaction, where
+a statement that waits more than 10 s for a lock fails the run (run it again
+once the long transaction in its way has ended).
 
 ### Indexes
 
@@ -171,7 +173,17 @@ Lead an index with the equality columns (`tenant_id` first on a tenant
 table: row-level security adds it to every query), then the sort or range
 column. A sweep (`where status = … and at < …`) gets a partial index on its
 own predicate. Index creation in a migration runs in its transaction and
-locks the table's writes while it builds.
+locks the table's writes while it builds, until the whole run commits.
+
+**An index on a large table** is built `CONCURRENTLY`, so writes go on while
+it builds. Drizzle has no `.concurrently()` (drizzle-kit 1.0 dropped it):
+declare the index in the table file as usual, generate, and before you
+commit, add `CONCURRENTLY` to its `CREATE INDEX` in the new `migration.sql`
+(`CREATE INDEX CONCURRENTLY "x_idx" ON …`; the snapshot does not record
+it). That statement must be the only one of its migration: PostgreSQL refuses
+it in a transaction, so the migrator runs it on its own, between the others
+(`core/database/migrations.ts`). If it fails, it leaves an `INVALID` index:
+`DROP INDEX CONCURRENTLY` it, then migrate again.
 
 ## Tests
 

@@ -54,7 +54,7 @@ export const UserThrottle = (options: UserThrottleOptions) =>
  * on its own, at the default. Global, registered after the principal's
  * guard (AuthModule). Counted per route in the same storage (Redis), under
  * the throttler name `user`; past the limit, 429 `rate_limited` with
- * `Retry-After-user`. `@SkipThrottle()` skips it too.
+ * `Retry-After` (and `Retry-After-user`). `@SkipThrottle()` skips it too.
  *
  * Custom: the throttler's own guard runs before authentication, when the
  * request has no user yet. RATE_LIMIT_MULTIPLIER raises it too

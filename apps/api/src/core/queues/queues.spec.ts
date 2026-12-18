@@ -1,6 +1,7 @@
 import {
   applyQueueConcurrency,
   closeWhenRedisIsDown,
+  closeWorkerWhenRedisIsDown,
   DEFAULT_JOB_OPTIONS,
   queueConcurrencyVariable,
   workerConnection,
@@ -113,6 +114,34 @@ describe('closing a producer queue with Redis down', () => {
     };
     closeWhenRedisIsDown(queue as never);
     await expect(queue.close()).rejects.toThrow('boom');
+  });
+});
+
+describe('closing a worker on shutdown', () => {
+  // An unforced close never settles once Redis is gone (it waits for a QUIT).
+  const workerClosing = () => ({
+    name: 'mail',
+    close: vi.fn((force?: boolean) =>
+      force ? Promise.resolve() : new Promise<void>(() => undefined),
+    ),
+  });
+
+  it('forces the close when Redis does not answer, so shutdown goes on', async () => {
+    const worker = workerClosing();
+    const close = worker.close;
+    const warn = vi.fn();
+    closeWorkerWhenRedisIsDown(worker, async () => false, warn);
+    await expect(worker.close()).resolves.toBeUndefined();
+    expect(close).toHaveBeenCalledWith(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('mail'));
+  });
+
+  it('waits for the running jobs while Redis answers', () => {
+    const worker = workerClosing();
+    const close = worker.close;
+    closeWorkerWhenRedisIsDown(worker, async () => true, vi.fn());
+    void worker.close();
+    return vi.waitFor(() => expect(close).toHaveBeenCalledWith(false));
   });
 });
 

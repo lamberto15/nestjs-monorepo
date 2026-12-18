@@ -108,6 +108,39 @@ export function setupHttp(app: NestNodeApplication) {
   // included, carries its id.
   app.use(assignRequestId);
 
+  // The security headers, CORS and CSRF before the body parsers: a parser's
+  // error (a 400, a 413) skips every middleware after it, and a cross-site
+  // write is refused before its body is read.
+  // HSTS, nosniff, a strict CSP (Swagger UI's assets are served from this
+  // origin, so it works with the default policy)...
+  app.useSecurityHeaders({
+    // Two years, subdomains included: the app is only ever served over HTTPS.
+    strictTransportSecurity: { maxAge: 63072000, includeSubDomains: true },
+    // Plain-HTTP development would otherwise have Swagger UI's assets upgraded to https://.
+    ...(!config.production && {
+      contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+    }),
+  });
+
+  // Browser apps on other origins (CORS_ORIGINS) may call the API with the
+  // session cookie. Same-origin apps need nothing.
+  if (origins.length > 0) {
+    app.enableCors({
+      origin: origins,
+      credentials: true,
+      exposedHeaders: [...CORS_EXPOSED_HEADERS],
+      maxAge: 600,
+    });
+  }
+
+  // Refuses writes from other websites' pages with a 403 on every route.
+  // curl, API clients' systems and webhooks send no Origin or Sec-Fetch-Site
+  // and are unaffected. CORS_ORIGINS may write.
+  app.enableCsrfProtection({
+    trustedOrigins: origins,
+    exclude: [...csrfExclusions.values()],
+  });
+
   // Per-route JSON body limits (`@JsonBodyLimit()`, body-limit.ts) must run
   // before the global 100 KB parser below: once a route's parser sets
   // `req.body`, the global parser skips it.
@@ -129,17 +162,6 @@ export function setupHttp(app: NestNodeApplication) {
     parameterLimit: 10,
   });
 
-  // HSTS, nosniff, a strict CSP (Swagger UI's assets are served from this
-  // origin, so it works with the default policy)...
-  app.useSecurityHeaders({
-    // Two years, subdomains included: the app is only ever served over HTTPS.
-    strictTransportSecurity: { maxAge: 63072000, includeSubDomains: true },
-    // Plain-HTTP development would otherwise have Swagger UI's assets upgraded to https://.
-    ...(!config.production && {
-      contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
-    }),
-  });
-
   // gzip, as the Compression chapter shows for Express-style adapters.
   // `compression` leaves ETag and every other header untouched, so a 304
   // still matches. `compressible` treats all `text/*` types as compressible,
@@ -154,25 +176,6 @@ export function setupHttp(app: NestNodeApplication) {
       },
     }),
   );
-
-  // Browser apps on other origins (CORS_ORIGINS) may call the API with the
-  // session cookie. Same-origin apps need nothing.
-  if (origins.length > 0) {
-    app.enableCors({
-      origin: origins,
-      credentials: true,
-      exposedHeaders: [...CORS_EXPOSED_HEADERS],
-      maxAge: 600,
-    });
-  }
-
-  // Refuses writes from other websites' pages with a 403 on every route.
-  // curl, API clients' systems and webhooks send no Origin or Sec-Fetch-Site
-  // and are unaffected. CORS_ORIGINS may write.
-  app.enableCsrfProtection({
-    trustedOrigins: origins,
-    exclude: [...csrfExclusions.values()],
-  });
 
   setupVersioning(app);
 
