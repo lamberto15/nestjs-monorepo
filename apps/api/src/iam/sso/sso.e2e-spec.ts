@@ -16,6 +16,7 @@ import { bootModules } from '../../../test/boot.js';
 import {
   authnRequestId,
   browser,
+  encryptedSamlResponse,
   fakeDns,
   larkUser,
   local,
@@ -720,6 +721,87 @@ describe('enterprise SSO (e2e)', () => {
         );
         expect(failed(landed), `case ${index}`).toBe(true);
         expect((await b.get('/probe/me')).statusCode).toBe(401);
+      }
+    });
+
+    it('refuses a Response that is not signed itself', async () => {
+      const { b, requestId } = await start();
+      expect(
+        failed(
+          await post(
+            b,
+            samlResponse(idp, valid(requestId, { signResponse: false })),
+          ),
+        ),
+      ).toBe(true);
+      expect((await refusals())[0]).toMatch(/^response_invalid:/);
+      expect((await b.get('/probe/me')).statusCode).toBe(401);
+    });
+
+    it('refuses an IdP-initiated sign-in unless allowed, then takes it once', async () => {
+      const url = `/v1/sso/connections/${connection.id}`;
+      expect(
+        failed(await post(browser(app), samlResponse(idp, valid(undefined)))),
+      ).toBe(true);
+      const allowed = await call('PATCH', url, admin.headers, {
+        allowIdpInitiated: true,
+      });
+      expect(allowed.statusCode, allowed.body).toBe(200);
+      try {
+        const response = samlResponse(idp, valid(undefined));
+        const b = browser(app);
+        expect(failed(await post(b, response))).toBe(false);
+        expect((await b.get('/probe/me')).statusCode).toBe(200);
+        // No request of ours to bind it: the assertion's ID refuses a replay.
+        const attacker = browser(app);
+        expect(failed(await post(attacker, response))).toBe(true);
+        expect((await refusals())[0]).toBe('assertion_replayed');
+        expect((await attacker.get('/probe/me')).statusCode).toBe(401);
+      } finally {
+        await call('PATCH', url, admin.headers, { allowIdpInitiated: false });
+      }
+    });
+
+    it('accepts an encrypted assertion, and only that once it is required', async () => {
+      const url = `/v1/sso/connections/${connection.id}`;
+      const first = await start();
+      const { pem } = (await call('GET', url, admin.headers)).json<{
+        saml: { spCertificate: { pem: string } };
+      }>().saml.spCertificate;
+      expect(
+        failed(
+          await post(
+            first.b,
+            await encryptedSamlResponse(idp, valid(first.requestId), pem),
+          ),
+        ),
+      ).toBe(false);
+      expect((await first.b.get('/probe/me')).statusCode).toBe(200);
+      const required = await call('PATCH', url, admin.headers, {
+        requireEncryptedAssertions: true,
+      });
+      expect(required.statusCode, required.body).toBe(200);
+      try {
+        const plain = await start();
+        expect(
+          failed(
+            await post(plain.b, samlResponse(idp, valid(plain.requestId))),
+          ),
+        ).toBe(true);
+        expect((await refusals())[0]).toBe('assertion_not_encrypted');
+        const encrypted = await start();
+        expect(
+          failed(
+            await post(
+              encrypted.b,
+              await encryptedSamlResponse(idp, valid(encrypted.requestId), pem),
+            ),
+          ),
+        ).toBe(false);
+      } finally {
+        await call('PATCH', url, admin.headers, {
+          requireEncryptedAssertions: false,
+        });
       }
     });
 
