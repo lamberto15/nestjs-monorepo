@@ -4,6 +4,7 @@ import { StorageDisk } from '@nestjs/storage';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { Counter } from '@opentelemetry/api';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { StoredFiles } from '../storage/storage.release.js';
 import { SystemContext } from '../../iam/access/system-context.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { SystemPrincipal } from '../../iam/auth/principal.js';
@@ -63,6 +64,7 @@ export class AttachmentScanService {
     private readonly queue: AttachmentScanQueue,
     private readonly images: AttachmentImagesQueue,
     private readonly versions: AttachmentVersionsService,
+    private readonly files: StoredFiles,
     metrics: MetricsService,
   ) {
     this.scanned = metrics.counter('attachments_scanned', {
@@ -192,6 +194,8 @@ export class AttachmentScanService {
         ? true
         : await this.repository.deletePending(row.id);
       if (!gone) return false; // removed by its uploader meanwhile: nothing to audit
+      // Released with the row, so the outbox retries a delete that fails.
+      await this.files.release([row.key, ...renditionKeys(row.renditions)]);
       await this.audit.record(system, {
         action: 'attachment.rejected',
         targetType: 'attachment',
@@ -215,11 +219,6 @@ export class AttachmentScanService {
       }
       return true;
     });
-    // After the commit, as remove() does: a failed delete leaves a file nothing points at.
-    await this.attachments.deleteFiles([
-      row.key,
-      ...renditionKeys(row.renditions),
-    ]);
     if (removed) {
       this.logger.warn('An upload was rejected as malware', {
         attachment: row.id,

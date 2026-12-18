@@ -147,7 +147,9 @@ describe('user avatars (e2e)', () => {
     expect(replaced.json<{ avatarUrl: string }>().avatarUrl).not.toBe(
       avatarUrl,
     );
-    expect(await disk.exists(first)).toBe(false);
+    await vi.waitFor(async () => expect(await disk.exists(first)).toBe(false), {
+      timeout: 10_000,
+    });
 
     // Someone else's tenant, or nobody's, has no picture to see: 404 either way.
     const stranger = await member(
@@ -181,7 +183,9 @@ describe('user avatars (e2e)', () => {
       headers: ada.headers,
     });
     expect(removed.statusCode).toBe(204);
-    expect(await disk.exists(key)).toBe(false);
+    await vi.waitFor(async () => expect(await disk.exists(key)).toBe(false), {
+      timeout: 10_000,
+    });
     expect(await keyOf(ada.id)).toBeUndefined();
     // Nothing to remove: no change, no entry.
     expect(

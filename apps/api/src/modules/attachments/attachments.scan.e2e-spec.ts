@@ -123,7 +123,10 @@ describe('attachments: malware scanning (e2e)', () => {
       db().select().from(attachments).where(eq(attachments.id, infected.id)),
     );
     await settled(infected.id, 'gone');
-    expect(await disk.exists(row!.key)).toBe(false);
+    await vi.waitFor(
+      async () => expect(await disk.exists(row!.key)).toBe(false),
+      { timeout: 10_000 },
+    );
 
     const told = await get(
       '/v1/notifications?type=attachment.rejected',
