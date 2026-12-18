@@ -97,7 +97,8 @@ export class TokensController {
     @Optional() private readonly captcha?: CaptchaService,
   ) {}
 
-  @Throttle({ default: { limit: 5, ttl: minutes(15) } })
+  // Per email and address, as the browser's sign-in: never one count for
+  // everyone behind an address (two calls each with two-factor on).
   @PasswordSignInThrottle()
   @Captcha({ action: 'sign-in', count: 'failures' })
   @Post()
@@ -139,8 +140,8 @@ export class TokensController {
   }
 
   // The code is 256 random bits, bound to its verifier and spent by any
-  // wrong answer: nothing to guess, nor a bot check to ask for.
-  @Throttle({ default: { limit: 10, ttl: minutes(15) } })
+  // wrong answer: nothing to guess, nor a bot check to ask for, so only the
+  // global limit per address (a second factor is locked per account).
   @Post('exchange')
   @HttpCode(200)
   @ApiOperation({

@@ -292,6 +292,56 @@ describe('account (e2e)', () => {
     expect(withCode.statusCode).toBe(200);
   });
 
+  it('lets six accounts behind one address finish their sign-ins: the limits are per account', async () => {
+    const office = '203.0.113.60';
+    for (let i = 0; i < 6; i++) {
+      const user = await signedIn();
+      const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+        secret: string;
+      }>();
+      const [first, second] = (
+        await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) })
+      ).json<{ recoveryCodes: string[] }>().recoveryCodes;
+      const credentials = { email: user.email, password: user.password };
+
+      const desk = browser(app, office);
+      expect((await desk.post('/v1/auth/sign-in', credentials)).json()).toEqual(
+        { signedIn: false, mfaRequired: true },
+      );
+      const verified = await desk.post('/v1/auth/mfa/verify', {
+        recoveryCode: first,
+      });
+      expect(verified.statusCode, verified.body).toBe(200);
+
+      // A token client asks twice: without the code, then with it.
+      const phone = browser(app, office);
+      const asked = await phone.post('/v1/auth/token', credentials);
+      expect(asked.statusCode).toBe(401);
+      expect(asked.body).toContain('mfa_required');
+      const issued = await phone.post('/v1/auth/token', {
+        ...credentials,
+        recoveryCode: second,
+      });
+      expect(issued.statusCode, issued.body).toBe(200);
+
+      const link = await desk.post('/v1/auth/magic-link', {
+        email: user.email,
+      });
+      expect(link.statusCode, link.body).toBe(202);
+    }
+    // The link's limit still holds for one address and email.
+    const asking = browser(app, office);
+    const email = `nobody-${randomUUID()}@example.com`;
+    for (let i = 0; i < 5; i++) {
+      expect(
+        (await asking.post('/v1/auth/magic-link', { email })).statusCode,
+      ).toBe(202);
+    }
+    expect(
+      (await asking.post('/v1/auth/magic-link', { email })).statusCode,
+    ).toBe(429);
+  });
+
   it('lists browsers and apps, and signs one out', async () => {
     const user = await signedIn();
     const issued = await browser(app).post(
