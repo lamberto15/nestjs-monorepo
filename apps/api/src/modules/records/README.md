@@ -20,7 +20,8 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
    then takes the unit conditions (`inMyUnits` on a role's create: only in
    one's own units). Else 422 `unit_not_found`, the same for a missing
    unit, another tenant's and one refused.
-   Fields come from `field.*` (modules/fields): `.searchable()`, `.unique()`,
+   Fields come from `field.*` (modules/fields): `.searchable()`, `.sortable()`
+   (`?sort=` by it, with its index; nothing else sorts), `.unique()`,
    `.optional()`, `.readOnly()` (set by the service only; a body's value is
    dropped, as unknown keys are). A reference:
    `parentId: field.ref((): Referenced => recordTableOf(ITEM)).optional()`
@@ -34,16 +35,18 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
 2. **`<item>s.tables.ts`**: `export const items = recordTable(ITEM, { columns: numberColumns() })`:
    id, ownerId, unitId (with `unit`), the fields, the add-ons' `columns`,
    timestamps, deletedAt/deletedBy (with `softDelete`), the search vector
-   (with searchable fields), the tenant wall. `extras` adds indexes.
+   (with searchable fields), the tenant wall; an index per sort (the
+   dates', each `.sortable()` field's). `extras` adds indexes.
 3. **`<item>.schemas.ts`**: `recordSchemas(ITEM, { body: NUMBER_BODY, response: NUMBER_RESPONSE })`:
    create, update (partial) and response; `body` and `response` are what the
    record's add-ons read from the bodies and show (their exported shapes, spread together).
    The response is enforced (core/http): an add-on key missing from it is
    dropped. Each field is optional in it, since field-level permissions
    leave a hidden one out.
-4. **`<item>.list.ts`**: `recordList(ITEM, items)`: every field's filters and
-   sorts (a reference: `?parentId=`), `q`/`rank`, ownerId, unitId,
-   createdAt, updatedAt, `fields=`, `deleted=true`.
+4. **`<item>.list.ts`**: `recordList(ITEM, items)`: every field's filters
+   (a reference: `?parentId=`) and the `.sortable()` ones' sorts, `q`/`rank`,
+   ownerId, unitId, createdAt and updatedAt (both sort, each with its index),
+   `fields=`, `deleted=true`. A timeline view's start must be sortable.
 5. **`<item>.permissions.ts`**: `recordPermissions(ITEM, items, { fields })`:
    read/create/update/delete/restore, conditions `mine` and the units', the
    API clients' own records (`clientAccess: 'own'`), the seed roles' grants

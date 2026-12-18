@@ -138,6 +138,8 @@ export class Field<
       /** Unique among the records with the same value of this other field (`unique({ within })`). */
       uniqueWithin?: string;
       searchable?: boolean;
+      /** `?sort=` may order by it, with an index behind it (`sortable()`). */
+      sortable?: boolean;
       values?: readonly string[];
       ref?: () => Referenced;
       /** The subject the referenced table holds, when it isn't a record's table. */
@@ -195,6 +197,24 @@ export class Field<
   }
 
   /**
+   * `?sort=` may order by it. The table gets an index on (tenant, column,
+   * id) for a sorted page to seek (fieldExtras), so a sort is a deliberate
+   * index, not a scan any reader can ask for. String, int, decimal, bool,
+   * date, datetime and enum fields.
+   */
+  sortable(): Field<K, C, I, O, Opt, Def, RO> {
+    if (!SORTABLE.includes(this.kind)) {
+      throw new Error(
+        `field.${this.kind}().sortable(): a ${this.kind} field doesn't sort (${SORTABLE.join(', ')} do).`,
+      );
+    }
+    return new Field(this.kind, this.makeColumn, this.input, this.output, {
+      ...this.options,
+      sortable: true,
+    });
+  }
+
+  /**
    * Set by the service, never by the API: left out of the create, update and
    * bulk-update bodies (and so of imports and templates), kept in the table and
    * the response. The service gives it its value (a new row needs one unless it is optional).
@@ -218,6 +238,17 @@ export class Field<
     });
   }
 }
+
+/** The kinds `sortable()` takes: one column with an order people read. */
+const SORTABLE: readonly FieldKind[] = [
+  'string',
+  'int',
+  'decimal',
+  'bool',
+  'date',
+  'datetime',
+  'enum',
+];
 
 /** What deleting a referenced record does to the records referring to it. */
 export type OnDelete = 'restrict' | 'keep';

@@ -32,7 +32,7 @@ const places = tenantTable('test_places', { id: uuidPk() }, undefined, {
 });
 
 const FIELDS = {
-  title: field.string().searchable(),
+  title: field.string().searchable().sortable(),
   notes: field.text().optional(),
   quantity: field.int(),
   total: field.money(),
@@ -103,6 +103,25 @@ describe('fields', () => {
       reference.config.columns.map((c) => (c as { name: string }).name),
     ).toEqual(['tenant_id', 'customer_id', 'id']);
     expect(reference.config.where).toBeUndefined();
+  });
+
+  it("makes a sortable field's index, leading with the tenant, then the column and the id; none for the others", () => {
+    const names = getTableConfig(invoices).indexes.map((i) => i.config.name);
+    const sort = getTableConfig(invoices).indexes.find(
+      (i) => i.config.name === 'test_invoices_title_sort_idx',
+    )!;
+    expect(
+      sort.config.columns.map((c) => (c as { name: string }).name),
+    ).toEqual(['tenant_id', 'title', 'id']);
+    expect(names.filter((name) => name?.endsWith('_sort_idx'))).toEqual([
+      'test_invoices_title_sort_idx',
+    ]);
+  });
+
+  it('refuses sortable() on a kind that does not sort', () => {
+    expect(() => field.text().sortable()).toThrow(/text field doesn't sort/);
+    expect(() => field.money().sortable()).toThrow(/money field/);
+    expect(() => field.ref(() => customers).sortable()).toThrow(/ref field/);
   });
 
   it('makes the unique index partial on live rows when the table has soft delete, plain otherwise', () => {
@@ -271,6 +290,10 @@ describe('fields', () => {
       { type: string; ops: string[] }
     >;
     expect(list.title).toMatchObject({ type: 'string', sortable: true });
+    // Sorted only with its index (`.sortable()`): the others filter only.
+    for (const name of ['quantity', 'dueOn', 'sentAt', 'status', 'code']) {
+      expect(list[name], name).not.toHaveProperty('sortable');
+    }
     expect(list.totalCurrency).toMatchObject({
       type: 'string',
       ops: ['eq', 'in'],

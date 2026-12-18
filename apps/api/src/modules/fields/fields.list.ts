@@ -6,43 +6,41 @@ import { type AnyField, type Fields, referencedSubject } from './field.js';
  * `listQuery` entries), spread into a record's list declaration. A money
  * field filters by its currency; JSON fields don't filter. Apart from
  * fields.ts: list-query.ts reaches Nest, which the tables must not.
+ * A sort is opt-in (`.sortable()`, with its index). `contains` stays on
+ * text: no btree index serves `ILIKE '%x%'` (and pg_trgm isn't installed),
+ * so it reads the rows the tenant wall and the access filter leave, as the
+ * web's text filter; `?q=` (full text, a GIN index) is the indexed search.
  */
 const ENTRIES: Record<
   AnyField['kind'],
-  ((f: AnyField) => { type: string; ops: string[]; sortable?: boolean }) | null
+  ((f: AnyField) => { type: string; ops: string[] }) | null
 > = {
   string: () => ({
     type: 'string',
     ops: ['eq', 'contains', 'startsWith'],
-    sortable: true,
   }),
   text: () => ({ type: 'string', ops: ['contains'] }),
   int: () => ({
     type: 'number',
     ops: ['eq', 'gt', 'gte', 'lt', 'lte', 'between'],
-    sortable: true,
   }),
   decimal: () => ({
     type: 'number',
     ops: ['gt', 'gte', 'lt', 'lte'],
-    sortable: true,
   }),
   money: () => ({ type: 'string', ops: ['eq', 'in'] }),
-  bool: () => ({ type: 'boolean', ops: ['eq'], sortable: true }),
+  bool: () => ({ type: 'boolean', ops: ['eq'] }),
   date: () => ({
     type: 'date',
     ops: ['eq', 'gt', 'gte', 'lt', 'lte', 'between'],
-    sortable: true,
   }),
   datetime: () => ({
     type: 'datetime',
     ops: ['gt', 'gte', 'lt', 'lte', 'between'],
-    sortable: true,
   }),
   enum: () => ({
     type: 'enum',
     ops: ['eq', 'ne', 'in', 'notIn'],
-    sortable: true,
   }),
   json: null,
   ref: () => ({ type: 'uuid', ops: ['eq', 'in'] }),
@@ -76,6 +74,8 @@ export function fieldList(fields: Fields, table: Record<string, AnyPgColumn>) {
         ? [...new Set([...entry.ops, 'isNull'])]
         : entry.ops,
       ...(f.kind === 'enum' && { values: f.options.values }),
+      // Only with its index (`.sortable()`, fieldExtras): never a scan per page.
+      ...(f.options.sortable && { sortable: true }),
       // A reference's values are ids of the records it points at: clients show a picker of them.
       ...(f.kind === 'ref' && { ref: refOf(name, f) }),
       // A person's key: clients name them and pick them as they do an owner.

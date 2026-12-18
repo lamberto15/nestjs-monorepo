@@ -102,7 +102,8 @@ it.
   30 conditions and 3 levels). Both are combined with AND, and the caller's
   read permission is applied outside all of it.
 - **Sorting.** `?sort=-createdAt,title`: declared sortable fields (at most
-  3), then the id.
+  3), then the id. A record's fields sort only when declared `.sortable()`,
+  which gives each its index (modules/fields).
 - **Fields.** `?fields=title,status` returns only those (and `id`).
 - **Pages.** `?limit=` (default 50, at most 100) and `?cursor=` answer
   `{ items, nextCursor }`; `nextCursor: null` ends the list. `?page=3`

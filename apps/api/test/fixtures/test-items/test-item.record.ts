@@ -24,10 +24,10 @@ export const TEST_ITEM = defineRecord({
     calendar: { fields: ['publishedAt'] },
   },
   fields: {
-    title: field.string().searchable(),
+    title: field.string().searchable().sortable(),
     body: field.text().optional().searchable(),
     publishedAt: field.datetime().optional(),
-    code: field.string().optional().unique(),
+    code: field.string().optional().unique().sortable(),
     status: field.enum(['draft', 'done']).default('draft'),
     // Set by the service from the body (business logic), never by a request.
     words: field.int().optional().readOnly(),
