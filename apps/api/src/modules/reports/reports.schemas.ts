@@ -38,7 +38,9 @@ const recipients = z
   .array(z.email().max(254))
   .min(1)
   .max(MAX_RECIPIENTS)
-  .describe(`Up to ${MAX_RECIPIENTS} addresses.`);
+  .describe(
+    `Up to ${MAX_RECIPIENTS} addresses, each an active member's of the tenant.`,
+  );
 
 /** A scheduled report. */
 export const reportSchema = z.object({
@@ -98,7 +100,7 @@ export const createReportSchema = z.object({
   recipients: recipients
     .optional()
     .describe(
-      `Up to ${MAX_RECIPIENTS} addresses. Default for a user: their own; required for an API client.`,
+      `Up to ${MAX_RECIPIENTS} addresses, each an active member's of the tenant. Default for a user: their own; required for an API client.`,
     ),
   active: z.boolean().default(true),
 });

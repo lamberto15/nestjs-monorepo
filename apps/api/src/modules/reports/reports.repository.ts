@@ -1,7 +1,9 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, lte } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, lte } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { memberships, users } from '../../iam/auth/auth.tables.js';
+import { normalizeEmail } from '../../iam/auth/users.repository.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -142,6 +144,24 @@ export class ReportsRepository {
       .select()
       .from(reportSchedules)
       .where(eq(reportSchedules.owner, owner));
+  }
+
+  /** Of these addresses, those of the tenant's active members, as accounts keep them (normalized). */
+  async memberAddresses(tenantId: string, emails: readonly string[]) {
+    if (emails.length === 0) return new Set<string>();
+    const rows = await this.db
+      .select({ email: users.email })
+      .from(users)
+      .innerJoin(memberships, eq(memberships.userId, users.id))
+      .where(
+        and(
+          inArray(users.email, emails.map(normalizeEmail)),
+          eq(users.active, true),
+          eq(memberships.tenantId, tenantId),
+          eq(memberships.active, true),
+        ),
+      );
+    return new Set(rows.map((row) => row.email));
   }
 
   async deleteOwnedBy(owner: string) {

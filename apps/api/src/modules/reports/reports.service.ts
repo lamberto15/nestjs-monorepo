@@ -25,6 +25,7 @@ import {
   type RequestPrincipal,
   type SystemPrincipal,
 } from '../../iam/auth/principal.js';
+import { normalizeEmail } from '../../iam/auth/users.repository.js';
 import {
   transferFinished,
   type TransferFinished,
@@ -129,6 +130,7 @@ export class ReportsService {
         { path: 'recipients', message: 'An API client names the recipients.' },
       ]);
     }
+    await this.assertMembers(recipients);
     const timezone = this.transfers.zone(principal, dto.timezone);
     const row = await this.exclusively(principal, async () => {
       if (dto.active) await this.assertRoomFor(principal);
@@ -172,6 +174,7 @@ export class ReportsService {
       Object.entries(dto).filter(([, value]) => value !== undefined),
     ) as UpdateReportDto;
     if (Object.keys(values).length === 0) return view(report);
+    if (values.recipients) await this.assertMembers(values.recipients);
     if (
       values.exporter !== undefined ||
       values.filters !== undefined ||
@@ -362,7 +365,8 @@ export class ReportsService {
    * A transfer ended (on the worker): when a report started it, the
    * recipients get the link (or word of the failure), once per transfer,
    * in the owner's language: the owner's own address is the `To`, every
-   * other recipient a `Bcc`, so nobody sees the others. The report's last
+   * other recipient a `Bcc`, so nobody sees the others. A recipient who is
+   * no longer a member of the tenant gets nothing. The report's last
    * status is kept (unless a later run superseded it) and audited, once.
    * The runner's doing (`system:report-runner`), as the run's start was.
    */
@@ -407,8 +411,17 @@ export class ReportsService {
     const locale =
       (owner.kind === 'user' ? owner.locale : null) ?? this.i18n.defaultLocale;
     const own = owner.kind === 'user' ? owner.email.toLowerCase() : undefined;
-    const to = report.recipients.filter((a) => a.toLowerCase() === own);
-    const bcc = report.recipients.filter((a) => a.toLowerCase() !== own);
+    // Checked again: a member who left since the report was saved gets no more links.
+    const members = await this.repository.memberAddresses(
+      report.tenantId,
+      report.recipients,
+    );
+    const recipients = report.recipients.filter((a) =>
+      members.has(normalizeEmail(a)),
+    );
+    if (recipients.length === 0) return;
+    const to = recipients.filter((a) => a.toLowerCase() === own);
+    const bcc = recipients.filter((a) => a.toLowerCase() !== own);
     const jobId = `report-${event.id}`;
     if (event.status === 'completed' && event.result.kind === 'export') {
       const hours = this.config.linkTtlHours;
@@ -471,6 +484,27 @@ export class ReportsService {
       ]);
     }
     await this.transfers.checkExport(principal, exporter, filters, sort);
+  }
+
+  /**
+   * A 400 on `recipients` naming the addresses that are not the tenant's
+   * active members: a report's link needs no sign-in, so it goes to the
+   * tenant's own people only, never to an outside mailbox on a schedule.
+   */
+  private async assertMembers(recipients: readonly string[]) {
+    const members = await this.repository.memberAddresses(
+      this.tenancy.tenantId(),
+      recipients,
+    );
+    const outside = recipients.filter((a) => !members.has(normalizeEmail(a)));
+    if (outside.length > 0) {
+      throw invalid([
+        {
+          path: 'recipients',
+          message: `Not members of this workspace: ${outside.join(', ')}. A report goes to its members only.`,
+        },
+      ]);
+    }
   }
 
   /** One at a time per owner, in one transaction: two creates at once can't both take the last place. */

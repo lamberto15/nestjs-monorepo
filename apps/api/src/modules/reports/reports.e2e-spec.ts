@@ -5,6 +5,7 @@ import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
+import { member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -18,6 +19,7 @@ import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { memberships } from '../../iam/auth/auth.tables.js';
 import { DataTransferModule } from '../data-transfer/data-transfer.module.js';
 import { DATA_TRANSFERS } from '../data-transfer/data-transfer.service.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -197,25 +199,42 @@ describe('scheduled reports (e2e)', () => {
     ).toEqual(['schedule.day']);
     // Who may not read test items may not schedule their export.
     expect(await refused({}, team.nobody.headers)).toEqual(['exporter']);
+    // The link needs no sign-in: only the tenant's members receive it.
+    expect(
+      await refused({ recipients: [team.editor.email, 'boss@example.com'] }),
+    ).toEqual(['recipients']);
+    const report = (await call('POST', '/v1/reports', daily)).json<Report>();
+    const moved = await call('PATCH', `/v1/reports/${report.id}`, {
+      recipients: ['boss@example.com'],
+    });
+    expect(moved.statusCode).toBe(400);
+    expect(paths(moved.json())).toEqual(['recipients']);
+    await call('DELETE', `/v1/reports/${report.id}`);
   });
 
   it('runs a report now: the recipients get a link that downloads the file', async () => {
+    const leaver = await member(app, team.tenantId, ['viewer']);
     const report = (
       await call('POST', '/v1/reports', {
         ...daily,
         name: 'Now',
-        recipients: [team.editor.email, 'boss@example.com'],
+        recipients: [team.editor.email, team.viewer.email, leaver.email],
       })
     ).json<Report>();
+    // A recipient who left the tenant since gets nothing.
+    await db()
+      .update(memberships)
+      .set({ active: false })
+      .where(eq(memberships.userId, leaver.id));
     const run = await call('POST', `/v1/reports/${report.id}/run`);
     expect(run.statusCode).toBe(202);
     const transfer = run.json<{ id: string }>().id;
     await finished(transfer);
 
-    const mail = await mailTo('boss@example.com', /^Report ready: Now$/);
+    const mail = await mailTo(team.viewer.email, /^Report ready: Now$/);
     // The owner is the To; everyone else a Bcc.
     expect(mail.to.map((to) => to.address)).toEqual([team.editor.email]);
-    expect(mail.bcc.map((to) => to.address)).toEqual(['boss@example.com']);
+    expect(mail.bcc.map((to) => to.address)).toEqual([team.viewer.email]);
     const file = await app.inject({
       method: 'GET',
       url: local(linkOf(mail.html!)),
@@ -243,7 +262,7 @@ describe('scheduled reports (e2e)', () => {
       await call('POST', '/v1/reports', {
         ...daily,
         name: 'Scheduled',
-        recipients: ['team@example.com'],
+        recipients: [team.admin.email],
       })
     ).json<Report>();
     const due = new Date(report.nextRunAt);
@@ -278,6 +297,6 @@ describe('scheduled reports (e2e)', () => {
       );
     expect(row!.nextRunAt.getTime()).toBe(due.getTime() + 86_400_000);
     await finished(row!.lastTransferId!);
-    await mailTo('team@example.com', /^Report ready: Scheduled$/);
+    await mailTo(team.admin.email, /^Report ready: Scheduled$/);
   });
 });
