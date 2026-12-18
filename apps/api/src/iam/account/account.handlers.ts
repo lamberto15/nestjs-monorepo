@@ -1,4 +1,10 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import {
   AuthenticationRegistry,
@@ -139,9 +145,19 @@ export class EmailVerificationMailer extends EmailVerificationHandler {
  * Passwordless sign-in links, for existing accounts only. Links to an
  * address nobody verified are refused: whoever registered it first must not
  * keep access once its owner signs in (account pre-hijacking).
+ *
+ * `send()` returns at once: the lookup and the mail run after the route
+ * answered (as VerificationRequests does), so the answer's timing doesn't
+ * tell whether the address has an account.
  */
 @Injectable()
-export class MagicLinkMailer extends MagicLinkHandler {
+export class MagicLinkMailer
+  extends MagicLinkHandler
+  implements OnModuleDestroy
+{
+  private readonly logger = new Logger(MagicLinkMailer.name);
+  private readonly inFlight = new Set<Promise<void>>();
+
   constructor(
     private readonly mailQueue: MailQueue,
     private readonly accounts: AccountRepository,
@@ -155,9 +171,32 @@ export class MagicLinkMailer extends MagicLinkHandler {
     }
   }
 
-  async send(link: MagicLink) {
+  send(link: MagicLink) {
+    const work = new Promise<void>((resolve) => setImmediate(resolve))
+      .then(() => this.mail(link))
+      .catch((error: unknown) =>
+        this.logger.error(
+          'A sign-in link was not sent',
+          error instanceof Error ? error.stack : error,
+        ),
+      );
+    this.inFlight.add(work);
+    void work.finally(() => this.inFlight.delete(work));
+  }
+
+  /** Resolves once the links started so far are mailed (shutdown waits on it; so can a test). */
+  async settled() {
+    await Promise.all(this.inFlight);
+  }
+
+  async onModuleDestroy() {
+    await this.settled();
+  }
+
+  private async mail(link: MagicLink) {
     const user = await this.accounts.findByEmail(link.email);
-    if (!user) {
+    // Only an account resolveUser() would sign in: no link it then refuses.
+    if (!user?.active || !user.emailVerified) {
       return;
     }
     await this.mailQueue.send(MagicLinkMail, linkMail(user, user.email, link));

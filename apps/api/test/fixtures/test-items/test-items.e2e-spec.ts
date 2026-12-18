@@ -18,9 +18,18 @@ import {
 import type { Database } from '../../../src/core/database/database.js';
 import { Events } from '../../../src/core/outbox/events.js';
 import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
+import { AccessService } from '../../../src/iam/access/access.service.js';
 import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
+import { MembersService } from '../../../src/iam/access/members.service.js';
+import type { AccessContext } from '../../../src/iam/access/permissions.js';
+import type { UserPrincipal } from '../../../src/iam/auth/principal.js';
+import { OrganizationUnitDirectory } from '../../../src/iam/organization/unit-directory.provider.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
-import { RecycleBinPurgeJob } from '../../../src/modules/records/recycle-bin.job.js';
+import { systemPrincipal } from '../../../src/iam/auth/principal.js';
+import {
+  RECYCLE_BIN_PURGE,
+  RecycleBinPurgeJob,
+} from '../../../src/modules/records/recycle-bin.job.js';
 import { RecordStore } from '../../../src/modules/records/record.store.js';
 import { testRecordMarks, testRecordSeen } from './marks/marks.tables.js';
 import { testItemsWithMarks } from './test-items.module.js';
@@ -354,6 +363,90 @@ describe('records: test items (e2e)', () => {
     expect(listed.items.map((i: { id: string }) => i.id)).toEqual([item.id]);
   });
 
+  it('finds who may act on a record as can() answers for each member, units above and below included', async () => {
+    const { unitId, worker, lead } = await unitWithLead(app, {
+      tenantId,
+      admin,
+    });
+    // A unit under the lead's, with its own member: the tree has depth.
+    const child = await call(
+      'POST',
+      '/v1/access/organizational-units',
+      admin.headers,
+      {
+        type: 'team',
+        name: `Sub ${randomUUID().slice(0, 6)}`,
+        parentId: unitId,
+      },
+    );
+    expect(child.statusCode, child.body).toBe(201);
+    const below = await member(app, tenantId, ['unit-lead']);
+    expect(
+      (
+        await call(
+          'POST',
+          `/v1/access/organizational-units/${child.json().id}/members`,
+          admin.headers,
+          { userId: below.id, role: 'lead' },
+        )
+      ).statusCode,
+    ).toBeLessThan(300);
+    const item = await create(worker.headers);
+    const [row] = await inTenant(() =>
+      db().select().from(testItems).where(eq(testItems.id, item.id)),
+    );
+    const everyone = [
+      admin,
+      editor,
+      other,
+      viewer,
+      nobody,
+      worker,
+      lead,
+      below,
+    ];
+    const ids = everyone.map((m) => m.id);
+    const directory = app.get(OrganizationUnitDirectory);
+    const contexts = await inTenant(() => directory.contexts(ids, new Date()));
+    for (const id of ids) {
+      const one = await inTenant(() => directory.unitContext(id));
+      const sorted = (context: AccessContext) =>
+        Object.fromEntries(
+          Object.entries(context).map(([key, list]) => [
+            key,
+            [...(list as string[])].sort(),
+          ]),
+        );
+      expect(sorted(contexts.get(id)!)).toEqual(sorted(one));
+    }
+    for (const action of ['read', 'update', 'delete']) {
+      const permitted = await inTenant(() =>
+        app.get(MembersService).permitted(action, 'TestItem', row!),
+      );
+      const oneByOne = [];
+      for (const id of ids) {
+        const user = { kind: 'user', id } as UserPrincipal;
+        const can = await inTenant(() =>
+          app.get(AccessService).can(user, action, 'TestItem', row),
+        );
+        if (can) {
+          oneByOne.push(id);
+        }
+      }
+      expect(permitted.filter((id) => ids.includes(id)).sort()).toEqual(
+        oneByOne.sort(),
+      );
+    }
+    const readers = await inTenant(() =>
+      app.get(MembersService).permitted('read', 'TestItem', row!),
+    );
+    expect(readers).toEqual(
+      expect.arrayContaining([admin.id, viewer.id, worker.id, lead.id]),
+    );
+    expect(readers).not.toContain(editor.id);
+    expect(readers).not.toContain(below.id);
+  });
+
   describe('the unit a create names (unit: fromRequest)', () => {
     /** A unit of the tenant, with these members. */
     const unitOf = async (members: Member[], admin_ = admin) => {
@@ -674,6 +767,37 @@ describe('records: test items (e2e)', () => {
   });
 
   describe('relations', () => {
+    it('refuses a reference to a record a concurrent delete holds (422), instead of pointing at the bin', async () => {
+      const parent = await create(editor.headers, { title: 'Doomed' });
+      const store = app.get(RecordStore);
+      const by = systemPrincipal({ key: 'test-delete', label: 'Test delete' });
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked = false;
+      // The delete locks the parent, finds no child yet, and waits.
+      const deleting = inTenant(() =>
+        store.delete(by, parent.id, {
+          check: async () => {
+            locked = true;
+            await hold;
+          },
+        }),
+      );
+      await vi.waitFor(() => expect(locked).toBe(true));
+      const child = call('POST', '/v1/test-items', editor.headers, {
+        title: 'Orphan',
+        parentId: parent.id,
+      });
+      await sleep(200);
+      release();
+      await deleting;
+      const answer = await child;
+      expect(answer.statusCode, answer.body).toBe(422);
+      expect(answer.json().code).toBe('reference_not_found');
+    });
+
     it('refers only to a live record the writer may read (422), and includes it', async () => {
       const parent = await create(editor.headers, { title: 'Parent' });
       const hidden = await create(other.headers);
@@ -885,6 +1009,36 @@ describe('records: test items (e2e)', () => {
       );
       expect(JSON.stringify(purged)).toContain(gone.id);
     });
+
+    it('purge skips an id that left the bin after it was selected (restored, or held)', async () => {
+      const restored = await create(editor.headers);
+      const held = await create(editor.headers);
+      const gone = await create(editor.headers);
+      const ids = [restored.id, held.id, gone.id];
+      for (const id of ids) {
+        await call('DELETE', `/v1/test-items/${id}`, editor.headers);
+      }
+      // The job picked all three; then one is restored and one held.
+      expect(
+        (
+          await call(
+            'POST',
+            `/v1/test-items/${restored.id}/restore`,
+            editor.headers,
+          )
+        ).statusCode,
+      ).toBe(200);
+      await call('POST', '/v1/legal-holds', admin.headers, {
+        subject: 'TestItem',
+        recordId: held.id,
+        reason: 'Litigation',
+      });
+      const purged = await inTenant(() =>
+        app.get(RecordStore).purge(RECYCLE_BIN_PURGE, ids),
+      );
+      expect(purged).toBe(1);
+      expect((await stored(ids)).sort()).toEqual([restored.id, held.id].sort());
+    });
   });
 
   describe('lists and search', () => {
@@ -998,6 +1152,31 @@ describe('records: test items (e2e)', () => {
         (await call('GET', `/v1/search?q=${word}`, viewer.headers)).json()
           .items,
       ).toHaveLength(2);
+    });
+
+    it("audits, publishes and tells the add-ons an update of an add-on's keys alone; an empty one changes nothing", async () => {
+      const item = await create(editor.headers);
+      const store = app.get(RecordStore);
+      const by = systemPrincipal({ key: 'test-update', label: 'Test update' });
+      // Kept by an add-on in its own table: no column of the record.
+      const after = await inTenant(() =>
+        store.update(by, item.id, {}, { input: { note: 'x' } }),
+      );
+      expect(after.updatedAt).not.toEqual(new Date(item.updatedAt as string));
+      expect((await audited(item.id)).map((e) => e.action)).toEqual([
+        'testItem.created',
+        'testItem.updated',
+      ]);
+      // Marks' `updated` hook ran.
+      const marks = await inTenant(() =>
+        db()
+          .select({ mark: testRecordMarks.mark })
+          .from(testRecordMarks)
+          .where(eq(testRecordMarks.recordId, item.id)),
+      );
+      expect(marks.map((row) => row.mark)).toContain('edited');
+      await inTenant(() => store.update(by, item.id, {}));
+      expect(await audited(item.id)).toHaveLength(2);
     });
 
     it('locks the row with RecordStore.findOne(id, { forUpdate: true }) inside a transaction and refuses outside one', async () => {

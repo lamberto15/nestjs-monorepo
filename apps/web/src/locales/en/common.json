@@ -356,6 +356,8 @@
     "no": "No",
     "table": {
       "noResults": "No results.",
+      "noMatches": "No results found.",
+      "loading": "Loading table…",
       "rowsSelected_one": "{{count}} row selected.",
       "rowsSelected_other": "{{count}} rows selected.",
       "notShown_one": "{{count}} not shown",
@@ -393,6 +395,8 @@
       "addFiltersHint": "Add filters to refine your rows.",
       "addFilter": "Add filter",
       "resetFilters": "Reset filters",
+      "reset": "Reset",
+      "clearFilters": "Clear filters",
       "removeFilter": "Remove {{label}} filter",
       "reorderFilter": "Reorder {{label}} filter",
       "where": "Where",

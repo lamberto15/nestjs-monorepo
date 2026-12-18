@@ -34,7 +34,7 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle, minutes } from '@nestjs/throttler';
+import { minutes } from '@nestjs/throttler';
 import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
@@ -306,7 +306,6 @@ export class PasskeysController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: minutes(15) } })
   @Captcha({ action: 'sign-in', count: 'failures' })
   // Below @Captcha, so this limit runs first: a flood is refused before any token is verified.
   @CEREMONIES
@@ -325,7 +324,7 @@ export class PasskeysController {
   })
   @ApiTooManyRequestsResponse({
     description:
-      'More than 10 attempts from this address in 15 minutes, or 30 passkey sign-in requests.',
+      'More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.',
   })
   async signIn(
     @Body({ schema: signInSchema }) body: z.infer<typeof signInSchema>,
@@ -347,7 +346,6 @@ export class PasskeysController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: minutes(15) } })
   @Captcha({ action: 'sign-in', count: 'failures' })
   // Below @Captcha, so this limit runs first: a flood is refused before any token is verified.
   @CEREMONIES
@@ -366,7 +364,7 @@ export class PasskeysController {
   })
   @ApiTooManyRequestsResponse({
     description:
-      'More than 10 attempts from this address in 15 minutes, or 30 passkey sign-in requests.',
+      'More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.',
   })
   issueTokens(
     @Body({ schema: tokenSchema }) body: z.infer<typeof tokenSchema>,

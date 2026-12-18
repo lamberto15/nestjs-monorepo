@@ -136,7 +136,14 @@ function builtInRules(keys: string[]): TextRule[] {
             if (scheme) {
               return `${key}${separator}${scheme} ${REDACTED}`;
             }
-            const quote = found[0] === '"' || found[0] === "'" ? found[0] : '';
+            // A JSON key (`"hasPassword":true`) gets a quoted mask even for a
+            // bare value, so the line stays JSON.
+            const quote =
+              found[0] === '"' || found[0] === "'"
+                ? found[0]
+                : separator[0] === '"'
+                  ? '"'
+                  : '';
             return `${key}${separator}${quote}${REDACTED}${quote}`;
           },
         },

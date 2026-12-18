@@ -258,6 +258,9 @@ repository.
 - API clients are under `/v1/access/clients`; `refresh` no longer takes
   a `tenantId` (switching tenants is its own route).
 - Invitations: `resend` is a deprecated alias of `POST …/:id/send`.
+- `POST /v1/auth/sign-up` answers 202 `{ accepted: true }` for every
+  address (it answered 201 with the account, and 409 `email_taken` for an
+  address that has one); the owner of a taken address is mailed instead.
 - Web push devices are `PUT /v1/devices`; mobile devices moved to
   `/v1/messaging/devices`. Watching a record is
   `PUT /v1/subscriptions/{subject}/{recordId}`.

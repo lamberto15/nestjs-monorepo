@@ -31,6 +31,7 @@
     "description": "While the hold is active the record cannot be deleted, is left in the recycle bin and is skipped by the retention rules. A hold on a User also stops that person's account deletion.",
     "subject": "Subject",
     "subjectHint": "The kind of record, such as Note, or User for a person.",
+    "subjectPlaceholder": "Note",
     "subjectInvalid": "A subject is a name such as Note.",
     "recordId": "Record ID (optional)",
     "recordIdHint": "Leave empty to hold every record of the subject, the ones made later too.",

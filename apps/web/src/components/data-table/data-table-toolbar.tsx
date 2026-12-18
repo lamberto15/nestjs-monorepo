@@ -18,6 +18,7 @@ import { DataTableViewOptions } from '@/components/data-table/data-table-view-op
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Input } from '@nestjs-monorepo/ui/components/input';
 import { X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 interface DataTableToolbarProps<
   TData extends RowData,
@@ -31,6 +32,7 @@ export function DataTableToolbar<TData extends RowData>({
   className,
   ...props
 }: DataTableToolbarProps<TData>) {
+  const { t } = useTranslation();
   const columns = React.useMemo(
     () => table.getAllColumns().filter((column) => column.getCanFilter()),
     [table],
@@ -61,13 +63,13 @@ export function DataTableToolbar<TData extends RowData>({
           {(isFiltered) =>
             isFiltered && (
               <Button
-                aria-label="Reset filters"
+                aria-label={t('list.table.resetFilters')}
                 variant="outline"
                 className="border-dashed"
                 onClick={onReset}
               >
                 <X />
-                Reset
+                {t('list.table.reset')}
               </Button>
             )
           }

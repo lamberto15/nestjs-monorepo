@@ -86,6 +86,14 @@ export const csrfExclusions = new Map<
 >();
 
 /**
+ * What a module must set on the app itself before it listens, which no
+ * provider can (modules/realtime: the socket.io adapter, read when the app
+ * initializes): the module adds it here when its file loads, and main.ts
+ * runs them all, so main.ts names no module. Keyed, as csrfExclusions.
+ */
+export const appSetups = new Map<string, (app: INestApplication) => void>();
+
+/**
  * The HTTP conventions applied to the app itself (main.ts and the e2e tests
  * call it before `init()`): keep-alive timeouts, request ids, the JSON body limit, security
  * headers, compression, CORS, CSRF and URI versioning. The global filter and
@@ -108,6 +116,39 @@ export function setupHttp(app: NestNodeApplication) {
   // included, carries its id.
   app.use(assignRequestId);
 
+  // The security headers, CORS and CSRF before the body parsers: a parser's
+  // error (a 400, a 413) skips every middleware after it, and a cross-site
+  // write is refused before its body is read.
+  // HSTS, nosniff, a strict CSP (Swagger UI's assets are served from this
+  // origin, so it works with the default policy)...
+  app.useSecurityHeaders({
+    // Two years, subdomains included: the app is only ever served over HTTPS.
+    strictTransportSecurity: { maxAge: 63072000, includeSubDomains: true },
+    // Plain-HTTP development would otherwise have Swagger UI's assets upgraded to https://.
+    ...(!config.production && {
+      contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+    }),
+  });
+
+  // Browser apps on other origins (CORS_ORIGINS) may call the API with the
+  // session cookie. Same-origin apps need nothing.
+  if (origins.length > 0) {
+    app.enableCors({
+      origin: origins,
+      credentials: true,
+      exposedHeaders: [...CORS_EXPOSED_HEADERS],
+      maxAge: 600,
+    });
+  }
+
+  // Refuses writes from other websites' pages with a 403 on every route.
+  // curl, API clients' systems and webhooks send no Origin or Sec-Fetch-Site
+  // and are unaffected. CORS_ORIGINS may write.
+  app.enableCsrfProtection({
+    trustedOrigins: origins,
+    exclude: [...csrfExclusions.values()],
+  });
+
   // Per-route JSON body limits (`@JsonBodyLimit()`, body-limit.ts) must run
   // before the global 100 KB parser below: once a route's parser sets
   // `req.body`, the global parser skips it.
@@ -129,17 +170,6 @@ export function setupHttp(app: NestNodeApplication) {
     parameterLimit: 10,
   });
 
-  // HSTS, nosniff, a strict CSP (Swagger UI's assets are served from this
-  // origin, so it works with the default policy)...
-  app.useSecurityHeaders({
-    // Two years, subdomains included: the app is only ever served over HTTPS.
-    strictTransportSecurity: { maxAge: 63072000, includeSubDomains: true },
-    // Plain-HTTP development would otherwise have Swagger UI's assets upgraded to https://.
-    ...(!config.production && {
-      contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
-    }),
-  });
-
   // gzip, as the Compression chapter shows for Express-style adapters.
   // `compression` leaves ETag and every other header untouched, so a 304
   // still matches. `compressible` treats all `text/*` types as compressible,
@@ -154,25 +184,6 @@ export function setupHttp(app: NestNodeApplication) {
       },
     }),
   );
-
-  // Browser apps on other origins (CORS_ORIGINS) may call the API with the
-  // session cookie. Same-origin apps need nothing.
-  if (origins.length > 0) {
-    app.enableCors({
-      origin: origins,
-      credentials: true,
-      exposedHeaders: [...CORS_EXPOSED_HEADERS],
-      maxAge: 600,
-    });
-  }
-
-  // Refuses writes from other websites' pages with a 403 on every route.
-  // curl, API clients' systems and webhooks send no Origin or Sec-Fetch-Site
-  // and are unaffected. CORS_ORIGINS may write.
-  app.enableCsrfProtection({
-    trustedOrigins: origins,
-    exclude: [...csrfExclusions.values()],
-  });
 
   setupVersioning(app);
 

@@ -1,3 +1,4 @@
+import { AuthorizationService } from '@nestjs/authorization';
 import { BullModule } from '@nestjs/bullmq';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -96,12 +97,19 @@ export class RecurrenceModule {
       providers: [
         {
           provide: ScheduleTargetRegistration,
-          inject: [Records],
-          useFactory: (records: Records) =>
+          inject: [Records, AuthorizationService],
+          useFactory: (records: Records, authorization: AuthorizationService) =>
             new ScheduleTargetRegistration({
               name: record.path,
               subject: record.subject,
               schema,
+              // The feature's policy, as the record's create route asks it.
+              allowed: (owner) =>
+                authorization.can(
+                  records.of(record.subject).feature.policy,
+                  'create',
+                  owner,
+                ),
               create: (owner, row) =>
                 records
                   .of(record.subject)

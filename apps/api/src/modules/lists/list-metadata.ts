@@ -134,6 +134,12 @@ export function checkListViews(
   if (views.timeline) {
     check(views.timeline.start, DATES, 'the timeline start');
     check(views.timeline.end, DATES, 'the timeline end');
+    // The timeline's rows come in its start's order (`?sort=<start>`).
+    if (!list.fields[views.timeline.start]?.sortable) {
+      throw new Error(
+        `${subject}: the timeline start "${views.timeline.start}" must be sortable (.sortable()).`,
+      );
+    }
   }
 }
 

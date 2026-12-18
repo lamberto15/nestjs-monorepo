@@ -123,7 +123,10 @@ describe('attachments: malware scanning (e2e)', () => {
       db().select().from(attachments).where(eq(attachments.id, infected.id)),
     );
     await settled(infected.id, 'gone');
-    expect(await disk.exists(row!.key)).toBe(false);
+    await vi.waitFor(
+      async () => expect(await disk.exists(row!.key)).toBe(false),
+      { timeout: 10_000 },
+    );
 
     const told = await get(
       '/v1/notifications?type=attachment.rejected',
@@ -221,22 +224,25 @@ describe('attachments: malware scanning (e2e)', () => {
     const first = await upload(item.id, 'minutes.txt', TEXT);
     await settled(first.id, 'clean');
 
-    const boundary = `----t${randomUUID()}`;
-    const replaced = await app.inject({
-      method: 'POST',
-      url: `/v1/test-items/${item.id}/attachments/${first.id}/versions`,
-      headers: {
-        ...editor.headers,
-        'content-type': `multipart/form-data; boundary=${boundary}`,
-      },
-      payload: Buffer.concat([
-        Buffer.from(
-          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="minutes.txt"\r\nContent-Type: text/plain\r\n\r\n`,
-        ),
-        Buffer.from(EICAR),
-        Buffer.from(`\r\n--${boundary}--\r\n`),
-      ]),
-    });
+    const replace = () => {
+      const boundary = `----t${randomUUID()}`;
+      return app.inject({
+        method: 'POST',
+        url: `/v1/test-items/${item.id}/attachments/${first.id}/versions`,
+        headers: {
+          ...editor.headers,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload: Buffer.concat([
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="minutes.txt"\r\nContent-Type: text/plain\r\n\r\n`,
+          ),
+          Buffer.from(EICAR),
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]),
+      });
+    };
+    const replaced = await replace();
     expect(replaced.statusCode, replaced.body).toBe(201);
     expect(replaced.json()).toMatchObject({
       version: 2,
@@ -253,6 +259,16 @@ describe('attachments: malware scanning (e2e)', () => {
         expect(row).toMatchObject({ version: 1, scanStatus: 'clean' });
       },
       { timeout: 30_000, interval: 100 },
+    );
+    // The next replacement is version 2 again: its scan job is not the reverted one's.
+    const again = await replace();
+    expect(again.json()).toMatchObject({ version: 2, scanStatus: 'pending' });
+    await vi.waitFor(
+      async () =>
+        expect(
+          (await get(`/v1/attachments/${first.id}`, editor.headers)).json(),
+        ).toMatchObject({ version: 1, scanStatus: 'clean' }),
+      { timeout: 15_000, interval: 100 },
     );
     const history = await get(
       `/v1/attachments/${first.id}/versions`,

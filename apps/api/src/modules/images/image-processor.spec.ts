@@ -426,6 +426,15 @@ describe('ImageProcessor', () => {
       expect(await reason(await photo(), { maxPixels: 1000 })).toBe('pixels');
     });
 
+    it('a picture over the lower limit a caller sets on strip()', async () => {
+      const wide = processor({ maxPixels: 10_000_000 });
+      const bomb = pngBomb(2000); // 4 megapixels: within the configured limit
+      await expect(wide.strip(bomb)).resolves.not.toThrow();
+      const error = await wide.strip(bomb, 1_000_000).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ImageRejectedError);
+      expect((error as ImageRejectedError).reason).toBe('pixels');
+    });
+
     it('bytes that are not an image', async () => {
       expect(
         await reason(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')),

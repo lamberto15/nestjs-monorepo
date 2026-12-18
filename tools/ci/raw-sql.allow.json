@@ -8,8 +8,8 @@
     "why": "keep: `select 1` liveness probe"
   },
   "apps/api/src/core/database/migrations.ts": {
-    "count": 3,
-    "why": "keep: SET LOCAL statement_timeout, the migration advisory lock and the session lock of a whole run (no Drizzle API)"
+    "count": 5,
+    "why": "keep: the statement and lock timeouts, the migration advisory lock, the session lock of a whole run (no Drizzle API), and a CONCURRENTLY migration's own statement, run outside a transaction as drizzle's migrator runs every other"
   },
   "apps/api/src/core/database/roles.ts": {
     "count": 58,

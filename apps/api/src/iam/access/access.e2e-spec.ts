@@ -15,6 +15,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { AccessService } from './access.service.js';
+import { rolePermissions } from './access.tables.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -303,6 +304,40 @@ describe('access control (e2e)', () => {
       }
     });
 
+    it('ignores a permission the catalog no longer declares: it grants nothing, so needs no authority', async () => {
+      const created = await call('POST', '/v1/access/roles', admin.headers, {
+        name: `stale-${randomUUID().slice(0, 8)}`,
+        permissions: [
+          { subject: 'Access', action: 'manageRoles', conditions: [] },
+        ],
+      });
+      const roleId = created.json().id as string;
+      // Left behind by a removed module or a renamed action.
+      await app
+        .get(Tenancy)
+        .run(admin.tenantId, () =>
+          db()
+            .insert(rolePermissions)
+            .values({ roleId, subject: 'Gone', action: 'read' }),
+        );
+      const holder = await member(app, admin.tenantId, [roleId]);
+      const user = await member(app, admin.tenantId, []);
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${user.id}`, admin.headers, {
+            roleIds: [roleId],
+          })
+        ).statusCode,
+      ).toBe(204);
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${holder.id}`, admin.headers, {
+            active: false,
+          })
+        ).statusCode,
+      ).toBe(204);
+    });
+
     it('keeps the built-in Administrator role, and at least one active administrator', async () => {
       const { tenantId, admin: only } = await tenantWithAdmin(app);
       const [administrator] = await roleIds(app, tenantId, 'administrator');
@@ -384,6 +419,17 @@ describe('access control (e2e)', () => {
         },
       );
       expect(stray.statusCode).toBe(400);
+      const alone = await call(
+        'PATCH',
+        `/v1/access/users/${user.id}`,
+        admin.headers,
+        {
+          roleExpiresAt: {
+            [editor!]: new Date(Date.now() + 60_000).toISOString(),
+          },
+        },
+      );
+      expect(alone.statusCode).toBe(400);
       const until = new Date(Date.now() + 60_000).toISOString();
       expect(
         (
@@ -397,6 +443,34 @@ describe('access control (e2e)', () => {
         (await call('GET', `/v1/access/users/${user.id}`, admin.headers)).json()
           .roles,
       ).toEqual([{ roleId: editor, expiresAt: until }]);
+    });
+
+    it('lets nobody lengthen their own temporary grant: only shorten it', async () => {
+      const role = await call('POST', '/v1/access/roles', admin.headers, {
+        name: `temporary-${randomUUID().slice(0, 8)}`,
+        permissions: [
+          { subject: 'Access', action: 'manageUsers', conditions: [] },
+        ],
+      });
+      const roleId = role.json().id as string;
+      const user = await member(app, admin.tenantId, []);
+      const end = (ms: number) => new Date(Date.now() + ms).toISOString();
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${user.id}`, admin.headers, {
+            roleIds: [roleId],
+            roleExpiresAt: { [roleId]: end(60_000) },
+          })
+        ).statusCode,
+      ).toBe(204);
+      const own = (roleExpiresAt: Record<string, string>) =>
+        call('PATCH', `/v1/access/users/${user.id}`, user.headers, {
+          roleIds: [roleId],
+          roleExpiresAt,
+        });
+      expect((await own({})).statusCode).toBe(403);
+      expect((await own({ [roleId]: end(3_600_000) })).statusCode).toBe(403);
+      expect((await own({ [roleId]: end(30_000) })).statusCode).toBe(204);
     });
 
     it("deactivates a membership, never one's own, and refuses an account field", async () => {

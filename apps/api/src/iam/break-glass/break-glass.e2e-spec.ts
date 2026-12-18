@@ -337,6 +337,17 @@ describe('break-glass (e2e)', () => {
     await end(running.id, other.tenantId);
   });
 
+  it('opens one grant when two starts arrive at once', async () => {
+    const other = await tenantWithAdmin(app);
+    const [a, b] = await Promise.all([
+      call('POST', grants(other.tenantId), operator, reason),
+      call('POST', grants(other.tenantId), operator, reason),
+    ]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([201, 409]);
+    const running = [a, b].find((r) => r.statusCode === 201)!.json();
+    await end(running.id, other.tenantId);
+  });
+
   it('refuses the operators’ own tenant and anyone but an operator', async () => {
     const own = await call('POST', grants(operatorTenantId), operator, reason);
     expect(own.statusCode).toBe(409);

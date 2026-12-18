@@ -13,7 +13,11 @@ import { DiscoveryService } from '@nestjs/core';
 import { QueueBase, type Worker } from 'bullmq';
 import { RedisService } from '../redis/redis.service.js';
 import { ProcessRole } from './process-role.js';
-import { applyQueueConcurrency, closeWhenRedisIsDown } from './queues.js';
+import {
+  applyQueueConcurrency,
+  closeWhenRedisIsDown,
+  closeWorkerWhenRedisIsDown,
+} from './queues.js';
 import {
   BUILT_IN_ROLES,
   consumesQueue,
@@ -24,7 +28,7 @@ import {
 
 /**
  * Starts the consumers (@Processor, @QueueEventsListener) only where the
- * process runs workers, and stops them on shutdown even when Redis is gone.
+ * process runs workers, and lets them stop on shutdown even when Redis is gone.
  * @nestjs/bullmq registers them in onModuleInit unless told not to
  * (manualRegistration, QueuesModule), so an api process creates none.
  */
@@ -51,6 +55,13 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.registrar.register();
     const { workers } = this.clients();
+    for (const worker of workers) {
+      closeWorkerWhenRedisIsDown(
+        worker,
+        () => this.redis.ping(),
+        (message) => this.logger.warn(message),
+      );
+    }
     applyQueueConcurrency(workers, (key) => this.config.get<string>(key));
     // Never started (QueueWorker), and closed, so its connections don't
     // count as a worker for the queue.
@@ -70,39 +81,25 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * @nestjs/bullmq closes its workers in onApplicationShutdown, the phase in
-   * which the database pool and the Redis client close too: a job still
-   * running would finish into closed clients. So the workers are closed here,
-   * before: close() waits for their running jobs while everything they use is
-   * open (BullModule's own close afterwards returns the same promise).
-   *
-   * With Redis gone (or no longer answering) none of that settles (the QUIT
-   * waits for a reconnect, or for a reply) and the process never exits. So
-   * when Redis doesn't answer a PING within 2 s, the workers are closed with
-   * close(true) (BullMQ's force: no waiting for jobs, connections dropped)
-   * and the other clients are disconnect()ed. Running jobs can't be handed
-   * back without Redis: they turn stalled and run again on another worker.
+   * The workers are closed in the first shutdown phase (@nestjs/bullmq's
+   * onModuleDestroy), forced when Redis is gone (closeWorkerWhenRedisIsDown,
+   * onModuleInit). The queues and queue-event listeners close last, with
+   * Redis: when it doesn't answer a PING within 2 s they are disconnect()ed
+   * here, so their reconnect loops don't keep the process alive.
    */
   async beforeApplicationShutdown() {
-    const { workers, others } = this.clients();
-    if (workers.length + others.length === 0) {
-      return;
-    }
-    if (await this.redis.ping()) {
-      await Promise.allSettled(workers.map((worker) => worker.close()));
+    const { others } = this.clients();
+    if (others.length === 0 || (await this.redis.ping())) {
       return;
     }
     this.logger.warn(
-      `Redis doesn't answer: closing ${workers.length} queue workers without waiting for their jobs.`,
+      `Redis doesn't answer: dropping ${others.length} queue connections.`,
     );
     // The producers are also closed by BullModule's own shutdown, which only
     // survives a lost connection because of closeWhenRedisIsDown()
     // (onModuleInit): do not remove that wrapper.
     await Promise.race([
-      Promise.allSettled([
-        ...workers.map((worker) => worker.close(true)),
-        ...others.map((client) => client.disconnect()),
-      ]),
+      Promise.allSettled(others.map((client) => client.disconnect())),
       setTimeout(2000, undefined, { ref: false }),
     ]);
   }

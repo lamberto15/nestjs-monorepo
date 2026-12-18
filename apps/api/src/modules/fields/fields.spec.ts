@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getTableConfig, text } from 'drizzle-orm/pg-core';
 import { tenantTable } from '../../core/tenancy/tenant-tables.js';
 import { uuidPk } from '../../core/database/columns.js';
@@ -6,7 +7,9 @@ import {
   JSON_BODY_LIMIT,
   MAX_TEXT_LENGTH,
 } from '../../core/http/body-limit.js';
-import { field, tableHolds } from './field.js';
+import { listQuery } from '../../core/http/list-query.js';
+import { encodeCursor } from '../../core/http/list-sort.js';
+import { field, MAX_SORTED_STRING, tableHolds } from './field.js';
 import {
   fieldColumns,
   fieldExtras,
@@ -32,7 +35,7 @@ const places = tenantTable('test_places', { id: uuidPk() }, undefined, {
 });
 
 const FIELDS = {
-  title: field.string().searchable(),
+  title: field.string().searchable().sortable(),
   notes: field.text().optional(),
   quantity: field.int(),
   total: field.money(),
@@ -103,6 +106,51 @@ describe('fields', () => {
       reference.config.columns.map((c) => (c as { name: string }).name),
     ).toEqual(['tenant_id', 'customer_id', 'id']);
     expect(reference.config.where).toBeUndefined();
+  });
+
+  it("makes a sortable field's index, leading with the tenant, then the column and the id; none for the others", () => {
+    const names = getTableConfig(invoices).indexes.map((i) => i.config.name);
+    const sort = getTableConfig(invoices).indexes.find(
+      (i) => i.config.name === 'test_invoices_title_sort_idx',
+    )!;
+    expect(
+      sort.config.columns.map((c) => (c as { name: string }).name),
+    ).toEqual(['tenant_id', 'title', 'id']);
+    expect(names.filter((name) => name?.endsWith('_sort_idx'))).toEqual([
+      'test_invoices_title_sort_idx',
+    ]);
+  });
+
+  it("pages past a sorted string at its longest: three in a cursor fit what ?cursor= takes; a longer one doesn't sort", () => {
+    expect(() => field.string(MAX_SORTED_STRING + 1).sortable()).toThrow(
+      /at most 200 characters/,
+    );
+    const sorted = {
+      a: field.string().sortable(),
+      b: field.string().sortable(),
+      c: field.string().sortable(),
+    };
+    const t = tenantTable('test_sorted', {
+      id: uuidPk(),
+      ...fieldColumns(sorted),
+    });
+    const list = listQuery(fieldList(sorted, t as never));
+    const { sort } = list.parse({ sort: 'a,b,c' });
+    // JSON escapes a control character at six bytes: the worst case.
+    const worst = '\u0001'.repeat(MAX_SORTED_STRING);
+    const cursor = encodeCursor(sort!, {
+      id: randomUUID(),
+      a: worst,
+      b: worst,
+      c: worst,
+    });
+    expect(list.schema.safeParse({ sort: 'a,b,c', cursor }).success).toBe(true);
+  });
+
+  it('refuses sortable() on a kind that does not sort', () => {
+    expect(() => field.text().sortable()).toThrow(/text field doesn't sort/);
+    expect(() => field.money().sortable()).toThrow(/money field/);
+    expect(() => field.ref(() => customers).sortable()).toThrow(/ref field/);
   });
 
   it('makes the unique index partial on live rows when the table has soft delete, plain otherwise', () => {
@@ -271,6 +319,10 @@ describe('fields', () => {
       { type: string; ops: string[] }
     >;
     expect(list.title).toMatchObject({ type: 'string', sortable: true });
+    // Sorted only with its index (`.sortable()`): the others filter only.
+    for (const name of ['quantity', 'dueOn', 'sentAt', 'status', 'code']) {
+      expect(list[name], name).not.toHaveProperty('sortable');
+    }
     expect(list.totalCurrency).toMatchObject({
       type: 'string',
       ops: ['eq', 'in'],

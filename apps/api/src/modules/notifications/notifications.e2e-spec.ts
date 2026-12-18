@@ -861,7 +861,8 @@ describe('notifications (e2e)', () => {
     await vi.waitFor(() =>
       expect(subjects(alice.email)).toEqual(['Test notification']),
     );
-    // The queue keeps the last 1000 finished jobs: 1001 more push it out.
+    // A sent mail's job is removed at once (MAIL_JOB_OPTIONS); were it kept,
+    // the last 1000 finished jobs, 1001 more would push it out.
     const mailQueue = app.get<Queue>(getQueueToken(MAIL_QUEUE));
     await mailQueue.addBulk(
       Array.from({ length: 1001 }, () => ({

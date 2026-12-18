@@ -20,6 +20,11 @@ export interface UnitDirectory {
     userId: string,
     now: Date,
   ): Promise<{ context: AccessContext; nextChange?: number }>;
+  /** What context() gives of each of these users at `now`, read at once. */
+  contexts(
+    userIds: readonly string[],
+    now: Date,
+  ): Promise<Map<string, AccessContext>>;
   /** The units each of these users is a current member of, directly. */
   unitIdsOf(userIds: readonly string[]): Promise<Map<string, string[]>>;
   /** A condition on `userId`: its user is a current member of one of these units (directly). */

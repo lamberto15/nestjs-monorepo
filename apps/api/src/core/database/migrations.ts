@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { sql } from 'drizzle-orm';
-import type { MigrationConfig } from 'drizzle-orm/migrator';
+import { eq, sql } from 'drizzle-orm';
+import {
+  type MigrationConfig,
+  type MigrationMeta,
+  readMigrationFiles,
+} from 'drizzle-orm/migrator';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { bigint, pgSchema, serial, text } from 'drizzle-orm/pg-core';
+// What drizzle-orm/node-postgres/migrator runs on every migration of the
+// folder, here given the list: the only way to apply them in parts.
+import { migrate } from 'drizzle-orm/pg-core/async/session';
 import { Client } from 'pg';
 import { isolation } from '../tenancy/tenant-isolation.js';
 import {
@@ -50,14 +57,34 @@ export function schemaVersion(folder = MIGRATIONS_FOLDER) {
 /** The advisory lock key of the migrations (any constant other apps don't use). */
 const MIGRATION_LOCK = 7_300_421_019;
 
+/** A statement PostgreSQL refuses inside a transaction block (25001). */
+const CONCURRENTLY = /\bconcurrently\b/i;
+
+/** Drizzle's bookkeeping table (`drizzle.__drizzle_migrations` by default). */
+const migrationsTable = (config: MigrationConfig) =>
+  pgSchema(config.migrationsSchema ?? 'drizzle').table(
+    config.migrationsTable ?? '__drizzle_migrations',
+    {
+      id: serial('id'),
+      hash: text('hash').notNull(),
+      createdAt: bigint('created_at', { mode: 'number' }),
+      name: text('name'),
+    },
+  );
+
 /**
  * Applies the pending migrations of `config` (drizzle/ by default) to the
- * database at `url`, each once, recorded in `drizzle.__drizzle_migrations`.
- * Drizzle's migrator takes no lock, so it runs under an advisory lock in one
- * transaction: several instances starting together (or a deploy's
- * `node dist/migrate` and an instance) don't race; the second waits, then
- * finds nothing left to apply. Used by migrate.ts, by MIGRATE_ON_START and
- * by the e2e tests' template database.
+ * database at `url`, each once, in name order, recorded in
+ * `drizzle.__drizzle_migrations`. Drizzle's migrator takes no lock, so it
+ * runs under an advisory lock: several instances starting together (or a
+ * deploy's `node dist/migrate` and an instance) don't race; the second
+ * waits, then finds nothing left to apply. The pending migrations run in one
+ * transaction, with a 10 s lock timeout and no statement timeout (a migration may
+ * rewrite a large table), except one that says CONCURRENTLY (an index built
+ * without blocking writes): PostgreSQL refuses it in a transaction, so it
+ * runs on its own, between the others, and holds that one statement. Used
+ * by migrate.ts, by MIGRATE_ON_START and by the e2e tests' template
+ * database.
  */
 export async function migrateDatabase(
   url: string,
@@ -67,19 +94,72 @@ export async function migrateDatabase(
   if (!existsSync(config.migrationsFolder)) {
     return;
   }
-  const db = drizzle({ connection: { connectionString: url, max: 1 } });
-  try {
-    await db.transaction(async (tx) => {
-      // Neither has a query-builder form. A migration may rewrite a large
-      // table: no statement timeout for it.
-      await tx.execute(sql`set local statement_timeout = 0`);
-      await tx.execute(sql`select pg_advisory_xact_lock(${MIGRATION_LOCK})`);
+  const client = new Client({
+    connectionString: url,
+    application_name: 'migrate',
+  });
+  await client.connect();
+  const db = drizzle({ client });
+  const inTransaction = (migrations: MigrationMeta[]) =>
+    db.transaction(async (tx) => {
+      // A statement waiting longer for a lock fails the run (which can run
+      // again): an ALTER TABLE queued behind a long transaction would
+      // otherwise hold up every query of its table meanwhile.
+      await tx.execute(sql`set local lock_timeout = '10s'`);
       // In the transaction: the migrator's own transaction becomes a savepoint.
-      await migrate(tx as unknown as NodePgDatabase, config);
+      await migrate(migrations, tx as unknown as NodePgDatabase, config);
     });
+  try {
+    // None has a query-builder form. Session-wide: a CONCURRENTLY migration
+    // runs outside a transaction.
+    await db.execute(sql`select pg_advisory_lock(${MIGRATION_LOCK})`);
+    await db.execute(sql`set statement_timeout = 0`);
+    const batch: MigrationMeta[] = [];
+    for (const migration of readMigrationFiles(config)) {
+      if (!migration.sql.some((statement) => CONCURRENTLY.test(statement))) {
+        batch.push(migration);
+        continue;
+      }
+      // The ones before it first (this also makes the bookkeeping table).
+      await inTransaction(batch.splice(0));
+      await applyOutsideTransaction(db, migration, config);
+    }
+    await inTransaction(batch);
   } finally {
-    await db.$client.end();
+    await client.end();
   }
+}
+
+/**
+ * A CONCURRENTLY migration, unless applied: its statement, then its record,
+ * as drizzle's migrator writes it. One statement only: outside a
+ * transaction, a failure after the first of several could not run again.
+ * Its failure leaves an INVALID index behind: drop it, then migrate again.
+ */
+async function applyOutsideTransaction(
+  db: NodePgDatabase,
+  migration: MigrationMeta,
+  config: MigrationConfig,
+) {
+  const table = migrationsTable(config);
+  const [applied] = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(eq(table.name, migration.name!));
+  if (applied) {
+    return;
+  }
+  if (migration.sql.length !== 1) {
+    throw new Error(
+      `Migration ${migration.name}: a CONCURRENTLY statement runs outside a transaction, so it must be the only statement of its migration.`,
+    );
+  }
+  await db.execute(sql.raw(migration.sql[0]!));
+  await db.insert(table).values({
+    hash: migration.hash,
+    createdAt: migration.folderMillis,
+    name: migration.name,
+  });
 }
 
 /**

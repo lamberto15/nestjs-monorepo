@@ -1492,7 +1492,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -2699,7 +2699,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -2980,7 +2980,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -10684,7 +10684,7 @@
     },
     "/v1/auth/mfa/confirm": {
       "post": {
-        "description": "Returns the recovery codes, once. This browser counts as verified.",
+        "description": "Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.",
         "operationId": "MfaController_confirm_v1",
         "parameters": [],
         "requestBody": {
@@ -10990,6 +10990,9 @@
           },
           "404": {
             "description": "feature_off: AUTH_MAGIC_LINK=off in this deployment."
+          },
+          "429": {
+            "description": "rate_limited: more than 5 requests in 15 minutes for this email from this address."
           }
         },
         "summary": "Email a sign-in link",
@@ -12790,7 +12793,7 @@
             "description": "`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
           },
           "429": {
-            "description": "More than 10 attempts from this address in 15 minutes, or 30 passkey sign-in requests.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
+            "description": "More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
           }
         },
         "summary": "Sign in with a passkey: sets the session cookie",
@@ -12968,7 +12971,7 @@
             "description": "`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
           },
           "429": {
-            "description": "More than 10 attempts from this address in 15 minutes, or 30 passkey sign-in requests.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
+            "description": "More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
           }
         },
         "summary": "Sign in a token client with a passkey (native apps)",
@@ -14796,7 +14799,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -16049,7 +16052,7 @@
     },
     "/v1/auth/sign-up": {
       "post": {
-        "description": "Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator.",
+        "description": "Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.",
         "operationId": "SignUpController_signUp_v1",
         "parameters": [
           {
@@ -16119,41 +16122,22 @@
           }
         },
         "responses": {
-          "201": {
+          "202": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "email": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "emailVerified": {
-                      "type": "boolean"
-                    },
-                    "tenantId": {
-                      "nullable": true,
-                      "description": "The tenant it joined (TENANCY=single), else null.",
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    "accepted": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
                     }
                   },
                   "required": [
-                    "id",
-                    "email",
-                    "name",
-                    "emailVerified",
-                    "tenantId"
+                    "accepted"
                   ],
                   "additionalProperties": false
                 }
@@ -16163,11 +16147,8 @@
           "403": {
             "description": "`sign_up_closed`: AUTH_SIGN_UP=off.\n\n`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
           },
-          "409": {
-            "description": "`email_taken`: an account with this address exists."
-          },
           "429": {
-            "description": "rate_limited: more than 5 requests in 15 minutes for this email from this address."
+            "description": "rate_limited: more than 5 requests in 15 minutes for this email from this address, or 5 for this email from every address."
           }
         },
         "summary": "Create an account (AUTH_SIGN_UP=on); it signs in once its address is verified",
@@ -16877,7 +16858,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -17311,7 +17292,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -17674,7 +17655,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -21994,7 +21975,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -23818,7 +23799,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -24911,7 +24892,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -26654,7 +26635,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -28524,7 +28505,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -30269,7 +30250,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -31608,7 +31589,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -36461,7 +36442,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -37528,7 +37509,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -41816,7 +41797,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -42559,7 +42540,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -43474,7 +43455,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -48542,7 +48523,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -50323,7 +50304,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -54785,7 +54766,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -58660,7 +58641,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {
@@ -64255,7 +64236,7 @@
               "description": "`nextCursor` of the previous page (the same `sort`).",
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 5000
             }
           },
           {

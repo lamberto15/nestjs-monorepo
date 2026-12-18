@@ -94,7 +94,9 @@ describe('AttachmentsService', () => {
       user,
       expect.objectContaining({ action: 'attachment.removed' }),
     );
-    expect(disk.delete).toHaveBeenCalledWith([file.key, 'v1']);
+    // Released in the delete's transaction (the outbox retries it), not deleted here.
+    expect(files.release).toHaveBeenCalledWith([file.key, 'v1']);
+    expect(disk.delete).not.toHaveBeenCalled();
   });
 
   it('releases the files of records gone for good', async () => {

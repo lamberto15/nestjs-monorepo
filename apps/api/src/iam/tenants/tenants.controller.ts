@@ -39,6 +39,7 @@ import {
   ifMatchHeader,
   ifNoneMatchHeader,
 } from '../../core/http/etag.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { pageSchema } from '../../core/http/pagination.js';
 import { OperatorOnly } from '../auth/operator-only.js';
@@ -135,6 +136,7 @@ export class TenantsController {
   }
 
   @Post(':id/deletion')
+  @AgentExclude() // Erases a whole tenant: a person asks for it, never an agent's proposal.
   @Can(TenantsPolicy, 'manageTenants')
   @RecentAuthentication()
   @HttpCode(200)

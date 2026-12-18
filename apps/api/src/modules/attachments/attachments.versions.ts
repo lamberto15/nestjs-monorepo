@@ -363,8 +363,8 @@ export class AttachmentVersionsService {
       });
       return updated;
     });
-    // A job id is queued once: the version names this one.
-    const again = `v${row.version}`;
+    // A job id is queued once: the version and its moment name this one (a reverted version's number is used again).
+    const again = `v${row.version}-${row.versionedAt?.getTime()}`;
     if (row.scanStatus === 'pending') {
       await this.scans.enqueue(row.id, again);
     } else if (row.renditionStatus === 'pending') {

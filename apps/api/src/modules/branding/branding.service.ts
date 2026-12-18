@@ -30,6 +30,7 @@ import type { Principal } from '../../iam/auth/principal.js';
 import {
   ImageProcessor,
   ImageRejectedError,
+  PICTURE_MAX_PIXELS,
 } from '../images/image-processor.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { tenantFileKey } from '../storage/storage.keys.js';
@@ -247,7 +248,7 @@ export class BrandingService {
     let bytes = await this.disk.getBuffer(file.key);
     try {
       // Stripped only: a logo is shown as it is, never by a rendition.
-      const stripped = await this.images.strip(bytes);
+      const stripped = await this.images.strip(bytes, PICTURE_MAX_PIXELS);
       if (stripped) {
         bytes = stripped.data;
         await this.disk.put(file.key, bytes, { contentType: file.contentType });

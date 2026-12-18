@@ -5,7 +5,9 @@ and derives its table, schemas, list, permissions, policy, store and
 presenter from it with this module's functions, called in the feature's own
 files. A feature registers itself with `RecordsModule.forFeature()`; no
 central file lists features. Add-ons (tags, comments, sequences…) join a
-record through the extension contract below; the engine knows no add-on.
+record through the extension contract below; the engine knows no add-on,
+but for the stock quota (`forFeature({ quota })`, modules/quotas), which
+the store checks itself on create and restore, under the quota's lock.
 
 Reference: `test/fixtures/test-items` (the files below, in order), tested
 by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
@@ -20,7 +22,8 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
    then takes the unit conditions (`inMyUnits` on a role's create: only in
    one's own units). Else 422 `unit_not_found`, the same for a missing
    unit, another tenant's and one refused.
-   Fields come from `field.*` (modules/fields): `.searchable()`, `.unique()`,
+   Fields come from `field.*` (modules/fields): `.searchable()`, `.sortable()`
+   (`?sort=` by it, with its index; nothing else sorts), `.unique()`,
    `.optional()`, `.readOnly()` (set by the service only; a body's value is
    dropped, as unknown keys are). A reference:
    `parentId: field.ref((): Referenced => recordTableOf(ITEM)).optional()`
@@ -34,22 +37,26 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
 2. **`<item>s.tables.ts`**: `export const items = recordTable(ITEM, { columns: numberColumns() })`:
    id, ownerId, unitId (with `unit`), the fields, the add-ons' `columns`,
    timestamps, deletedAt/deletedBy (with `softDelete`), the search vector
-   (with searchable fields), the tenant wall. `extras` adds indexes.
+   (with searchable fields), the tenant wall; an index per sort (the
+   dates', each `.sortable()` field's). `extras` adds indexes.
 3. **`<item>.schemas.ts`**: `recordSchemas(ITEM, { body: NUMBER_BODY, response: NUMBER_RESPONSE })`:
    create, update (partial) and response; `body` and `response` are what the
    record's add-ons read from the bodies and show (their exported shapes, spread together).
    The response is enforced (core/http): an add-on key missing from it is
    dropped. Each field is optional in it, since field-level permissions
    leave a hidden one out.
-4. **`<item>.list.ts`**: `recordList(ITEM, items)`: every field's filters and
-   sorts (a reference: `?parentId=`), `q`/`rank`, ownerId, unitId,
-   createdAt, updatedAt, `fields=`, `deleted=true`.
+4. **`<item>.list.ts`**: `recordList(ITEM, items)`: every field's filters
+   (a reference: `?parentId=`) and the `.sortable()` ones' sorts, `q`/`rank`,
+   ownerId, unitId, createdAt and updatedAt (both sort, each with its index),
+   `fields=`, `deleted=true`. A timeline view's start must be sortable.
 5. **`<item>.permissions.ts`**: `recordPermissions(ITEM, items, { fields })`:
    read/create/update/delete/restore, conditions `mine` and the units', the
    API clients' own records (`clientAccess: 'own'`), the seed roles' grants
    (editor: their own; unit-lead: their units'; viewer: all).
 6. **`<item>.policy.ts`**: `@Policy() export class ItemPolicy extends RecordPolicy {}`.
-   An ability of the feature's own goes here.
+   An ability of the feature's own goes here: its routes, bulk, merge,
+   automations and recurring creates ask it. Lists filter in SQL by the
+   permissions alone, so an overridden `read` does not narrow a list.
 7. **`<item>s.service.ts`**: injects `RecordStore<Item>`, the feature's
    repository (no repository file of its own), with `AccessService`,
    `AuthorizationService` and `RecordPresenter`; business logic and the
@@ -118,7 +125,8 @@ What every record gets from the engine, in the write's transaction:
   is left out of it;
 - the recycle bin's purge (`RecycleBinPurgeJob`, 03:45 UTC): records deleted
   longer ago than `recycleBinDays` (default SOFT_DELETE_RETENTION_DAYS, 30)
-  go for good, never held ones.
+  go for good, never held ones (`store.purge(ids)` locks and checks them
+  again: one restored or held after the job picked it stays).
 
 Responses: the API's view (no tenant, no vector), what add-ons show, less
 the fields the caller may not read; `?include=can` adds
@@ -153,7 +161,12 @@ The contract:
   `@RecordPurge()` yourself); `merged({ from, to, by })` in a merge's
   transaction (modules/merge calls `store.merged()` after the survivor's
   update): move what the add-on keeps about the duplicate `from` to the
-  survivor `to`. `input` is the request's validated body.
+  survivor `to`. `input` is the request's validated body. Hooks run one
+  after another in the order Nest discovers them, the feature module's
+  imports (its own providers among them); a later `creating`/`updating`
+  sees what earlier ones returned. A column has one add-on: two hooks
+  returning the same one in a write fail it (an Error naming both), rather
+  than the later one silently winning.
 - **Columns** on the record's table: export `numberColumns = () => ({ number: text('number') })`;
   the feature writes `recordTable(ITEM, { columns: numberColumns() })`.
 - **Body keys**: export `NUMBER_BODY = { namingSeriesId: z.uuid() }`; the feature

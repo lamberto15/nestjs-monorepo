@@ -51,7 +51,7 @@ export default defineConfig({
     },
     {
       // Measurement only: this report stays outside dist/, so it is never
-      // shipped by Caddy or precached by the PWA. CI keeps it as an artifact.
+      // shipped by Caddy or precached by the PWA.
       name: 'bundle-analysis',
       apply: 'build',
       generateBundle(_options, bundle) {

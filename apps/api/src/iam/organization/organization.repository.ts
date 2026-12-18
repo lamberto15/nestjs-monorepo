@@ -204,6 +204,33 @@ export class OrganizationRepository {
       );
   }
 
+  /**
+   * The memberships of these users current at `at`, each with its unit's
+   * closure rows on either side (the units over it and under it, itself
+   * included): every user's units, above and below, in one query.
+   */
+  unitTreesOf(userIds: string[], at: Date) {
+    const member = organizationalUnitMemberships;
+    const tree = organizationalUnitClosure;
+    return this.db
+      .select({
+        userId: member.userId,
+        unitId: member.unitId,
+        role: member.role,
+        ancestorId: tree.ancestorId,
+        descendantId: tree.descendantId,
+      })
+      .from(member)
+      .innerJoin(
+        tree,
+        or(
+          eq(tree.ancestorId, member.unitId),
+          eq(tree.descendantId, member.unitId),
+        ),
+      )
+      .where(and(inArray(member.userId, userIds), currentMembership(at)));
+  }
+
   /** The current memberships of these users. */
   currentMembershipsOf(userIds: string[]) {
     return this.db

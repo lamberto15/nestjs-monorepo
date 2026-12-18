@@ -78,6 +78,10 @@
       "passkeyRemoved": {
         "subject": "A passkey was removed from your account",
         "body": "The passkey “{name}” was removed from your account (from {ip}). If this wasn't you, change your password right away."
+      },
+      "signUpAttempt": {
+        "subject": "Someone tried to sign up with your address",
+        "body": "Someone tried to create a {app} account with this email address (from {ip}), but you already have one: nothing was changed. If it was you, sign in, or reset your password if you forgot it. If it wasn't, ignore this email."
       }
     }
   }

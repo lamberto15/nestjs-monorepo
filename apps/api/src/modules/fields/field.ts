@@ -138,6 +138,8 @@ export class Field<
       /** Unique among the records with the same value of this other field (`unique({ within })`). */
       uniqueWithin?: string;
       searchable?: boolean;
+      /** `?sort=` may order by it, with an index behind it (`sortable()`). */
+      sortable?: boolean;
       values?: readonly string[];
       ref?: () => Referenced;
       /** The subject the referenced table holds, when it isn't a record's table. */
@@ -146,7 +148,7 @@ export class Field<
       onDelete?: OnDelete;
       /** Inclusive lower bound (`field.int` / `field.decimal`). */
       min?: number | string;
-      /** Inclusive upper bound (`field.int` / `field.decimal`). */
+      /** Inclusive upper bound (`field.int` / `field.decimal`); a `field.string`'s length. */
       max?: number | string;
       /** Maximum fractional digits (`field.decimal`). */
       maxDecimals?: number;
@@ -195,6 +197,34 @@ export class Field<
   }
 
   /**
+   * `?sort=` may order by it. The table gets an index on (tenant, column,
+   * id) for a sorted page to seek (fieldExtras), so a sort is a deliberate
+   * index, not a scan any reader can ask for. String, int, decimal, bool,
+   * date, datetime and enum fields.
+   */
+  sortable(): Field<K, C, I, O, Opt, Def, RO> {
+    if (!SORTABLE.includes(this.kind)) {
+      throw new Error(
+        `field.${this.kind}().sortable(): a ${this.kind} field doesn't sort (${SORTABLE.join(', ')} do).`,
+      );
+    }
+    // A sorted page's cursor carries the last row's value: a longer one
+    // could make a nextCursor that `?cursor=` refuses (core/http/pagination.ts).
+    if (
+      this.kind === 'string' &&
+      Number(this.options.max) > MAX_SORTED_STRING
+    ) {
+      throw new Error(
+        `field.string(${this.options.max}).sortable(): a sorted string is at most ${MAX_SORTED_STRING} characters, so its list's cursor stays within the limit.`,
+      );
+    }
+    return new Field(this.kind, this.makeColumn, this.input, this.output, {
+      ...this.options,
+      sortable: true,
+    });
+  }
+
+  /**
    * Set by the service, never by the API: left out of the create, update and
    * bulk-update bodies (and so of imports and templates), kept in the table and
    * the response. The service gives it its value (a new row needs one unless it is optional).
@@ -218,6 +248,20 @@ export class Field<
     });
   }
 }
+
+/** The longest `field.string()` that may sort: three in a cursor fit `?cursor=` (fields.spec.ts). */
+export const MAX_SORTED_STRING = 200;
+
+/** The kinds `sortable()` takes: one column with an order people read. */
+const SORTABLE: readonly FieldKind[] = [
+  'string',
+  'int',
+  'decimal',
+  'bool',
+  'date',
+  'datetime',
+  'enum',
+];
 
 /** What deleting a referenced record does to the records referring to it. */
 export type OnDelete = 'restrict' | 'keep';
@@ -291,6 +335,7 @@ export const field = {
       (name) => text(columnName(name)),
       z.string().trim().min(1).max(textMax('string', max)),
       z.string(),
+      { max },
     ),
   /** Long text, up to `max` characters (10 000; at most MAX_TEXT_LENGTH, 30 000). */
   text: (max = 10_000) =>

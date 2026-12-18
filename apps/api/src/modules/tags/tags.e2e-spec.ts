@@ -12,6 +12,7 @@ import {
   testItemModules,
 } from '../../../test/records.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { TestItemPolicy } from '../../../test/fixtures/test-items/test-item.policy.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import type { Database } from '../../core/database/database.js';
@@ -457,6 +458,21 @@ describe('tags (e2e)', () => {
         .tags.map((t) => t.name);
     expect(await tagsOf(done.id)).toEqual(['Urgent']);
     expect(await tagsOf(other.id)).toEqual([]);
+
+    // The feature's policy decides, as for the tags route: refused, no tag.
+    const refuse = vi
+      .spyOn(app.get(TestItemPolicy), 'update')
+      .mockResolvedValue(false);
+    const simulated = await call(
+      'POST',
+      '/v1/automation-rules/simulate',
+      team.admin.headers,
+      { ...definition, recordIds: [done.id] },
+    );
+    refuse.mockRestore();
+    expect(simulated.json().matches[0].actions).toEqual([
+      expect.objectContaining({ allowed: false, reason: 'forbidden' }),
+    ]);
   });
 
   // modules/merge calls the hook; its test of every hook is its own.

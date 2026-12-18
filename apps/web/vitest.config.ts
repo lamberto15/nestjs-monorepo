@@ -24,7 +24,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
-    // Coverage runs only with --coverage (CI's unit shards). The thresholds
+    // Coverage runs only with --coverage (CI's verify job). The thresholds
     // sit at the measured levels (docs/development.md, "Coverage").
     coverage: {
       provider: 'v8',
@@ -35,6 +35,8 @@ export default defineConfig({
         'src/**/test/**',
         'src/**/*.d.ts',
         'src/routeTree.gen.ts',
+        // The entry: it only mounts the app, and v8's remap can't parse its TSX.
+        'src/main.tsx',
       ],
       reporter: ['text-summary', 'json-summary'],
       thresholds: { statements: 82, branches: 72, functions: 84, lines: 83 },

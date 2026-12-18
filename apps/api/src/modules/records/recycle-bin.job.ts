@@ -79,8 +79,7 @@ export class RecycleBinPurgeJob {
           )
           .limit(BATCH);
         const ids = rows.map((row) => row.id as string);
-        await store.purge(RECYCLE_BIN_PURGE, ids);
-        total += ids.length;
+        total += await store.purge(RECYCLE_BIN_PURGE, ids);
         if (ids.length < BATCH) break;
       }
     }

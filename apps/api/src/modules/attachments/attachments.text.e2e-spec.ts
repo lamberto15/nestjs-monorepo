@@ -22,7 +22,11 @@ import { SearchModule } from '../search/search.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { AttachmentsModule } from './attachments.module.js';
 import { AttachmentSearch } from './attachments.search.js';
-import { AttachmentTextRetryJob } from './attachments.text.js';
+import { STALLED_REASON } from './attachments.queues.js';
+import {
+  AttachmentTextProcessor,
+  AttachmentTextRetryJob,
+} from './attachments.text.js';
 import { attachments } from './attachments.tables.js';
 import { attachmentTexts } from './attachments.texts.tables.js';
 
@@ -242,5 +246,40 @@ describe('search inside attachments (e2e)', () => {
       status: 'failed',
       text: '',
     });
+  });
+
+  it('ends a file whose job stalled twice as failed, so the retry job drops it', async () => {
+    const { added } = await upload('Plain words for a stalled job.', 'a.txt');
+    await extracted(added.id);
+    await inTenant(async () => {
+      await db()
+        .delete(attachmentTexts)
+        .where(eq(attachmentTexts.attachmentId, added.id));
+      await db()
+        .update(attachments)
+        .set({ textPending: true })
+        .where(eq(attachments.id, added.id));
+    });
+    const job = { data: { attachmentId: added.id, tenantId } } as never;
+    const processor = app.get(AttachmentTextProcessor);
+    // Another failure is the queue's own retry business.
+    await processor.onFailed(job, new Error('disk away'));
+    expect(
+      await inTenant(() =>
+        db()
+          .select()
+          .from(attachmentTexts)
+          .where(eq(attachmentTexts.attachmentId, added.id)),
+      ),
+    ).toEqual([]);
+    await processor.onFailed(job, new Error(STALLED_REASON));
+    expect(await extracted(added.id)).toMatchObject({
+      status: 'failed',
+      text: '',
+    });
+    const [row] = await inTenant(() =>
+      db().select().from(attachments).where(eq(attachments.id, added.id)),
+    );
+    expect(row!.textPending).toBe(false);
   });
 });

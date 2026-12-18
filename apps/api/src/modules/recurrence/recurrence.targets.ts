@@ -26,6 +26,12 @@ export interface ScheduleTarget {
   readonly subject: string;
   /** What the owner must be allowed on the subject (default `create`). */
   readonly action?: string;
+  /**
+   * Whether the principal may create its records, asked instead of
+   * `action` on `subject` when more decides (a record's policy): when a
+   * schedule is saved and at every occurrence.
+   */
+  allowed?(principal: RequestPrincipal): Promise<boolean>;
   /** What a template must look like: one row, as a create takes it. */
   readonly schema: z.ZodType;
   create(principal: RequestPrincipal, row: unknown): Promise<unknown>;

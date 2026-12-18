@@ -1,6 +1,19 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import { Controller, Get, Module, VERSION_NEUTRAL } from '@nestjs/common';
-import { CurrentUser, MfaService, TokenService } from '@nestjs/authentication';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  Injectable,
+  Module,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
+import {
+  AuthenticationStorage,
+  CurrentUser,
+  MfaService,
+  SessionService,
+  TokenService,
+} from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -16,6 +29,7 @@ import { bootModules } from '../../../test/boot.js';
 import {
   authnRequestId,
   browser,
+  encryptedSamlResponse,
   fakeDns,
   larkUser,
   local,
@@ -28,9 +42,15 @@ import {
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { userRoles } from '../access/access.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
+import {
+  BreakGlassGrantSource,
+  type BreakGlassGrants,
+} from '../auth/break-glass-session.js';
+import type { Impersonation } from '../auth/impersonation.js';
 import type { RequestPrincipal } from '../auth/principal.js';
 import { SsoModule } from './sso.module.js';
 import { SsoDomainsCheckJob, SsoProcessor } from './sso.processor.js';
@@ -39,6 +59,7 @@ import {
   ssoConnections,
   ssoDomainRoutes,
   ssoIdentities,
+  ssoPolicies,
 } from './sso.tables.js';
 import { ssoProvider } from './sso-accounts.service.js';
 
@@ -53,6 +74,8 @@ vi.hoisted(() => {
     String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
   );
   process.env.REDIS_PREFIX = `test-sso-${process.pid}-${Date.now()}`;
+  // Every browser here is one address: the file starts more than the 30 sign-ins a minute a route allows it.
+  process.env.RATE_LIMIT_MULTIPLIER = '10';
 });
 
 // selfsigned (the SP keys of SAML connections) isn't installed yet: the
@@ -72,11 +95,27 @@ class ProbeController {
   }
 }
 
+/** Break-glass is iam/break-glass's: a stand-in opening the grants a test plants (id: tenant). */
+const grants = new Map<string, string>();
+@BreakGlassGrantSource()
+@Injectable()
+class TestGrants implements BreakGlassGrants {
+  open(_user: unknown, grantId: string) {
+    const tenantId = grants.get(grantId);
+    if (!tenantId) throw new ForbiddenException();
+    return Promise.resolve({
+      tenantId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+  }
+}
+
 /** Two-factor is iam/account's: a stand-in saying who is enrolled. */
 const enrolled = new Set<string>();
 @Module({
   controllers: [ProbeController],
   providers: [
+    TestGrants,
     {
       provide: MfaService,
       useValue: {
@@ -386,6 +425,187 @@ describe('enterprise SSO (e2e)', () => {
       expect(failed(await callback(fourth.b, once))).toBe(false);
       expect(failed(await callback(fourth.b, once))).toBe(true);
     });
+
+    it('refuses an address mail cannot be sent to', async () => {
+      const { b, location } = await start();
+      const params = idp.issue(location, {
+        sub: randomUUID(),
+        email: `not an address@${DOMAIN}`,
+        email_verified: true,
+      });
+      expect(failed(await callback(b, params))).toBe(true);
+      expect((await refusals())[0]).toBe('email_invalid');
+    });
+
+    it('refuses an ID token signed with another key', async () => {
+      const { b, location } = await start();
+      const { privateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+      });
+      const params = idp.issue(
+        location,
+        {
+          sub: randomUUID(),
+          email: `forged-${randomUUID().slice(0, 8)}@${DOMAIN}`,
+          email_verified: true,
+        },
+        privateKey,
+      );
+      expect(failed(await callback(b, params))).toBe(true);
+      expect((await refusals())[0]).toMatch(/^token_rejected:/);
+      expect((await b.get('/probe/me')).statusCode).toBe(401);
+    });
+  });
+
+  describe('roles from the IdP groups', () => {
+    let gamma: Awaited<ReturnType<typeof tenantWithAdmin>>;
+    let idp: Awaited<ReturnType<typeof oidcIdp>>;
+    let connection: { id: string; loginUrl: string };
+    let administrator: string;
+    let editor: string;
+    const GAMMA = 'gamma.test';
+
+    beforeAll(async () => {
+      gamma = await tenantWithAdmin(app);
+      await verifyDomain(app, dns, gamma.admin.headers, gamma.tenantId, GAMMA);
+      [administrator, editor] = await roleIds(
+        app,
+        gamma.tenantId,
+        'administrator',
+        'editor',
+      );
+      idp = await oidcIdp('gamma-app');
+      const created = await call(
+        'POST',
+        '/v1/sso/connections',
+        gamma.admin.headers,
+        {
+          protocol: 'oidc',
+          name: 'gamma',
+          issuer: idp.issuer,
+          clientId: 'gamma-app',
+          clientSecret: newSecret(),
+          jitProvisioning: true,
+          enabled: true,
+          roleMappings: [
+            { group: 'admins', roleId: administrator },
+            { group: 'editors', roleId: editor },
+          ],
+        },
+      );
+      expect(created.statusCode, created.body).toBe(201);
+      connection = created.json();
+      await app.get(SsoProcessor).run({
+        kind: 'oidc-discovery',
+        connectionId: connection.id,
+        tenantId: gamma.tenantId,
+      });
+    });
+    afterAll(() => idp.close());
+
+    /** Signs `sub` in with these groups: the account's id. */
+    const signInWith = async (sub: string, email: string, groups: string[]) => {
+      const b = browser(app);
+      const login = await b.get(local(connection.loginUrl));
+      const params = idp.issue(login.headers.location as string, {
+        sub,
+        email,
+        email_verified: true,
+        groups,
+      });
+      const landed = await b.get(
+        `/v1/auth/sso/${gamma.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
+      );
+      expect(failed(landed.headers.location as string)).toBe(false);
+      return (await b.get('/probe/me')).json<{ id: string }>().id;
+    };
+    const rolesOf = async (userId: string) =>
+      (
+        await app
+          .get(Tenancy)
+          .run(gamma.tenantId, () =>
+            db()
+              .select({ roleId: userRoles.roleId })
+              .from(userRoles)
+              .where(eq(userRoles.userId, userId)),
+          )
+      )
+        .map((row) => row.roleId)
+        .sort();
+    const setAdministrator = (userId: string, held: boolean) =>
+      app.get(Tenancy).run(gamma.tenantId, () =>
+        held
+          ? db().insert(userRoles).values({ userId, roleId: administrator })
+          : db()
+              .delete(userRoles)
+              .where(
+                and(
+                  eq(userRoles.userId, userId),
+                  eq(userRoles.roleId, administrator),
+                ),
+              ),
+      );
+
+    it("grants and takes back a group's role, never the last administrator's", async () => {
+      const sub = randomUUID();
+      const email = `${randomUUID().slice(0, 8)}@${GAMMA}`;
+      const id = await signInWith(sub, email, ['admins', 'editors']);
+      expect(await rolesOf(id)).toEqual([administrator, editor].sort());
+
+      // The IdP drops a group: its role goes at the next sign-in.
+      await signInWith(sub, email, ['admins']);
+      expect(await rolesOf(id)).toEqual([administrator]);
+
+      // The tenant's only administrator: the IdP can't take it back.
+      await setAdministrator(gamma.admin.id, false);
+      await signInWith(sub, email, []);
+      expect(await rolesOf(id)).toEqual([administrator]);
+      const [synced] = await app
+        .get(Tenancy)
+        .run(gamma.tenantId, () =>
+          db()
+            .select({ details: auditLog.details })
+            .from(auditLog)
+            .where(eq(auditLog.action, 'sso.roles-synced'))
+            .orderBy(desc(auditLog.at))
+            .limit(1),
+        );
+      expect(synced?.details).toMatchObject({
+        keptLastAdministrator: [administrator],
+      });
+      await setAdministrator(gamma.admin.id, true);
+
+      // Every group mapping removed: what they granted goes too.
+      const unmapped = await call(
+        'PATCH',
+        `/v1/sso/connections/${connection.id}`,
+        gamma.admin.headers,
+        { roleMappings: [] },
+      );
+      expect(unmapped.statusCode, unmapped.body).toBe(200);
+      await signInWith(sub, email, ['admins', 'editors']);
+      expect(await rolesOf(id)).toEqual([]);
+    });
+
+    it('signs a known identity in only while its domain stays verified', async () => {
+      const sub = randomUUID();
+      await signInWith(sub, `${randomUUID().slice(0, 8)}@${GAMMA}`, []);
+      // The domain changed hands: the nightly check ends its verification.
+      dns.records.delete(`_sso-verification.${GAMMA}`);
+      await app.get(SsoDomainsCheckJob).run();
+      const b = browser(app);
+      const login = await b.get(local(connection.loginUrl));
+      const params = idp.issue(login.headers.location as string, {
+        sub,
+        email: `someone-else@${GAMMA}`,
+        email_verified: true,
+      });
+      const landed = await b.get(
+        `/v1/auth/sso/${gamma.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
+      );
+      expect(failed(landed.headers.location as string)).toBe(true);
+      expect((await b.get('/probe/me')).statusCode).toBe(401);
+    });
   });
 
   describe('OAuth 2.0 (a Lark-shaped provider)', () => {
@@ -569,6 +789,87 @@ describe('enterprise SSO (e2e)', () => {
         );
         expect(failed(landed), `case ${index}`).toBe(true);
         expect((await b.get('/probe/me')).statusCode).toBe(401);
+      }
+    });
+
+    it('refuses a Response that is not signed itself', async () => {
+      const { b, requestId } = await start();
+      expect(
+        failed(
+          await post(
+            b,
+            samlResponse(idp, valid(requestId, { signResponse: false })),
+          ),
+        ),
+      ).toBe(true);
+      expect((await refusals())[0]).toMatch(/^response_invalid:/);
+      expect((await b.get('/probe/me')).statusCode).toBe(401);
+    });
+
+    it('refuses an IdP-initiated sign-in unless allowed, then takes it once', async () => {
+      const url = `/v1/sso/connections/${connection.id}`;
+      expect(
+        failed(await post(browser(app), samlResponse(idp, valid(undefined)))),
+      ).toBe(true);
+      const allowed = await call('PATCH', url, admin.headers, {
+        allowIdpInitiated: true,
+      });
+      expect(allowed.statusCode, allowed.body).toBe(200);
+      try {
+        const response = samlResponse(idp, valid(undefined));
+        const b = browser(app);
+        expect(failed(await post(b, response))).toBe(false);
+        expect((await b.get('/probe/me')).statusCode).toBe(200);
+        // No request of ours to bind it: the assertion's ID refuses a replay.
+        const attacker = browser(app);
+        expect(failed(await post(attacker, response))).toBe(true);
+        expect((await refusals())[0]).toBe('assertion_replayed');
+        expect((await attacker.get('/probe/me')).statusCode).toBe(401);
+      } finally {
+        await call('PATCH', url, admin.headers, { allowIdpInitiated: false });
+      }
+    });
+
+    it('accepts an encrypted assertion, and only that once it is required', async () => {
+      const url = `/v1/sso/connections/${connection.id}`;
+      const first = await start();
+      const { pem } = (await call('GET', url, admin.headers)).json<{
+        saml: { spCertificate: { pem: string } };
+      }>().saml.spCertificate;
+      expect(
+        failed(
+          await post(
+            first.b,
+            await encryptedSamlResponse(idp, valid(first.requestId), pem),
+          ),
+        ),
+      ).toBe(false);
+      expect((await first.b.get('/probe/me')).statusCode).toBe(200);
+      const required = await call('PATCH', url, admin.headers, {
+        requireEncryptedAssertions: true,
+      });
+      expect(required.statusCode, required.body).toBe(200);
+      try {
+        const plain = await start();
+        expect(
+          failed(
+            await post(plain.b, samlResponse(idp, valid(plain.requestId))),
+          ),
+        ).toBe(true);
+        expect((await refusals())[0]).toBe('assertion_not_encrypted');
+        const encrypted = await start();
+        expect(
+          failed(
+            await post(
+              encrypted.b,
+              await encryptedSamlResponse(idp, valid(encrypted.requestId), pem),
+            ),
+          ),
+        ).toBe(false);
+      } finally {
+        await call('PATCH', url, admin.headers, {
+          requireEncryptedAssertions: false,
+        });
       }
     });
 
@@ -769,6 +1070,24 @@ describe('enterprise SSO (e2e)', () => {
         });
       const viaSso = await issue(ssoProvider(connection.id));
       const viaLink = await issue('magic-link');
+      // An impersonation they run, stored under the member as
+      // iam/impersonation stores it: its stop would restore their SSO sign-in.
+      const actedAs = await member(app, beta.tenantId, ['viewer']);
+      const impersonation = await app.get(SessionService).create(actedAs.id, {
+        metadata: {
+          method: 'impersonation',
+          tenantId: beta.tenantId,
+          impersonator: {
+            id: userId,
+            email: 'someone@beta.test',
+            mfa: null,
+            authentication: { method: 'sso', provider: connection.id },
+            startedAt: new Date().toISOString(),
+            endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+            tenantId: beta.tenantId,
+          } satisfies Impersonation,
+        },
+      });
       const off = await call(
         'PATCH',
         `/v1/sso/connections/${connection.id}`,
@@ -777,6 +1096,11 @@ describe('enterprise SSO (e2e)', () => {
       );
       expect(off.statusCode).toBe(200);
       expect((await second.get('/probe/me')).statusCode).toBe(401);
+      expect(
+        await app
+          .get(AuthenticationStorage)
+          .sessions.getSession(impersonation.session.id),
+      ).toBeUndefined();
       await expect(tokens.refresh(viaSso.refreshToken!)).rejects.toThrow();
       await expect(tokens.refresh(viaLink.refreshToken!)).resolves.toEqual(
         expect.objectContaining({ refreshToken: expect.any(String) }),
@@ -797,6 +1121,34 @@ describe('enterprise SSO (e2e)', () => {
       ).toBe(204);
       expect((await third.get('/probe/me')).statusCode).toBe(401);
     });
+  });
+
+  it("judges a break-glass read by the operators' own tenant's rule", async () => {
+    const requireSso = (tenant: string, on: boolean) =>
+      app.get(Tenancy).run(tenant, () =>
+        db()
+          .insert(ssoPolicies)
+          .values({ requireSso: on })
+          .onConflictDoUpdate({
+            target: ssoPolicies.tenantId,
+            set: { requireSso: on },
+          }),
+      );
+    const operators = await tenantWithAdmin(app);
+    const enterprise = await tenantWithAdmin(app);
+    await requireSso(enterprise.tenantId, true);
+    const grantId = randomUUID();
+    grants.set(grantId, enterprise.tenantId);
+    const headers = { ...operators.admin.headers, 'break-glass': grantId };
+    // The operator never signs in through that tenant's IdP.
+    const read = await call('GET', '/probe/me', headers);
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.json().tenantId).toBe(enterprise.tenantId);
+    // Their own tenant's rule is what holds.
+    await requireSso(operators.tenantId, true);
+    const refused = await call('GET', '/probe/me', headers);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().code).toBe('sso_required');
   });
 
   describe('finding the connection by address', () => {

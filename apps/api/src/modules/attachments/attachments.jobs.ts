@@ -10,11 +10,9 @@ import {
   ATTACHMENT_IMAGES,
   ATTACHMENT_SCAN,
   type AttachmentJob,
+  STALLED_REASON,
 } from './attachments.queues.js';
 import { AttachmentScanService } from './attachments.scan.js';
-
-/** What BullMQ fails a job with when its worker died on it more than `maxStalledCount` times. */
-const STALLED_REASON = 'job stalled more than allowable limit';
 
 /**
  * Scans the uploads queued for it, on the workers, in the upload's tenant. A

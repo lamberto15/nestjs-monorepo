@@ -28,6 +28,7 @@ import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
 import { referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
@@ -201,15 +202,15 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   }
 
   /**
-   * A new record of `owner`'s: `values` are its columns
-   * (`recordValues(INVOICE, dto)` and what the service derives); the owner
+   * A new record of `owner`'s: `values` are its columns, typed from the
+   * row (`recordValues(INVOICE, dto)` and what the service derives); the owner
    * and, with units, the owner's unit (their only current one, else none;
    * with `unit: 'fromRequest'`, the body's `unitId` when it names one) are
    * added. `by` acts, when not the owner (a system job).
    */
   async create(
     owner: Principal,
-    values: Record<string, unknown>,
+    values: Partial<Row>,
     { by = owner, input = {} }: { by?: Principal; input?: object } = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;
@@ -223,6 +224,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       // The last place: the quota locks its own row until the commit.
       if (this.feature.quota) await this.quotas!.assertRoom(this.feature.quota);
       let all = { ...values };
+      const given = new Map<string, RecordHooks>();
       for (const hooks of this.hooks) {
         const added = await hooks.creating?.({
           values: all,
@@ -230,7 +232,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           by,
           input: body,
         });
-        if (added) all = { ...all, ...added };
+        if (added) all = { ...all, ...this.claimed(given, hooks, added) };
       }
       await this.assertReferences(by, all);
       const ownerId = principalKey(owner);
@@ -255,19 +257,21 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   /**
    * Changes one: locks it, runs `check` on it as it is (the policy, the
    * If-Match), then the add-ons' `updating` hooks (which may add columns),
-   * and writes `changes` (columns) when there are any.
+   * and writes `changes`; with no column but an `input` (an add-on's keys
+   * alone), it moves `updatedAt`. An empty one changes nothing.
    */
   async update(
     by: Principal,
     id: string,
-    changes: Record<string, unknown>,
+    changes: Partial<Row>,
     { check, input = {} }: WriteOptions<Row> = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;
     return this.txHost.withTransaction(async () => {
       const before = await this.lock(id);
       await check?.(before);
-      let all = { ...changes };
+      let all: Record<string, unknown> = { ...changes };
+      const given = new Map<string, RecordHooks>();
       for (const hooks of this.hooks) {
         const added = await hooks.updating?.({
           before,
@@ -275,9 +279,15 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           by,
           input: body,
         });
-        if (added) all = { ...all, ...added };
+        if (added) all = { ...all, ...this.claimed(given, hooks, added) };
       }
-      if (Object.keys(all).length === 0) return before;
+      if (Object.keys(all).length === 0) {
+        // Nothing sent: nothing to write, audit or publish.
+        if (Object.keys(body).length === 0) return before;
+        // Only an add-on's keys (kept in its own tables): still the
+        // record's change, with its updated hooks, audit and event.
+        all = { updatedAt: new Date() };
+      }
       await this.assertReferences(by, all, before);
       const [after] = (await this.db
         .update(this.table as unknown as PgTable)
@@ -362,20 +372,36 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
    * Deletes records of the recycle bin for good (the recycle bin's purge),
    * in one transaction with what goes with them: the optional references
    * to them emptied, the add-ons' `purged` hooks, the audit entry
-   * `records.purged`. The caller leaves out held ones (`notHeld()`).
+   * `records.purged`. Of `ids`, only those still in the bin and not held,
+   * locked first: one restored or held since they were picked stays.
+   * Returns how many went.
    */
-  async purge(by: Principal, ids: readonly string[]) {
-    if (ids.length === 0) return;
-    await this.txHost.withTransaction(async () => {
-      await this.forget(by, ids);
-      await this.db
-        .delete(this.table as unknown as PgTable)
-        .where(inArray(this.table.id, [...ids]));
+  async purge(by: Principal, ids: readonly string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    const t = this.table;
+    const { softDelete, subject } = this.declaration;
+    return this.txHost.withTransaction(async () => {
+      const locked = await this.db
+        .select({ id: t.id })
+        .from(t as unknown as PgTable)
+        .where(
+          and(
+            inArray(t.id, [...ids]),
+            softDelete ? isNotNull(t.deletedAt!) : undefined,
+            notHeld(subject, t.id),
+          ),
+        )
+        .for('update');
+      const gone = locked.map((row) => row.id as string);
+      if (gone.length === 0) return 0;
+      await this.forget(by, gone);
+      await this.db.delete(t as unknown as PgTable).where(inArray(t.id, gone));
       await this.audit.record(by, {
         action: 'records.purged',
         targetType: recordKey(this.declaration),
-        details: { ids },
+        details: { ids: gone },
       });
+      return gone.length;
     });
   }
 
@@ -419,11 +445,14 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
           : await this.access.sqlFilter(by, subject, 'read', {
               deleted: false,
             });
+      // Shared until the write commits: a delete of the target (which locks
+      // it for update) waits for this write, or this one sees it in the bin.
       const [found] = await this.db
         .select({ id: target.id })
         .from(target as unknown as PgTable)
         .where(and(eq(target.id, id), readable))
-        .limit(1);
+        .limit(1)
+        .for('share');
       if (!found) {
         throw new UnprocessableEntityException({
           code: 'reference_not_found',
@@ -520,6 +549,28 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         });
       }
     }
+  }
+
+  /**
+   * The columns a `creating`/`updating` hook returns, each claimed by it:
+   * one an earlier hook of this write returned already is refused, since
+   * the order of hooks (the feature module's imports) would decide silently.
+   */
+  private claimed(
+    given: Map<string, RecordHooks>,
+    hooks: RecordHooks,
+    added: object,
+  ) {
+    for (const column of Object.keys(added)) {
+      const earlier = given.get(column);
+      if (earlier) {
+        throw new Error(
+          `${this.declaration.subject}: ${earlier.constructor.name} and ${hooks.constructor.name} both set "${column}" in one write: a column has one add-on.`,
+        );
+      }
+      given.set(column, hooks);
+    }
+    return added;
   }
 
   /** One live record locked until the transaction ends, or a 404. */

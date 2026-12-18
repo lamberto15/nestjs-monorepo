@@ -1,3 +1,4 @@
+import { AuthorizationService } from '@nestjs/authorization';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { Events } from '../../core/outbox/events.js';
@@ -6,7 +7,7 @@ import { principalKey } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import type { AnyField, FieldKind } from '../fields/field.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { recordValues, recordView } from '../records/record.js';
+import { type RecordRow, recordValues, recordView } from '../records/record.js';
 import { relationTitle } from '../records/record-relations.js';
 import type { RecordRegistration } from '../records/records.service.js';
 import {
@@ -61,14 +62,18 @@ type SetFieldParams = z.infer<typeof setFieldParams>;
 
 /**
  * `{ field, value }`: changes the record through its store, as the rule's
- * owner (who needs `update` on it and on the field), audited as theirs.
+ * owner (who needs the feature's policy's `update` on it, and `update` on
+ * the field), audited as theirs.
  */
 @AutomationAction('setField')
 @Injectable()
 export class SetFieldAction implements AutomationActionHandler<SetFieldParams> {
   readonly params = setFieldParams;
 
-  constructor(private readonly access: AccessService) {}
+  constructor(
+    private readonly access: AccessService,
+    private readonly authorization: AuthorizationService,
+  ) {}
 
   describe(record: RecordRegistration) {
     return {
@@ -101,20 +106,27 @@ export class SetFieldAction implements AutomationActionHandler<SetFieldParams> {
   }: ActionContext<SetFieldParams>): Promise<PlannedAction> {
     const { subject } = record.declaration;
     const detail = `${field} = ${JSON.stringify(value)}`;
-    if (!(await this.access.can(principal, 'update', subject, row))) {
-      return { allowed: false, reason: 'forbidden', detail };
-    }
+    // As the record's PATCH route decides: the feature's policy, then the field.
+    const refusal = async (current: RecordRow) => {
+      const { policy } = record.feature;
+      if (
+        !(await this.authorization.can(policy, 'update', principal, current))
+      ) {
+        return 'forbidden';
+      }
+      const forbidden = await this.access.forbiddenFields(
+        principal,
+        'update',
+        subject,
+        { [field]: value },
+        current,
+      );
+      return forbidden.length ? 'field_forbidden' : undefined;
+    };
     const schema = settable(record, field);
-    const forbidden = await this.access.forbiddenFields(
-      principal,
-      'update',
-      subject,
-      { [field]: value },
-      row,
-    );
-    if (!schema || forbidden.length) {
-      return { allowed: false, reason: 'field_forbidden', detail };
-    }
+    const reason =
+      (await refusal(row)) ?? (schema ? undefined : 'field_forbidden');
+    if (!schema || reason) return { allowed: false, reason, detail };
     const dto = { [field]: schema.parse(value) as unknown };
     return {
       allowed: true,
@@ -126,14 +138,13 @@ export class SetFieldAction implements AutomationActionHandler<SetFieldParams> {
           recordValues(record.declaration, dto),
           {
             input: dto,
-            // On the locked row: the owner may still change it.
+            // On the locked row: the owner may still change it, and the field.
             check: async (current) => {
-              if (
-                !(await this.access.can(principal, 'update', subject, current))
-              ) {
+              const refused = await refusal(current);
+              if (refused) {
                 throw new ForbiddenException({
-                  code: 'forbidden',
-                  message: 'setField: forbidden',
+                  code: refused,
+                  message: `setField: ${refused}`,
                 });
               }
             },

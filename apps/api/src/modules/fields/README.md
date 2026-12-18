@@ -6,7 +6,7 @@ samples for tests are derived from the declaration.
 
 ```ts
 const FIELDS = {
-  title: field.string().searchable(),
+  title: field.string().searchable().sortable(),
   total: field.money(),
   dueOn: field.date().optional(),
   status: field.enum(['draft', 'sent', 'paid']).default('draft'),
@@ -34,16 +34,23 @@ maxDecimals })`, the bounds as decimal strings and stated in the OpenAPI
   `default(v)`, `unique()` (per tenant; `unique({ within: 'productId' })` per
   value of another field, records with none of it not compared: make that
   field required when every record must be checked; that field becomes the
-  record's parent, whose title goes before its own: records README), `searchable()`, `readOnly()` (set by the
+  record's parent, whose title goes before its own: records README), `searchable()`,
+  `sortable()` (`?sort=` may order by it, and the table gets an index on
+  `(tenant_id, column, id)` for a sorted page to seek: a field without it
+  doesn't sort; string, int, decimal, bool, date, datetime and enum fields;
+  a string of at most 200 characters, `MAX_SORTED_STRING`, so its list's
+  cursor stays under the `?cursor=` limit), `readOnly()` (set by the
   service, never by a body), `onDelete()` (a reference's rule). Text fields are
   bounded under the request body limit (`core/http/body-limit.ts`).
 - **Derived** (`fields.ts`): `fieldColumns`, `fieldExtras` (unique indexes, a
-  reference's index and tenant-scoped key), `fieldSchemas` (create, update,
+  sortable field's index, a reference's index and tenant-scoped key), `fieldSchemas` (create, update,
   response), `fieldValues` (body to column values), `fieldView` (row to API
   view), `fieldSnapshot`, `fieldSamples` (for tests), `writableFields`,
   `searchableFields`.
 - **List** (`fields.list.ts`): `fieldList` gives the `listQuery` entries
-  (filters and sorts by type; a money field filters by currency).
+  (filters by type, sorts by `sortable()`; a money field filters by currency).
+  `contains` stays on text fields without an index (no btree serves
+  `ILIKE '%x%'`): a list's `?q=` is the indexed search.
 - `tableHolds(table, subject)` tells a `ref` field what its target holds; the
   record module calls it for the tables it makes. A table that is not a
   record's adds `{ title, anyoneReads }` (`tableHolds(businessCalendars,

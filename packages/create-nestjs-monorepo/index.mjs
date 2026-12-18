@@ -6,7 +6,13 @@
 // template") would leave nothing to merge against. Node's standard library
 // and git only: nothing to install before the template is there.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -77,6 +83,7 @@ export function create(dir, { version, from = TEMPLATE } = {}) {
   }
   const release = version ?? newestVersion(from);
   const name = projectName(dir);
+  const existed = existsSync(dir);
   run('git', [
     'clone',
     '--quiet',
@@ -87,23 +94,33 @@ export function create(dir, { version, from = TEMPLATE } = {}) {
     from,
     dir,
   ]);
-  run('git', ['switch', '--quiet', '-c', 'main'], { cwd: dir });
-  replaceIn(dir, 'package.json', /"name": "[^"]*"/, `"name": "${name}"`);
-  replaceIn(dir, 'compose.dev.yaml', /^name: .*$/m, `name: ${name}-dev`);
-  replaceIn(dir, 'README.md', /^# .*$/m, `# ${name}`);
-  run(
-    'git',
-    [
-      'commit',
-      '--quiet',
-      '--all',
-      '-m',
-      `chore: start ${name} from nestjs-monorepo v${release}`,
-    ],
-    {
-      cwd: dir,
-    },
-  );
+  try {
+    run('git', ['switch', '--quiet', '-c', 'main'], { cwd: dir });
+    replaceIn(dir, 'package.json', /"name": "[^"]*"/, `"name": "${name}"`);
+    replaceIn(dir, 'compose.dev.yaml', /^name: .*$/m, `name: ${name}-dev`);
+    replaceIn(dir, 'README.md', /^# .*$/m, `# ${name}`);
+    run(
+      'git',
+      [
+        'commit',
+        '--quiet',
+        '--all',
+        '-m',
+        `chore: start ${name} from nestjs-monorepo v${release}`,
+      ],
+      {
+        cwd: dir,
+      },
+    );
+  } catch (error) {
+    // Left half made, the folder is no longer empty and a second run
+    // (after `git config user.email`, say) would refuse it.
+    for (const entry of readdirSync(dir)) {
+      rmSync(path.join(dir, entry), { recursive: true, force: true });
+    }
+    if (!existed) rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   return { name, release };
 }
 

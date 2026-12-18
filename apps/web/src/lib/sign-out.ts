@@ -1,6 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { isApiError } from '@nestjs-monorepo/api-client';
+import {
+  rememberedDevice,
+  unsubscribe,
+} from '@/features/notifications/web-push';
 import { api } from '@/lib/api';
 import { createSession } from '@/lib/session';
 
@@ -20,6 +24,11 @@ export function useSignOut(everywhere = false) {
   };
   return useMutation({
     mutationFn: async () => {
+      // While the session still allows removing the device row; a failure
+      // must not keep the user signed in.
+      if (rememberedDevice()) {
+        await unsubscribe().catch(() => {});
+      }
       try {
         await api.POST(
           everywhere ? '/v1/auth/sign-out-everywhere' : '/v1/auth/sign-out',

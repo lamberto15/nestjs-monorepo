@@ -1,3 +1,6 @@
+import { unwrap } from '@nestjs-monorepo/api-client';
+import { api } from '@/lib/api';
+
 /**
  * This browser's Web Push subscription
  * (apps/api/src/modules/notifications/README.md): the service worker
@@ -35,6 +38,22 @@ export function rememberDevice(id: string | null) {
   } catch {
     // Private mode or blocked storage: removing the row in the list still works.
   }
+}
+
+/** Drops this browser's push subscription only; the API's device row stays. */
+export async function dropSubscription() {
+  const registration = await pushRegistration();
+  await (await registration?.pushManager.getSubscription())?.unsubscribe();
+}
+
+/** Unsubscribes this browser; its device row goes too unless `removed` already. */
+export async function unsubscribe(removed?: string) {
+  const id = rememberedDevice();
+  await dropSubscription();
+  if (id && id !== removed) {
+    await unwrap(api.DELETE('/v1/devices/{id}', { params: { path: { id } } }));
+  }
+  rememberDevice(null);
 }
 
 /** "Firefox on Linux": what the device list shows for this browser. */

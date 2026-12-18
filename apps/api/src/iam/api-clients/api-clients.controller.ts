@@ -41,6 +41,7 @@ import {
   rotateSchema,
 } from './api-clients.schemas.js';
 import { ApiClientsService } from './api-clients.service.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /**
  * API clients and their keys, for administrators (user sessions only: an API
@@ -77,6 +78,7 @@ export class ApiClientsController {
   }
 
   @Post()
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @Can(ApiClientPolicy, 'manageClients')
   @RecentAuthentication()
   @ApiOperation({
@@ -95,6 +97,7 @@ export class ApiClientsController {
   }
 
   @Post(':id/rotate')
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @Can(ApiClientPolicy, 'manageClients')
   @RecentAuthentication()
   @HttpCode(200)

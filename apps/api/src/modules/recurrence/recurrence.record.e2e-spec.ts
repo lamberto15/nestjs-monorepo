@@ -1,13 +1,17 @@
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq } from 'drizzle-orm';
+import { member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { TestItemPolicy } from '../../../test/fixtures/test-items/test-item.policy.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import { recordsTenant, testItemModules } from '../../../test/records.js';
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessService } from '../../iam/access/access.service.js';
+import { rolePermissions, roles } from '../../iam/access/access.tables.js';
 import { SystemContext } from '../../iam/access/system-context.js';
 import { RECORD_SCHEDULE_JOB } from './recurrence.permissions.js';
 import { RecurrenceModule } from './recurrence.module.js';
@@ -39,11 +43,39 @@ describe('a record as a schedule target (e2e)', () => {
     await app?.close();
   });
 
-  const schedule = (payload: object) =>
+  const db = () => app.get<Database>(getDrizzleToken());
+  const inTenant = <T>(work: () => Promise<T>) =>
+    app.get(Tenancy).run(team.tenantId, work);
+  const state = async (id: string) =>
+    (
+      await inTenant(() =>
+        db().select().from(recordSchedules).where(eq(recordSchedules.id, id)),
+      )
+    )[0]!;
+  /** Runs the tenant's schedules at the schedule's next occurrence. */
+  const runNext = async (id: string) => {
+    const { nextRunAt } = await state(id);
+    await app
+      .get(SystemContext)
+      .run(
+        RECORD_SCHEDULE_JOB,
+        (system) =>
+          app
+            .get(RecurrenceService)
+            .runTenant(system, new Date(nextRunAt!.getTime())),
+        { tenantId: team.tenantId, transaction: false },
+      );
+  };
+  const titles = async (headers = team.admin.headers) =>
+    (await app.inject({ method: 'GET', url: '/v1/test-items', headers }))
+      .json<{ items: { title: string }[] }>()
+      .items.map((item) => item.title);
+
+  const schedule = (payload: object, headers = team.editor.headers) =>
     app.inject({
       method: 'POST',
       url: '/v1/record-schedules',
-      headers: team.editor.headers,
+      headers,
       payload: {
         name: 'Weekly',
         target: 'test-items',
@@ -63,24 +95,7 @@ describe('a record as a schedule target (e2e)', () => {
       template: { title: 'Stand-up', status: 'done' },
     });
     expect(made.statusCode).toBe(201);
-    const id = made.json().id as string;
-    const db = app.get<Database>(getDrizzleToken());
-    const [{ nextRunAt }] = (await app
-      .get(Tenancy)
-      .run(team.tenantId, () =>
-        db.select().from(recordSchedules).where(eq(recordSchedules.id, id)),
-      )) as { nextRunAt: Date }[];
-
-    await app
-      .get(SystemContext)
-      .run(
-        RECORD_SCHEDULE_JOB,
-        (system) =>
-          app
-            .get(RecurrenceService)
-            .runTenant(system, new Date(nextRunAt.getTime())),
-        { tenantId: team.tenantId, transaction: false },
-      );
+    await runNext(made.json().id as string);
 
     const list = await app.inject({
       method: 'GET',
@@ -98,5 +113,66 @@ describe('a record as a schedule target (e2e)', () => {
       status: 'done',
       ownerId: `user:${team.editor.id}`,
     });
+  });
+
+  it("asks the feature's policy, when a schedule is saved and at every occurrence", async () => {
+    const made = await schedule({ template: { title: 'Policy' } });
+    expect(made.statusCode).toBe(201);
+    // A feature's own rule: the editor may no longer create test items.
+    const refuse = vi
+      .spyOn(app.get(TestItemPolicy), 'create')
+      .mockResolvedValue(false);
+    try {
+      expect(
+        (await schedule({ template: { title: 'Refused' } })).statusCode,
+      ).toBe(400);
+      await runNext(made.json().id as string);
+    } finally {
+      refuse.mockRestore();
+    }
+    expect(await state(made.json().id as string)).toMatchObject({
+      status: 'ended',
+      endReason: 'import_not_allowed',
+    });
+    expect(await titles()).not.toContain('Policy');
+  });
+
+  it('ends a schedule whose template sets a field its owner lost', async () => {
+    const roleId = await inTenant(async () => {
+      const [role] = await db()
+        .insert(roles)
+        .values({ name: 'Item makers' })
+        .returning();
+      await db()
+        .insert(rolePermissions)
+        .values(
+          ['create', 'read'].map((action) => ({
+            roleId: role!.id,
+            subject: 'TestItem',
+            action,
+          })),
+        );
+      return role!.id;
+    });
+    const ana = await member(app, team.tenantId, [roleId]);
+    const made = await schedule(
+      { template: { title: 'Totals', body: 'Set by Ana' } },
+      ana.headers,
+    );
+    expect(made.statusCode).toBe(201);
+    // An administrator takes `body` out of her role.
+    await inTenant(() =>
+      db()
+        .update(rolePermissions)
+        .set({ fields: [] })
+        .where(eq(rolePermissions.roleId, roleId)),
+    );
+    app.get(AccessService).invalidate(team.tenantId);
+    await runNext(made.json().id as string);
+    expect(await state(made.json().id as string)).toMatchObject({
+      status: 'ended',
+      endReason: 'import_not_allowed',
+    });
+    expect(await titles()).not.toContain('Totals');
   });
 });

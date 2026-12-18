@@ -1,4 +1,4 @@
-import { PgDialect, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, PgDialect, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { ScimException } from './scim-error.filter.js';
 import { scimFilter, scimPage } from './scim-filter.js';
 
@@ -6,11 +6,13 @@ const people = pgTable('people', {
   id: uuid('id'),
   userName: text('user_name'),
   externalId: text('external_id'),
+  active: boolean('active'),
 });
 const attributes = {
   id: { column: people.id, uuid: true },
   userName: { column: people.userName, caseInsensitive: true },
   externalId: { column: people.externalId },
+  active: { column: people.active, boolean: true },
 };
 const sqlOf = (filter: string) => {
   const where = scimFilter(filter, attributes);
@@ -29,6 +31,13 @@ describe('scimFilter', () => {
     ]);
   });
 
+  it('compares a boolean attribute with a boolean', () => {
+    expect(sqlOf('active eq false')).toMatchObject({
+      sql: '"people"."active" = $1',
+      params: [false],
+    });
+  });
+
   it('matches nothing for an id that is no uuid (never a database error)', () => {
     expect(sqlOf('id eq "1"')?.sql).toBe('false');
   });
@@ -40,6 +49,9 @@ describe('scimFilter', () => {
       'title eq "x"',
       'userName eq',
       'x'.repeat(1001),
+      // A value of the other type: a database error otherwise.
+      'active eq "abc"',
+      'userName eq true',
     ]) {
       expect(() => scimFilter(filter, attributes)).toThrow(ScimException);
     }

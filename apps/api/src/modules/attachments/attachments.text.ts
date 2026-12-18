@@ -1,5 +1,5 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { Processor } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
@@ -21,6 +21,7 @@ import {
   ATTACHMENT_TEXT,
   type AttachmentJob,
   AttachmentTextQueue,
+  STALLED_REASON,
 } from './attachments.queues.js';
 import { AttachmentsRepository } from './attachments.repository.js';
 import type { Attachment } from './attachments.tables.js';
@@ -136,6 +137,25 @@ export class AttachmentTextService {
   }
 
   /**
+   * A file whose job BullMQ failed as stalled: its worker died extracting it,
+   * twice. It ends `failed`, without text; left pending, the retry job would
+   * queue it again and it would take the worker down every five minutes.
+   */
+  async stalled(job: AttachmentJob): Promise<boolean> {
+    return this.system.run(
+      ATTACHMENT_TEXT_JOB,
+      async () => {
+        const row = await this.repository.find(job.attachmentId);
+        if (!row || (await this.repository.hasText(row.id, row.key))) {
+          return false;
+        }
+        return this.store(row, 'failed', '');
+      },
+      { transaction: false, tenantId: job.tenantId },
+    );
+  }
+
+  /**
    * What the best-effort enqueue and the queue's retries don't cover, for the
    * current tenant: the clean, extractable files changed more than
    * `TEXT_RETRY_MS` ago that have no text for their current file (a lost job,
@@ -207,6 +227,20 @@ export class AttachmentTextProcessor extends TenantWorkerHost<AttachmentJob> {
       outcome,
     });
     return outcome;
+  }
+
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job<AttachmentJob> | undefined, error: Error) {
+    if (!job || error.message !== STALLED_REASON) return;
+    this.logger.warn('A file stalled its worker twice and was failed', {
+      attachment: job.data.attachmentId,
+    });
+    await this.texts.stalled(job.data).catch((failure: unknown) =>
+      this.logger.error('A stalled file could not be marked failed', {
+        attachment: job.data.attachmentId,
+        error: String(failure),
+      }),
+    );
   }
 }
 

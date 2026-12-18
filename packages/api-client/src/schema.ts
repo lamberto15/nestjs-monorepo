@@ -1193,7 +1193,7 @@ export interface paths {
         put?: never;
         /**
          * Turn two-factor on with a first code from the app
-         * @description Returns the recovery codes, once. This browser counts as verified.
+         * @description Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.
          */
         post: operations["MfaController_confirm_v1"];
         delete?: never;
@@ -1865,7 +1865,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account (AUTH_SIGN_UP=on); it signs in once its address is verified
-         * @description Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator.
+         * @description Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.
          */
         post: operations["SignUpController_signUp_v1"];
         delete?: never;
@@ -13660,6 +13660,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description rate_limited: more than 5 requests in 15 minutes for this email from this address. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     MagicLinkController_consume_v1: {
@@ -14527,7 +14534,7 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description More than 10 attempts from this address in 15 minutes, or 30 passkey sign-in requests.
+             * @description More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.
              *
              *     rate_limited: more than 30 requests in 15 minutes from this address.
              */
@@ -14616,7 +14623,7 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description More than 10 attempts from this address in 15 minutes, or 30 passkey sign-in requests.
+             * @description More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.
              *
              *     rate_limited: more than 30 requests in 15 minutes from this address.
              */
@@ -16196,22 +16203,14 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        /** Format: uuid */
-                        id: string;
-                        email: string;
-                        name: string;
-                        emailVerified: boolean;
-                        /**
-                         * Format: uuid
-                         * @description The tenant it joined (TENANCY=single), else null.
-                         */
-                        tenantId: string | null;
+                        /** @enum {boolean} */
+                        accepted: true;
                     };
                 };
             };
@@ -16226,14 +16225,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `email_taken`: an account with this address exists. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description rate_limited: more than 5 requests in 15 minutes for this email from this address. */
+            /** @description rate_limited: more than 5 requests in 15 minutes for this email from this address, or 5 for this email from every address. */
             429: {
                 headers: {
                     [name: string]: unknown;

@@ -49,7 +49,9 @@ export const pageQuerySchema = z.object({
   cursor: z
     .string()
     .min(1)
-    .max(4000)
+    // Three sorted strings of a record's longest sortable (200 characters,
+    // each escaped by JSON at six bytes at worst), sealed: modules/fields.
+    .max(5000)
     .optional()
     .describe('`nextCursor` of the previous page (the same `sort`).'),
   page: z.coerce

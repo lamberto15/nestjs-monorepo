@@ -441,13 +441,20 @@ export class AttachmentsService {
     ) {
       throw new ForbiddenException('You may not remove this attachment.');
     }
-    let versionKeys: string[] = [];
-    const removed = await this.txHost.withTransaction(async () => {
+    await this.txHost.withTransaction(async () => {
       // A held record keeps its files, every version of them (409 `legal_hold`).
       await this.holds.assertNotHeld(row.subject, [row.recordId]);
-      versionKeys = await this.repository.versionKeys([row.id]);
+      const versionKeys = await this.repository.versionKeys([row.id]);
       const gone = await this.repository.deleteUnlocked(row.id);
       if (!gone) throw new NotFoundException(`Attachment ${id} not found.`);
+      // Of the row that was deleted, not of the one read above: an image job
+      // may have replaced the original and added renditions since. Released
+      // with the row, the outbox retries a delete that fails.
+      await this.files.release([
+        gone.key,
+        ...renditionKeys(gone.renditions),
+        ...versionKeys,
+      ]);
       await this.audit.record(principal, {
         action: 'attachment.removed',
         targetType: 'attachment',
@@ -455,16 +462,8 @@ export class AttachmentsService {
         details: details(row),
         ip,
       });
-      return gone;
     });
     this.changed(principal, row, row.id, 'removed');
-    // The files of the row that was deleted, not of the one read above: an
-    // image job may have replaced the original and added renditions since.
-    await this.deleteFiles([
-      removed.key,
-      ...renditionKeys(removed.renditions),
-      ...versionKeys,
-    ]);
   }
 
   /** A merge: the duplicate's files move to the survivor (their keys stay). */

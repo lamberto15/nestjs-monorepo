@@ -1,6 +1,16 @@
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { subject as asSubject } from '@casl/ability';
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import {
+  bigint,
+  boolean,
+  integer,
+  numeric,
+  pgTable,
+  text,
+} from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { bootModules } from '../../../test/boot.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
@@ -72,6 +82,47 @@ const ITEMS = definePermissions({
             [tenantItems.name, ['child-1', 'child-3']],
           ],
         },
+      },
+    },
+  },
+});
+
+/** Test-only (made in beforeAll): the column types beyond text and uuid a condition may compare. */
+const typed = pgTable('test_typed_items', {
+  label: text('label').primaryKey(),
+  count: integer('count'),
+  flag: boolean('flag'),
+  amount: numeric('amount'),
+  minor: bigint('minor', { mode: 'bigint' }),
+});
+
+const TYPED = definePermissions({
+  subjects: {
+    Typed: {
+      actions: {
+        read: [
+          'three',
+          'oneOrThree',
+          'flagged',
+          'unflagged',
+          'hundred',
+          'cents',
+        ],
+      },
+      conditions: {
+        three: { where: () => [[typed.count, 3]] },
+        oneOrThree: { where: () => [[typed.count, [1, 3]]] },
+        flagged: { where: () => [[typed.flag, true]] },
+        unflagged: { where: () => [[typed.flag, false]] },
+        // A number against numeric, which the row holds as a string ('100.00').
+        hundred: {
+          params: z.object({ amount: z.number() }),
+          where: (_principal, params: { amount: number }) => [
+            [typed.amount, params.amount],
+          ],
+        },
+        // Cents against bigint, which the row holds as a bigint.
+        cents: { where: () => [[typed.minor, [100, 250]]] },
       },
     },
   },
@@ -203,6 +254,79 @@ describe('conditions: one declaration, two forms (e2e)', () => {
     );
     expect(byCasl).toEqual([...expected].sort());
     expect(bySql).toEqual(byCasl);
+  });
+
+  describe('on columns of other types', () => {
+    const typedCatalog = PermissionCatalog.of(TYPED);
+    let typedRows: (typeof typed.$inferSelect)[];
+
+    beforeAll(async () => {
+      // As the owner: the app's role may not create tables.
+      const owner = drizzle(process.env.DATABASE_OWNER_URL!);
+      await owner.execute(sql`create table ${typed} (
+        label text primary key,
+        count integer,
+        flag boolean,
+        amount numeric,
+        minor bigint
+      )`);
+      await owner.insert(typed).values([
+        { label: 'a', count: 1, flag: true, amount: '100.00', minor: 100n },
+        { label: 'b', count: 3, flag: false, amount: '100', minor: 250n },
+        { label: 'c', count: 5, flag: null, amount: '100.5', minor: null },
+        { label: 'd', count: null, flag: true, amount: '99', minor: 101n },
+      ]);
+      await owner.$client.end();
+      typedRows = await db().select().from(typed);
+    });
+
+    const readTyped = (
+      key: string,
+      params?: Record<string, unknown>,
+    ): PermissionInput => ({
+      subject: 'Typed',
+      action: 'read',
+      conditions: [{ key, ...(params && { params }) }],
+    });
+
+    it.each([
+      ['an integer', readTyped('three'), ['b']],
+      ['a list of integers', readTyped('oneOrThree'), ['a', 'b']],
+      ['a boolean true', readTyped('flagged'), ['a', 'd']],
+      ['a boolean false', readTyped('unflagged'), ['b']],
+      [
+        'a number against numeric',
+        readTyped('hundred', { amount: 100 }),
+        ['a', 'b'],
+      ],
+      [
+        'a fraction against numeric',
+        readTyped('hundred', { amount: 100.5 }),
+        ['c'],
+      ],
+      ['numbers against bigint', readTyped('cents'), ['a', 'b']],
+    ] as const)('agrees on %s', async (_name, permission, expected) => {
+      const ability = abilityOf(typedCatalog, user, [permission], context);
+      const byCasl = typedRows
+        .filter((row) => ability.can('read', asSubject('Typed', { ...row })))
+        .map((row) => row.label)
+        .sort();
+      const filter = filterOf(
+        typedCatalog,
+        user,
+        [permission],
+        'Typed',
+        'read',
+        context,
+      );
+      const bySql = (
+        await db().select({ label: typed.label }).from(typed).where(filter)
+      )
+        .map((row) => row.label)
+        .sort();
+      expect(bySql).toEqual([...expected]);
+      expect(byCasl).toEqual(bySql);
+    });
   });
 
   it('agrees on a permission without conditions: every row, and no filter', async () => {

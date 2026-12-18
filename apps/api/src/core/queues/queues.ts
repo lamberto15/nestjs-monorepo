@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import {
   type ConnectionOptions,
   type DefaultJobOptions,
@@ -143,5 +144,35 @@ export function closeWhenRedisIsDown(
       };
       (await backend.connection.client).disconnect();
     }
+  };
+}
+
+/**
+ * Makes a worker's unforced `close()` force itself when Redis doesn't answer
+ * a PING (`responds`). @nestjs/bullmq closes its workers first thing on
+ * shutdown (BullExplorer.onModuleDestroy), unforced: that waits for the
+ * running jobs and QUITs, which with Redis gone never settles, and the
+ * process stays until SIGKILL. Forced, the connections are dropped without
+ * waiting for the jobs (they turn stalled and run again on another worker),
+ * within 2 s. BullMQ answers every later close() with the first one's
+ * promise, so the choice is made at the first call.
+ */
+export function closeWorkerWhenRedisIsDown(
+  worker: Pick<Worker, 'close' | 'name'>,
+  responds: () => Promise<boolean>,
+  warn: (message: string) => void,
+) {
+  const close = worker.close.bind(worker);
+  worker.close = async (force = false) => {
+    if (force || (await responds())) {
+      return close(force);
+    }
+    warn(
+      `Redis doesn't answer: closing ${worker.name}'s worker without waiting for its jobs.`,
+    );
+    await Promise.race([
+      close(true),
+      setTimeout(2000, undefined, { ref: false }),
+    ]);
   };
 }

@@ -193,6 +193,16 @@ describe('the registry', () => {
     }
   });
 
+  it('keeps a JSON line JSON when the masked value is not a string', () => {
+    const line = JSON.stringify({ hasPassword: true, resetToken: null, n: 1 });
+    const masked = logRedaction.redactText(line);
+    expect(JSON.parse(masked)).toEqual({
+      hasPassword: REDACTED,
+      resetToken: REDACTED,
+      n: 1,
+    });
+  });
+
   it('redacts a text that is not a log line (a failure reason) the same way', () => {
     const token = secret();
     expect(

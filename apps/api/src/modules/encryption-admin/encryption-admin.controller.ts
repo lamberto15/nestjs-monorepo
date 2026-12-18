@@ -21,6 +21,7 @@ import {
   reencryptionQueuedSchema,
 } from './encryption-admin.schemas.js';
 import { EncryptionAdminService } from './encryption-admin.service.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /**
  * The state of the encryption keys and the re-encryption job, for the
@@ -59,6 +60,7 @@ export class EncryptionAdminController {
   }
 
   @Post('reencryption')
+  @AgentExclude() // Rewrites every encrypted value: the operator's call, not an agent's.
   @Can(EncryptionAdminPolicy, 'manageEncryption')
   @HttpCode(200)
   @ApiOperation({

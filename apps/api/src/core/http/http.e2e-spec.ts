@@ -595,6 +595,20 @@ describe('HTTP conventions (e2e)', () => {
       expect(csp).not.toContain('upgrade-insecure-requests');
     });
 
+    it("sends the security and CORS headers on a body parser's 400 and 413 too", async () => {
+      for (const payload of [
+        '{"title":',
+        JSON.stringify({ title: 'x'.repeat(200_000) }),
+      ]) {
+        const res = await json('POST', '/v1/things', payload, { origin: WEB });
+        expect([400, 413]).toContain(res.statusCode);
+        expect(res.headers['strict-transport-security']).toBeDefined();
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+        expect(res.headers['content-security-policy']).toBeDefined();
+        expect(res.headers['access-control-allow-origin']).toBe(WEB);
+      }
+    });
+
     it('lets a browser app on CORS_ORIGINS read the exposed headers, and no other origin', async () => {
       const res = await app.inject({
         url: '/v1/things',

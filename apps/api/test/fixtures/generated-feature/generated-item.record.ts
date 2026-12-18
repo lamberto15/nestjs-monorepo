@@ -15,11 +15,11 @@ export const GENERATED_ITEM = defineRecord({
   softDelete: true,
   unit: true,
   fields: {
-    title: field.string().searchable(),
+    title: field.string().searchable().sortable(),
     body: field.text().optional().searchable(),
-    status: field.enum(['draft', 'done']),
+    status: field.enum(['draft', 'done']).sortable(),
     amount: field.money().optional(),
-    dueOn: field.date().optional(),
+    dueOn: field.date().optional().sortable(),
     code: field.string().unique().searchable(),
   },
 });

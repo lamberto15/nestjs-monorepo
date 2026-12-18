@@ -48,6 +48,40 @@ export class OrganizationUnitDirectory implements Directory {
     };
   }
 
+  async contexts(userIds: readonly string[], now: Date) {
+    const rows = userIds.length
+      ? await this.repository.unitTreesOf([...userIds], now)
+      : [];
+    const byUser = new Map<string, typeof rows>();
+    for (const row of rows) {
+      byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row]);
+    }
+    const ids = (
+      list: typeof rows,
+      key: 'unitId' | 'ancestorId' | 'descendantId',
+    ) => [...new Set(list.map((row) => row[key]))];
+    return new Map(
+      userIds.map((id): [string, AccessContext] => {
+        const mine = byUser.get(id) ?? [];
+        // The closure holds a unit as its own ancestor: depth 0 is on both sides.
+        const down = mine.filter((row) => row.ancestorId === row.unitId);
+        const up = mine.filter((row) => row.descendantId === row.unitId);
+        return [
+          id,
+          {
+            directUnitIds: ids(mine, 'unitId'),
+            unitIdsAndBelow: ids(down, 'descendantId'),
+            unitIdsAndAbove: ids(up, 'ancestorId'),
+            ledUnitIdsAndBelow: ids(
+              down.filter((row) => row.role === 'lead'),
+              'descendantId',
+            ),
+          },
+        ];
+      }),
+    );
+  }
+
   async unitIdsOf(userIds: readonly string[]) {
     const byUser = new Map<string, string[]>();
     if (!userIds.length) return byUser;

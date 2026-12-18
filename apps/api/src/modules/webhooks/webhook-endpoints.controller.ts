@@ -39,6 +39,7 @@ import {
   type UpdateEndpointDto,
 } from './webhooks.schemas.js';
 import { WebhooksService } from './webhooks.service.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /** What the test route says (the delegated one says the same). */
 export const TEST_EVENT_DESCRIPTION =
@@ -55,6 +56,7 @@ export class WebhookEndpointsController {
 
   /** Returns the endpoint and its secret. The secret is shown this once. */
   @Post()
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   // A retried subscribe gets the first endpoint (and its secret) back instead of
   // a second endpoint that would receive every webhook twice. Optional, so the
   // API stays easy to try (whatever IDEMPOTENCY says); the stored response is sealed.
@@ -117,6 +119,7 @@ export class WebhookEndpointsController {
 
   /** A new secret. The old one keeps signing for 24 hours, so the client can switch without a gap. */
   @Post(':id/rotate-secret')
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: "Rotate the endpoint's signing secret",

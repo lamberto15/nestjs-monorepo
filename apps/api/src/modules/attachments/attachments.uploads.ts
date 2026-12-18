@@ -340,24 +340,28 @@ export class AttachmentUploadsService {
       if (length === 0) {
         throw new BadRequestException('The chunk is empty.');
       }
-      // The part is in place before `received` counts it, so the row never
-      // claims bytes the store lacks: a failed move changes nothing and the
-      // chunk is sent again at the same offset. Two requests with one offset
-      // would move to the same part name, so the row is locked for the move:
-      // the second waits, finds the offset taken, and leaves the part alone.
-      const advanced = await this.txHost.withTransaction(async () => {
-        if (!(await this.repository.lockUploadAt(upload.id, offset))) {
-          return undefined;
-        }
-        await this.disk.move(temporary, partKey(upload.key, offset));
-        return this.repository.updateUpload(upload.id, {
-          received: offset + length,
-        });
-      });
+      // One conditional update takes the offset, so two requests at one offset
+      // cannot both move a part; no transaction or lock is held over the store.
+      // A failed move puts `received` back, and the chunk is sent again.
+      const advanced = await this.repository.advanceReceived(
+        upload.id,
+        offset,
+        offset + length,
+      );
       if (!advanced) {
         throw offsetMismatch(
           (await this.session(principal, record, uploadId)).received,
         );
+      }
+      try {
+        await this.disk.move(temporary, partKey(upload.key, offset));
+      } catch (error) {
+        await this.repository.advanceReceived(
+          upload.id,
+          offset + length,
+          offset,
+        );
+        throw error;
       }
       return sessionView(advanced);
     } catch (error) {

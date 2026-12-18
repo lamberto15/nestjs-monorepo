@@ -216,6 +216,8 @@ export class SsoConnectionsService {
     const row = await this.txHost.withTransaction(async () => {
       const updated = await this.repository
         .update(id, {
+          // Never an empty SET (Drizzle throws): a change of only the role mappings changes the connection too.
+          updatedAt: new Date(),
           ...(changes.name !== undefined && { name: changes.name }),
           ...(changes.enabled !== undefined && { enabled: changes.enabled }),
           ...(changes.jitProvisioning !== undefined && {

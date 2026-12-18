@@ -195,11 +195,12 @@ describe('MailQueue', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it('retries for hours, keeping the shared retention', () => {
+  it('retries for hours, and keeps no sent mail and a failed one a day', () => {
     expect(MAIL_JOB_OPTIONS).toMatchObject({
       attempts: 10,
       backoff: { type: 'exponential', delay: 30_000 },
-      removeOnFail: expect.anything(),
+      removeOnComplete: true,
+      removeOnFail: { age: 24 * 3600, count: 5000 },
     });
   });
 });
