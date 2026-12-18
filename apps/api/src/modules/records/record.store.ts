@@ -257,7 +257,8 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   /**
    * Changes one: locks it, runs `check` on it as it is (the policy, the
    * If-Match), then the add-ons' `updating` hooks (which may add columns),
-   * and writes `changes` (columns) when there are any.
+   * and writes `changes`; with no column but an `input` (an add-on's keys
+   * alone), it moves `updatedAt`. An empty one changes nothing.
    */
   async update(
     by: Principal,
@@ -269,7 +270,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     return this.txHost.withTransaction(async () => {
       const before = await this.lock(id);
       await check?.(before);
-      let all = { ...changes };
+      let all: Record<string, unknown> = { ...changes };
       const given = new Map<string, RecordHooks>();
       for (const hooks of this.hooks) {
         const added = await hooks.updating?.({
@@ -280,7 +281,13 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         });
         if (added) all = { ...all, ...this.claimed(given, hooks, added) };
       }
-      if (Object.keys(all).length === 0) return before;
+      if (Object.keys(all).length === 0) {
+        // Nothing sent: nothing to write, audit or publish.
+        if (Object.keys(body).length === 0) return before;
+        // Only an add-on's keys (kept in its own tables): still the
+        // record's change, with its updated hooks, audit and event.
+        all = { updatedAt: new Date() };
+      }
       await this.assertReferences(by, all, before);
       const [after] = (await this.db
         .update(this.table as unknown as PgTable)

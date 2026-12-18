@@ -1065,6 +1065,31 @@ describe('records: test items (e2e)', () => {
       ).toHaveLength(2);
     });
 
+    it("audits, publishes and tells the add-ons an update of an add-on's keys alone; an empty one changes nothing", async () => {
+      const item = await create(editor.headers);
+      const store = app.get(RecordStore);
+      const by = systemPrincipal({ key: 'test-update', label: 'Test update' });
+      // Kept by an add-on in its own table: no column of the record.
+      const after = await inTenant(() =>
+        store.update(by, item.id, {}, { input: { note: 'x' } }),
+      );
+      expect(after.updatedAt).not.toEqual(new Date(item.updatedAt as string));
+      expect((await audited(item.id)).map((e) => e.action)).toEqual([
+        'testItem.created',
+        'testItem.updated',
+      ]);
+      // Marks' `updated` hook ran.
+      const marks = await inTenant(() =>
+        db()
+          .select({ mark: testRecordMarks.mark })
+          .from(testRecordMarks)
+          .where(eq(testRecordMarks.recordId, item.id)),
+      );
+      expect(marks.map((row) => row.mark)).toContain('edited');
+      await inTenant(() => store.update(by, item.id, {}));
+      expect(await audited(item.id)).toHaveLength(2);
+    });
+
     it('locks the row with RecordStore.findOne(id, { forUpdate: true }) inside a transaction and refuses outside one', async () => {
       const item = await create(editor.headers, { title: 'Lockable' });
       const store = app.get(RecordStore);
