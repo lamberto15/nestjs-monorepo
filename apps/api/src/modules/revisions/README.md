@@ -11,7 +11,7 @@ A record's history: one revision per change, with what changed, readable, compar
   - `POST /{number}/restore`: sets the fields back through the record's own store (the policy's `update`, field-level permissions as a PATCH, `If-Match` 412), audited `<item>.updated`, a new revision with `restoredFrom`. Nothing is written when the record already has those values. Answers the record with its ETag.
 - **Who sees what**: whoever may read the record reads its revisions (else 404); fields the reader may not read are left out of snapshots, changes and diffs, and a revision that changed only such fields is not shown at all (not listed nor counted; its GET, a diff with it and its restore are 404): it would tell that, when and by whom a hidden field changed. Its number still leaves a gap.
 - **Hooks** (one `@RecordExtension()`): `created`, `updated`, `restored` write revisions; `purged` deletes a record's revisions.
-- **Retention**: `REVISIONS_RETENTION_DAYS` (365); every night at 03:25 UTC, one instance, older revisions of every tenant go, each record's latest stays.
+- **Retention**: `REVISIONS_RETENTION_DAYS` (365); every night at 03:25 UTC, one instance, older revisions of every tenant go; each record's latest stays, and every revision of a record under a legal hold (iam/holds).
 - **Table**: `revisions` (tenant table). `changedByName` comes from the audit log's actor names (`@ActorNameSource()`, modules/people), null without that module.
 
 Tests: `revisions.e2e-spec.ts` on the test items.
