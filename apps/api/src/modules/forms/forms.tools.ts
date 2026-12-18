@@ -9,12 +9,10 @@ import { SettingsService } from '../settings/settings.service.js';
 import { FORM_LIST } from './forms.list.js';
 import { FormsService } from './forms.service.js';
 import { FORMS_ENABLED } from './forms.settings.js';
+import { FORM_STATUSES } from './forms.tables.js';
 
-const listFormsInput = z.object({
-  status: z
-    .enum(['draft', 'published', 'archived'])
-    .optional()
-    .describe('Filter by form status.'),
+export const listFormsInput = z.object({
+  status: z.enum(FORM_STATUSES).optional().describe('Filter by form status.'),
   nameContains: z
     .string()
     .max(200)
