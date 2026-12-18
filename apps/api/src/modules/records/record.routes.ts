@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   HttpCode,
   HttpStatus,
+  Injectable,
   Param,
   ParseUUIDPipe,
   Post,
@@ -79,6 +80,37 @@ export async function assertWritableFields(
 }
 
 /**
+ * The restore route's rules: the record in the bin the caller may see (else
+ * the 404 of a missing one), the policy's `restore` (a 403), then restored
+ * and shown as the caller may see it.
+ */
+@Injectable()
+export class RecordRestorer {
+  constructor(
+    private readonly feature: RecordFeature,
+    private readonly store: RecordStore,
+    private readonly presenter: RecordPresenter,
+    private readonly authorization: AuthorizationService,
+  ) {}
+
+  async restore(user: RequestPrincipal, id: string) {
+    const row = await this.store.findOne(id, {
+      deleted: true,
+      visibleTo: user,
+    });
+    await this.authorization.authorize(
+      this.feature.policy as unknown as Type<{
+        restore(...args: unknown[]): boolean;
+      }>,
+      'restore',
+      user,
+      row,
+    );
+    return this.presenter.one(user, await this.store.restore(user, id));
+  }
+}
+
+/**
  * `POST /<path>/{id}/restore`: a record out of the recycle bin. Mounted by
  * RecordsModule.forFeature() when the declaration says `softDelete`; the
  * policy's `restore` decides who may; one the caller may not restore is
@@ -90,17 +122,12 @@ export function restoreController(
 ): Type {
   @RecordController(declaration, '', 'Restore')
   class RestoreRoutes {
-    constructor(
-      private readonly feature: RecordFeature,
-      private readonly store: RecordStore,
-      private readonly presenter: RecordPresenter,
-      private readonly authorization: AuthorizationService,
-    ) {}
+    constructor(private readonly restorer: RecordRestorer) {}
 
     @Post(':id/restore')
     @HttpCode(HttpStatus.OK)
     @Etag()
-    @Can.Anyone() // Checked below, on the record itself.
+    @Can.Anyone() // RecordRestorer checks the record itself.
     @ApiOperation({
       summary: `Restore ${aNoun(declaration)} from the recycle bin`,
     })
@@ -111,19 +138,7 @@ export function restoreController(
       @CurrentUser() user: RequestPrincipal,
       @Param('id', ParseUUIDPipe) id: string,
     ) {
-      const row = await this.store.findOne(id, {
-        deleted: true,
-        visibleTo: user,
-      });
-      await this.authorization.authorize(
-        this.feature.policy as unknown as Type<{
-          restore(...args: unknown[]): boolean;
-        }>,
-        'restore',
-        user,
-        row,
-      );
-      return this.presenter.one(user, await this.store.restore(user, id));
+      return this.restorer.restore(user, id);
     }
   }
   return RestoreRoutes;

@@ -139,7 +139,8 @@ describe('generated-items query plans (e2e)', () => {
 
   it('reports a statement no index serves (the check itself)', async () => {
     const statement = {
-      text: 'select id from generated_items where title = $1',
+      // The body has no index (title has its sort index).
+      text: 'select id from generated_items where body = $1',
       values: ['Item 7'],
       user: new URL(process.env.DATABASE_URL!).username,
       tenantId: team.tenantId,
@@ -159,6 +160,23 @@ describe('generated-items query plans (e2e)', () => {
       'editor',
     ],
     ['a unit lead lists the unit', '/v1/generated-items', 'lead'],
+    // Each sort a list offers has its index (`.sortable()`, the dates').
+    [
+      'an administrator sorts by the newest',
+      '/v1/generated-items?sort=-createdAt',
+      'admin',
+    ],
+    [
+      'an administrator sorts by the last change',
+      '/v1/generated-items?sort=-updatedAt',
+      'admin',
+    ],
+    [
+      'an administrator sorts by title',
+      '/v1/generated-items?sort=title',
+      'admin',
+    ],
+    ['a viewer sorts by due date', '/v1/generated-items?sort=-dueOn', 'viewer'],
   ] as const)('%s with indexes', async (_, url, who) => {
     const member = who === 'lead' ? lead : team[who];
     const statements = await reads(url, member);

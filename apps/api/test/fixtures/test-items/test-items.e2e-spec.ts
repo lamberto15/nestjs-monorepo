@@ -25,7 +25,11 @@ import type { AccessContext } from '../../../src/iam/access/permissions.js';
 import type { UserPrincipal } from '../../../src/iam/auth/principal.js';
 import { OrganizationUnitDirectory } from '../../../src/iam/organization/unit-directory.provider.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
-import { RecycleBinPurgeJob } from '../../../src/modules/records/recycle-bin.job.js';
+import { systemPrincipal } from '../../../src/iam/auth/principal.js';
+import {
+  RECYCLE_BIN_PURGE,
+  RecycleBinPurgeJob,
+} from '../../../src/modules/records/recycle-bin.job.js';
 import { RecordStore } from '../../../src/modules/records/record.store.js';
 import { testRecordMarks, testRecordSeen } from './marks/marks.tables.js';
 import { testItemsWithMarks } from './test-items.module.js';
@@ -763,6 +767,37 @@ describe('records: test items (e2e)', () => {
   });
 
   describe('relations', () => {
+    it('refuses a reference to a record a concurrent delete holds (422), instead of pointing at the bin', async () => {
+      const parent = await create(editor.headers, { title: 'Doomed' });
+      const store = app.get(RecordStore);
+      const by = systemPrincipal({ key: 'test-delete', label: 'Test delete' });
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked = false;
+      // The delete locks the parent, finds no child yet, and waits.
+      const deleting = inTenant(() =>
+        store.delete(by, parent.id, {
+          check: async () => {
+            locked = true;
+            await hold;
+          },
+        }),
+      );
+      await vi.waitFor(() => expect(locked).toBe(true));
+      const child = call('POST', '/v1/test-items', editor.headers, {
+        title: 'Orphan',
+        parentId: parent.id,
+      });
+      await sleep(200);
+      release();
+      await deleting;
+      const answer = await child;
+      expect(answer.statusCode, answer.body).toBe(422);
+      expect(answer.json().code).toBe('reference_not_found');
+    });
+
     it('refers only to a live record the writer may read (422), and includes it', async () => {
       const parent = await create(editor.headers, { title: 'Parent' });
       const hidden = await create(other.headers);
@@ -974,6 +1009,36 @@ describe('records: test items (e2e)', () => {
       );
       expect(JSON.stringify(purged)).toContain(gone.id);
     });
+
+    it('purge skips an id that left the bin after it was selected (restored, or held)', async () => {
+      const restored = await create(editor.headers);
+      const held = await create(editor.headers);
+      const gone = await create(editor.headers);
+      const ids = [restored.id, held.id, gone.id];
+      for (const id of ids) {
+        await call('DELETE', `/v1/test-items/${id}`, editor.headers);
+      }
+      // The job picked all three; then one is restored and one held.
+      expect(
+        (
+          await call(
+            'POST',
+            `/v1/test-items/${restored.id}/restore`,
+            editor.headers,
+          )
+        ).statusCode,
+      ).toBe(200);
+      await call('POST', '/v1/legal-holds', admin.headers, {
+        subject: 'TestItem',
+        recordId: held.id,
+        reason: 'Litigation',
+      });
+      const purged = await inTenant(() =>
+        app.get(RecordStore).purge(RECYCLE_BIN_PURGE, ids),
+      );
+      expect(purged).toBe(1);
+      expect((await stored(ids)).sort()).toEqual([restored.id, held.id].sort());
+    });
   });
 
   describe('lists and search', () => {
@@ -1087,6 +1152,31 @@ describe('records: test items (e2e)', () => {
         (await call('GET', `/v1/search?q=${word}`, viewer.headers)).json()
           .items,
       ).toHaveLength(2);
+    });
+
+    it("audits, publishes and tells the add-ons an update of an add-on's keys alone; an empty one changes nothing", async () => {
+      const item = await create(editor.headers);
+      const store = app.get(RecordStore);
+      const by = systemPrincipal({ key: 'test-update', label: 'Test update' });
+      // Kept by an add-on in its own table: no column of the record.
+      const after = await inTenant(() =>
+        store.update(by, item.id, {}, { input: { note: 'x' } }),
+      );
+      expect(after.updatedAt).not.toEqual(new Date(item.updatedAt as string));
+      expect((await audited(item.id)).map((e) => e.action)).toEqual([
+        'testItem.created',
+        'testItem.updated',
+      ]);
+      // Marks' `updated` hook ran.
+      const marks = await inTenant(() =>
+        db()
+          .select({ mark: testRecordMarks.mark })
+          .from(testRecordMarks)
+          .where(eq(testRecordMarks.recordId, item.id)),
+      );
+      expect(marks.map((row) => row.mark)).toContain('edited');
+      await inTenant(() => store.update(by, item.id, {}));
+      expect(await audited(item.id)).toHaveLength(2);
     });
 
     it('locks the row with RecordStore.findOne(id, { forUpdate: true }) inside a transaction and refuses outside one', async () => {

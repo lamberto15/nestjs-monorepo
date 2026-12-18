@@ -30,7 +30,7 @@ import type { RecordDeclaration, RecordTable } from './record.js';
 import { RECORD } from './record-extension.js';
 import type { RecordPolicy } from './record.policy.js';
 import { IncludePipe, RecordPresenter } from './record.presenter.js';
-import { restoreController } from './record.routes.js';
+import { RecordRestorer, restoreController } from './record.routes.js';
 import type { RecordSchemas } from './record.schemas.js';
 import { RecordStore } from './record.store.js';
 import {
@@ -106,6 +106,7 @@ export class RecordsModule {
         { provide: RECORD, useValue: declaration },
         RecordStore,
         RecordPresenter,
+        ...(declaration.softDelete ? [RecordRestorer] : []),
         IncludePipe,
         {
           provide: RecordRegistration,

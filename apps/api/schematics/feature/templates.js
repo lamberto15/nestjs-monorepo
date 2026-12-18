@@ -6,6 +6,7 @@
 
 import { ADDONS, bootOf } from './addons.js';
 import { cap, importLines, src } from './kit.js';
+import { titleField } from './fields.js';
 import { label } from './names.js';
 
 /** The pieces the chosen add-ons give one key (body, response, columns). */
@@ -48,6 +49,15 @@ function pieceImports(c, key) {
 const camel = (kebab) =>
   kebab.replace(/-([a-z0-9])/g, (_, l) => l.toUpperCase());
 
+/**
+ * The fields a generated list sorts by, each with its index (`.sortable()`):
+ * the title, numbers, dates and enums; not other text, money, yes/no, JSON,
+ * references or members.
+ */
+const sorted = (c, f) =>
+  f === titleField(c.fields) ||
+  ['int', 'decimal', 'date', 'datetime', 'enum'].includes(f.type);
+
 /** A field as its declaration (modules/fields): field.money().optional(). */
 function builder(c, f) {
   const call =
@@ -67,6 +77,7 @@ function builder(c, f) {
       : '',
     f.optional ? '.optional()' : '',
     f.type === 'string' || f.type === 'text' ? '.searchable()' : '',
+    sorted(c, f) ? '.sortable()' : '',
   ].join('');
 }
 

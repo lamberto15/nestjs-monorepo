@@ -110,8 +110,9 @@ export function fieldColumns<F extends Fields>(fields: F): FieldColumns<F> {
 
 /**
  * The table's indexes and keys the fields need, for the table's extras:
- * a unique field's per-tenant unique index, a reference's index and its key
- * within the tenant (tenantReference: never another tenant's record).
+ * a unique field's per-tenant unique index, a sortable field's index, a
+ * reference's index and its key within the tenant (tenantReference: never
+ * another tenant's record).
  */
 export function fieldExtras(
   tableName: string,
@@ -139,6 +140,16 @@ export function fieldExtras(
       // A record in the recycle bin keeps its row but not its value: only
       // live rows are unique (docs/adding-a-feature.md, soft delete).
       extras.push(softDelete ? unique.where(sql`deleted_at is null`) : unique);
+    }
+    if (f.options.sortable) {
+      // `?sort=<it>` orders by the column then the id: a page seeks it.
+      extras.push(
+        index(`${column}_sort_idx`).on(
+          table.tenantId!,
+          table[name]!,
+          table.id!,
+        ),
+      );
     }
     if (f.options.ref) {
       const target = f.options.ref;
