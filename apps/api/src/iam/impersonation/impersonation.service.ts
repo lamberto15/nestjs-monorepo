@@ -99,6 +99,12 @@ export class ImpersonationService implements ImpersonationEligibility {
       ).toISOString(),
       tenantId,
     };
+    // Once: of two starts with the same session, one deletes it (a single
+    // statement), and the other gets no second impersonation.
+    if (!(await this.storage.sessions.deleteSession(session.id))) {
+      throw new UnauthorizedException();
+    }
+    // After the session is taken (the loser audits nothing), before the new one exists (none runs unaudited).
     await this.audit.record(actor, {
       action: 'user.impersonation-started',
       targetType: 'user',
@@ -106,11 +112,6 @@ export class ImpersonationService implements ImpersonationEligibility {
       details: { email: target.email, endsAt: impersonator.endsAt },
       ip,
     });
-    // Once: of two starts with the same session, one deletes it (a single
-    // statement), and the other gets no second impersonation.
-    if (!(await this.storage.sessions.deleteSession(session.id))) {
-      throw new UnauthorizedException();
-    }
     // The administrator's second factor stands for this session; their
     // sign-in's time doesn't (no authenticatedAt: never a recent one).
     const issued = await this.sessions.create(target.id, {

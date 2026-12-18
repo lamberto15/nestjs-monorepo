@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { SessionService, SignInService } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Propagation, TransactionHost } from '@nestjs-cls/transactional';
+import { z } from 'zod';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { AccessService } from '../access/access.service.js';
 import { RolesService } from '../access/roles.service.js';
@@ -13,6 +14,7 @@ import {
   methodMetadata,
 } from '../auth/authentication-method.js';
 import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
+import { impersonationOf } from '../auth/impersonation.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { normalizeEmail, UsersRepository } from '../auth/users.repository.js';
 import { SsoAccountsRepository } from './sso-accounts.repository.js';
@@ -108,6 +110,10 @@ export class SsoAccounts {
         if (!known.active) {
           throw new SsoRefused('account_inactive');
         }
+        // A domain whose verification ended (it changed hands) ends the connection's right to its addresses.
+        if (!(await this.domains.isVerified(emailDomain(known.email)))) {
+          throw new SsoRefused('domain_unverified');
+        }
         const provisioned = await this.ensureMember(
           connection,
           known.userId,
@@ -126,6 +132,10 @@ export class SsoAccounts {
       const email = identity.email ? normalizeEmail(identity.email) : undefined;
       if (!email) {
         throw new SsoRefused('no_email');
+      }
+      // Stored as a verified address: one mail can't be sent to is refused, as SCIM refuses it.
+      if (!z.email().safeParse(email).success) {
+        throw new SsoRefused('email_invalid');
       }
       // Before `emailVerified` is read: `verified-domains` relies on it.
       if (!(await this.domains.isVerified(emailDomain(email)))) {
@@ -201,11 +211,11 @@ export class SsoAccounts {
    *
    * - A member it just provisioned gets its default roles (`group` null),
    *   once: theirs to keep, as an invitation's.
-   * - With group mappings, at every sign-in: the roles of the groups the IdP
-   *   lists are granted (marked in `sso_role_grants`), and those a mapping of
-   *   this connection granted whose group it no longer lists are taken back.
-   *   A role the member holds otherwise (an administrator's grant) is left
-   *   alone, given or not. Without group mappings nothing is touched.
+   * - At every sign-in: the roles of the groups the IdP lists are granted
+   *   (marked in `sso_role_grants`), and those a mapping of this connection
+   *   granted whose group it no longer lists, or whose mapping is gone, are
+   *   taken back. A role the member holds otherwise (an administrator's
+   *   grant) is left alone, given or not.
    * - Taking back the tenant's last administrator role is skipped (a
    *   savepoint, audited): the IdP can't lock the tenant out.
    *
@@ -219,9 +229,6 @@ export class SsoAccounts {
     provisioned: boolean,
   ) {
     const mappings = await this.connections.roleMappingsOf(connection.id);
-    if (mappings.length === 0) {
-      return false;
-    }
     const now = new Date();
     // A grant that ended counts as none (a later grant replaces it).
     await this.repository.deleteEndedRoles(connection.tenantId, userId, now);
@@ -240,38 +247,38 @@ export class SsoAccounts {
         added.push(...defaults);
       }
     }
-    const grouped = mappings.filter((mapping) => mapping.group !== null);
+    const listed = new Set(identity.groups ?? []);
+    const wanted = new Set(
+      mappings
+        .filter(
+          (mapping) => mapping.group !== null && listed.has(mapping.group),
+        )
+        .map((mapping) => mapping.roleId),
+    );
+    const granting = [...wanted].filter((roleId) => !held.has(roleId));
+    if (granting.length > 0) {
+      await this.repository.grantRoles(userId, granting);
+      await this.repository.markGrants(connection.id, userId, granting);
+      added.push(...granting);
+    }
+    // Also with no group mapping left: what a removed mapping granted goes.
+    const ours = await this.repository.markedRoleIds(connection.id, userId);
+    const taking = ours.filter((roleId) => !wanted.has(roleId));
     let removed: string[] = [];
     let kept: string[] = [];
-    if (grouped.length > 0) {
-      const listed = new Set(identity.groups ?? []);
-      const wanted = new Set(
-        grouped
-          .filter((mapping) => listed.has(mapping.group!))
-          .map((mapping) => mapping.roleId),
-      );
-      const granting = [...wanted].filter((roleId) => !held.has(roleId));
-      if (granting.length > 0) {
-        await this.repository.grantRoles(userId, granting);
-        await this.repository.markGrants(connection.id, userId, granting);
-        added.push(...granting);
-      }
-      const ours = await this.repository.markedRoleIds(connection.id, userId);
-      const taking = ours.filter((roleId) => !wanted.has(roleId));
-      if (taking.length > 0) {
-        try {
-          // A savepoint: refused, the grants stay and the sign-in goes on.
-          await this.txHost.withTransaction(Propagation.Nested, async () => {
-            await this.repository.revokeRoles(userId, taking);
-            await this.roles.assertAnAdministratorRemains();
-          });
-          removed = taking;
-        } catch (error) {
-          if (!(error instanceof ConflictException)) {
-            throw error;
-          }
-          kept = taking;
+    if (taking.length > 0) {
+      try {
+        // A savepoint: refused, the grants stay and the sign-in goes on.
+        await this.txHost.withTransaction(Propagation.Nested, async () => {
+          await this.repository.revokeRoles(userId, taking);
+          await this.roles.assertAnAdministratorRemains();
+        });
+        removed = taking;
+      } catch (error) {
+        if (!(error instanceof ConflictException)) {
+          throw error;
         }
+        kept = taking;
       }
     }
     if (added.length === 0 && removed.length === 0 && kept.length === 0) {
@@ -408,13 +415,15 @@ export class SsoAccounts {
       await this.store.revokeRefreshTokenFamily(familyId);
     }
     for (const userId of userIds) {
+      // Also the impersonations they run (stored under the member): stop() would restore their SSO sign-in.
       for (const session of await this.sessions.list(userId)) {
-        const authentication = authenticationOf(session);
+        const authentication =
+          impersonationOf(session)?.authentication ?? authenticationOf(session);
         if (
           authentication?.method === 'sso' &&
           authentication.provider === connectionId
         ) {
-          await this.sessions.revoke(session.id, { userId });
+          await this.sessions.revoke(session.id, { userId: session.userId });
         }
       }
     }

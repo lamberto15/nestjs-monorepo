@@ -19,7 +19,8 @@ import {
  * "SSO required" on every request (README.md, "SSO required"): a user
  * whose session or token acts in a tenant that requires SSO, and was not
  * signed in through one of its connections, gets 403 `sso_required` unless
- * exempted, on every route but those marked `@WithoutSso()`. Nothing is
+ * exempted, on every route but those marked `@WithoutSso()`. A break-glass
+ * read is judged by the operator's own tenant's rule. Nothing is
  * stored on the session: turning the policy on restricts sessions already
  * open, off frees them.
  *
@@ -68,7 +69,8 @@ export class SsoRequiredGuard implements CanActivate {
     }
     if (
       await this.policy.allows(
-        principal.tenantId,
+        // Break-glass: the operator signed in to their own tenant, whose rule is theirs.
+        principal.breakGlass?.operatorTenantId ?? principal.tenantId,
         principal.id,
         authenticationOf(carrier.session),
       )

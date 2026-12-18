@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   AuthenticationStorage,
@@ -25,6 +26,7 @@ describe('ImpersonationService', () => {
   const policy = { impersonate: vi.fn() };
   const roles = { assertAuthorityOver: vi.fn() };
   const audit = { record: vi.fn() };
+  const storage = { sessions: { deleteSession: vi.fn() } };
   const admin = { kind: 'user', id: 'admin', tenantId: 't1' } as UserPrincipal;
   const target = {
     kind: 'user',
@@ -46,7 +48,7 @@ describe('ImpersonationService', () => {
         { provide: RolesService, useValue: roles },
         { provide: AuditService, useValue: audit },
         { provide: SessionService, useValue: {} },
-        { provide: AuthenticationStorage, useValue: {} },
+        { provide: AuthenticationStorage, useValue: storage },
         { provide: impersonationConfig.KEY, useValue: { ttlMinutes: 30 } },
       ],
     }).compile();
@@ -73,6 +75,17 @@ describe('ImpersonationService', () => {
       ForbiddenException,
     );
     await expect(service.mayImpersonate(admin, target)).resolves.toBe(false);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('audits no start for the loser of two starts with one session', async () => {
+    users.inTenant.mockResolvedValue(target);
+    policy.impersonate.mockResolvedValue(true);
+    repository.holdsSystemRole.mockResolvedValue(false);
+    storage.sessions.deleteSession.mockResolvedValue(false);
+    await expect(service.start(admin, session, 'bo')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
     expect(audit.record).not.toHaveBeenCalled();
   });
 });

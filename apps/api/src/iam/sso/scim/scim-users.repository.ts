@@ -16,7 +16,7 @@ export const SCIM_USER_FILTER: Record<string, FilterAttribute> = {
   },
   externalId: { column: scimUsers.externalId },
   'emails.value': { column: users.email, caseInsensitive: true },
-  active: { column: memberships.active },
+  active: { column: memberships.active, boolean: true },
 };
 
 /** A provisioned user as SCIM answers it: its row, its address, its membership's state. */

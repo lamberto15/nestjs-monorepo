@@ -57,6 +57,8 @@ connection (an enabled one: turned off, it no longer counts) gets 403
 `@WithoutSso()` (iam/auth: sign-out, the tenants list and switch, an
 invitation's acceptance, signing out everywhere); public routes are
 untouched. A password or passkey sign-in asks first (see "How it plugs in").
+A break-glass read (iam/break-glass) is judged by the operators' own
+tenant's policy, not the tenant it reads.
 
 ## SCIM
 
@@ -109,7 +111,10 @@ Filters: `eq` joined by `and` (scim2-parse-filter), PATCH by scim-patch.
   links an existing account only when its address is in a domain the tenant
   verified and the account proved its address (else whoever registered it
   first, with a password of their choosing, would get the person's
-  sign-ins); a deactivated account or membership is refused.
+  sign-ins); a deactivated account or membership is refused. Every later
+  sign-in asks again that the account's address is in a domain the tenant
+  still verifies (one that changed hands signs nobody in), and a first
+  sign-in's address must be one mail can be sent to.
 - **SSRF.** The issuer, its discovery document, keys and token endpoint,
   and an OAuth 2.0 connection's token and user-info endpoints, are
   fetched through `core/http/safe-fetch.ts`: https only, every resolved

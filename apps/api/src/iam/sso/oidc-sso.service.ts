@@ -176,6 +176,8 @@ export class OidcSso {
     if (this.allowLoopback) {
       client.allowInsecureRequests(configuration);
     }
+    // openid-client checks the ID token's signature (against `jwks_uri`, through the guarded fetch) only when asked.
+    client.enableNonRepudiationChecks(configuration);
     return configuration;
   }
 }
