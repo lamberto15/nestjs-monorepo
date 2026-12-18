@@ -268,7 +268,13 @@ export class RevisionsService {
     const row = await store.findOne(recordId, { visibleTo: principal });
     await this.authorization.authorize(feature.policy, 'read', principal, row);
     const view = recordView(declaration, row) as Record<string, unknown>;
-    const shown = await this.access.redact(principal, 'read', subject, view);
+    const shown = await this.access.redact(
+      principal,
+      'read',
+      subject,
+      view,
+      row,
+    );
     const visible = Object.keys(shown);
     return {
       row,

@@ -377,6 +377,7 @@ export class AutomationsService {
         'read',
         target.declaration.subject,
         recordView(target.declaration, row) as Record<string, unknown>,
+        row,
       );
       matches.push({
         recordId: row.id,

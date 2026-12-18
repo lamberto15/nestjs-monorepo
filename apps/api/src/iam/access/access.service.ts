@@ -550,19 +550,21 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
   /**
    * The record without the declared fields the principal may not `action`
    * (field-level permissions): what a response may show. Undeclared fields
-   * are always kept.
+   * are always kept. `row`: what the conditions read, when `record` is a
+   * view that reshaped columns (a money pair as one object).
    */
   async redact<T extends Record<string, unknown>>(
     principal: Principal,
     action: string,
     subject: string,
     record: T,
+    row: Record<string, unknown> = record,
   ): Promise<Partial<T>> {
     const declared = this.catalog.declaredFields(subject);
     if (declared.length === 0) return record;
     const { ability } = await this.load(principal);
     const allowed = new Set(
-      this.permittedFields(ability, action, subject, record),
+      this.permittedFields(ability, action, subject, row),
     );
     return Object.fromEntries(
       Object.entries(record).filter(
@@ -571,15 +573,18 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     ) as Partial<T>;
   }
 
-  /** `redact()` for each record of a list. */
+  /** `redact()` for each record of a list (`rows`: each one's, as there). */
   redactAll<T extends Record<string, unknown>>(
     principal: Principal,
     action: string,
     subject: string,
     records: T[],
+    rows: Record<string, unknown>[] = records,
   ) {
     return Promise.all(
-      records.map((record) => this.redact(principal, action, subject, record)),
+      records.map((record, i) =>
+        this.redact(principal, action, subject, record, rows[i]),
+      ),
     );
   }
 
