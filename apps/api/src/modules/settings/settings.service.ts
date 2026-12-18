@@ -414,7 +414,7 @@ export class SettingsService {
             // A rule's params name other tenants (their slugs) and customers' email domains: operators only.
             rules: canEditPlatform
               ? platform.rules
-              : platform.rules.map((rule) => ({
+              : platform.rules?.map((rule) => ({
                   ...rule,
                   conditions: rule.conditions.map(({ key }) => ({
                     key,
