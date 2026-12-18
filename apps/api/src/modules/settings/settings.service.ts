@@ -706,27 +706,18 @@ export class SettingsService {
     const parsed = this.parseValue(declaration, value ?? null, issues);
     if (issues.length) throw invalid(issues, 'The value is invalid.');
     this.assertAllowed(key, parsed);
-    await this.write(
-      principal,
-      declaration,
-      'user',
-      principalKey(principal),
-      parsed,
-      null,
-      ip,
-    );
+    const owner = principalKey(principal);
+    await this.assertWriter(principal, key, 'user', owner, parsed);
+    await this.write(principal, declaration, 'user', owner, parsed, null, ip);
     return this.view(declaration, principal);
   }
 
   async unsetMine(principal: Principal, key: string, ip?: string) {
     const declaration = this.declaration(key);
-    await this.remove(
-      principal,
-      declaration,
-      'user',
-      principalKey(principal),
-      ip,
-    );
+    const owner = principalKey(principal);
+    // A removal is a write too, as unset() has it.
+    await this.assertWriter(principal, key, 'user', owner, undefined);
+    await this.remove(principal, declaration, 'user', owner, ip);
     return this.view(declaration, principal);
   }
 
