@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { PgDialect } from 'drizzle-orm/pg-core';
+import { PgDialect, pgTable, uuid } from 'drizzle-orm/pg-core';
+import { at } from '../../core/database/columns.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
 import type { Principal } from '../auth/principal.js';
 import {
@@ -68,6 +69,47 @@ describe('abilityOf', () => {
     expect(ability.can('read', 'Note')).toBe(true);
     expect(ability.can('read', 'Note', 'body')).toBe(false);
     expect(ability.can('update', 'Note')).toBe(false);
+  });
+});
+
+describe('can() on a soft-deletable subject', () => {
+  const docs = pgTable('docs', { id: uuid('id'), removedAt: at('removed_at') });
+  const catalog = PermissionCatalog.of(
+    definePermissions({
+      subjects: {
+        Doc: {
+          actions: { update: [], restore: [] },
+          deletedAt: docs.removedAt,
+        },
+      },
+    }),
+  );
+  const access = new AccessService(
+    ...([{}, catalog, {}, {}, {}] as unknown as ConstructorParameters<
+      typeof AccessService
+    >),
+  ) as unknown as {
+    decide(
+      ability: ReturnType<typeof abilityOf>,
+      action: string,
+      subject: string,
+      record: object,
+    ): boolean;
+  };
+  const ability = abilityOf(
+    catalog,
+    { kind: 'user', id: 'u1' } as Principal,
+    [ALL],
+    NO_UNITS,
+  );
+
+  it('reads the declared column, whatever its property is called', () => {
+    const removed = { id: 'd1', removedAt: new Date() };
+    expect(access.decide(ability, 'update', 'Doc', removed)).toBe(false);
+    expect(access.decide(ability, 'restore', 'Doc', removed)).toBe(true);
+    expect(
+      access.decide(ability, 'update', 'Doc', { id: 'd2', removedAt: null }),
+    ).toBe(true);
   });
 });
 

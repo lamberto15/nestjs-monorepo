@@ -44,6 +44,7 @@ import {
 import { ACCESS_EVENTS, type AbilitiesChangedEvent } from './access.events.js';
 import {
   type FieldComparison,
+  fieldOf,
   PermissionCatalog,
 } from './permission-catalog.js';
 import {
@@ -735,11 +736,13 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     subject: string,
     record?: Record<string, unknown>,
   ) {
+    const deletedAt = this.catalog.deletedAt(subject);
+    // The declared column's property, as sqlFilter() reads the column.
     if (
       record &&
       action !== 'restore' &&
-      this.catalog.deletedAt(subject) &&
-      record.deletedAt != null
+      deletedAt &&
+      record[fieldOf(deletedAt)] != null
     ) {
       return false;
     }
