@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { Test } from '@nestjs/testing';
 import { AccessService } from '../../iam/access/access.service.js';
@@ -27,10 +31,7 @@ describe('RecurrenceService', () => {
   const access = { can: vi.fn(), forbiddenFields: vi.fn() };
   const audit = { record: vi.fn() };
   const users = { inTenant: vi.fn() };
-  const calendars = {
-    row: vi.fn(),
-    addWorkingMinutes: CalendarsService.prototype.addWorkingMinutes,
-  };
+  const calendars = { row: vi.fn(), addWorkingMinutes: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as RequestPrincipal;
   const system = { kind: 'system', id: 'record-schedules' } as SystemPrincipal;
   const now = new Date('2026-11-25T10:00:00Z');
@@ -156,10 +157,9 @@ describe('RecurrenceService', () => {
   it('ends a schedule whose calendar lost its working time, not the pass', async () => {
     creating({ ...schedule, calendarId: 'cal-1' });
     // The occurrence was due; the calendar changed since: no working time left.
-    calendars.row.mockResolvedValue({
-      timezone: 'UTC',
-      hours: [],
-      exceptions: [],
+    calendars.row.mockResolvedValue({});
+    calendars.addWorkingMinutes.mockImplementation(() => {
+      throw new BadRequestException({ code: 'calendar_has_no_working_time' });
     });
     await expect(service.runDue('s1', now, system)).resolves.toBe('created');
     expect(repository.update).toHaveBeenCalledWith(
