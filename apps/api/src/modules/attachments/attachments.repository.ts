@@ -605,21 +605,21 @@ export class AttachmentsRepository {
     return row!;
   }
 
-  /** Whether the upload is open at `offset` (received, not completing), locked until the commit. */
-  async lockUploadAt(id: string, offset: number) {
+  /** Moves `received` from `from` to `to` while the upload is open at `from`; the row, or nothing when another request took that offset. */
+  async advanceReceived(id: string, from: number, to: number) {
     const [row] = await this.db
-      .select({ id: attachmentUploads.id })
-      .from(attachmentUploads)
+      .update(attachmentUploads)
+      .set({ received: to })
       .where(
         and(
           eq(attachmentUploads.id, id),
-          eq(attachmentUploads.received, offset),
+          eq(attachmentUploads.received, from),
           isNull(attachmentUploads.completingAt),
           isNull(attachmentUploads.completedAt),
         ),
       )
-      .for('update');
-    return !!row;
+      .returning();
+    return row;
   }
 
   async updateUpload(id: string, values: Partial<NewUpload>) {
