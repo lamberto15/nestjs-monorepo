@@ -65,6 +65,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { isSafeUrl } from '@/components/markdown/safe-url';
 import { useMe } from '@/lib/features';
 import {
   aiActionQuery,
@@ -519,7 +520,7 @@ export function SourcesTrace({ sources }: { sources: SourceUrlItem[] }) {
                 <HoverCardTrigger
                   render={
                     <a
-                      href={source.url}
+                      href={isSafeUrl(source.url) ? source.url : undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                     />

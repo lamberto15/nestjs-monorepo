@@ -109,9 +109,9 @@ import {
   type Components as StreamdownComponents,
 } from 'streamdown';
 import { isSafeUrl } from '@/components/markdown/safe-url';
+import { useOnSessionChange } from '@/hooks/use-on-session-change';
 import { i18n } from '@/i18n';
 import 'streamdown/styles.css';
-import { useMe } from '@/lib/features';
 import {
   CheckpointMarker,
   ConfirmationActionCard,
@@ -877,7 +877,6 @@ export default function AiAssistantDrawer(props: {
 }) {
   const { t } = useTranslation('ai');
   const queryClient = useQueryClient();
-  const tenantId = useMe()?.tenant?.id;
   const [input, setInput] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -1035,24 +1034,21 @@ export default function AiAssistantDrawer(props: {
     setMessages(toUiMessages(data.messages));
   }, [activeThreadQuery.data, activeThreadId, hydratedThreadId, setMessages]);
 
-  // Switching tenants clears active thread state so prior tenant context never rides across tenants.
-  const lastTenant = useRef(tenantId);
-  useEffect(() => {
-    if (lastTenant.current !== tenantId) {
-      lastTenant.current = tenantId;
-      void stop();
-      threadIdRef.current = null;
-      setActiveThreadId(null);
-      setHydratedThreadId(null);
-      setScrollerSession((n) => n + 1);
-      setMessages([]);
-      setAttachments([]);
-      setLocalError(null);
-      clearError();
-      void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
-      void queryClient.invalidateQueries({ queryKey: aiKeys.usage() });
-    }
-  }, [tenantId, stop, setMessages, clearError, queryClient]);
+  // A session change (another tenant or account, an impersonation, sign-out)
+  // clears the thread so the previous context never rides across.
+  useOnSessionChange(() => {
+    void stop();
+    threadIdRef.current = null;
+    setActiveThreadId(null);
+    setHydratedThreadId(null);
+    setScrollerSession((n) => n + 1);
+    setMessages([]);
+    setAttachments([]);
+    setLocalError(null);
+    clearError();
+    void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
+    void queryClient.invalidateQueries({ queryKey: aiKeys.usage() });
+  });
 
   const threadTokens = useMemo(() => {
     const rows = activeThreadQuery.data?.messages ?? [];

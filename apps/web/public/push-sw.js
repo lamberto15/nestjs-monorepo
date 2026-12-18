@@ -33,7 +33,8 @@ self.addEventListener('notificationclick', (event) => {
   if (url.origin !== self.location.origin) return;
   event.waitUntil(
     self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
+      // Controlled windows only: the spec rejects navigate() on any other.
+      .matchAll({ type: 'window' })
       .then((windows) => {
         const open = windows.find((client) => 'focus' in client);
         if (open) {

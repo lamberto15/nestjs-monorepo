@@ -1,8 +1,9 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
-import type { Features } from '@/lib/session';
+import { createQueryClient } from '@/lib/errors';
+import { createSession, type Features } from '@/lib/session';
 import { renderComponent } from '@/test/render-component';
 import { problem, server } from '@/test/server';
 import { AiAssistant } from './ai-assistant';
@@ -328,6 +329,42 @@ describe('AiAssistant', () => {
     expect(document.querySelector('img')).toBeNull();
     expect(screen.queryByRole('link', { name: 'bad' })).toBeNull();
     expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
+  it('clears the thread when the session changes, an impersonation in the same tenant included', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    server.use(
+      http.post('/v1/ai/chat', () =>
+        sseResponse([
+          { type: 'start' },
+          { type: 'start-step' },
+          { type: 'text-start', id: 'text-0' },
+          { type: 'text-delta', id: 'text-0', delta: 'An answer' },
+          { type: 'text-end', id: 'text-0' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+          '[DONE]',
+        ]),
+      ),
+    );
+    const queryClient = createQueryClient(() => undefined);
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn, queryClient });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Message the AI assistant' }),
+      'My question{Enter}',
+    );
+    expect(await screen.findByText('An answer')).toBeInTheDocument();
+
+    await act(() => createSession(queryClient).reset());
+    await waitFor(() =>
+      expect(screen.queryByText('My question')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText('An answer')).not.toBeInTheDocument();
   });
 
   it('renders an interactive shadcn Questionnaire for ask_user and sends the selected choice', async () => {
