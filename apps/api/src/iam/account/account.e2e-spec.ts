@@ -219,7 +219,8 @@ describe('account (e2e)', () => {
       name: 'Ada',
       password,
     });
-    expect(signedUp.statusCode, signedUp.body).toBe(201);
+    expect(signedUp.statusCode, signedUp.body).toBe(202);
+    expect(signedUp.json()).toEqual({ accepted: true });
     const early = await browser(app).post('/v1/auth/sign-in', {
       email,
       password,
@@ -234,6 +235,38 @@ describe('account (e2e)', () => {
     expect(
       (await browser(app).post('/v1/auth/sign-in', { email, password }))
         .statusCode,
+    ).toBe(200);
+  });
+
+  it('answers a sign-up with a taken address as any other, and mails its owner instead', async () => {
+    const owner = await createUser(app);
+    const again = await browser(app).post('/v1/auth/sign-up', {
+      email: owner.email.toUpperCase(),
+      name: 'Mallory',
+      password: newPassword(),
+    });
+    expect(again.statusCode, again.body).toBe(202);
+    expect(again.json()).toEqual({ accepted: true });
+    const toOwner = () =>
+      mailbox.mails.filter((m) => m.to.some((a) => a.address === owner.email));
+    await vi.waitFor(
+      () =>
+        expect(toOwner().map((m) => m.subject)).toContain(
+          'Someone tried to sign up with your address',
+        ),
+      { timeout: 15_000 },
+    );
+    // Nothing changed: no verification link, the password still signs in.
+    expect(toOwner().some((m) => m.html?.includes('/verify-email'))).toBe(
+      false,
+    );
+    expect(
+      (
+        await browser(app).post('/v1/auth/sign-in', {
+          email: owner.email,
+          password: owner.password,
+        })
+      ).statusCode,
     ).toBe(200);
   });
 

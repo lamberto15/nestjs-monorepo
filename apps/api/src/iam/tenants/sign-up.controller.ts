@@ -1,8 +1,7 @@
-import { Body, Controller, Ip, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Ip, Post } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import {
-  ApiConflictResponse,
-  ApiCreatedResponse,
+  ApiAcceptedResponse,
   ApiForbiddenResponse,
   ApiOperation,
   ApiTags,
@@ -20,32 +19,33 @@ import { SignUpService } from './sign-up.service.js';
 export class SignUpController {
   constructor(private readonly signUps: SignUpService) {}
 
-  // Five per address and email every 15 minutes, and bot protection.
+  // Five per address and email every 15 minutes, and bot protection; and
+  // five per email from everywhere, so the mail a taken address's owner
+  // gets can't flood their mailbox.
   @Public()
   @AddressThrottle({
     name: 'sign-up',
     limit: 5,
     ttl: minutes(15),
     perEmail: true,
+    perAccount: { limit: 5, ttl: minutes(15) },
   })
   @Captcha({ action: 'sign-up', count: 'requests' })
   @Post('sign-up')
+  @HttpCode(202)
   @ApiOperation({
     summary:
       'Create an account (AUTH_SIGN_UP=on); it signs in once its address is verified',
     description:
-      'Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator.',
+      'Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.',
   })
-  @ApiCreatedResponse({ standardSchema: signedUpSchema })
+  @ApiAcceptedResponse({ standardSchema: signedUpSchema })
   @ApiForbiddenResponse({ description: '`sign_up_closed`: AUTH_SIGN_UP=off.' })
-  @ApiConflictResponse({
-    description: '`email_taken`: an account with this address exists.',
-  })
   async signUp(
     @Body({ schema: signUpSchema }) body: z.infer<typeof signUpSchema>,
     @Ip() ip: string,
   ) {
-    const user = await this.signUps.signUp(
+    await this.signUps.signUp(
       {
         email: body.email,
         name: body.name,
@@ -56,12 +56,6 @@ export class SignUpController {
       },
       ip,
     );
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      emailVerified: user.emailVerified,
-      tenantId: user.tenantId,
-    };
+    return { accepted: true as const };
   }
 }

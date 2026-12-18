@@ -46,14 +46,24 @@ export interface SignUpInput {
 }
 
 /**
- * Fired after a sign-up committed: the account module mails the
- * verification link (it listens by this name: iam/account's
+ * Fired after a sign-up committed (`signedUp`): the account module mails the
+ * verification link; or after one refused because the address has an
+ * account (`emailTaken`): it tells that account's owner instead, as the
+ * answer can't (it listens by these names: iam/account's
  * sign-up-mail.listener.ts).
  */
-export const SIGN_UP_EVENTS = { signedUp: 'tenancy.user-signed-up' } as const;
+export const SIGN_UP_EVENTS = {
+  signedUp: 'tenancy.user-signed-up',
+  emailTaken: 'tenancy.sign-up-email-taken',
+} as const;
 
 export interface UserSignedUpEvent {
   user: UserPrincipal;
+}
+
+export interface SignUpEmailTakenEvent {
+  email: string;
+  ip?: string;
 }
 
 /** The random part of a sign-up tenant's slug: 36^6 handles per name. */
@@ -76,7 +86,9 @@ const ATTEMPTS = 3;
  *   sign-ups' sweep;
  * - otherwise: in no tenant, until an invitation.
  *
- * An account refused (its address taken) leaves no tenant behind.
+ * An address that has an account gets the same answer, and nothing is
+ * made (no tenant left behind): its owner is mailed instead, so the route
+ * doesn't tell who has an account.
  */
 @Injectable()
 @SignInMethodsPart({
@@ -154,7 +166,7 @@ export class SignUpService
     }
   }
 
-  async signUp(input: SignUpInput, ip?: string): Promise<UserPrincipal> {
+  async signUp(input: SignUpInput, ip?: string): Promise<void> {
     if (!this.config.signUp) {
       throw new ForbiddenException({
         code: 'sign_up_closed',
@@ -178,18 +190,24 @@ export class SignUpService
       input.tenantName ?? input.name,
       ip,
     ).catch((error: unknown) => {
-      throw databaseErrorKind(error) === 'unique_violation' &&
+      if (
+        databaseErrorKind(error) === 'unique_violation' &&
         !isSlugTaken(error)
-        ? new ConflictException({
-            code: 'email_taken',
-            message: t('tenants.emailTaken'),
-          })
-        : error;
+      ) {
+        return null; // the address has an account
+      }
+      throw error;
     });
+    if (!user) {
+      await this.emitter.emitAsync(SIGN_UP_EVENTS.emailTaken, {
+        email: values.email,
+        ip,
+      } satisfies SignUpEmailTakenEvent);
+      return;
+    }
     await this.emitter.emitAsync(SIGN_UP_EVENTS.signedUp, {
       user,
     } satisfies UserSignedUpEvent);
-    return user;
   }
 
   /** The account, made where the deployment puts sign-ups, in one transaction with its entries. */
