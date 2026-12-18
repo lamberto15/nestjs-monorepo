@@ -577,6 +577,140 @@ describe('AiAssistant', () => {
     ]);
   });
 
+  it('sends the follow-up of an approval made while the answer still streams, once it ends', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    const actionId = '01950000-0000-7000-8000-000000000778';
+    const summary = 'Update setting auth.mfaRequired (tenant) to true';
+    const action = {
+      id: actionId,
+      action: 'api.call',
+      summary,
+      payload: { method: 'PUT', path: '/v1/settings/auth.mfaRequired' },
+      expiresAt: '2026-12-16T08:20:00.000Z',
+      createdAt: '2026-12-16T08:05:00.000Z',
+    };
+    let approved = false;
+    const sentTexts: string[] = [];
+    let finishFirst = () => {};
+    const sse = (event: object | '[DONE]') =>
+      encoder.encode(
+        `data: ${event === '[DONE]' ? event : JSON.stringify(event)}\n\n`,
+      );
+    server.use(
+      http.get('/v1/ai/actions/:id', () =>
+        HttpResponse.json({
+          ...action,
+          status: approved ? 'executed' : 'pending',
+          result: null,
+          decidedAt: null,
+        }),
+      ),
+      http.post('/v1/ai/actions/:id/approve', () => {
+        approved = true;
+        return HttpResponse.json({
+          ...action,
+          status: 'executed',
+          result: { status: 200 },
+          decidedAt: '2026-12-16T08:05:00.000Z',
+        });
+      }),
+      http.post('/v1/ai/chat', async ({ request }) => {
+        const body = (await request.json()) as {
+          messages: { parts?: { type: string; text?: string }[] }[];
+        };
+        const text = body.messages
+          .at(-1)
+          ?.parts?.find((p) => p.type === 'text')?.text;
+        if (text) sentTexts.push(text);
+        if (sentTexts.length > 1) {
+          return sseResponse([
+            { type: 'start' },
+            { type: 'start-step' },
+            { type: 'text-start', id: 'done-1' },
+            { type: 'text-delta', id: 'done-1', delta: 'MFA is now on.' },
+            { type: 'text-end', id: 'done-1' },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'stop' },
+            '[DONE]',
+          ]);
+        }
+        // The proposal, then an answer that goes on until the test ends it.
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const event of [
+              { type: 'start' },
+              { type: 'start-step' },
+              {
+                type: 'tool-input-available',
+                toolCallId: 'act-1',
+                toolName: 'propose_api_call',
+                input: {},
+              },
+              {
+                type: 'tool-output-available',
+                toolCallId: 'act-1',
+                output: {
+                  status: 'approval_required',
+                  actionId,
+                  action: action.action,
+                  summary,
+                  payload: action.payload,
+                  expiresAt: action.expiresAt,
+                },
+              },
+              { type: 'finish-step' },
+              { type: 'start-step' },
+              { type: 'text-start', id: 'text-1' },
+              { type: 'text-delta', id: 'text-1', delta: 'Approve it to…' },
+            ]) {
+              controller.enqueue(sse(event));
+            }
+            finishFirst = () => {
+              for (const event of [
+                { type: 'text-end', id: 'text-1' },
+                { type: 'finish-step' },
+                { type: 'finish', finishReason: 'stop' },
+                '[DONE]' as const,
+              ]) {
+                controller.enqueue(sse(event));
+              }
+              controller.close();
+            };
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'x-vercel-ai-ui-message-stream': 'v1',
+          },
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message the AI assistant' }),
+      'Require MFA{Enter}',
+    );
+    expect(await screen.findByText(summary)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Approved & applied')).toBeInTheDocument();
+    // Still streaming: nothing is sent over it.
+    expect(sentTexts).toEqual(['Require MFA']);
+
+    act(() => finishFirst());
+    expect(await screen.findByText('MFA is now on.')).toBeInTheDocument();
+    expect(sentTexts).toEqual(['Require MFA', `Approved: ${summary}`]);
+  });
+
   it('renders HTTP method and path badges on api.call confirmation cards and approves cleanly', async () => {
     mockAiSetting(true);
     mockThreads();
