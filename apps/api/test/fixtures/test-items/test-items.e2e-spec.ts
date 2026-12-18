@@ -20,7 +20,10 @@ import { Events } from '../../../src/core/outbox/events.js';
 import { Tenancy } from '../../../src/core/tenancy/tenancy.service.js';
 import { apiClientRoles } from '../../../src/iam/access/access.tables.js';
 import { auditLog } from '../../../src/iam/audit/audit.tables.js';
-import { RecycleBinPurgeJob } from '../../../src/modules/records/recycle-bin.job.js';
+import {
+  RECYCLE_BIN_PURGE,
+  RecycleBinPurgeJob,
+} from '../../../src/modules/records/recycle-bin.job.js';
 import { RecordStore } from '../../../src/modules/records/record.store.js';
 import { testRecordMarks, testRecordSeen } from './marks/marks.tables.js';
 import { testItemsWithMarks } from './test-items.module.js';
@@ -884,6 +887,36 @@ describe('records: test items (e2e)', () => {
           .where(and(eq(auditLog.action, 'records.purged'))),
       );
       expect(JSON.stringify(purged)).toContain(gone.id);
+    });
+
+    it('purge skips an id that left the bin after it was selected (restored, or held)', async () => {
+      const restored = await create(editor.headers);
+      const held = await create(editor.headers);
+      const gone = await create(editor.headers);
+      const ids = [restored.id, held.id, gone.id];
+      for (const id of ids) {
+        await call('DELETE', `/v1/test-items/${id}`, editor.headers);
+      }
+      // The job picked all three; then one is restored and one held.
+      expect(
+        (
+          await call(
+            'POST',
+            `/v1/test-items/${restored.id}/restore`,
+            editor.headers,
+          )
+        ).statusCode,
+      ).toBe(200);
+      await call('POST', '/v1/legal-holds', admin.headers, {
+        subject: 'TestItem',
+        recordId: held.id,
+        reason: 'Litigation',
+      });
+      const purged = await inTenant(() =>
+        app.get(RecordStore).purge(RECYCLE_BIN_PURGE, ids),
+      );
+      expect(purged).toBe(1);
+      expect((await stored(ids)).sort()).toEqual([restored.id, held.id].sort());
     });
   });
 

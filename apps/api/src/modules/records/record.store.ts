@@ -28,6 +28,7 @@ import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
 import { referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
@@ -362,20 +363,36 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
    * Deletes records of the recycle bin for good (the recycle bin's purge),
    * in one transaction with what goes with them: the optional references
    * to them emptied, the add-ons' `purged` hooks, the audit entry
-   * `records.purged`. The caller leaves out held ones (`notHeld()`).
+   * `records.purged`. Of `ids`, only those still in the bin and not held,
+   * locked first: one restored or held since they were picked stays.
+   * Returns how many went.
    */
-  async purge(by: Principal, ids: readonly string[]) {
-    if (ids.length === 0) return;
-    await this.txHost.withTransaction(async () => {
-      await this.forget(by, ids);
-      await this.db
-        .delete(this.table as unknown as PgTable)
-        .where(inArray(this.table.id, [...ids]));
+  async purge(by: Principal, ids: readonly string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    const t = this.table;
+    const { softDelete, subject } = this.declaration;
+    return this.txHost.withTransaction(async () => {
+      const locked = await this.db
+        .select({ id: t.id })
+        .from(t as unknown as PgTable)
+        .where(
+          and(
+            inArray(t.id, [...ids]),
+            softDelete ? isNotNull(t.deletedAt!) : undefined,
+            notHeld(subject, t.id),
+          ),
+        )
+        .for('update');
+      const gone = locked.map((row) => row.id as string);
+      if (gone.length === 0) return 0;
+      await this.forget(by, gone);
+      await this.db.delete(t as unknown as PgTable).where(inArray(t.id, gone));
       await this.audit.record(by, {
         action: 'records.purged',
         targetType: recordKey(this.declaration),
-        details: { ids },
+        details: { ids: gone },
       });
+      return gone.length;
     });
   }
 

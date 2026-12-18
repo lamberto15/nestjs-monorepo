@@ -118,7 +118,8 @@ What every record gets from the engine, in the write's transaction:
   is left out of it;
 - the recycle bin's purge (`RecycleBinPurgeJob`, 03:45 UTC): records deleted
   longer ago than `recycleBinDays` (default SOFT_DELETE_RETENTION_DAYS, 30)
-  go for good, never held ones.
+  go for good, never held ones (`store.purge(ids)` locks and checks them
+  again: one restored or held after the job picked it stays).
 
 Responses: the API's view (no tenant, no vector), what add-ons show, less
 the fields the caller may not read; `?include=can` adds
