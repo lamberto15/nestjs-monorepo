@@ -420,7 +420,11 @@ describe('attachments on test items (e2e)', () => {
       (await call('DELETE', `/v1/attachments/${theirs.id}`, editor.headers))
         .statusCode,
     ).toBe(204);
-    expect(await disk.exists(stored!.key)).toBe(false);
+    // Through the outbox (StoredFiles), after the commit.
+    await vi.waitFor(
+      async () => expect(await disk.exists(stored!.key)).toBe(false),
+      { timeout: 10_000 },
+    );
     // The uploader removes their own.
     expect(
       (await call('DELETE', `/v1/attachments/${mine.id}`, editor.headers))
@@ -835,7 +839,12 @@ describe('attachments on test items (e2e)', () => {
         (await call('DELETE', `/v1/attachments/${first.id}`, editor.headers))
           .statusCode,
       ).toBe(204);
-      expect((await files()).length).toBe(before - 3);
+      await vi.waitFor(
+        async () => expect((await files()).length).toBe(before - 3),
+        {
+          timeout: 10_000,
+        },
+      );
     });
 
     it('checks a replacement like any upload, refuses an issued document, a reader, and what the quota has no room for', async () => {

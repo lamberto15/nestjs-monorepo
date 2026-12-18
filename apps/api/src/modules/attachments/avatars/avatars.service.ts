@@ -16,7 +16,9 @@ import type { Principal, UserPrincipal } from '../../../iam/auth/principal.js';
 import {
   ImageProcessor,
   ImageRejectedError,
+  PICTURE_MAX_PIXELS,
 } from '../../images/image-processor.js';
+import { StoredFiles } from '../../storage/storage.release.js';
 import { accountFileKey } from '../../storage/storage.keys.js';
 import { AvatarsRepository } from './avatars.repository.js';
 
@@ -68,17 +70,17 @@ export class AvatarsService {
     private readonly audit: AuditService,
     private readonly disk: StorageDisk,
     private readonly images: ImageProcessor,
+    private readonly files: StoredFiles,
   ) {}
 
   /** Records the stored file (`file.key`) as the user's picture. Failed, the file is deleted. */
   async set(user: UserPrincipal, file: StoredUpload, ip?: string) {
     try {
       const size = await this.stripMetadata(file);
-      const previous = await this.change(user, file.key, ip, {
+      await this.change(user, file.key, ip, {
         size,
         contentType: file.contentType,
       });
-      await this.dispose(previous);
       return { avatarUrl: avatarUrl(user.id, file.key) };
     } catch (error) {
       await this.dispose(file.key);
@@ -90,7 +92,10 @@ export class AvatarsService {
   private async stripMetadata(file: StoredUpload) {
     let stripped;
     try {
-      stripped = await this.images.strip(await this.disk.getBuffer(file.key));
+      stripped = await this.images.strip(
+        await this.disk.getBuffer(file.key),
+        PICTURE_MAX_PIXELS,
+      );
     } catch (error) {
       if (error instanceof ImageRejectedError) {
         throw new UnsupportedMediaTypeException(t('attachments.badPicture'));
@@ -106,7 +111,7 @@ export class AvatarsService {
 
   /** Removes the picture, file and row; nothing to do without one. */
   async remove(user: UserPrincipal, ip?: string) {
-    await this.dispose(await this.change(user, null, ip));
+    await this.change(user, null, ip);
   }
 
   /** The picture's path of each of these users, for what lists people (null for none). */
@@ -130,7 +135,7 @@ export class AvatarsService {
     return key;
   }
 
-  /** The key change and its audit entry in one transaction; the key it replaced. */
+  /** The key change, its audit entry and the release of the file it replaced, in one transaction. */
   private async change(
     user: UserPrincipal,
     key: string | null,
@@ -153,7 +158,8 @@ export class AvatarsService {
           ip,
         });
       }
-      return before ?? null;
+      // Released with the row, so the outbox retries a delete that fails.
+      if (before && before !== key) await this.files.release([before]);
     });
   }
 

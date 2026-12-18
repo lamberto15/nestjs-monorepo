@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ImagesModule } from '../../images/images.module.js';
+import { StoredFilesModule } from '../../storage/storage.release.js';
 import { AuditModule } from '../../../iam/audit/audit.module.js';
 import { avatarsConfig } from './avatars.config.js';
 import {
@@ -24,7 +25,12 @@ import {
  * asks for `avatarUrl`.
  */
 @Module({
-  imports: [ConfigModule.forFeature(avatarsConfig), AuditModule, ImagesModule],
+  imports: [
+    ConfigModule.forFeature(avatarsConfig),
+    AuditModule,
+    ImagesModule,
+    StoredFilesModule,
+  ],
   controllers: [AvatarController, PeopleAvatarController],
   providers: [
     AvatarsService,

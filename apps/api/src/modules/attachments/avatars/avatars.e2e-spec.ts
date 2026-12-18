@@ -147,7 +147,9 @@ describe('user avatars (e2e)', () => {
     expect(replaced.json<{ avatarUrl: string }>().avatarUrl).not.toBe(
       avatarUrl,
     );
-    expect(await disk.exists(first)).toBe(false);
+    await vi.waitFor(async () => expect(await disk.exists(first)).toBe(false), {
+      timeout: 10_000,
+    });
 
     // Someone else's tenant, or nobody's, has no picture to see: 404 either way.
     const stranger = await member(
@@ -181,7 +183,9 @@ describe('user avatars (e2e)', () => {
       headers: ada.headers,
     });
     expect(removed.statusCode).toBe(204);
-    expect(await disk.exists(key)).toBe(false);
+    await vi.waitFor(async () => expect(await disk.exists(key)).toBe(false), {
+      timeout: 10_000,
+    });
     expect(await keyOf(ada.id)).toBeUndefined();
     // Nothing to remove: no change, no entry.
     expect(
@@ -258,6 +262,26 @@ describe('user avatars (e2e)', () => {
           name: 'a.png',
           type: 'image/png',
           data: Buffer.from('<svg onload="alert(1)"/>'),
+        })
+      ).statusCode,
+    ).toBe(415);
+    // Past the few megapixels a picture is converted at inside the request.
+    const huge = await sharp({
+      create: {
+        width: 4100,
+        height: 4100,
+        channels: 3,
+        background: { r: 1, g: 2, b: 3 },
+      },
+    })
+      .png()
+      .toBuffer();
+    expect(
+      (
+        await put(ada.headers, {
+          name: 'huge.png',
+          type: 'image/png',
+          data: huge,
         })
       ).statusCode,
     ).toBe(415);
