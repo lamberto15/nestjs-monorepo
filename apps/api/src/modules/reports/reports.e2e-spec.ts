@@ -251,6 +251,19 @@ describe('scheduled reports (e2e)', () => {
     expect(after.nextRunAt).toBe(report.nextRunAt);
   });
 
+  it('mails a report whose name has a line break: the subject keeps it on one line', async () => {
+    const report = (
+      await call('POST', '/v1/reports', { ...daily, name: 'Two\nlines' })
+    ).json<Report>();
+    const run = await call('POST', `/v1/reports/${report.id}/run`);
+    expect(run.statusCode).toBe(202);
+    await finished(run.json<{ id: string }>().id);
+    await mailTo(team.editor.email, /^Report ready: Two lines$/);
+    expect(
+      (await call('GET', `/v1/reports/${report.id}`)).json(),
+    ).toMatchObject({ lastStatus: 'completed' });
+  });
+
   it('starts the due reports once, as their owners, and moves them to their next run', async () => {
     // Only this test's report is due.
     for (const { id } of (await call('GET', '/v1/reports')).json<{

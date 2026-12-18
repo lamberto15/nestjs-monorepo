@@ -423,6 +423,8 @@ export class ReportsService {
     const to = recipients.filter((a) => a.toLowerCase() === own);
     const bcc = recipients.filter((a) => a.toLowerCase() !== own);
     const jobId = `report-${event.id}`;
+    // The subject is a header: a control character in the name would refuse every mail of the report.
+    const name = report.name.replace(/\p{Cc}+/gu, ' ');
     if (event.status === 'completed' && event.result.kind === 'export') {
       const hours = this.config.linkTtlHours;
       const url = await this.disk.signedUrl(event.result.key, {
@@ -435,7 +437,7 @@ export class ReportsService {
           bcc,
           locale,
           data: {
-            report: report.name,
+            report: name,
             url,
             expiresAt: new Date(Date.now() + hours * 3_600_000),
             rows: event.result.rows,
@@ -447,7 +449,7 @@ export class ReportsService {
     } else if (event.status === 'failed') {
       await this.mailQueue.send(
         ReportFailedMail,
-        { to, bcc, locale, data: { report: report.name } },
+        { to, bcc, locale, data: { report: name } },
         { jobId },
       );
     }
