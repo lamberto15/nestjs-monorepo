@@ -472,7 +472,10 @@ export async function oidcIdp(clientId: string) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
   });
-  const codes = new Map<string, Record<string, unknown>>();
+  const codes = new Map<
+    string,
+    { claims: Record<string, unknown>; key: KeyObject }
+  >();
   const tokenRequests: URLSearchParams[] = [];
   let issuer = '';
   const server: Server = createServer((req, res) => {
@@ -511,16 +514,16 @@ export async function oidcIdp(clientId: string) {
       req.on('end', () => {
         const form = new URLSearchParams(body);
         tokenRequests.push(form);
-        const claims = codes.get(form.get('code') ?? '');
+        const planted = codes.get(form.get('code') ?? '');
         codes.delete(form.get('code') ?? '');
-        if (!claims) {
+        if (!planted) {
           return json(400, { error: 'invalid_grant' });
         }
         json(200, {
           access_token: randomUUID(),
           token_type: 'Bearer',
           expires_in: 300,
-          id_token: jwt(privateKey, claims),
+          id_token: jwt(planted.key, planted.claims),
         });
       });
       return;
@@ -534,18 +537,28 @@ export async function oidcIdp(clientId: string) {
       return issuer;
     },
     tokenRequests,
-    /** A code for the authorization request at `location`: its ID token carries these claims (and the request's nonce, unless given). */
-    issue(location: string, claims: Record<string, unknown>) {
+    /**
+     * A code for the authorization request at `location`: its ID token carries these claims (and the request's nonce, unless given),
+     * signed with the provider's key, or `signWith` (another key, under the same `kid`).
+     */
+    issue(
+      location: string,
+      claims: Record<string, unknown>,
+      signWith: KeyObject = privateKey,
+    ) {
       const params = new URL(location).searchParams;
       const now = Math.floor(Date.now() / 1000);
       const code = randomUUID();
       codes.set(code, {
-        iss: issuer,
-        aud: clientId,
-        iat: now,
-        exp: now + 300,
-        nonce: params.get('nonce'),
-        ...claims,
+        key: signWith,
+        claims: {
+          iss: issuer,
+          aud: clientId,
+          iat: now,
+          exp: now + 300,
+          nonce: params.get('nonce'),
+          ...claims,
+        },
       });
       return { code, state: params.get('state')! };
     },

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { Controller, Get, Module, VERSION_NEUTRAL } from '@nestjs/common';
 import { CurrentUser, MfaService, TokenService } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -385,6 +385,25 @@ describe('enterprise SSO (e2e)', () => {
       });
       expect(failed(await callback(fourth.b, once))).toBe(false);
       expect(failed(await callback(fourth.b, once))).toBe(true);
+    });
+
+    it('refuses an ID token signed with another key', async () => {
+      const { b, location } = await start();
+      const { privateKey } = generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+      });
+      const params = idp.issue(
+        location,
+        {
+          sub: randomUUID(),
+          email: `forged-${randomUUID().slice(0, 8)}@${DOMAIN}`,
+          email_verified: true,
+        },
+        privateKey,
+      );
+      expect(failed(await callback(b, params))).toBe(true);
+      expect((await refusals())[0]).toMatch(/^token_rejected:/);
+      expect((await b.get('/probe/me')).statusCode).toBe(401);
     });
   });
 
