@@ -7,6 +7,11 @@ import {
   testItemModules,
   unitWithLead,
 } from '../../../test/records.js';
+import { CustomFieldsModule } from '../custom-fields/custom-fields.module.js';
+import {
+  CUSTOM_FIELDS_BODY,
+  CUSTOM_FIELDS_RESPONSE,
+} from '../custom-fields/custom-fields.schemas.js';
 import { ViewsModule } from './views.module.js';
 
 vi.hoisted(() => {
@@ -21,7 +26,11 @@ describe('saved views (e2e)', () => {
   beforeAll(async () => {
     app = await bootModules(
       ...testItemModules(),
-      testItemsModule(),
+      testItemsModule({
+        imports: [CustomFieldsModule.forRecord(TEST_ITEM)],
+        body: CUSTOM_FIELDS_BODY,
+        response: CUSTOM_FIELDS_RESPONSE,
+      }),
       ViewsModule,
     );
     team = await recordsTenant(app);
@@ -95,6 +104,32 @@ describe('saved views (e2e)', () => {
     expect(applied.json()).toMatchObject({
       params: { status: 'draft', fields: 'title,status' },
       columns: ['title', 'status'],
+      hiddenColumns: [],
+    });
+  });
+
+  it("keeps a filter and a column of the tenant's custom fields", async () => {
+    const field = await call('POST', '/v1/custom-fields', team.admin.headers, {
+      subject: TEST_ITEM.subject,
+      key: 'region',
+      label: 'Region',
+      type: 'text',
+      filterable: true,
+    });
+    expect(field.statusCode, field.body).toBe(201);
+    const created = await save(team.editor.headers, {
+      name: name(),
+      query: { 'custom.region': 'EU' },
+      columns: ['title', 'custom.region'],
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const applied = await call(
+      'GET',
+      `/v1/views/${created.json<{ id: string }>().id}/apply`,
+      team.editor.headers,
+    );
+    expect(applied.json()).toMatchObject({
+      params: { 'custom.region': 'EU', fields: 'title,custom.region' },
       hiddenColumns: [],
     });
   });
