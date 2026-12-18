@@ -313,18 +313,10 @@ export class RolesService {
   /**
    * Taking a role's permissions away (replacing or deleting it): the same
    * rule as granting them (403), so nobody strips a stronger role of what
-   * they don't hold. One the catalog no longer declares grants nothing:
-   * anyone who may edit the role may drop it. Under the role's lock.
+   * they don't hold. Under the role's lock.
    */
   private async checkTakeAway(actor: Principal, roleId: string) {
-    const held = await this.permissionsOf([roleId]);
-    await this.checkGrant(
-      actor,
-      held.filter(
-        (permission) =>
-          isAll(permission) || this.catalog.validate(permission).ok,
-      ),
-    );
+    await this.checkGrant(actor, await this.permissionsOf([roleId]));
   }
 
   /** The roles exist in this tenant (400 otherwise) and the actor may grant each (403). */
@@ -374,10 +366,17 @@ export class RolesService {
     }
   }
 
-  /** The permissions of these roles. */
+  /**
+   * The permissions of these roles that still grant something, as every
+   * authority check (`checkGrant`) asks them. One the catalog no longer
+   * declares (a removed module, a renamed action) grants nothing, so it
+   * needs no authority: anyone may grant, take away or act on its holder.
+   */
   async permissionsOf(roleIds: readonly string[]): Promise<PermissionInput[]> {
     if (!roleIds.length) return [];
-    return this.repository.permissionsOf([...roleIds]);
+    return (await this.repository.permissionsOf([...roleIds])).filter(
+      (permission) => isAll(permission) || this.catalog.validate(permission).ok,
+    );
   }
 
   /** Roles with their permissions and how many hold them (grants still running). */

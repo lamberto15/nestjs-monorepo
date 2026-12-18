@@ -15,6 +15,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { AccessService } from './access.service.js';
+import { rolePermissions } from './access.tables.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -301,6 +302,40 @@ describe('access control (e2e)', () => {
         });
         expect(refused.statusCode).toBe(400);
       }
+    });
+
+    it('ignores a permission the catalog no longer declares: it grants nothing, so needs no authority', async () => {
+      const created = await call('POST', '/v1/access/roles', admin.headers, {
+        name: `stale-${randomUUID().slice(0, 8)}`,
+        permissions: [
+          { subject: 'Access', action: 'manageRoles', conditions: [] },
+        ],
+      });
+      const roleId = created.json().id as string;
+      // Left behind by a removed module or a renamed action.
+      await app
+        .get(Tenancy)
+        .run(admin.tenantId, () =>
+          db()
+            .insert(rolePermissions)
+            .values({ roleId, subject: 'Gone', action: 'read' }),
+        );
+      const holder = await member(app, admin.tenantId, [roleId]);
+      const user = await member(app, admin.tenantId, []);
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${user.id}`, admin.headers, {
+            roleIds: [roleId],
+          })
+        ).statusCode,
+      ).toBe(204);
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${holder.id}`, admin.headers, {
+            active: false,
+          })
+        ).statusCode,
+      ).toBe(204);
     });
 
     it('keeps the built-in Administrator role, and at least one active administrator', async () => {
