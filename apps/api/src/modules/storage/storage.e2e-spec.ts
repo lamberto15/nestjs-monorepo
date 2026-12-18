@@ -90,6 +90,22 @@ describe('storage', () => {
     expect((await disk.getBuffer('in/d.pdf')).equals(PDF)).toBe(true);
   });
 
+  it('refuses a body to a URL signed without its length (413)', async () => {
+    const upload = await disk.signedUpload('in/unbounded.pdf', {
+      contentType: 'application/pdf',
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: pathOf(upload.url),
+      headers: upload.headers,
+      payload: PDF,
+    });
+
+    expect(res.statusCode).toBe(413);
+    expect(await disk.exists('in/unbounded.pdf')).toBe(false);
+  });
+
   it('receives a signed upload onto the disk', async () => {
     const upload = await disk.signedUpload('in/c.pdf', {
       contentType: 'application/pdf',
