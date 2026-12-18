@@ -2,6 +2,7 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   type OnModuleInit,
@@ -126,6 +127,11 @@ export class MembersService implements OnModuleInit {
     if (changes.active === false && id === actor.id) {
       throw new ConflictException('You can’t deactivate yourself.');
     }
+    if (changes.roleExpiresAt && !changes.roleIds) {
+      throw new BadRequestException(
+        'roleExpiresAt ends grants of roleIds: send both.',
+      );
+    }
     await this.roles.assertAuthorityOver(actor, id, before.email);
     const current = await this.liveGrantsOf(id);
     // On oneself too: every role given (an ended one sent back included),
@@ -135,6 +141,23 @@ export class MembersService implements OnModuleInit {
       regrant(current, changes.roleIds, changes.roleExpiresAt);
     if (grants) {
       await this.roles.checkRoleGrant(actor, grants.changed);
+    }
+    // A temporary grant would pass the grant rule through itself: only
+    // someone else may lengthen it, as only someone else deactivates you.
+    const lengthened = (roleId: string, end: Date | null) => {
+      const next = grants?.expiries[roleId];
+      return (
+        !!end &&
+        !!changes.roleIds?.includes(roleId) &&
+        (next ? Date.parse(next) : Infinity) > end.getTime()
+      );
+    };
+    if (
+      grants &&
+      id === actor.id &&
+      [...current].some(([roleId, end]) => lengthened(roleId, end))
+    ) {
+      throw new ForbiddenException('You can’t lengthen your own role grant.');
     }
     let deactivated = false;
     await this.txHost.withTransaction(async () => {
@@ -261,15 +284,12 @@ export class MembersService implements OnModuleInit {
       subject,
       limit,
     );
-    const allowed: string[] = [];
-    for (const id of await this.active(holders)) {
-      // The ability reads only the principal's kind and id.
-      const principal = { kind: 'user', id } as UserPrincipal;
-      if (await this.access.can(principal, action, subject, record)) {
-        allowed.push(id);
-      }
-    }
-    return allowed;
+    return this.access.usersWhoCan(
+      await this.active(holders),
+      action,
+      subject,
+      record,
+    );
   }
 
   /** A member's grants still running: role id → end (null: never). */

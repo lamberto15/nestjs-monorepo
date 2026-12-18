@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { member } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
+import { TestItemPolicy } from '../../../test/fixtures/test-items/test-item.policy.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import {
@@ -242,6 +243,40 @@ describe('automation rules (e2e)', () => {
     await run();
     expect((await read(record.id)).title).toBe('Moved');
     expect(await runsOf(watching.id)).toHaveLength(1);
+  });
+
+  it("asks the feature's policy, as the record's routes do: no change to a record it refuses", async () => {
+    const policy = app.get(TestItemPolicy);
+    const update = policy.update.bind(policy);
+    // A feature's own rule: a done item is closed to changes.
+    const closed = vi
+      .spyOn(policy, 'update')
+      .mockImplementation((user, row) =>
+        row?.status === 'done' ? Promise.resolve(false) : update(user, row),
+      );
+    try {
+      const setting = await rule({
+        actions: [{ type: 'setField', field: 'body', value: 'Changed' }],
+      });
+      await activate(setting.id);
+      const done = await item({ status: 'done' });
+      const open = await item({});
+      expect(
+        (await call('PATCH', `/v1/test-items/${done.id}`, { body: 'x' }))
+          .statusCode,
+      ).toBe(403);
+      await run();
+      expect((await read(done.id)).body).toBe('Text');
+      expect((await read(open.id)).body).toBe('Changed');
+      expect(await runsOf(setting.id, '?status=failed')).toEqual([
+        expect.objectContaining({
+          recordId: done.id,
+          error: 'setField: forbidden',
+        }),
+      ]);
+    } finally {
+      closed.mockRestore();
+    }
   });
 
   it('keeps failed runs visible, disables a failing rule, and stops a disabled one', async () => {

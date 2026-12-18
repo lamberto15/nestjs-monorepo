@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   AbilityBuilder,
+  buildMongoQueryMatcher,
   createMongoAbility,
   type MongoAbility,
   subject as asSubject,
@@ -10,6 +11,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -43,6 +45,7 @@ import {
 import { ACCESS_EVENTS, type AbilitiesChangedEvent } from './access.events.js';
 import {
   type FieldComparison,
+  fieldOf,
   PermissionCatalog,
 } from './permission-catalog.js';
 import {
@@ -65,13 +68,42 @@ type AppAbility = MongoAbility;
 const NO_FIELDS = '$none';
 
 /**
+ * A condition's value for a numeric or bigint column, which the row holds
+ * as a string ('100.00') or a bigint: compared by value, as PostgreSQL
+ * compares it with the number (to a double's precision).
+ */
+class ByValue {
+  constructor(readonly value: unknown) {}
+}
+
+const BY_VALUE = new Set(['PgNumeric', 'PgBigInt64']);
+
+const numberOf = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'bigint'
+    ? Number(value)
+    : value;
+
+/** CASL's comparison (ucast's default), with ByValue compared by value. */
+function compare(a: unknown, b: unknown): 0 | 1 | -1 {
+  const [x, y] =
+    a instanceof ByValue || b instanceof ByValue
+      ? [a, b].map((v) => numberOf(v instanceof ByValue ? v.value : v))
+      : [a, b];
+  return x === y ? 0 : (x as number) > (y as number) ? 1 : -1;
+}
+
+const conditionsMatcher = buildMongoQueryMatcher({}, {}, { compare });
+
+/**
  * A permission's comparisons as one CASL condition, keyed by the record's
  * field names: each field must hold one of its values. Two comparisons of
  * one field narrow it (the lists intersect), as SQL's AND does.
  */
 export function caslCondition(comparisons: readonly FieldComparison[]) {
   const values = new Map<string, readonly unknown[]>();
-  for (const { field, values: allowed } of comparisons) {
+  const byValue = new Set<string>();
+  for (const { field, column, values: allowed } of comparisons) {
+    if (BY_VALUE.has(column.columnType)) byValue.add(field);
     const current = values.get(field);
     values.set(
       field,
@@ -81,7 +113,14 @@ export function caslCondition(comparisons: readonly FieldComparison[]) {
     );
   }
   return Object.fromEntries(
-    [...values].map(([field, allowed]) => [field, { $in: [...allowed] }]),
+    [...values].map(([field, allowed]) => [
+      field,
+      {
+        $in: byValue.has(field)
+          ? allowed.map((value) => new ByValue(value))
+          : [...allowed],
+      },
+    ]),
   );
 }
 
@@ -136,7 +175,7 @@ export function abilityOf(
       can(permission.action, permission.subject);
     }
   }
-  return build();
+  return build({ conditionsMatcher });
 }
 
 /**
@@ -291,6 +330,7 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
   private readonly tenantVersions = new Map<string, number>();
   /** This instance, so it ignores its own invalidations coming back. */
   private readonly instanceId = randomUUID();
+  private readonly logger = new Logger('Access');
   private subscriber?: Redis;
   private readonly cache = new Map<string, { loaded: Loaded; until: number }>();
   /** The loads under way, by version and key: concurrent misses share one. */
@@ -341,7 +381,13 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
         this.channel,
         JSON.stringify({ from: this.instanceId, tenantId }),
       )
-      .catch(() => undefined);
+      .catch((error: unknown) =>
+        // The other instances keep their cached abilities up to MAX_AGE_MS.
+        this.logger.warn('An abilities invalidation was not published', {
+          tenantId,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
   }
 
   /** The generation of a tenant's abilities (`-` for none): what a cached one must still be of. */
@@ -402,6 +448,46 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     if (!principal) return false;
     const { ability } = await this.load(principal);
     return this.decide(ability, action, subject, record);
+  }
+
+  /**
+   * Of these members of the current tenant, those who may `action` this
+   * record of `subject`, as can() decides for each: their grants read in
+   * one query and their units in one, nothing cached (can() per member
+   * would load each one's ability, several queries apiece).
+   */
+  async usersWhoCan(
+    userIds: readonly string[],
+    action: string,
+    subject: string,
+    record: Record<string, unknown>,
+  ): Promise<string[]> {
+    if (!userIds.length || !currentTenantScope()?.tenantId) return [];
+    const now = new Date();
+    // One after the other: the caller may be in a transaction (one connection).
+    const rows = await this.repository.grantedPermissions(
+      'user',
+      [...userIds],
+      now,
+    );
+    const contexts = await this.units?.contexts(userIds, now);
+    const held = new Map<string, PermissionInput[]>();
+    for (const { holderId, subject, action, conditions, fields } of rows) {
+      held.set(holderId, [
+        ...(held.get(holderId) ?? []),
+        { subject, action, conditions, fields },
+      ]);
+    }
+    return userIds.filter((id) => {
+      const ability = abilityOf(
+        this.catalog,
+        // The ability reads only the principal's kind and id.
+        { kind: 'user', id } as Principal,
+        held.get(id) ?? [],
+        contexts?.get(id) ?? NO_UNITS,
+      );
+      return this.decide(ability, action, subject, record);
+    });
   }
 
   /** The principal's units, as the unit conditions read them (AccessContext). */
@@ -658,11 +744,13 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     subject: string,
     record?: Record<string, unknown>,
   ) {
+    const deletedAt = this.catalog.deletedAt(subject);
+    // The declared column's property, as sqlFilter() reads the column.
     if (
       record &&
       action !== 'restore' &&
-      this.catalog.deletedAt(subject) &&
-      record.deletedAt != null
+      deletedAt &&
+      record[fieldOf(deletedAt)] != null
     ) {
       return false;
     }
@@ -839,7 +927,7 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     }
     const rows = await this.repository.grantedPermissions(
       principal.kind,
-      principal.id,
+      [principal.id],
       now,
     );
     const expiries = rows.flatMap((row) =>

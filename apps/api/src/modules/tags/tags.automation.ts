@@ -1,6 +1,6 @@
+import { AuthorizationService } from '@nestjs/authorization';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { AccessService } from '../../iam/access/access.service.js';
 import {
   type ActionContext,
   AutomationAction,
@@ -19,7 +19,7 @@ type Params = z.infer<typeof params>;
 
 /**
  * `{ tagId }`: adds a tag to the record, as the rule's owner (who needs
- * `update` on it), keeping the tags it has. Only for records that take tags.
+ * the feature's policy's `update` on it), keeping the tags it has. Only for records that take tags.
  */
 @AutomationAction('addTag')
 @Injectable()
@@ -30,7 +30,7 @@ export class AddTagAction implements AutomationActionHandler<Params> {
     private readonly repository: TagsRepository,
     private readonly registry: TagsRegistry,
     private readonly tagsService: TagsService,
-    private readonly access: AccessService,
+    private readonly authorization: AuthorizationService,
   ) {}
 
   supports(record: RecordRegistration) {
@@ -57,7 +57,15 @@ export class AddTagAction implements AutomationActionHandler<Params> {
     const { subject } = record.declaration;
     const tag = await this.tag(subject, tagId);
     if (!tag) return { allowed: false, reason: 'unknown_tag', detail: tagId };
-    if (!(await this.access.can(principal, 'update', subject, row))) {
+    // The feature's policy, as the record's tags route asks it.
+    if (
+      !(await this.authorization.can(
+        record.feature.policy,
+        'update',
+        principal,
+        row,
+      ))
+    ) {
       return { allowed: false, reason: 'forbidden', detail: tag.name };
     }
     return {
