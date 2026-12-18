@@ -261,15 +261,12 @@ export class MembersService implements OnModuleInit {
       subject,
       limit,
     );
-    const allowed: string[] = [];
-    for (const id of await this.active(holders)) {
-      // The ability reads only the principal's kind and id.
-      const principal = { kind: 'user', id } as UserPrincipal;
-      if (await this.access.can(principal, action, subject, record)) {
-        allowed.push(id);
-      }
-    }
-    return allowed;
+    return this.access.usersWhoCan(
+      await this.active(holders),
+      action,
+      subject,
+      record,
+    );
   }
 
   /** A member's grants still running: role id → end (null: never). */

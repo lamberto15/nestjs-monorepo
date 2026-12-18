@@ -187,12 +187,13 @@ export class RolesRepository {
     return rows.map((row) => row.roleId);
   }
 
-  /** The permissions a user or client holds by grants running at `now`, each with its role and end. */
-  grantedPermissions(kind: 'user' | 'client', id: string, now: Date) {
+  /** The permissions these users or clients hold by grants running at `now`, each with its holder, role and end. */
+  grantedPermissions(kind: 'user' | 'client', ids: string[], now: Date) {
     const grants = kind === 'user' ? userRoles : apiClientRoles;
     const holder = kind === 'user' ? userRoles.userId : apiClientRoles.clientId;
     return this.db
       .select({
+        holderId: holder,
         subject: rolePermissions.subject,
         action: rolePermissions.action,
         conditions: rolePermissions.conditions,
@@ -204,7 +205,7 @@ export class RolesRepository {
       .innerJoin(grants, eq(grants.roleId, rolePermissions.roleId))
       .where(
         and(
-          eq(holder, id),
+          inArray(holder, ids),
           or(isNull(grants.expiresAt), gt(grants.expiresAt, now)),
         ),
       );

@@ -404,6 +404,46 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     return this.decide(ability, action, subject, record);
   }
 
+  /**
+   * Of these members of the current tenant, those who may `action` this
+   * record of `subject`, as can() decides for each: their grants read in
+   * one query and their units in one, nothing cached (can() per member
+   * would load each one's ability, several queries apiece).
+   */
+  async usersWhoCan(
+    userIds: readonly string[],
+    action: string,
+    subject: string,
+    record: Record<string, unknown>,
+  ): Promise<string[]> {
+    if (!userIds.length || !currentTenantScope()?.tenantId) return [];
+    const now = new Date();
+    // One after the other: the caller may be in a transaction (one connection).
+    const rows = await this.repository.grantedPermissions(
+      'user',
+      [...userIds],
+      now,
+    );
+    const contexts = await this.units?.contexts(userIds, now);
+    const held = new Map<string, PermissionInput[]>();
+    for (const { holderId, subject, action, conditions, fields } of rows) {
+      held.set(holderId, [
+        ...(held.get(holderId) ?? []),
+        { subject, action, conditions, fields },
+      ]);
+    }
+    return userIds.filter((id) => {
+      const ability = abilityOf(
+        this.catalog,
+        // The ability reads only the principal's kind and id.
+        { kind: 'user', id } as Principal,
+        held.get(id) ?? [],
+        contexts?.get(id) ?? NO_UNITS,
+      );
+      return this.decide(ability, action, subject, record);
+    });
+  }
+
   /** The principal's units, as the unit conditions read them (AccessContext). */
   async unitContext(principal: Principal): Promise<AccessContext> {
     return (await this.load(principal)).context;
@@ -839,7 +879,7 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     }
     const rows = await this.repository.grantedPermissions(
       principal.kind,
-      principal.id,
+      [principal.id],
       now,
     );
     const expiries = rows.flatMap((row) =>
