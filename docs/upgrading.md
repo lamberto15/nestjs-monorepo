@@ -172,9 +172,9 @@ Push the tag only once the commit's image exists: the tag's run of
 version, and fails when there is none yet (`gh run rerun` it once the image
 is published).
 
-The tag runs `.github/workflows/release.yml`: it checks the tag matches
-`template.json`, publishes `create-nestjs-monorepo` at that version to npm
-(trusted publishing, with provenance) and writes the release's notes from the
-commits since the last tag; replace them with the hand-written ones (`gh
-release edit v0.2.0 --notes-file docs/releases/0.2.0.md`). `publish.yml`
-publishes the image for the same tag ([ci](ci.md)).
+The tag runs `.github/workflows/release.yml`: it checks that CI passed on the
+tagged commit, that the tag matches `template.json` and that
+`docs/releases/<version>.md` exists, publishes `create-nestjs-monorepo` at
+that version to npm (trusted publishing, with provenance) and makes the
+release with those notes. `publish.yml` publishes the image for the same tag
+([ci](ci.md)).

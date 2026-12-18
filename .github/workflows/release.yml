@@ -57,6 +57,12 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: The release has its notes
+        run: |
+          if [ ! -s "docs/releases/$VERSION.md" ]; then
+            echo "::error::docs/releases/$VERSION.md is missing: write it before tagging (docs/releases/README.md)."
+            exit 1
+          fi
       - name: Test the package
         working-directory: packages/create-nestjs-monorepo
         run: node --test
@@ -76,5 +82,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG has a release already."
           else
-            gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
+            gh release create "$TAG" --verify-tag --notes-file "docs/releases/$VERSION.md" --title "$TAG"
           fi
