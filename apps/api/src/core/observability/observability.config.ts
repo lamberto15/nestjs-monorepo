@@ -50,6 +50,12 @@ export const nestrixEnabled = (env: ObservabilityEnv) =>
 
 export const observabilityConfig = registerAs('observability', () => {
   const env = readEnv(schema);
+  if (Boolean(env.OBSERVE_APP_KEY) !== Boolean(env.OBSERVE_APP_SECRET)) {
+    // One key alone would leave Observe off without a word.
+    throw new Error(
+      'Invalid environment:\nOBSERVE_APP_KEY, OBSERVE_APP_SECRET: NestJS Observe needs both, or neither',
+    );
+  }
   return {
     serviceName: env.SERVICE_NAME,
     release: env.GIT_SHA,
