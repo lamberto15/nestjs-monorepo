@@ -105,6 +105,13 @@ describe('mail', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(mailbox.mails).toHaveLength(1);
+    // A sent mail (its links) leaves Redis at once; its id still dedupes.
+    await vi.waitFor(async () =>
+      expect(await queue.getJob('same')).toBeUndefined(),
+    );
+    await mailQueue.send(WelcomeMail, options, { jobId: 'same' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(mailbox.mails).toHaveLength(1);
   });
 
   it('fails at once on a refusal that will not change', async () => {

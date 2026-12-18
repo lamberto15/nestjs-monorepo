@@ -45,13 +45,19 @@ import {
 export const MAIL_QUEUE = 'mail';
 
 /**
- * About six hours of retries, so a provider outage doesn't lose the mail
- * (the shared defaults give up after seconds).
+ * About four hours of retries (30 s doubling, nine times), so a provider
+ * outage doesn't lose the mail (the shared defaults give up after seconds).
+ * A job carries the rendered mail, one-time links included, so it doesn't
+ * stay in Redis: gone once sent (`mail_sent` counts it, a `onceJob()` id
+ * still dedupes), and a failed one kept a day, for the ops backlog's retry,
+ * not the shared week.
  */
 export const MAIL_JOB_OPTIONS: DefaultJobOptions = {
   ...DEFAULT_JOB_OPTIONS,
   attempts: 10,
   backoff: { type: 'exponential', delay: 30_000 },
+  removeOnComplete: true,
+  removeOnFail: { age: 24 * 3600, count: 5000 },
 };
 
 /** A rendered mail, ready to send: what a job carries. */
