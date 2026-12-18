@@ -146,6 +146,12 @@ session's lifetime, then the parts: iam/account adds `mfaEnabled`,
 onboarding, maintenance and "SSO required"; `GET /v1/auth/methods`
 (public: `password`, then the parts).
 
+A password sign-in (this one and account's `POST /v1/auth/token`) is limited
+to 5 tries per email and address and 20 per email in 15 minutes
+(`PasswordSignInThrottle()`), and to 30 failed ones a minute per address
+whatever the emails (`PasswordSignIn`, in Redis): past either, 429
+`rate_limited` with `Retry-After`. A success never counts toward the 30.
+
 ## Guard order
 
 Throttling, then `PrincipalGuard` (authenticates, refuses the system

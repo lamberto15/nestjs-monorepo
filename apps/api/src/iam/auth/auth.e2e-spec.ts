@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   Controller,
   type ExecutionContext,
@@ -329,6 +329,39 @@ describe('sign-in and the principal (e2e)', () => {
       expect(
         (await attempt('198.51.100.99', 'someone-else@acme.dev')).statusCode,
       ).toBe(401);
+    });
+
+    it('refuses 30 failed sign-ins a minute from one address, whatever the emails; successes never count', async () => {
+      const from = (remoteAddress: string, email: string, password: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/auth/sign-in',
+          payload: { email, password },
+          remoteAddress,
+        });
+      const guess = () =>
+        from('203.0.113.80', `${randomUUID()}@acme.dev`, 'wrong');
+      for (let i = 0; i < 25; i++) {
+        expect((await guess()).statusCode).toBe(401);
+      }
+      // An office behind the same address: its sign-ins are no failures.
+      for (let i = 0; i < 10; i++) {
+        const { email } = await createUser(app);
+        expect(
+          (await from('203.0.113.80', email, TEST_PASSWORD)).statusCode,
+        ).toBe(200);
+      }
+      for (let i = 0; i < 5; i++) {
+        expect((await guess()).statusCode).toBe(401);
+      }
+      const limited = await guess();
+      expect(limited.statusCode).toBe(429);
+      expect(limited.json()).toMatchObject({ code: 'rate_limited' });
+      expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+      const { email } = await createUser(app);
+      expect(
+        (await from('203.0.113.81', email, TEST_PASSWORD)).statusCode,
+      ).toBe(200);
     });
 
     it('refuses a sign-in from another site’s page (CSRF)', async () => {

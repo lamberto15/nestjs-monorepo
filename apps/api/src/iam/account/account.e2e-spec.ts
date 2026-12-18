@@ -445,6 +445,23 @@ describe('account (e2e)', () => {
     expect((await ask()).statusCode).toBe(429);
   });
 
+  it("counts a token client's failed sign-ins with the browser's, 30 a minute per address", async () => {
+    const guessing = browser(app, '203.0.113.65');
+    const guess = (route: string) =>
+      guessing.post(route, {
+        email: `nobody-${randomUUID()}@example.com`,
+        password: 'wrong',
+      });
+    for (let i = 0; i < 15; i++) {
+      expect((await guess('/v1/auth/sign-in')).statusCode).toBe(401);
+      expect((await guess('/v1/auth/token')).statusCode).toBe(401);
+    }
+    const limited = await guess('/v1/auth/token');
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ code: 'rate_limited' });
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
   it('lets an office behind one address start its provider sign-ins, and still refuses a flood from it', async () => {
     const office = '203.0.113.61';
     const start = () =>
