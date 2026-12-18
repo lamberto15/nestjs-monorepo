@@ -24,7 +24,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
-    // Coverage runs only with --coverage (CI's unit shards). The thresholds
+    // Coverage runs only with --coverage (CI's verify job). The thresholds
     // sit at the measured levels (docs/development.md, "Coverage").
     coverage: {
       provider: 'v8',

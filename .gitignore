@@ -162,7 +162,6 @@ vite.config.ts.timestamp-*
 .vitest
 *storybook.log
 storybook-static
-.lighthouseci
 .bundle-analysis
 
 # Files and mail a local run keeps on disk (STORAGE_DRIVER=local)
