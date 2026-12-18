@@ -16,6 +16,7 @@ import type { Principal, UserPrincipal } from '../../../iam/auth/principal.js';
 import {
   ImageProcessor,
   ImageRejectedError,
+  PICTURE_MAX_PIXELS,
 } from '../../images/image-processor.js';
 import { accountFileKey } from '../../storage/storage.keys.js';
 import { AvatarsRepository } from './avatars.repository.js';
@@ -90,7 +91,10 @@ export class AvatarsService {
   private async stripMetadata(file: StoredUpload) {
     let stripped;
     try {
-      stripped = await this.images.strip(await this.disk.getBuffer(file.key));
+      stripped = await this.images.strip(
+        await this.disk.getBuffer(file.key),
+        PICTURE_MAX_PIXELS,
+      );
     } catch (error) {
       if (error instanceof ImageRejectedError) {
         throw new UnsupportedMediaTypeException(t('attachments.badPicture'));

@@ -261,6 +261,26 @@ describe('user avatars (e2e)', () => {
         })
       ).statusCode,
     ).toBe(415);
+    // Past the few megapixels a picture is converted at inside the request.
+    const huge = await sharp({
+      create: {
+        width: 4100,
+        height: 4100,
+        channels: 3,
+        background: { r: 1, g: 2, b: 3 },
+      },
+    })
+      .png()
+      .toBuffer();
+    expect(
+      (
+        await put(ada.headers, {
+          name: 'huge.png',
+          type: 'image/png',
+          data: huge,
+        })
+      ).statusCode,
+    ).toBe(415);
     expect(
       (
         await put(ada.headers, {

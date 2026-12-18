@@ -45,6 +45,9 @@ export interface ImageProcessorOptions {
 }
 
 /** The most one conversion loads into memory; an upload limit may be larger. */
+/** Pixels a profile picture or a logo may have: it is converted inside the request, not on a queue. */
+export const PICTURE_MAX_PIXELS = 16_000_000;
+
 export const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 
 /** Bytes the storage package needs to recognize an image's signature. */
@@ -152,15 +155,19 @@ export class ImageProcessor {
    * The original without its metadata, as `process()` gives it, without
    * making renditions: for a file stored alone (a logo, a profile
    * picture). Undefined when there is nothing to strip; refused as
-   * `process()` refuses.
+   * `process()` refuses. `maxPixels` lowers the configured pixel limit for
+   * a caller that decodes in the request, not on a queue.
    */
-  async strip(input: Buffer): Promise<ProcessedImage['stripped']> {
-    const { open, meta } = await this.opened(input);
+  async strip(
+    input: Buffer,
+    maxPixels?: number,
+  ): Promise<ProcessedImage['stripped']> {
+    const { open, meta } = await this.opened(input, maxPixels);
     return this.strippedOf(input, open, meta);
   }
 
   /** The image checked (size, format by its bytes and its header), and a way to decode it. */
-  private async opened(input: Buffer) {
+  private async opened(input: Buffer, maxPixels?: number) {
     if (input.length > MAX_INPUT_BYTES) {
       throw new ImageRejectedError(
         'size',
@@ -180,7 +187,10 @@ export class ImageProcessor {
     const sharp = await this.sharp();
     const open = (): Sharp =>
       sharp(input, {
-        limitInputPixels: this.options.maxPixels,
+        limitInputPixels: Math.min(
+          this.options.maxPixels,
+          maxPixels ?? Infinity,
+        ),
         failOn: 'warning',
       }).timeout({
         seconds: Math.max(1, Math.ceil(this.options.timeoutMs / 1000)),
