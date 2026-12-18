@@ -11,17 +11,20 @@ import {
   roleIds,
   tenantWithAdmin,
 } from '../../../test/access.js';
-import { signedInUser } from '../../../test/auth.js';
+import { createUser, signedInUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { BreachedPasswordsService } from '../account/breached-passwords.service.js';
 import { auditLog } from '../audit/audit.tables.js';
+import { AccessService } from '../access/access.service.js';
 import { userRoles } from '../access/access.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
+import type { UserPrincipal } from '../auth/principal.js';
 import { invitations } from './invitations.tables.js';
 import { InvitationsModule } from './invitations.module.js';
+import { InvitationsService } from './invitations.service.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -492,6 +495,70 @@ describe('invitations (e2e)', () => {
     expect(
       (await call('GET', '/v1/access/invitations', plain.headers)).statusCode,
     ).toBe(403);
+  });
+
+  it('refuses a link whose inviter was deactivated or demoted since; one sent again by an administrator works', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const [administrator] = await roleIds(app, tenantId, 'administrator');
+    const invite = async (inviter: { headers: Headers }) => {
+      const email = emailOf();
+      const id = (
+        await call('POST', '/v1/access/users', inviter.headers, {
+          email,
+          roleIds: [administrator],
+        })
+      ).json().id as string;
+      return { email, id, token: await tokenFor(email) };
+    };
+    const refused = async (token: string) => {
+      const response = await accept(token, { password: PASSWORD });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().code).toBe('invitation_invalid');
+    };
+
+    const leaving = await member(app, tenantId, ['administrator']);
+    const first = await invite(leaving);
+    await db()
+      .update(memberships)
+      .set({ active: false })
+      .where(eq(memberships.userId, leaving.id));
+    await refused(first.token);
+
+    const demoted = await member(app, tenantId, ['administrator']);
+    const second = await invite(demoted);
+    await inTenant(tenantId, () =>
+      db().delete(userRoles).where(eq(userRoles.userId, demoted.id)),
+    );
+    app.get(AccessService).invalidate(tenantId);
+    await refused(second.token);
+    // Refused, not spent: no account was made, and it is still pending.
+    expect(
+      await db().select().from(users).where(eq(users.email, second.email)),
+    ).toHaveLength(0);
+
+    const sent = await call(
+      'POST',
+      `/v1/access/invitations/${second.id}/send`,
+      admin.headers,
+    );
+    expect(sent.statusCode).toBe(202);
+    const accepted = await accept(await tokenFor(second.email, 2), {
+      password: PASSWORD,
+    });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+
+    // An inviter who is no member (an operator making the tenant): only their account is checked.
+    const operator = await createUser(app);
+    const email = emailOf();
+    const { token } = await inTenant(tenantId, () =>
+      app
+        .get(InvitationsService)
+        .create({ email, roleIds: [administrator!] }, {
+          kind: 'user',
+          id: operator.user.id,
+        } as UserPrincipal),
+    );
+    expect((await accept(token!, { password: PASSWORD })).statusCode).toBe(200);
   });
 
   it("keeps each tenant's invitations to itself", async () => {

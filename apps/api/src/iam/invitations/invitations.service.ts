@@ -29,7 +29,7 @@ import {
   type Principal,
   type UserPrincipal,
 } from '../auth/principal.js';
-import { normalizeEmail } from '../auth/users.repository.js';
+import { normalizeEmail, UsersRepository } from '../auth/users.repository.js';
 import { InvitationUnits } from './invitation-units.js';
 import { invitationsConfig } from './invitations.config.js';
 import { TenantInvitationMail } from './invitations.mail.js';
@@ -111,6 +111,7 @@ export class InvitationsService {
     private readonly passwordHasher: PasswordHasher,
     private readonly moduleRef: ModuleRef,
     private readonly authPolicy: AuthPolicy,
+    private readonly users: UsersRepository,
     @Inject(invitationsConfig.KEY)
     private readonly config: ConfigType<typeof invitationsConfig>,
     @Inject(httpConfig.KEY)
@@ -253,7 +254,8 @@ export class InvitationsService {
    * (expired or not) a new link (the old one stops working: only its hash
    * was kept) and expiry, with the same roles, their ends and units.
    * Sending hands out the roles, so the rules are checked again, as when
-   * inviting. 400 `email_required` without an address.
+   * inviting, and the sender becomes its inviter (acceptance checks them
+   * again). 400 `email_required` without an address.
    */
   async send(actor: UserPrincipal, id: string, ip?: string) {
     const { invitation, token } = await this.txHost.withTransaction(
@@ -266,6 +268,7 @@ export class InvitationsService {
           tokenHash: link.tokenHash,
           expiresAt: link.expiresAt,
           sentAt: new Date(),
+          invitedBy: principalKey(actor),
         });
         await this.audit.record(actor, {
           action: current.tokenHash ? 'invitation.resent' : 'invitation.sent',
@@ -448,6 +451,7 @@ export class InvitationsService {
         row.id,
       );
       if (!taken) throw invalid();
+      await this.assertInviterMay(tenantId, taken);
       if (!membership) {
         await this.repository.insertMembership(tenantId, row.id);
       }
@@ -506,6 +510,35 @@ export class InvitationsService {
       await this.repository.insertGrants(userId, grants);
     }
     await this.units.place(userId, invitation.unitIds);
+  }
+
+  /**
+   * At acceptance: whoever sent the link may still hand out what it
+   * carries. A member deactivated, removed or demoted since gets nothing
+   * through an old link (400 `invitation_invalid`, the invitation left
+   * pending: an administrator may send it again). An inviter who is no
+   * member (an operator who made the tenant) needs only an active account;
+   * the system's invitations aren't checked.
+   */
+  private async assertInviterMay(tenantId: string, invitation: Invitation) {
+    const [kind, id] = invitation.invitedBy.split(':');
+    if (kind !== 'user' || !id) return;
+    // Locked: a deactivation racing the acceptance waits, or wins first.
+    const membership = await this.repository.lockMembership(tenantId, id);
+    const inviter = await this.users.inTenant(id, membership && tenantId);
+    if (!inviter) throw invalid();
+    if (!membership) return;
+    try {
+      await this.assertAuthorityOver(inviter, invitation);
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof BadRequestException
+      ) {
+        throw invalid();
+      }
+      throw error;
+    }
   }
 
   /** The unit ids exist, and the actor may place people in them. */
