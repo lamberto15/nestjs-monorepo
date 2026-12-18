@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -72,6 +78,30 @@ describe('create-nestjs-monorepo', () => {
     // The tag's history is there to merge against; one commit of its own on top.
     assert.equal(git(dir, 'rev-list', '--count', 'v0.10.0..HEAD'), '1');
     assert.equal(git(dir, 'status', '--porcelain'), '');
+  });
+
+  it('leaves no folder behind when it cannot commit, so a second run works', () => {
+    const saved = { ...process.env };
+    for (const key of Object.keys(process.env)) {
+      if (/^GIT_(AUTHOR|COMMITTER)_/.test(key)) delete process.env[key];
+    }
+    // No identity anywhere, and none guessed from the host.
+    Object.assign(process.env, {
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'user.useConfigOnly',
+      GIT_CONFIG_VALUE_0: 'true',
+    });
+    const dir = path.join(root, 'no-identity');
+    try {
+      assert.throws(() => create(dir, { from: template }), /git commit/);
+    } finally {
+      for (const key of Object.keys(process.env)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+    assert.equal(existsSync(dir), false);
+    assert.equal(create(dir, { from: template }).name, 'no-identity');
   });
 
   it('names its command so npm keeps it', () => {
