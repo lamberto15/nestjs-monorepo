@@ -2,11 +2,6 @@ import i18n from 'i18next';
 import resourcesToBackend from 'i18next-resources-to-backend';
 import { initReactI18next } from 'react-i18next';
 
-// The API's locales (`LOCALES`). English only for now: to add a language,
-// add `src/locales/<lng>/*.json` (one file per `en` namespace) and name it here.
-export const languages = ['en'] as const;
-export type Language = (typeof languages)[number];
-
 // Every src/locales/<lng>/<ns>.json is the namespace <ns>.
 //
 // `en` is bundled: it is the fallback language, so a key missing elsewhere
@@ -30,6 +25,19 @@ const lazy = import.meta.glob<Record<string, unknown>>(
   ['@/locales/*/*.json', '!@/locales/en/*.json'],
   { import: 'default' },
 );
+
+/**
+ * The languages: the folders of `src/locales`. The API's `LOCALES` names the
+ * same ones; to add one, add `src/locales/<lng>/*.json` (a file per `en` namespace).
+ */
+export const languages = [
+  ...new Set(
+    [...Object.keys(bundled), ...Object.keys(lazy)].map(
+      (path) => /\/locales\/([^/]+)\//.exec(path)![1]!,
+    ),
+  ),
+];
+export type Language = string;
 
 const loaders = new Map(
   Object.entries(lazy).flatMap(([path, load]) => {

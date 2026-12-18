@@ -14,6 +14,11 @@ import { NotFound } from '@/components/not-found';
 import { ReauthDialog } from '@/components/reauth-dialog';
 import { RouteError } from '@/components/route-error';
 import { clearAllRecent } from '@/features/search/recent';
+import {
+  dropSubscription,
+  rememberDevice,
+  rememberedDevice,
+} from '@/features/notifications/web-push';
 import { createQueryClient } from '@/lib/errors';
 import { createSession, registerSessionReset } from '@/lib/session';
 import { routeTree } from '@/routeTree.gen';
@@ -26,6 +31,12 @@ import { routeTree } from '@/routeTree.gen';
 registerSessionReset((change) => {
   if (change === 'clear') {
     clearAllRecent();
+    // The session ended by itself: the device row can't be removed now, but
+    // this browser stops receiving the user's notifications.
+    if (rememberedDevice()) {
+      void dropSubscription().catch(() => {});
+      rememberDevice(null);
+    }
   }
 });
 

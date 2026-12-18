@@ -17,6 +17,7 @@ describe('the dev proxy', () => {
       '/api-yaml',
       '/api?x=1',
       '/v1/me',
+      '/v2/me',
     ]) {
       expect(proxied(url), url).toBe(true);
     }

@@ -19,9 +19,15 @@ import { useFeature, useMe } from '@/lib/features';
 
 /** Refetched on every reconnect, besides the notifications and the panels. */
 const reconnectKeys = [
+  // capability:data-transfer begin
   ['data', 'transfers'],
+  // capability:data-transfer end
+  // capability:bulk begin
   ['data', 'bulk-runs'],
+  // capability:bulk end
+  // capability:approvals begin
   ['approvals'],
+  // capability:approvals end
 ] as const;
 
 /** A job query (transfer, bulk run) whose data says it ended. */
@@ -92,7 +98,14 @@ export function RealtimeProvider(props: { children: ReactNode }) {
           void queryClient.invalidateQueries({ queryKey });
         }
         // The jobs on screen, except those already over (nothing to learn).
-        for (const queryKey of [['data', 'transfer'], ['bulk']]) {
+        for (const queryKey of [
+          // capability:data-transfer begin
+          ['data', 'transfer'],
+          // capability:data-transfer end
+          // capability:bulk begin
+          ['bulk'],
+          // capability:bulk end
+        ]) {
           void queryClient.invalidateQueries({
             queryKey,
             predicate: ({ queryKey: key, state }) =>

@@ -1,4 +1,5 @@
 import type { ProxyOptions } from 'vite';
+import { versionSegment } from './pwa-paths.ts';
 
 /**
  * What the dev server (`server.proxy`) and `vite preview` (`preview.proxy`)
@@ -16,7 +17,8 @@ export function devProxy(api: string) {
     // `Cross-Origin-Resource-Policy: same-origin` refuses it. The proxy
     // rewrites such a redirect's host to the page's, and `/files` below
     // sends it on (apps/api/src/modules/attachments/README.md).
-    '/v1': { target: api, autoRewrite: true },
+    // `^`: a regular expression, so a `/v2` is proxied as `/v1` is.
+    [`^/${versionSegment}([/?]|$)`]: { target: api, autoRewrite: true },
     '/health': api,
     // The local disk's signed links (`STORAGE_DRIVER=local`). With S3 the
     // redirect leaves for the bucket, and nothing here changes it.
