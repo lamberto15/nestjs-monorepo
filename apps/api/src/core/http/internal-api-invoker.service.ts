@@ -93,6 +93,8 @@ function validateAndBuildUrl(
     rawPath.startsWith('//') ||
     rawPath.includes('\\') ||
     rawPath.includes('..') ||
+    // `app.inject()` decodes `%2e%2e` and resolves it: past the catalog check, onto another route.
+    /%2e/i.test(rawPath.split('?', 1)[0]!) ||
     /[\r\n\0]/.test(rawPath)
   ) {
     throw new BadRequestException({
