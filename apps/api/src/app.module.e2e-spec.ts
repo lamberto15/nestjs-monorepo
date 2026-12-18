@@ -223,7 +223,6 @@ describe('the whole app (e2e)', () => {
       'POST /v1/sso/domains/{id}/verify',
       'POST /v1/sso/saml/metadata',
       'POST /v1/tenants',
-      'POST /v1/tenants/{id}/deletion',
       'PUT /v1/access/auth-policy/platform',
       'PUT /v1/access/auth-policy/units/{unitId}',
       'PUT /v1/scim/Groups/{id}',
