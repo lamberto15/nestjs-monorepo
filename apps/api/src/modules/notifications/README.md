@@ -62,7 +62,8 @@ NOTIFICATIONS_DIGEST_HOUR in the user's zone); **push** (one job per
 registered browser on the `push` queue, held until the user's quiet hours end
 unless `urgent`; sent only while the browser is still the recipient's, not
 once someone else registered it; a browser the push service says is gone is
-forgotten). A browser's endpoint is a URL its owner names, so it takes
+forgotten, and so is every browser of a person who signs out everywhere or
+resets their password). A browser's endpoint is a URL its owner names, so it takes
 safeFetch's rules (core/http): `PUT /devices` refuses one that is not https,
 has credentials or is a private, loopback or metadata IP (400), and the
 sending refuses, at connect time, a host that resolves to one (the job fails

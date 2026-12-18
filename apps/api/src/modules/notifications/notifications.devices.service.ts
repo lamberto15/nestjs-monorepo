@@ -1,6 +1,14 @@
 import { Transactional } from '@nestjs-cls/transactional';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { AuthenticationEvents } from '@nestjs/authentication';
+import {
+  Injectable,
+  NotFoundException,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
+import type { Subscription } from 'rxjs';
 import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
+import { reportError } from '../../core/observability/report-error.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
@@ -25,12 +33,36 @@ const view = (row: Row) => ({
  */
 @EncryptedColumns([pushDevices.auth])
 @Injectable()
-export class DevicesService {
+export class DevicesService implements OnModuleInit, OnModuleDestroy {
+  private signOuts?: Subscription;
+
   constructor(
     private readonly repository: NotificationsRepository,
     private readonly encryption: EncryptionService,
     private readonly audit: AuditService,
+    private readonly authEvents: AuthenticationEvents,
   ) {}
+
+  /**
+   * Every session of a user ended (signed out everywhere, a password reset):
+   * no browser is signed in as them, so none of theirs is pushed to again.
+   * shortcut: one session's sign-out keeps its browser (push_devices has no
+   * session column; the web app unsubscribes itself), until a column links them.
+   */
+  onModuleInit() {
+    this.signOuts = this.authEvents.events$.subscribe((event) => {
+      if (
+        (event.type === 'sign-out' && event.everywhere) ||
+        event.type === 'password-reset'
+      ) {
+        this.repository.deleteDevicesOf(event.userId).catch(reportError);
+      }
+    });
+  }
+
+  onModuleDestroy() {
+    this.signOuts?.unsubscribe();
+  }
 
   /**
    * Registers a browser, or refreshes it (the app calls this when it opens:

@@ -2,6 +2,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
 import { Transactional } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
+import { SignInService } from '@nestjs/authentication';
 import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
@@ -26,6 +27,7 @@ import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { NotificationDelivery } from './notifications.delivery.js';
+import { DevicesService } from './notifications.devices.service.js';
 import { NotificationDigestJob } from './notifications.digest.job.js';
 import { NotificationsModule } from './notifications.module.js';
 import { PUSH_QUEUE, WebPushTransport } from './notifications.push.js';
@@ -680,6 +682,25 @@ describe('notifications (e2e)', () => {
     expect(
       (await call('DELETE', `/v1/devices/${id}`, bob.headers)).statusCode,
     ).toBe(204);
+  });
+
+  it('forgets every browser of a person who signs out everywhere, nobody else’s', async () => {
+    const alice = await person();
+    const bob = await person();
+    for (const [who, endpoint] of [
+      [alice, 'https://push.example.com/send/alice-everywhere'],
+      [bob, 'https://push.example.com/send/bob-stays'],
+    ] as const) {
+      await call('PUT', '/v1/devices', who.headers, {
+        name: 'Browser',
+        subscription: { endpoint, keys: { p256dh: 'BPublicKey', auth: 's' } },
+      });
+    }
+    await app.get(SignInService).signOutEverywhere(alice.id);
+    await vi.waitFor(async () =>
+      expect(await app.get(DevicesService).forSending(alice.id)).toEqual([]),
+    );
+    expect(await app.get(DevicesService).forSending(bob.id)).toHaveLength(1);
   });
 
   it('never sends a held-back push to the account a browser moved to since', async () => {
