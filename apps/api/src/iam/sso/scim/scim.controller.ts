@@ -27,6 +27,7 @@ import {
 } from '@nestjs/swagger';
 import type { NodeResponse as Response } from '@nestjs/platform-node';
 import { z } from 'zod';
+import { AgentExclude } from '../../../core/http/agent-exclude.decorator.js';
 import { SsoPolicy } from '../sso.policy.js';
 import { ApiKeyAuth } from '../../auth/api-key-auth.provider.js';
 import type { ClientPrincipal } from '../../auth/principal.js';
@@ -87,6 +88,8 @@ const patchBody = {
 @Authenticate({ providers: [ApiKeyAuth] })
 @Can(SsoPolicy, 'provisionScim')
 @UseFilters(ScimErrorFilter)
+// Provisioning is the identity provider's, never an agent's: an MCP bearer that is a SCIM key would reach it.
+@AgentExclude()
 @Controller('scim')
 export class ScimController {
   constructor(
