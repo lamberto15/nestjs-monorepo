@@ -47,6 +47,9 @@ is one however many records take files.
   minutes) queues it again. The retry jobs visit only the tenants with
   something waiting, found by one read across every tenant (the worker's
   DATABASE_MAINTENANCE_URL). Scanning switched off releases what is pending (`attachments.released`).
+  A pending file no longer in the store is dropped as an infected one is
+  (a replacement gives way to the file before it), audited
+  `attachment.rejected` with `reason: missing`; no one is notified.
 - **Images** (IMAGE_PROCESSING): JPEG, PNG, WebP and GIF get a thumbnail and a
   preview (`modules/images`) and an original with metadata is replaced by a
   copy without it; `renditionStatus` `pending`, `ready` or `failed`. Waits for

@@ -202,6 +202,41 @@ describe('attachments: malware scanning (e2e)', () => {
     await settled(pending.id, 'clean');
   });
 
+  it('drops a pending upload whose file is gone from the store, rather than retrying it for good', async () => {
+    const item = await createTestItem(app, editor.headers);
+    scanner.down = true;
+    const pending = await upload(item.id, 'vanished.txt', TEXT);
+    const [row] = await inTenant(() =>
+      db().select().from(attachments).where(eq(attachments.id, pending.id)),
+    );
+    await app.get(StorageDisk).delete(row!.key);
+    scanner.down = false;
+    const outcome = await app
+      .get(AttachmentScanService)
+      .scan({ tenantId, attachmentId: pending.id });
+    // The queue's own retry may have got there first.
+    expect(['missing', 'skipped']).toContain(outcome);
+    expect(await status(pending.id)).toBe('gone');
+    const entries = await inTenant(() =>
+      db().select().from(auditLog).where(eq(auditLog.targetId, pending.id)),
+    );
+    expect(
+      entries.find((e) => e.action === 'attachment.rejected'),
+    ).toMatchObject({
+      actor: 'system:attachment-scan',
+      details: expect.objectContaining({ reason: 'missing' }),
+    });
+    const told = await get(
+      '/v1/notifications?type=attachment.rejected',
+      editor.headers,
+    );
+    expect(
+      told
+        .json<{ items: { data: { name: string } }[] }>()
+        .items.map((n) => n.data.name),
+    ).not.toContain('vanished.txt');
+  });
+
   it('releases what is pending when scanning is switched off', async () => {
     const item = await createTestItem(app, editor.headers);
     scanner.down = true;
