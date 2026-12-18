@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { ConflictException, Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -189,6 +189,12 @@ describe('tenants (e2e)', () => {
       operator,
     );
     expect(operators.json().items).toMatchObject([{ slug }]);
+    const long = await call('POST', '/v1/tenants', operator, {
+      name: 'Acme',
+      slug: `t-${randomUUID().slice(0, 8)}`,
+      administratorEmail: `${randomBytes(1500).toString('base64url')}@acme.dev`,
+    });
+    expect(long.statusCode).toBe(400);
   });
 
   it('invites the first administrator as Administrator, and mails the link', async () => {
