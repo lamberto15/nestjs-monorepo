@@ -419,6 +419,17 @@ describe('access control (e2e)', () => {
         },
       );
       expect(stray.statusCode).toBe(400);
+      const alone = await call(
+        'PATCH',
+        `/v1/access/users/${user.id}`,
+        admin.headers,
+        {
+          roleExpiresAt: {
+            [editor!]: new Date(Date.now() + 60_000).toISOString(),
+          },
+        },
+      );
+      expect(alone.statusCode).toBe(400);
       const until = new Date(Date.now() + 60_000).toISOString();
       expect(
         (

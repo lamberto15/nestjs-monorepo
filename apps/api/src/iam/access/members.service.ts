@@ -127,6 +127,11 @@ export class MembersService implements OnModuleInit {
     if (changes.active === false && id === actor.id) {
       throw new ConflictException('You can’t deactivate yourself.');
     }
+    if (changes.roleExpiresAt && !changes.roleIds) {
+      throw new BadRequestException(
+        'roleExpiresAt ends grants of roleIds: send both.',
+      );
+    }
     await this.roles.assertAuthorityOver(actor, id, before.email);
     const current = await this.liveGrantsOf(id);
     // On oneself too: every role given (an ended one sent back included),
