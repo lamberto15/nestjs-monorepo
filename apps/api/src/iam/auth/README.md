@@ -47,7 +47,7 @@ declares the type on it. Provider order matters because user JWT sign-in
 Bearer` JWT it cannot verify:
 
 - `SessionAuth` (`0`): `__Host-sid` cookie.
-- `ApiKeyAuth` (`1`): `nm_…` API keys (ignores other Bearer tokens).
+- `ApiKeyAuth` (`1`): `sk_…` API keys (`API_KEY_PREFIX`, api-keys.ts; ignores other Bearer tokens).
 - Custom `Authorization: Bearer` providers: register **before `100`** (e.g.
   `10`, returning `null` for tokens they do not own), or **before `0`** (e.g.
   `-1`) when a browser page sends both a session cookie and a custom Bearer
