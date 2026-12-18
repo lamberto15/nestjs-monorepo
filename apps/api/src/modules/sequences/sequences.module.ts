@@ -91,7 +91,8 @@ export class SequencesModule {
 
   /**
    * Numbers a record's creations (README.md, "A record's number"): the
-   * feature's import, with `numberColumns()` in its `recordTable()`, and
+   * feature's import, with `numberColumns()` and `numberIndex(RECORD)` in
+   * its `recordTable()`, and
    * `NUMBER_BODY` and `NUMBER_RESPONSE` in its `recordSchemas()`. `format`
    * is the number while the tenant has no naming series of the record
    * (default: the subject's initials, per year, five digits).

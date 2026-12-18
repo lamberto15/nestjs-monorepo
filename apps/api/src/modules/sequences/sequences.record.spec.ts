@@ -1,5 +1,7 @@
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import { field } from '../fields/field.js';
 import { defineRecord } from '../records/record.js';
+import { numberedItems } from '../../../test/fixtures/sequences/numbered-items.tables.js';
 import { REFERENCED_ITEM } from '../../../test/fixtures/sequences/referenced-item.record.js';
 import '../../../test/fixtures/sequences/referenced-items.tables.js';
 import {
@@ -21,6 +23,17 @@ const RECORD = defineRecord({
     plain: field.string().optional(),
     count: field.int().optional(),
   },
+});
+
+describe('numberIndex', () => {
+  it('indexes the number as ?sort=number pages it: the tenant, the number, the id', () => {
+    const index = getTableConfig(numberedItems).indexes.find(
+      (i) => i.config.name === 'test_numbered_items_number_idx',
+    );
+    expect(
+      index?.config.columns.map((c) => (c as { name: string }).name),
+    ).toEqual(['tenant_id', 'number', 'id']);
+  });
 });
 
 describe('assertNumberedField', () => {

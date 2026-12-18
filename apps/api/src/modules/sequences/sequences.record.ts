@@ -1,7 +1,12 @@
 import { InjectTransaction, TransactionHost } from '@nestjs-cls/transactional';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
-import { type AnyPgColumn, type PgTable, text } from 'drizzle-orm/pg-core';
+import {
+  type AnyPgColumn,
+  index,
+  type PgTable,
+  text,
+} from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type {
   Database,
@@ -29,8 +34,18 @@ import {
   type ResolveValues,
 } from './naming-series.service.js';
 
-/** The column a numbered record's table takes: `recordTable(INVOICE, { columns: numberColumns() })`. */
+/** The column a numbered record's table takes: `recordTable(INVOICE, { columns: numberColumns(), extras: numberIndex(INVOICE) })`. */
 export const numberColumns = () => ({ number: text('number') });
+
+/**
+ * The number's index, in the table's `extras`: `?sort=number` seeks it (a
+ * page orders by the number, then the id) and `?number=` (eq, in) reads it,
+ * as a `.sortable()` field's index.
+ */
+export const numberIndex =
+  (record: RecordDeclaration) => (t: Record<string, AnyPgColumn>) => [
+    index(`${record.table}_number_idx`).on(t.tenantId!, t.number!, t.id!),
+  ];
 
 /** What a numbered record's create body takes: `recordSchemas(INVOICE, { body: NUMBER_BODY })`. */
 export const NUMBER_BODY = {

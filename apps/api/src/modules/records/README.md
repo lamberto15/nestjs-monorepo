@@ -34,7 +34,7 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
    (`limit`, `cursor`; `{ items, nextCursor }`, newest first). The parent's
    related panel lists it there, with its columns, and the app does not
    start without that route (the fixture: `test/fixtures/notes`).
-2. **`<item>s.tables.ts`**: `export const items = recordTable(ITEM, { columns: numberColumns() })`:
+2. **`<item>s.tables.ts`**: `export const items = recordTable(ITEM, { columns: numberColumns(), extras: numberIndex(ITEM) })`:
    id, ownerId, unitId (with `unit`), the fields, the add-ons' `columns`,
    timestamps, deletedAt/deletedBy (with `softDelete`), the search vector
    (with searchable fields), the tenant wall; an index per sort (the
@@ -167,8 +167,10 @@ The contract:
   sees what earlier ones returned. A column has one add-on: two hooks
   returning the same one in a write fail it (an Error naming both), rather
   than the later one silently winning.
-- **Columns** on the record's table: export `numberColumns = () => ({ number: text('number') })`;
-  the feature writes `recordTable(ITEM, { columns: numberColumns() })`.
+- **Columns** on the record's table: export `numberColumns = () => ({ number: text('number') })`,
+  and their indexes as `extras` (`numberIndex(ITEM)`: what the add-on's
+  filters and sorts read); the feature writes
+  `recordTable(ITEM, { columns: numberColumns(), extras: numberIndex(ITEM) })`.
 - **Body keys**: export `NUMBER_BODY = { namingSeriesId: z.uuid() }`; the feature
   writes `recordSchemas(ITEM, { body: NUMBER_BODY })` (each optional, on
   create and update); hooks read `input.namingSeriesId`.
