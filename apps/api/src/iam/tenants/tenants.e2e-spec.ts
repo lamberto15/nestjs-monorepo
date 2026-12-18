@@ -183,6 +183,12 @@ describe('tenants (e2e)', () => {
     const taken = await create(slug);
     expect(taken.statusCode).toBe(409);
     expect(taken.json().code).toBe('tenant_slug_taken');
+    const operators = await call(
+      'GET',
+      `/v1/tenants?createdBySignUp=false&slug=${slug}`,
+      operator,
+    );
+    expect(operators.json().items).toMatchObject([{ slug }]);
   });
 
   it('invites the first administrator as Administrator, and mails the link', async () => {
