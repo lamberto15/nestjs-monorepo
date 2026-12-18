@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxRelay } from '@nestjs/outbox';
@@ -37,7 +38,16 @@ import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { accountFileKey, tenantFileKey } from '../storage/storage.keys.js';
-import { archiveKey, readManifest, writeManifest } from './move-archive.js';
+import {
+  archiveKey,
+  MANIFEST_PATH,
+  type Manifest,
+  readManifest,
+  readRows,
+  writeEncrypted,
+  writeManifest,
+} from './move-archive.js';
+import { encodeRow } from './move-rows.js';
 import { TenantMoveModule } from './tenant-move.module.js';
 import { MoveRefused, TenantMoveService } from './tenant-move.service.js';
 
@@ -456,6 +466,107 @@ describe('tenant move (e2e)', () => {
     });
     await signIn(app, admin.email);
     expect((await read(fileKey)).equals(big)).toBe(true);
+  });
+
+  it('refuses an archive whose rows or files name another tenant or account here, writing nothing', async () => {
+    const target = await freshDatabase();
+    dropped.push(target.drop);
+    app = await boot({
+      ...multi,
+      database: target.variables,
+      root: join(archive, '..', 'crafted-disk'),
+      seed: 'off',
+    });
+    const here = await tenantWithAdmin(app);
+    const theirs = tenantFileKey(here.tenantId, 'attachments/theirs.bin');
+    await app.get(StorageDisk).put(theirs, 'theirs');
+    const key = archiveKey(keyText);
+    type Rows = Record<string, unknown>[];
+    // A copy of the archive, re-sealed with its key, one table's rows or its files changed.
+    const crafted = async (
+      name: string,
+      change: {
+        table?: string;
+        rows?: (rows: Rows) => Rows;
+        files?: (files: Manifest['files']) => Manifest['files'];
+      },
+    ) => {
+      const dir = join(archive, '..', name);
+      await cp(archive, dir, { recursive: true });
+      const manifest = await readManifest(dir, key);
+      const entry = manifest.tables.find(
+        (table) => table.name === change.table,
+      );
+      if (entry && change.rows) {
+        const rows: Rows = [];
+        for await (const row of readRows(dir, entry.path, key)) rows.push(row);
+        const changed = change.rows(rows);
+        await rm(join(dir, entry.path));
+        Object.assign(entry, {
+          rows: changed.length,
+          ...(await writeEncrypted(
+            dir,
+            entry.path,
+            key,
+            Readable.from(changed.map((row) => Buffer.from(encodeRow(row)))),
+          )),
+        });
+      }
+      await rm(join(dir, MANIFEST_PATH));
+      await writeManifest(dir, key, {
+        ...manifest,
+        files: change.files?.(manifest.files) ?? manifest.files,
+      });
+      return dir;
+    };
+
+    const refused: [string, string][] = [
+      // A membership in a tenant here: its accounts would join it.
+      [
+        await crafted('foreign-membership', {
+          table: 'memberships',
+          rows: (rows) => [...rows, { ...rows[0], tenantId: here.tenantId }],
+        }),
+        'memberships: a row names a tenant or an account',
+      ],
+      // An account's row (a passkey, an avatar) for someone here.
+      [
+        await crafted('foreign-account-row', {
+          table: 'user_avatars',
+          rows: (rows) =>
+            rows.map((row) => ({ ...row, userId: here.admin.id })),
+        }),
+        'user_avatars: a row names a tenant or an account',
+      ],
+      // A file of a tenant here, overwritten.
+      [
+        await crafted('foreign-file', {
+          files: (files) => [...files, { ...files[0]!, key: theirs }],
+        }),
+        `${theirs} is neither the tenant's file`,
+      ],
+    ];
+    for (const [dir, why] of refused) {
+      await expect(moves().import(actor(), dir, keyText)).rejects.toThrow(why);
+      expect(await global(() => app!.get(Tenancy).find(tenantId))).toBeFalsy();
+    }
+    expect(
+      await global(() =>
+        db()
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(eq(memberships.tenantId, here.tenantId)),
+      ),
+    ).toEqual([{ userId: here.admin.id }]);
+    expect(
+      await global(() =>
+        db()
+          .select()
+          .from(userAvatars)
+          .where(eq(userAvatars.userId, here.admin.id)),
+      ),
+    ).toEqual([]);
+    expect((await read(theirs)).toString()).toBe('theirs');
   });
 
   it('erases the moved tenant from the source with its files, once asked; accounts are deleted only with eraseAccounts, never one in another tenant', async () => {

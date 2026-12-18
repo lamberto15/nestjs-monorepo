@@ -80,6 +80,8 @@ const PARAMETERS = 30_000;
 /** A table of the archive, resolved to this server's declaration. */
 interface Resolved extends TableEntry {
   table: PgTable;
+  /** Whether an archived row is the moving tenant's, or one of its accounts'. */
+  owns: (row: Record<string, unknown>) => boolean;
 }
 
 /** What a tenant's account rows are found by: the copied accounts' ids, or their keys. */
@@ -515,6 +517,17 @@ export class TenantMoveService {
     const problems: string[] = [];
     const resolved = this.resolve(manifest, problems);
     const { id, slug } = manifest.tenant;
+    // Only the tenant's files and its accounts': the import writes over a file that differs.
+    const named = accountFile(new Set(manifest.accounts.map((a) => a.id)));
+    for (const file of manifest.files) {
+      const tenantFile =
+        file.key.startsWith(`tenants/${id}/`) && !file.key.includes('..');
+      if (!tenantFile && !named(file.key)) {
+        problems.push(
+          `${file.key} is neither the tenant's file nor one of its accounts'.`,
+        );
+      }
+    }
     const present = Boolean(await this.global(() => this.tenancy.find(id)));
     if (!present) {
       const [taken] = await this.global(() =>
@@ -645,8 +658,9 @@ export class TenantMoveService {
       tenantTables().map((entry) => [entry.name, entry.table]),
     );
     const account = new Map(
-      accountRowTables().map((entry) => [entry.name, entry.table]),
+      accountRowTables().map((entry) => [entry.name, entry]),
     );
+    const ids = new Set(manifest.accounts.map((each) => each.id));
     const resolved: Resolved[] = [];
     for (const entry of manifest.tables) {
       const table =
@@ -654,7 +668,9 @@ export class TenantMoveService {
           ? tenants
           : entry.kind === 'users'
             ? users
-            : (entry.kind === 'account' ? account : rows).get(entry.name);
+            : entry.kind === 'account'
+              ? account.get(entry.name)?.table
+              : rows.get(entry.name);
       if (!table) {
         problems.push(`This server has no table ${entry.name} to put rows in.`);
         continue;
@@ -667,7 +683,7 @@ export class TenantMoveService {
           );
         }
       }
-      resolved.push({ ...entry, table });
+      resolved.push({ ...entry, table, owns: ownership(entry, manifest, ids) });
     }
     return resolved;
   }
@@ -734,6 +750,7 @@ export class TenantMoveService {
   private async insertTable(dir: string, key: Buffer, entry: Resolved) {
     if (entry.kind === 'tenant') {
       for await (const row of readRows(dir, entry.path, key)) {
+        if (!entry.owns(row)) throw foreignRow(entry.name);
         await this.tenantsService.restore(decodeRow(tenants, row) as Tenant);
       }
       return;
@@ -800,6 +817,7 @@ export class TenantMoveService {
     };
     return {
       add: async (row: Record<string, unknown>) => {
+        if (!entry.owns(row)) throw foreignRow(entry.name);
         rows.push(this.seal(encrypted, decodeRow(entry.table, row)));
         if (rows.length >= size) await flush();
       },
@@ -1011,6 +1029,39 @@ export class TenantMoveService {
     }
   }
 }
+
+/**
+ * Which archived rows of `entry` are the moving tenant's own: the global
+ * tables, the accounts' rows and `users` have no wall, so a row naming
+ * another tenant or account would be written into it.
+ */
+function ownership(
+  entry: TableEntry,
+  manifest: Manifest,
+  ids: ReadonlySet<string>,
+): Resolved['owns'] {
+  switch (entry.kind) {
+    case 'tenant':
+      return (row) => row.id === manifest.tenant.id;
+    case 'users':
+      return (row) => ids.has(row.id as string);
+    case 'rows':
+      return (row) => row.tenantId === manifest.tenant.id;
+    case 'account': {
+      const declared = accountRowTables().find((a) => a.name === entry.name)!;
+      const [property] = Object.entries(getColumns(declared.table)).find(
+        ([, column]) => column === declared.column,
+      )!;
+      const owners = new Set(ownerValues(declared.form, [...ids]));
+      return (row) => owners.has(row[property] as string);
+    }
+  }
+}
+
+const foreignRow = (table: string) =>
+  new MoveRefused(
+    `${table}: a row names a tenant or an account other than the archive's. Nothing was imported.`,
+  );
 
 /** A failed insert as the operator reads it: a conflict with a row here, or the error as it is. */
 function refusalOf(table: string, error: unknown) {
