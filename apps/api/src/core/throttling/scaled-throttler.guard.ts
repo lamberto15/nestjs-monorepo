@@ -1,7 +1,9 @@
 import {
+  HttpException,
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   type ExecutionContext,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -60,12 +62,30 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
     return limit * this.multiplier;
   }
 
-  protected override handleRequest(
+  /**
+   * The storage unreachable (Redis down: its connection fails fast,
+   * ThrottlingModule) is a 503 `rate_limit_unavailable` with Retry-After,
+   * logged as an overload. Fail closed: readiness already answers 503
+   * without Redis (core/health), and the sign-in limits must not lapse.
+   */
+  protected override async handleRequest(
     requestProps: ThrottlerRequest,
   ): Promise<boolean> {
-    return super.handleRequest({
-      ...requestProps,
-      limit: this.scaled(requestProps.limit),
-    });
+    try {
+      return await super.handleRequest({
+        ...requestProps,
+        limit: this.scaled(requestProps.limit),
+      });
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException(
+        {
+          code: 'rate_limit_unavailable',
+          message: 'The service is busy: try again shortly.',
+          retryAfter: 2,
+        },
+        { cause: error },
+      );
+    }
   }
 }

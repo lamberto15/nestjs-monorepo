@@ -1,5 +1,7 @@
+import { once } from 'node:events';
+import { type AddressInfo, createServer } from 'node:net';
 import { Controller, Get, Module, Post, VERSION_NEUTRAL } from '@nestjs/common';
-import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { getStorageToken, SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { bootModules } from '../../../test/boot.js';
 import { ThrottlingModule } from './throttling.module.js';
@@ -80,5 +82,38 @@ describe('throttling (e2e)', () => {
       });
       expect(response.statusCode).toBe(200);
     }
+  });
+
+  it('answers 503 at once while Redis is unreachable, and closes its connection', async () => {
+    const server = createServer().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    server.close();
+    await once(server, 'close');
+    const url = process.env.REDIS_URL;
+    process.env.REDIS_URL = `redis://127.0.0.1:${port}/0`;
+    const down = await bootModules(ProbeModule).finally(() => {
+      process.env.REDIS_URL = url;
+    });
+    const storage = down.get<{ redis: { status: string } }>(getStorageToken());
+    try {
+      const started = Date.now();
+      const response = await down.inject({
+        method: 'GET',
+        url: '/probe/limited',
+      });
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(response.statusCode).toBe(503);
+      expect(response.headers['retry-after']).toBe('2');
+      expect(response.json()).toMatchObject({ code: 'rate_limit_unavailable' });
+      const skipped = await down.inject({
+        method: 'GET',
+        url: '/probe/skipped',
+      });
+      expect(skipped.statusCode).toBe(200);
+    } finally {
+      await down.close();
+    }
+    expect(storage.redis.status).toBe('end');
   });
 });
