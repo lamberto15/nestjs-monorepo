@@ -65,9 +65,10 @@ describe('the module graph', () => {
  * - No controller imports Drizzle or a `*.tables.ts`.
  * - In every module, nothing but a repository, a table file or the module's
  *   wiring imports `drizzle-orm` or `@nestjs/drizzle`: services, jobs and
- *   handlers ask a repository. A file that must keep a query (a package's
- *   store, a list declaration, a helper other repositories build on) says
- *   why in MAY_QUERY; the records engine and tenant move are QUERY_ENGINES.
+ *   handlers ask a repository. Files whose name says they hold SQL by design
+ *   may too (QUERY_FILES). Any other file that must keep a query (a helper
+ *   other repositories build on) says why in MAY_QUERY; the records engine
+ *   and tenant move are QUERY_ENGINES.
  */
 /** Folders whose queries are the engine itself, not a module's own. */
 const QUERY_ENGINES: Record<string, string> = {
@@ -77,8 +78,17 @@ const QUERY_ENGINES: Record<string, string> = {
     'a table-agnostic export and import: each query runs on a table chosen at runtime, beside its metadata reads',
 };
 
-const LIST_DECLARATION =
-  "a list's declaration: its filters, sorts and subqueries are SQL over its table, as the list helpers take them";
+/**
+ * Files that hold SQL by what they are, recognized by name so a module of
+ * one's own adds no line here (root AGENTS.md, rule 3): a repository, a
+ * tables file, the module's wiring; a list's declaration (`*.list.ts`,
+ * `*.lists.ts`: its filters, sorts and subqueries are SQL over its table, as
+ * the list helpers take them); a package's store (`*.store.ts`,
+ * `*.stores.ts`) or its tables declared as a tables file declares its own
+ * (`*-store.view.ts`); column builders (`*.columns.ts`).
+ */
+const QUERY_FILES =
+  /\.(repository|tables|module|lists?|stores?|columns)\.ts$|-store\.view\.ts$/;
 
 const MAY_QUERY: Record<string, string> = {
   // core: the data layer and the helpers every repository builds on.
@@ -106,11 +116,6 @@ const MAY_QUERY: Record<string, string> = {
     'the encrypted column builders and their table metadata',
   'core/encryption/reencryption.service.ts':
     "re-encrypts every discovered encrypted column on the database it is given (a tenant's)",
-  'core/outbox/outbox-store.view.ts':
-    "the package's store tables, declared as a tables file declares its own",
-  'core/locks/locks.store.ts': "the store of @nestjs/locks' interface",
-  'core/idempotency/idempotency.store.ts':
-    "the store of @nestjs/idempotency's interface",
   'core/metrics/database-pool.metrics.ts':
     "observes the driver's pool; no query",
   'core/http/list-query.ts': 'builds list filters for other repositories',
@@ -119,10 +124,6 @@ const MAY_QUERY: Record<string, string> = {
   // iam
   'iam/audit/audit-run.ts':
     'the audit-run targets subquery that other queries embed',
-  'iam/audit-log/audit.lists.ts': LIST_DECLARATION,
-  'iam/holds/holds.lists.ts': LIST_DECLARATION,
-  'iam/tenants/tenants.lists.ts': LIST_DECLARATION,
-  'iam/access/access.lists.ts': LIST_DECLARATION,
   'iam/organization/memberships.ts':
     'SQL conditions and subqueries that other repositories embed',
   'iam/organization/tree.ts':
@@ -134,10 +135,6 @@ const MAY_QUERY: Record<string, string> = {
   'iam/access/permission-catalog.ts':
     'reads table columns to check declared fields; no query',
   'iam/access/unit-directory.ts': "the extension point's SQL types only",
-  'iam/account/account.stores.ts':
-    "the stores of @nestjs/authentication's interfaces (two-factor, magic links, OIDC logins, email links)",
-  'iam/auth/drizzle-authentication.store.ts':
-    "the store of @nestjs/authentication's interface",
   'iam/auth/account-rows.ts':
     'the movesWithAccount() registry reads table metadata; no query',
   'iam/auth/token-session.ts':
@@ -145,28 +142,16 @@ const MAY_QUERY: Record<string, string> = {
   'iam/sso/scim/scim-filter.ts':
     'translates a SCIM filter into the where clause its repositories run; no query',
   // modules
-  'modules/webhooks/webhook-store.view.ts':
-    "the package's store tables, declared as a tables file declares its own",
   'modules/webhooks/webhook.transport.ts':
     "the package builds the transport in its own module, where WebhooksRepository isn't provided",
-  'modules/custom-fields/custom-field.list.ts': LIST_DECLARATION,
-  'modules/deliverability/deliverability.lists.ts': LIST_DECLARATION,
-  'modules/tags/tags.list.ts': LIST_DECLARATION,
-  'modules/templates/template.list.ts': LIST_DECLARATION,
-  'modules/views/view.list.ts': LIST_DECLARATION,
-  'modules/notifications/notifications.lists.ts': LIST_DECLARATION,
-  'modules/approvals/approvals.list.ts':
-    "a list's declaration, and the request conditions (assigned to, decided by, takes part in) its filters and the repository share",
   'modules/attachments/attachments.quota.ts':
     "defineQuota()'s count is handed the database by the quotas module",
-  'modules/money/money.columns.ts': 'a column type',
   'modules/retention/retention.rules.ts':
     'the declaration types (a table, its age column, a condition) modules pass to forFeature()',
   'modules/sequences/sequences.record.ts':
     'declares a column, and reads a record table chosen at runtime in the forRecord() module',
   'modules/fields/field.ts': 'column and index declarations; no query',
   'modules/fields/fields.ts': 'column and index declarations; no query',
-  'modules/fields/fields.list.ts': 'column and index declarations; no query',
 };
 
 const isDrizzle = (from: string) =>
@@ -207,7 +192,7 @@ describe('the layers', () => {
       .filter(
         ({ file, path }) =>
           holdsItsOwnQueries(moduleOf(src, file)) &&
-          !/\.(repository|tables|module)\.ts$/.test(path) &&
+          !QUERY_FILES.test(path) &&
           !(path in MAY_QUERY),
       )
       .flatMap(({ file, path }) =>
