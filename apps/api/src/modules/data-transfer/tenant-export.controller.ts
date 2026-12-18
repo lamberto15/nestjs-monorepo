@@ -19,6 +19,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { z } from 'zod';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import { IdempotentRoute } from '../../core/idempotency/idempotent-route.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { manager } from '../../iam/access/access.policy.js';
@@ -102,6 +103,7 @@ export class TenantExportController {
   constructor(private readonly exports: TenantExports) {}
 
   @Post(':id/export')
+  @AgentExclude() // A copy of another tenant's every record: the operator's call, not an agent's.
   @Can(TenantExportPolicy, 'exportTenants')
   @RecentAuthentication()
   @IdempotentRoute({ required: false })

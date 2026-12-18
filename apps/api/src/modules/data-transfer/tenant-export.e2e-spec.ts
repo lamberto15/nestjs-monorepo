@@ -24,6 +24,7 @@ import { AccessService } from '../../iam/access/access.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { DataTransferModule } from './data-transfer.module.js';
 import { DATA_TRANSFERS } from './data-transfer.service.js';
+import { ApiCatalogService } from '../../core/http/api-catalog.service.js';
 
 const OPERATORS = vi.hoisted(() => {
   const slug = `operators-${process.pid}-${Date.now()}`;
@@ -94,6 +95,14 @@ describe("a tenant's export by the operators (e2e)", () => {
       headers,
       payload: {},
     });
+
+  it('is never offered to an agent', () => {
+    expect(
+      app
+        .get(ApiCatalogService, { strict: false })
+        .match('POST', '/v1/tenants/{id}/export'),
+    ).toBeNull();
+  });
 
   it('refuses a tenant administrator, and the public export route has no such name', async () => {
     const refused = await post(team.admin.headers);
