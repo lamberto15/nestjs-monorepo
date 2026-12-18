@@ -69,7 +69,7 @@ export function DataTableToolbar<TData extends RowData>({
                 onClick={onReset}
               >
                 <X />
-                Reset
+                {t('list.table.reset')}
               </Button>
             )
           }

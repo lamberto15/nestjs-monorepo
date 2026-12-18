@@ -395,6 +395,7 @@
       "addFiltersHint": "Add filters to refine your rows.",
       "addFilter": "Add filter",
       "resetFilters": "Reset filters",
+      "reset": "Reset",
       "clearFilters": "Clear filters",
       "removeFilter": "Remove {{label}} filter",
       "reorderFilter": "Reorder {{label}} filter",
