@@ -1,6 +1,7 @@
 import type * as React from 'react';
 
 import { cn } from 'cn';
+import { useTranslation } from 'react-i18next';
 
 import { Skeleton } from '@nestjs-monorepo/ui/components/skeleton';
 import {
@@ -33,6 +34,7 @@ export function DataTableSkeleton({
   className,
   ...props
 }: DataTableSkeletonProps) {
+  const { t } = useTranslation();
   const cozyCellWidths = Array.from(
     { length: columnCount },
     (_, index) => cellWidths[index % cellWidths.length] ?? 'auto',
@@ -45,7 +47,7 @@ export function DataTableSkeleton({
       className={cn('flex w-full flex-col gap-2.5 overflow-auto', className)}
       {...props}
     >
-      <span className="sr-only">Loading table…</span>
+      <span className="sr-only">{t('list.table.loading')}</span>
       <div
         aria-hidden="true"
         className="flex w-full items-center justify-between gap-2 overflow-auto p-1"
