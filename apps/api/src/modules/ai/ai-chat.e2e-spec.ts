@@ -6,7 +6,9 @@ import {
   type FakeModelCall,
   providerError,
 } from '@nestjs/ai/testing';
-import { eq } from 'drizzle-orm';
+import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
+import { and, eq } from 'drizzle-orm';
+import { member, roleIds } from '../../../test/access.js';
 import { bootWithModels } from '../../../test/fixtures/ai/boot-with-models.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
@@ -21,6 +23,8 @@ import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { InvitationsModule } from '../../iam/invitations/invitations.module.js';
+import { invitations } from '../../iam/invitations/invitations.tables.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
 import { AiModule } from './ai.module.js';
 
@@ -33,6 +37,7 @@ vi.hoisted(() => {
     REDIS_PREFIX: `test-ai-chat-${process.pid}-${Date.now()}`,
     AI_PROVIDER: 'anthropic',
     AI_API_KEY: 'sk-ant-test',
+    MAIL_TRANSPORT: 'memory',
   });
 });
 
@@ -72,6 +77,7 @@ describe('AI assistant chat (e2e)', () => {
       ...testItemModules(),
       QueuesModule,
       MetricsModule,
+      InvitationsModule,
       testItemsModule({
         imports: [AiModule.forRecord(TEST_ITEM)],
       }),
@@ -96,6 +102,11 @@ describe('AI assistant chat (e2e)', () => {
       headers,
       payload: { value },
     });
+
+  /** The output of the latest call of this tool in the last model call. */
+  const toolOutput = <T>(name: string) =>
+    fake.calls.at(-1)!.toolResults.find((r) => r.toolName === name)
+      ?.output as T;
 
   const chat = (
     headers: Headers,
@@ -729,6 +740,120 @@ describe('AI assistant chat (e2e)', () => {
     });
     expect(denied.statusCode).toBe(200);
     expect(denied.json().status).toBe('denied');
+  });
+
+  it('approves an invitation through its route: a role the approver may not grant is refused, a grantable one is mailed and audited', async () => {
+    await optIn(true);
+    const mailbox = app.get(MailTransport) as InMemoryMailTransport;
+    const inTenant = <T>(work: () => Promise<T>) =>
+      app.get(Tenancy).run(team.tenantId, work);
+    const [administrator, viewer] = await roleIds(
+      app,
+      team.tenantId,
+      'administrator',
+      'viewer',
+    );
+    // May invite, but hands out only what they hold: not Administrator.
+    const role = await app.inject({
+      method: 'POST',
+      url: '/v1/access/roles',
+      headers: team.admin.headers,
+      payload: {
+        name: `People manager ${Date.now()}`,
+        permissions: [
+          { subject: 'Access', action: 'manageUsers', conditions: [] },
+        ],
+      },
+    });
+    expect(role.statusCode, role.body).toBe(201);
+    const manager = await member(app, team.tenantId, [role.json().id]);
+
+    const proposeInvite = async (
+      headers: Headers,
+      input: Record<string, unknown>,
+    ) => {
+      script.push(
+        () => ({ toolCalls: [{ name: 'propose_invite_user', input }] }),
+        () => ({ text: 'Please approve the invitation.' }),
+      );
+      expect((await chat(headers, 'Invite someone')).statusCode).toBe(200);
+      const proposed = toolOutput<{ action: string; actionId: string }>(
+        'propose_invite_user',
+      );
+      expect(proposed.action).toBe('api.call');
+      return proposed.actionId;
+    };
+
+    const refusedEmail = `boss-${Date.now()}@acme.dev`;
+    const refusedId = await proposeInvite(manager.headers, {
+      email: refusedEmail,
+      roleIds: [administrator],
+    });
+    const refused = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${refusedId}/approve`,
+      headers: manager.headers,
+    });
+    expect(refused.statusCode, refused.body).toBe(403);
+    const refusedAction = await app.inject({
+      method: 'GET',
+      url: `/v1/ai/actions/${refusedId}`,
+      headers: manager.headers,
+    });
+    expect(refusedAction.json().status).toBe('failed');
+    expect(
+      await inTenant(() =>
+        db
+          .select()
+          .from(invitations)
+          .where(eq(invitations.email, refusedEmail)),
+      ),
+    ).toEqual([]);
+
+    const invitedEmail = `ada-${Date.now()}@acme.dev`;
+    const invitedId = await proposeInvite(team.admin.headers, {
+      email: invitedEmail,
+      name: 'Ada',
+      roleIds: [viewer],
+    });
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${invitedId}/approve`,
+      headers: team.admin.headers,
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(approved.json()).toMatchObject({
+      status: 'executed',
+      result: { status: 202, method: 'POST', path: '/v1/access/users' },
+    });
+    await vi.waitFor(
+      () =>
+        expect(
+          mailbox.mails.filter((mail) =>
+            mail.to.some((to) => to.address === invitedEmail),
+          ),
+        ).toHaveLength(1),
+      { timeout: 30_000 },
+    );
+    const audited = await inTenant(() =>
+      db
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'user.invited'),
+            eq(auditLog.targetType, 'invitation'),
+          ),
+        ),
+    );
+    expect(audited.map((entry) => entry.details)).toContainEqual(
+      expect.objectContaining({ email: invitedEmail, roleIds: [viewer] }),
+    );
+    expect(
+      mailbox.mails.some((mail) =>
+        mail.to.some((to) => to.address === refusedEmail),
+      ),
+    ).toBe(false);
   });
 
   it('discovers API routes via search_api, reads with call_api, and executes api.call writes only on live-authorized approval', async () => {
