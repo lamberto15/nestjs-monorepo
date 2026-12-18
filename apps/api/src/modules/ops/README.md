@@ -62,7 +62,9 @@ Queues are found by discovery: whichever module registered one with
 ## Another module
 
 `OpsModule` exports `OpsService` (the queue, outbox and workflow reads and
-changes); the operator CLI (`src/cli`) uses it. The operator CLI also uses `OpsBacklog` and `OpsDiagnostics`. Needs QueuesModule,
+changes), `OpsBacklog` and `OpsDiagnostics`. Its `pnpm ops` commands
+(`ops.commands.ts`, [src/cli](../../cli/README.md)): `queue:*`,
+`dead-letter:*`, `diagnostics`, `backlog:*`. Needs QueuesModule,
 SharedOutboxModule and SharedWorkflowsModule.
 
-Remove: `pnpm module:remove ops` ([removing-a-module](../../../../../docs/removing-a-module.md)). It refuses while the CLI's queue and dead-letter commands use it.
+Remove: `pnpm module:remove ops` ([removing-a-module](../../../../../docs/removing-a-module.md)); its commands go with it.

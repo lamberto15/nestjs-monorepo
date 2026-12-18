@@ -88,6 +88,10 @@ hold (fails closed). `settings.rules.ts`.
   working in maintenance mode so operators can end it.
 - Every change is audited (`setting.updated`, `setting.reset`, with from and to).
 
+`pnpm ops setting:delete <key> --tenant <t> | --platform` (`settings.commands.ts`,
+[src/cli](../../cli/README.md)) removes a stored value that keeps the app from
+working, audited `ops.setting-deleted`.
+
 ## How it works
 
 `SettingsCache` keeps each tenant's overrides (and the platform values) in

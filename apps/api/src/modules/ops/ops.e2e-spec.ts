@@ -37,6 +37,12 @@ import { SharedWorkflowsModule } from '../../core/workflows/workflows.module.js'
 import { SharedLocksModule } from '../../core/locks/locks.module.js';
 import { RolesService } from '../../iam/access/roles.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { CliError } from '../../iam/ops-cli/plan.js';
+import {
+  BacklogCountCommand,
+  BacklogDiscardCommand,
+  BacklogRetryCommand,
+} from './ops.commands.js';
 import { OpsModule } from './ops.module.js';
 
 const OPS = await vi.hoisted(async () => {
@@ -370,5 +376,55 @@ describe('ops (e2e)', () => {
     });
     expect(discarded.json()).toEqual({ count: 1, more: false });
     expect(await letters.list()).toHaveLength(0);
+  });
+
+  // `pnpm ops backlog:*` (ops.commands.ts): the same service, as plans.
+  it('backlog:* names a scope, refuses mail by tenant, and audits what it did', async () => {
+    const discard = app.get(BacklogDiscardCommand);
+    const by = { user: 'alice', host: 'server-1' };
+    await expect(discard.plan('discard', 'outbox', {})).rejects.toThrow(
+      CliError,
+    );
+    await expect(
+      discard.plan('discard', 'outbox', { tenant: 'x', global: true }),
+    ).rejects.toThrow(CliError);
+    await expect(
+      discard.plan('discard', 'tapes', { global: true }),
+    ).rejects.toThrow(/outbox or mail/);
+
+    const { tenantId } = await tenantWithAdmin(app);
+    const db = app.get<Database>(getDrizzleToken());
+    const [tenant] = await db
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    const plan = await discard.plan('discard', 'outbox', {
+      tenant: tenant!.slug,
+    });
+    expect(plan.summary.join(' ')).toContain(tenant!.slug);
+    expect(await plan.apply(by)).toEqual({ count: 0, more: false });
+    const [entry] = await app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        db
+          .select()
+          .from(auditLog)
+          .where(eq(auditLog.action, 'ops.backlog-discarded')),
+      );
+    expect(entry).toMatchObject({
+      actor: 'system:ops',
+      details: { scope: tenant!.slug, count: 0, via: 'cli' },
+    });
+
+    const mail = await app
+      .get(BacklogRetryCommand)
+      .plan('retry', 'mail', { tenant: tenant!.slug });
+    await expect(mail.apply(by)).rejects.toMatchObject({
+      response: { code: 'mail_not_tenant_scoped' },
+    });
+    const counted = await app
+      .get(BacklogCountCommand)
+      .count({ tenant: tenant!.slug });
+    expect(counted.outbox.pending.total).toBe(0);
   });
 });

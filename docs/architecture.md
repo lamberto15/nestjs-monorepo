@@ -115,6 +115,11 @@ sibling) module implements it.
 | `@TransferColumns()`                    | `modules/data-transfer/data-transfer.columns.ts`    | Export and import columns of a record.               |
 | `@BundleSection(name)`                  | `modules/config-bundles/config-bundles.sections.ts` | A section of the configuration bundle.               |
 
+Operator commands work the same way: a module lists its nest-commander
+`@Command()` classes (`<name>.commands.ts`) in its providers, and `pnpm ops`
+finds them in the app; the CLI names no module
+([`iam/ops-cli`](../apps/api/src/iam/ops-cli/README.md)).
+
 Route metadata works the same way in the other direction: a module marks a
 route and a global guard reads the mark. Examples are `@AllowInMaintenance()`
 (`core/http/maintenance.ts`, read by `modules/mode`), `@Captcha()`

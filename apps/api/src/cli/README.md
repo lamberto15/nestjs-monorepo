@@ -3,7 +3,7 @@
 Break-glass commands over the app's own services, run on a server by someone
 who holds its environment. A third entry next to `main.ts` and `worker.ts`
 (`src/cli.ts`), built with nest-commander on `CliModule` (the app plus the
-commands). It boots as APP_ROLE=api: no workers, relay or cron jobs, no HTTP
+account and tenant commands). It boots as APP_ROLE=api: no workers, relay or cron jobs, no HTTP
 listener; what a command starts (a security alert's mail) waits in the queue.
 It also sets FIRST_START_SEED=off, so a fresh database stays empty for
 `tenant:import`.
@@ -40,7 +40,20 @@ One-time passwords go to the terminal only, never the logs or audit.
 | `tenant:moved <tenant> [--erase-accounts]`                        | erase a moved tenant here (modules/tenant-move) |
 | `account:erase <email>`                                           | delete an account in no tenant                  |
 
-The commands call services; none repeats their logic. `accounts.service.ts` uses what iam exports for it: `AccountOperations`
-(iam/account) and `TenantsService` (iam/tenants), imported by `CliModule`.
+The commands call services; none repeats their logic.
 
-Tests: `accounts.e2e-spec.ts` (the plans), `operations.e2e-spec.ts`, `confirm.spec.ts`, `operator.spec.ts`.
+**Where a command lives.** The account and tenant commands are this
+folder's (`commands.ts`, plans in `accounts.service.ts`, over what iam
+exports: `AccountOperations` of iam/account, `TenantsService` of
+iam/tenants). The others are their module's: a `<name>.commands.ts` in
+`modules/ops`, `settings`, `notifications`, `encryption-admin` and
+`tenant-move`, listed in that module's providers. nest-commander finds
+every provider marked `@Command()` in the app, so `CliModule` names no
+module of `src/modules`, and `pnpm module:remove` takes a module's commands
+with it. A module's commands are built on
+[iam/ops-cli](../iam/ops-cli/README.md) (the plan, the question, the
+`system:ops` job, the tenant or account a command names).
+
+Tests: `accounts.e2e-spec.ts` (the plans), `cli.module.e2e-spec.ts` (every
+command, its arguments and options, found); a module's commands are tested in
+that module's e2e spec.

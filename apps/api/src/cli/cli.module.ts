@@ -1,46 +1,21 @@
 import { Module } from '@nestjs/common';
 import { AppModule } from '../app.module.js';
-import { AccessModule } from '../iam/access/access.module.js';
 import { AccountModule } from '../iam/account/account.module.js';
 import { AuditModule } from '../iam/audit/audit.module.js';
+import { OpsCliModule } from '../iam/ops-cli/ops-cli.module.js';
 import { TenantsModule } from '../iam/tenants/tenants.module.js';
-import { EncryptionAdminModule } from '../modules/encryption-admin/encryption-admin.module.js';
-import { OpsModule } from '../modules/ops/ops.module.js';
-import { NotificationsModule } from '../modules/notifications/notifications.module.js';
-import { SettingsModule } from '../modules/settings/settings.module.js';
-import { TenantMoveModule } from '../modules/tenant-move/tenant-move.module.js';
 import { Accounts } from './accounts.service.js';
-import { CLI_PERMISSIONS } from './cli.jobs.js';
 import { COMMANDS } from './commands.js';
-import { ConfirmQuestions, Confirmer } from './confirm.js';
-import { Operations } from './operations.service.js';
-import { TENANT_MOVE_PROVIDERS } from './tenant-move.commands.js';
 
 /**
- * The app plus the operator commands: what `pnpm ops` boots (run.ts), never
- * the API or the worker. It imports the modules whose services the
- * commands call (AccountModule, TenantsModule, TenantMoveModule), so it works whether or not app.module.ts lists them.
+ * The app plus the CLI's own commands (accounts and tenants, over iam):
+ * what `pnpm ops` boots (run.ts), never the API or the worker. It names no
+ * module of src/modules: nest-commander finds every provider marked
+ * `@Command()` in the app, so a module's commands (`<name>.commands.ts`,
+ * its own providers) come and go with it.
  */
 @Module({
-  imports: [
-    AppModule,
-    AccessModule.forFeature(CLI_PERMISSIONS),
-    AuditModule,
-    AccountModule,
-    TenantsModule,
-    OpsModule,
-    SettingsModule,
-    NotificationsModule,
-    EncryptionAdminModule,
-    TenantMoveModule,
-  ],
-  providers: [
-    Accounts,
-    Operations,
-    Confirmer,
-    ConfirmQuestions,
-    ...COMMANDS,
-    ...TENANT_MOVE_PROVIDERS,
-  ],
+  imports: [AppModule, OpsCliModule, AuditModule, AccountModule, TenantsModule],
+  providers: [Accounts, ...COMMANDS],
 })
 export class CliModule {}

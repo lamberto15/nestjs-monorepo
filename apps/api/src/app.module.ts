@@ -50,6 +50,7 @@ import { ReportsModule } from './modules/reports/reports.module.js';
 import { SharesModule } from './modules/shares/shares.module.js';
 import { TagsModule } from './modules/tags/tags.module.js';
 import { TemplatesModule } from './modules/templates/templates.module.js';
+import { TenantMoveModule } from './modules/tenant-move/tenant-move.module.js';
 import { ViewsModule } from './modules/views/views.module.js';
 import { AccountModule } from './iam/account/account.module.js';
 import { ApiClientsModule } from './iam/api-clients/api-clients.module.js';
@@ -191,6 +192,7 @@ import { FeedModule } from './modules/feed/feed.module.js';
     AutomationsModule,
     OpsModule,
     EncryptionAdminModule,
+    TenantMoveModule,
     // What a record can also have. A feature takes one with
     // `XModule.forRecord(DECLARATION)` in its own module; listed here are
     // the routes these have of their own (the tags, a person's favorites…).

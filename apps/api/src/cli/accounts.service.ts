@@ -16,25 +16,21 @@ import { ADMINISTRATOR_ROLE } from '../iam/access/roles.service.js';
 import { AuditService } from '../iam/audit/audit.service.js';
 import { mfaAuthenticators } from '../iam/account/account.tables.js';
 import { memberships, users } from '../iam/auth/auth.tables.js';
-import { normalizeEmail } from '../iam/auth/users.repository.js';
-import { TenantsService } from '../iam/tenants/tenants.service.js';
-import { OPS_JOB } from './cli.jobs.js';
+import { OPS_JOB } from '../iam/ops-cli/ops-cli.jobs.js';
+import { OpsCliService } from '../iam/ops-cli/ops-cli.service.js';
 import {
   by,
   CliError,
   type OneTimePassword,
   oneTimePassword,
   type Plan,
-} from './plan.js';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Something@something.something, no whitespace, one `@`; linear time. */
-const EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
+} from '../iam/ops-cli/plan.js';
+import { TenantsService } from '../iam/tenants/tenants.service.js';
 
 /**
  * The account and tenant commands as plans over iam's own services, so a
  * password is hashed, sessions and tokens ended and the owner told as the
- * API does it. Every write runs as `system:ops` (cli.jobs.ts) in the tenant
+ * API does it. Every write runs as `system:ops` (iam/ops-cli) in the tenant
  * it is about, in one transaction with its audit entry naming the operator.
  *
  * It uses what iam/account (AccountOperations) and iam/tenants
@@ -52,6 +48,7 @@ export class Accounts {
     private readonly hasher: PasswordHasher,
     private readonly sessions: SessionService,
     private readonly tokens: TokenService,
+    private readonly opsCli: OpsCliService,
   ) {}
 
   /** Work on global tables (accounts, tenants, memberships): in no tenant. */
@@ -59,50 +56,9 @@ export class Accounts {
     return this.tenancy.run(null, work);
   }
 
-  private email(input: string) {
-    const email = normalizeEmail(input);
-    if (!EMAIL.test(email)) {
-      throw new CliError(`"${input}" is not an email address.`);
-    }
-    return email;
-  }
-
-  /** A tenant by id or slug. */
-  async tenant(ref: string): Promise<Tenant> {
-    const [found] = await this.global(() =>
-      this.db
-        .select()
-        .from(tenants)
-        .where(UUID.test(ref) ? eq(tenants.id, ref) : eq(tenants.slug, ref)),
-    );
-    if (!found) {
-      throw new CliError(`No tenant "${ref}": see tenant:list.`);
-    }
-    return found;
-  }
-
-  private async account(email: string) {
-    const [user] = await this.global(() =>
-      this.db
-        .select({ id: users.id, name: users.name, active: users.active })
-        .from(users)
-        .where(eq(users.email, email)),
-    );
-    if (!user) {
-      throw new CliError(`No account ${email}.`);
-    }
-    return user;
-  }
-
-  /** An account by address (normalised and checked); a CliError when there is none. */
-  userByEmail(input: string) {
-    const email = this.email(input);
-    return this.account(email).then((user) => ({ ...user, email }));
-  }
-
   /** A tenant's members: roles, second factor, whether they can sign in. */
   async userList(tenantRef: string) {
-    const tenant = await this.tenant(tenantRef);
+    const tenant = await this.opsCli.tenant(tenantRef);
     const members = await this.system.run(
       OPS_JOB,
       async () => {
@@ -233,7 +189,7 @@ export class Accounts {
     tenant: Tenant;
     administrator: Awaited<ReturnType<Accounts['makeAdministrator']>>;
   }> {
-    const email = this.email(options.admin);
+    const email = this.opsCli.email(options.admin);
     const name = options.name?.trim() || slug;
     return {
       summary: [
@@ -273,8 +229,8 @@ export class Accounts {
       password?: OneTimePassword;
     }>
   > {
-    const email = this.email(emailInput);
-    const tenant = await this.tenant(options.tenant);
+    const email = this.opsCli.email(emailInput);
+    const tenant = await this.opsCli.tenant(options.tenant);
     const summary = [
       `Make ${email} an administrator of "${tenant.slug}" (a new account gets a one-time password, shown once; an existing one keeps its password).`,
     ];
@@ -312,8 +268,8 @@ export class Accounts {
 
   /** A one-time password for an account, and every session and token of it ended. */
   async resetPassword(emailInput: string): Promise<Plan<OneTimePassword>> {
-    const email = this.email(emailInput);
-    const user = await this.account(email);
+    const email = this.opsCli.email(emailInput);
+    const user = await this.opsCli.userByEmail(email);
     const summary = [
       `Set a new one-time password for ${email} (${user.name}), shown once.`,
       'Every session and token of the account is signed out.',
@@ -349,8 +305,8 @@ export class Accounts {
 
   /** Removes the authenticator and recovery codes, and ends the tokens that claim the second factor. */
   async removeMfa(emailInput: string): Promise<Plan<{ email: string }>> {
-    const email = this.email(emailInput);
-    const user = await this.account(email);
+    const email = this.opsCli.email(emailInput);
+    const user = await this.opsCli.userByEmail(email);
     return {
       summary: [
         `Remove the authenticator and the recovery codes of ${email}, and revoke its tokens.`,
@@ -375,8 +331,8 @@ export class Accounts {
   async unlock(
     emailInput: string,
   ): Promise<Plan<{ email: string; failures: number }>> {
-    const email = this.email(emailInput);
-    const user = await this.account(email);
+    const email = this.opsCli.email(emailInput);
+    const user = await this.opsCli.userByEmail(email);
     const failures = await this.global(() =>
       this.accountOps.mfaFailures(user.id),
     );

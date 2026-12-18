@@ -34,16 +34,12 @@ const HELD = [
   'iam/account',
   'iam/audit',
   'iam/auth',
+  // What the operator CLI (src/cli) and every module's commands are built on.
+  'iam/ops-cli',
   'iam/organization',
   'iam/tenants',
-  // The operator CLI's commands (src/cli/commands.ts, operations.service.ts).
-  'modules/encryption-admin',
   'modules/fields',
-  'modules/notifications',
-  'modules/ops',
   'modules/records',
-  'modules/settings',
-  'modules/tenant-move',
 ];
 
 /** The repository's files (tracked, and new ones not ignored) in a temp folder, its installed packages linked. */

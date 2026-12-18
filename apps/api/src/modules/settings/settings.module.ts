@@ -3,6 +3,7 @@ import { DiscoveryModule } from '@nestjs/core';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import { OperatorGuard } from '../../iam/auth/operator-only.js';
+import { OpsCliModule } from '../../iam/ops-cli/ops-cli.module.js';
 import { OrganizationModule } from '../../iam/organization/organization.module.js';
 import { FlagGuard } from './flag.guard.js';
 import { SettingsCache } from './settings.cache.js';
@@ -10,6 +11,7 @@ import { SettingsCatalog, SettingsRegistration } from './settings.catalog.js';
 import { DASHBOARD_LAYOUT } from './dashboard.setting.js';
 import { MONEY_CURRENCY } from './money.setting.js';
 import { defineSettings } from './settings.types.js';
+import { SettingDeleteCommand } from './settings.commands.js';
 import { SettingsController } from './settings.controller.js';
 import { SETTING_PERMISSIONS } from './settings.permissions.js';
 import { SettingsPolicy } from './settings.policy.js';
@@ -32,6 +34,7 @@ import { SettingsPersonalData } from './settings.personal-data.js';
   imports: [
     AccessModule.forFeature(SETTING_PERMISSIONS),
     AuditModule,
+    OpsCliModule,
     OrganizationModule,
     DiscoveryModule,
   ],
@@ -52,6 +55,7 @@ import { SettingsPersonalData } from './settings.personal-data.js';
     OperatorGuard,
     FlagGuard,
     SettingsPersonalData,
+    SettingDeleteCommand,
   ],
   exports: [SettingsService, FlagGuard],
 })
