@@ -15,7 +15,7 @@ in development Vite proxies the API's paths (`dev-proxy.ts`).
 - **English only for now.** Texts go through i18next
   (`src/locales/en/<namespace>.json`), never hard-coded. A language is added
   by adding `src/locales/<lng>/` (a file per `en` namespace; other languages
-  load on demand, `src/i18n.ts`) and naming it in `languages`, matching the
+  load on demand, `src/i18n.ts`) (its folder is the language), matching the
   API's `LOCALES`.
 - **Tests:** `*.test.tsx` next to the code, with `renderApp()`, the msw
   handlers and `findToast()` (`src/test/`). One file:
