@@ -325,6 +325,32 @@ describe('account (e2e)', () => {
     expect(withCode.statusCode).toBe(200);
   });
 
+  it('turns on two-factor: the other browsers and the apps signed in without it are signed out', async () => {
+    const user = await signedIn();
+    const credentials = { email: user.email, password: user.password };
+    const other = browser(app);
+    expect((await other.post('/v1/auth/sign-in', credentials)).statusCode).toBe(
+      200,
+    );
+    const { refreshToken } = (
+      await browser(app).post('/v1/auth/token', credentials)
+    ).json<{ refreshToken: string }>();
+
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    expect(
+      (await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) }))
+        .statusCode,
+    ).toBe(200);
+    expect((await user.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
+    expect((await other.get('/v1/auth/sessions')).statusCode).toBe(401);
+    expect(
+      (await browser(app).post('/v1/auth/token/refresh', { refreshToken }))
+        .statusCode,
+    ).toBe(401);
+  });
+
   it('lets six accounts behind one address finish their sign-ins: the limits are per account', async () => {
     const office = '203.0.113.60';
     for (let i = 0; i < 6; i++) {

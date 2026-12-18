@@ -131,7 +131,7 @@ export class MfaController {
   @ApiOperation({
     summary: 'Turn two-factor on with a first code from the app',
     description:
-      'Returns the recovery codes, once. This browser counts as verified.',
+      'Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.',
   })
   @ApiOkResponse({ standardSchema: recoveryCodesSchema })
   async confirm(
