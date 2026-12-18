@@ -620,8 +620,15 @@ export class AiService {
             const next = await reader.read();
             if (next.done || gone) break;
             if (!response.write(next.value)) {
+              // A client gone while back-pressured never drains: `close` ends the wait too.
               await new Promise<void>((resolve) => {
-                response.once('drain', resolve);
+                const done = () => {
+                  response.off('drain', done);
+                  response.off('close', done);
+                  resolve();
+                };
+                response.once('drain', done);
+                response.once('close', done);
               });
             }
           }

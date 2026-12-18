@@ -1,11 +1,18 @@
+import { Writable } from 'node:stream';
+import { AiService as Models, AiTools } from '@nestjs/ai';
 import { NotFoundException } from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import { UnrecoverableError } from 'bullmq';
+import { ClsServiceManager } from 'nestjs-cls';
+import { TENANT_SCOPE, tenantScope } from '../../core/tenancy/tenant-scope.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
+import { QuotasService } from '../quotas/quotas.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { aiConfig } from './ai.config.js';
 import { AiRepository } from './ai.repository.js';
 import { AiActionsRepository } from './ai-actions.repository.js';
 import { AiThreadsRepository } from './ai-threads.repository.js';
@@ -17,7 +24,9 @@ describe('AiService', () => {
   const audit = { record: vi.fn() };
   const realtime = { toPrincipal: vi.fn() };
   const queue = { getJob: vi.fn() };
-  const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
+  const tenantId = '0190f0a0-0000-7000-8000-000000000001';
+  const user = { kind: 'user', id: 'user-1', tenantId } as UserPrincipal;
+  const models = { streamText: vi.fn() };
   const run = {
     id: 'run-1',
     source: 'notes',
@@ -46,9 +55,17 @@ describe('AiService', () => {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },
         },
+        { provide: Models, useValue: models },
+        { provide: AiTools, useValue: { tools: new Map() } },
+        { provide: SettingsService, useValue: { get: async () => true } },
+        { provide: QuotasService, useValue: { limitOf: async () => null } },
+        {
+          provide: aiConfig.KEY,
+          useValue: { provider: 'anthropic', model: 'm', maxOutputTokens: 100 },
+        },
       ],
     })
-      // The sources, records, models, settings, quotas, config and Redis: unused here.
+      // The sources, records and Redis: unused here.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(AiService);
@@ -97,6 +114,56 @@ describe('AiService', () => {
     repository.updateIn.mockResolvedValueOnce(undefined);
     await service.fail(job, AI_ERRORS.rejected);
     expect(realtime.toPrincipal).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a chat whose client left while its stream was back-pressured', async () => {
+    const chunks = ['start', 'a', 'b', 'c'].map((delta) =>
+      new TextEncoder().encode(
+        `data: {"type":"text-delta","delta":"${delta}"}\n\n`,
+      ),
+    );
+    models.streamText.mockReturnValue({
+      toUIMessageStreamResponse: () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              const next = chunks.shift();
+              if (next) controller.enqueue(next);
+              else controller.close();
+            },
+          }),
+        ),
+      result: Promise.resolve({ steps: [] }),
+      abort: vi.fn(),
+    });
+    // A client that stopped reading: nothing written is ever acknowledged.
+    const response = Object.assign(
+      new Writable({ highWaterMark: 1, write: () => undefined }),
+      { setHeader: vi.fn(), writeHead: vi.fn(), flushHeaders: vi.fn() },
+    );
+    const write = response.write.bind(response);
+    let writes = 0;
+    response.write = ((chunk: Uint8Array) => {
+      // Then it leaves, while the next chunk waits for a drain.
+      if (++writes === 2) setImmediate(() => response.destroy());
+      return write(chunk);
+    }) as typeof response.write;
+
+    const cls = ClsServiceManager.getClsService();
+    await cls.run(async () => {
+      cls.set(TENANT_SCOPE, tenantScope(tenantId));
+      await service.chat(
+        user,
+        {
+          messages: [
+            { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
+          ],
+        } as never,
+        {},
+        response as never,
+      );
+    });
+    expect(writes).toBe(2);
   });
 
   it('weights prompt-cached input tokens at 0.1x in billableTokens()', () => {
