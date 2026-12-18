@@ -43,6 +43,8 @@ FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 # Debian's security fixes the node image does not carry yet (it trails them
 # by days: glibc and OpenSSL on 2026-12-14), all of them rather than a list.
+# APT_DATE changes daily in CI, so the layer is not replayed from the build cache.
+ARG APT_DATE=""
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/*
@@ -68,7 +70,8 @@ ARG GIT_SHA=""
 ENV GIT_SHA=${GIT_SHA}
 EXPOSE 3000
 # Liveness only: the process answers. Readiness (database, Redis) is
-# /health/ready. The worker (node dist/worker) answers both on PORT too.
+# /health/ready. The worker (node dist/worker) answers both on
+# WORKER_HEALTH_PORT, else PORT: the check passes when either port answers.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "-e", "const e = process.env; Promise.any([e.WORKER_HEALTH_PORT, e.PORT || 3000].filter(Boolean).map((p) => fetch('http://127.0.0.1:' + p + '/health/live').then((r) => r.ok || Promise.reject()))).then(() => process.exit(0), () => process.exit(1))"]
 CMD ["node", "dist/main"]

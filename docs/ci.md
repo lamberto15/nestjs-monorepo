@@ -1,7 +1,7 @@
 # CI and the image
 
 `.github/workflows/ci.yml` runs on pull requests, pushes to `main`, manual
-runs and a nightly schedule (new advisories), and validates only.
+runs and a nightly schedule (new advisories, the `advisories` job), and validates only.
 `.github/workflows/publish.yml` publishes the image ("Publishing the
 image"); deploying it is the deployment's own. `.github/workflows/release.yml`
 publishes `create-nestjs-monorepo` for a release tag ("Releasing the
@@ -9,11 +9,12 @@ template").
 
 | Job        | Runs                                                                                                                                                                                                                                                                                                  |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify`   | `pnpm build`, `pnpm lint`, the raw-SQL check, knip, `pnpm test` and the unit coverage thresholds, `pnpm env:check`, `pnpm client:check`, `pnpm test:tools`, the migration lint (pull requests and pushes to main), the migrations check, then a generated feature's web pages type-checked and tested |
-| `e2e`      | `pnpm test:e2e` on PostgreSQL and Redis service containers, and Garage (`pnpm storage:up`) for the S3 disk's test                                                                                                                                                                                     |
+| `verify`   | `pnpm build`, `pnpm lint`, the raw-SQL check, knip, `pnpm test` and the unit coverage thresholds (the web app's too, and its bundle budget), `pnpm env:check`, `pnpm client:check`, `pnpm test:tools`, the migration lint (pull requests and pushes to main), the migrations check, then a generated feature's web pages type-checked and tested |
+| `e2e`      | `pnpm test:e2e --coverage` (the summary in the job) on PostgreSQL and Redis service containers, and Garage (`pnpm storage:up`) for the S3 disk's test                                                                                                                                                                                     |
 | `web-e2e`  | `pnpm test:e2e:web`: Playwright on the built API serving the built web app, on `compose.dev.yaml`'s services and the runner's Chrome                                                                                                                                                                  |
-| `security` | `pnpm audit --prod --audit-level high`; Trivy: secrets, then high or critical misconfigurations                                                                                                                                                                                                       |
-| `image`    | builds the Dockerfile (not pushed); Trivy fails on fixable high or critical vulnerabilities                                                                                                                                                                                                           |
+| `security` | Trivy: secrets, then high or critical misconfigurations |
+| `image`    | builds the Dockerfile (not pushed) |
+| `advisories` | nightly only, outside `ci`: `pnpm audit --prod --audit-level high` and Trivy on the image (fixable high or critical); a failure opens or updates one issue |
 | `ci`       | the one job to require in branch protection: it fails if any other did not succeed                                                                                                                                                                                                                    |
 
 - **Migrations check.** `drizzle-kit check`, then `db:generate` (the app's and

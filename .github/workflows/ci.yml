@@ -11,8 +11,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # New advisories appear without a commit: scan the dependencies and the
-  # image once a night.
+  # New advisories appear without a commit: the `advisories` job scans the
+  # dependencies and the image once a night, outside the required `ci` check,
+  # so an advisory opens an issue instead of turning every run red.
   schedule:
     - cron: '17 3 * * *'
 
@@ -88,6 +89,10 @@ jobs:
       - run: pnpm test
       # The unit tests' coverage thresholds (apps/api/vitest.config.ts).
       - run: pnpm --filter api test:cov
+      # The web app's coverage thresholds (apps/web/vitest.config.ts) and its
+      # bundle budget (apps/web/.size-limit.json, on the build above).
+      - run: pnpm --filter @nestjs-monorepo/web test:cov
+      - run: pnpm --filter @nestjs-monorepo/web size
       # env.example must be what the modules' environment schemas generate
       # (it builds the API first; Turborepo replays the build from its cache).
       - run: pnpm env:check
@@ -220,10 +225,18 @@ jobs:
           cache: true
       - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
       - run: pnpm storage:up
-      - run: pnpm test:e2e
+      # Measured, not gated yet: the table is in the job summary.
+      - run: pnpm --filter api test:e2e --coverage
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          file=apps/api/coverage/coverage-summary.json
+          if [ -f "$file" ]; then
+            node -e "const t=require('./$file').total; console.log('### e2e coverage\n\n| | % |\n|---|---|\n'+Object.entries(t).map(([k,v])=>'| '+k+' | '+v.pct+' |').join('\n'))" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-  # No high or critical advisory in a production dependency; no secret in the
-  # repository; no high or critical misconfiguration in the Dockerfile.
+  # No secret in the repository; no high or critical misconfiguration in the
+  # Dockerfile. (Advisories in dependencies and the image: `advisories`.)
   security:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -231,11 +244,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install pnpm (the audit reads the lockfile only)
-        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          install: false
-      - run: pnpm audit --prod --audit-level high
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           # Trivy's own release (github.com/aquasecurity/trivy); Dependabot does not raise it.
@@ -261,8 +269,7 @@ jobs:
           exit-code: '1'
           cache-dir: ${{ runner.temp }}/trivy
 
-  # The production image builds and has no fixable high or critical
-  # vulnerability (OS packages and node_modules). It is not pushed.
+  # The production image builds. It is not pushed.
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -274,6 +281,8 @@ jobs:
         with:
           # The runner is thrown away: removing the builder only costs time.
           cleanup: false
+      - id: date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           # No build-record artifact: nothing reads it, and it counts toward
@@ -283,12 +292,53 @@ jobs:
           context: .
           load: true
           tags: app:ci
-          build-args: GIT_SHA=${{ github.sha }}
+          # APT_DATE: the Dockerfile's `apt-get upgrade` layer is replayed
+          # from the cache unless this changes; a day's value picks up OS fixes.
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_DATE=${{ steps.date.outputs.date }}
           cache-from: type=gha
           # Main and the nightly run write the cache; pull requests only read it.
           cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max' || '' }}
+
+  # The nightly scan: no high or critical advisory in a production dependency
+  # or (fixable) in the image. Not part of `ci`: a failure opens or updates
+  # one issue.
+  advisories:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pnpm (the audit reads the lockfile only)
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          install: false
+      - run: pnpm audit --prod --audit-level high
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+      - id: date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          load: true
+          tags: app:ci
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_DATE=${{ steps.date.outputs.date }}
+          cache-from: type=gha
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
+          # Trivy's own release (github.com/aquasecurity/trivy); Dependabot does not raise it.
           version: v0.76.2
           cache: true
       - name: No fixable high or critical vulnerabilities in the image
@@ -300,6 +350,21 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           cache-dir: ${{ runner.temp }}/trivy
+      - name: Open or update the advisory issue
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Nightly advisory scan failed'
+          body="The nightly scan found a high or critical advisory: $RUN_URL"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
 
   # The browser tests (apps/web-e2e): the built API serving the built web
   # app, on the development services (compose.dev.yaml, whose database is
