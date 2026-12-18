@@ -7,7 +7,13 @@ import {
   Module,
   VERSION_NEUTRAL,
 } from '@nestjs/common';
-import { CurrentUser, MfaService, TokenService } from '@nestjs/authentication';
+import {
+  AuthenticationStorage,
+  CurrentUser,
+  MfaService,
+  SessionService,
+  TokenService,
+} from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -44,6 +50,7 @@ import {
   BreakGlassGrantSource,
   type BreakGlassGrants,
 } from '../auth/break-glass-session.js';
+import type { Impersonation } from '../auth/impersonation.js';
 import type { RequestPrincipal } from '../auth/principal.js';
 import { SsoModule } from './sso.module.js';
 import { SsoDomainsCheckJob, SsoProcessor } from './sso.processor.js';
@@ -1030,6 +1037,24 @@ describe('enterprise SSO (e2e)', () => {
         });
       const viaSso = await issue(ssoProvider(connection.id));
       const viaLink = await issue('magic-link');
+      // An impersonation they run, stored under the member as
+      // iam/impersonation stores it: its stop would restore their SSO sign-in.
+      const actedAs = await member(app, beta.tenantId, ['viewer']);
+      const impersonation = await app.get(SessionService).create(actedAs.id, {
+        metadata: {
+          method: 'impersonation',
+          tenantId: beta.tenantId,
+          impersonator: {
+            id: userId,
+            email: 'someone@beta.test',
+            mfa: null,
+            authentication: { method: 'sso', provider: connection.id },
+            startedAt: new Date().toISOString(),
+            endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+            tenantId: beta.tenantId,
+          } satisfies Impersonation,
+        },
+      });
       const off = await call(
         'PATCH',
         `/v1/sso/connections/${connection.id}`,
@@ -1038,6 +1063,11 @@ describe('enterprise SSO (e2e)', () => {
       );
       expect(off.statusCode).toBe(200);
       expect((await second.get('/probe/me')).statusCode).toBe(401);
+      expect(
+        await app
+          .get(AuthenticationStorage)
+          .sessions.getSession(impersonation.session.id),
+      ).toBeUndefined();
       await expect(tokens.refresh(viaSso.refreshToken!)).rejects.toThrow();
       await expect(tokens.refresh(viaLink.refreshToken!)).resolves.toEqual(
         expect.objectContaining({ refreshToken: expect.any(String) }),

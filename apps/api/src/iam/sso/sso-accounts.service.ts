@@ -13,6 +13,7 @@ import {
   methodMetadata,
 } from '../auth/authentication-method.js';
 import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
+import { impersonationOf } from '../auth/impersonation.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { normalizeEmail, UsersRepository } from '../auth/users.repository.js';
 import { SsoAccountsRepository } from './sso-accounts.repository.js';
@@ -405,13 +406,15 @@ export class SsoAccounts {
       await this.store.revokeRefreshTokenFamily(familyId);
     }
     for (const userId of userIds) {
+      // Also the impersonations they run (stored under the member): stop() would restore their SSO sign-in.
       for (const session of await this.sessions.list(userId)) {
-        const authentication = authenticationOf(session);
+        const authentication =
+          impersonationOf(session)?.authentication ?? authenticationOf(session);
         if (
           authentication?.method === 'sso' &&
           authentication.provider === connectionId
         ) {
-          await this.sessions.revoke(session.id, { userId });
+          await this.sessions.revoke(session.id, { userId: session.userId });
         }
       }
     }
