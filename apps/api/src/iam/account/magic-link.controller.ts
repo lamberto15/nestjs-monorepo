@@ -16,7 +16,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { minutes } from '@nestjs/throttler';
+import { minutes, Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { AllowInMaintenance } from '../../core/http/maintenance.js';
 import { AddressThrottle } from '../auth/address-throttle.guard.js';
@@ -84,6 +84,10 @@ export class MagicLinkController {
   ) {}
 
   // Per address and email: an office's people each ask for their own link.
+  // And 30 a minute per address whatever the emails: each request stores a
+  // link (at most 100,000 pending, account.stores.ts), so a flood of new
+  // emails would push everyone else's out before they are opened.
+  @Throttle({ default: { limit: 30, ttl: minutes(1) } })
   @AddressThrottle({
     name: 'magic-link',
     limit: 5,

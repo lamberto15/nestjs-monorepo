@@ -419,6 +419,18 @@ describe('account (e2e)', () => {
     ).toBe(429);
   });
 
+  it('refuses a flood of link requests from one address, whatever the emails', async () => {
+    const flooding = browser(app, '203.0.113.63');
+    const ask = () =>
+      flooding.post('/v1/auth/magic-link', {
+        email: `nobody-${randomUUID()}@example.com`,
+      });
+    for (let i = 0; i < 30; i++) {
+      expect((await ask()).statusCode).toBe(202);
+    }
+    expect((await ask()).statusCode).toBe(429);
+  });
+
   it('lets an office behind one address start its provider sign-ins, and still refuses a flood from it', async () => {
     const office = '203.0.113.61';
     const start = () =>
