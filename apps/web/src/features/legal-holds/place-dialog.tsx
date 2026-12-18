@@ -91,7 +91,7 @@ export function PlaceHoldDialog(props: {
                 <f.TextField
                   label={t('place.subject')}
                   description={t('place.subjectHint')}
-                  placeholder="Note"
+                  placeholder={t('place.subjectPlaceholder')}
                   autoComplete="off"
                   autoFocus
                 />

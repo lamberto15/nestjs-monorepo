@@ -26,6 +26,7 @@ import {
 } from '@nestjs-monorepo/ui/components/faceted';
 import { Separator } from '@nestjs-monorepo/ui/components/separator';
 import { XCircle, PlusCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 interface DataTableFacetedFilterProps<TData extends RowData, TValue> {
   column?: Column<DataTableFeatures, TData, TValue>;
@@ -73,6 +74,7 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
   columnFilterValue,
 }: DataTableFacetedFilterContentProps<TData, TValue>) {
   const dir = useDirection();
+  const { t } = useTranslation();
   const selectedValues = Array.isArray(columnFilterValue)
     ? columnFilterValue.filter(
         (value): value is string => typeof value === 'string',
@@ -139,7 +141,7 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
       <FacetedContent aria-label={`${title} filter`} dir={dir} className="w-50">
         <FacetedInput placeholder={title} />
         <FacetedList className="max-h-full">
-          <FacetedEmpty>No results found.</FacetedEmpty>
+          <FacetedEmpty>{t('list.table.noMatches')}</FacetedEmpty>
           <FacetedGroup className="max-h-75 scroll-py-1 overflow-x-hidden overflow-y-auto">
             {options.map((option) => (
               <FacetedItem key={option.value} value={option.value}>
@@ -149,7 +151,7 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
               </FacetedItem>
             ))}
           </FacetedGroup>
-          <FacetedClear>Clear filters</FacetedClear>
+          <FacetedClear>{t('list.table.clearFilters')}</FacetedClear>
         </FacetedList>
       </FacetedContent>
     </Faceted>
