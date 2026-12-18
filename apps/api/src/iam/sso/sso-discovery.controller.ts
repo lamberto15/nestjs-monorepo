@@ -40,7 +40,9 @@ const discoveredSchema = z.object({
 export class SsoDiscoveryController {
   constructor(private readonly discovery: SsoDiscovery) {}
 
-  @Throttle({ default: { limit: 10, ttl: minutes(1) } })
+  // As the login it leads to (sso-auth.controller.ts): any lower, an
+  // office's people signing in at once are refused here first.
+  @Throttle({ default: { limit: 30, ttl: minutes(1) } })
   @Post('discover')
   @HttpCode(200)
   @ApiOperation({
