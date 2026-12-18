@@ -37,7 +37,9 @@ maxDecimals })`, the bounds as decimal strings and stated in the OpenAPI
   record's parent, whose title goes before its own: records README), `searchable()`,
   `sortable()` (`?sort=` may order by it, and the table gets an index on
   `(tenant_id, column, id)` for a sorted page to seek: a field without it
-  doesn't sort; string, int, decimal, bool, date, datetime and enum fields), `readOnly()` (set by the
+  doesn't sort; string, int, decimal, bool, date, datetime and enum fields;
+  a string of at most 200 characters, `MAX_SORTED_STRING`, so its list's
+  cursor stays under the `?cursor=` limit), `readOnly()` (set by the
   service, never by a body), `onDelete()` (a reference's rule). Text fields are
   bounded under the request body limit (`core/http/body-limit.ts`).
 - **Derived** (`fields.ts`): `fieldColumns`, `fieldExtras` (unique indexes, a

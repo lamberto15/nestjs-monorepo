@@ -148,7 +148,7 @@ export class Field<
       onDelete?: OnDelete;
       /** Inclusive lower bound (`field.int` / `field.decimal`). */
       min?: number | string;
-      /** Inclusive upper bound (`field.int` / `field.decimal`). */
+      /** Inclusive upper bound (`field.int` / `field.decimal`); a `field.string`'s length. */
       max?: number | string;
       /** Maximum fractional digits (`field.decimal`). */
       maxDecimals?: number;
@@ -208,6 +208,16 @@ export class Field<
         `field.${this.kind}().sortable(): a ${this.kind} field doesn't sort (${SORTABLE.join(', ')} do).`,
       );
     }
+    // A sorted page's cursor carries the last row's value: a longer one
+    // could make a nextCursor that `?cursor=` refuses (core/http/pagination.ts).
+    if (
+      this.kind === 'string' &&
+      Number(this.options.max) > MAX_SORTED_STRING
+    ) {
+      throw new Error(
+        `field.string(${this.options.max}).sortable(): a sorted string is at most ${MAX_SORTED_STRING} characters, so its list's cursor stays within the limit.`,
+      );
+    }
     return new Field(this.kind, this.makeColumn, this.input, this.output, {
       ...this.options,
       sortable: true,
@@ -238,6 +248,9 @@ export class Field<
     });
   }
 }
+
+/** The longest `field.string()` that may sort: three in a cursor fit `?cursor=` (fields.spec.ts). */
+export const MAX_SORTED_STRING = 200;
 
 /** The kinds `sortable()` takes: one column with an order people read. */
 const SORTABLE: readonly FieldKind[] = [
@@ -322,6 +335,7 @@ export const field = {
       (name) => text(columnName(name)),
       z.string().trim().min(1).max(textMax('string', max)),
       z.string(),
+      { max },
     ),
   /** Long text, up to `max` characters (10 000; at most MAX_TEXT_LENGTH, 30 000). */
   text: (max = 10_000) =>

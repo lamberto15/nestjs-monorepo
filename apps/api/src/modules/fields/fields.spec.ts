@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getTableConfig, text } from 'drizzle-orm/pg-core';
 import { tenantTable } from '../../core/tenancy/tenant-tables.js';
 import { uuidPk } from '../../core/database/columns.js';
@@ -6,7 +7,9 @@ import {
   JSON_BODY_LIMIT,
   MAX_TEXT_LENGTH,
 } from '../../core/http/body-limit.js';
-import { field, tableHolds } from './field.js';
+import { listQuery } from '../../core/http/list-query.js';
+import { encodeCursor } from '../../core/http/list-sort.js';
+import { field, MAX_SORTED_STRING, tableHolds } from './field.js';
 import {
   fieldColumns,
   fieldExtras,
@@ -116,6 +119,32 @@ describe('fields', () => {
     expect(names.filter((name) => name?.endsWith('_sort_idx'))).toEqual([
       'test_invoices_title_sort_idx',
     ]);
+  });
+
+  it("pages past a sorted string at its longest: three in a cursor fit what ?cursor= takes; a longer one doesn't sort", () => {
+    expect(() => field.string(MAX_SORTED_STRING + 1).sortable()).toThrow(
+      /at most 200 characters/,
+    );
+    const sorted = {
+      a: field.string().sortable(),
+      b: field.string().sortable(),
+      c: field.string().sortable(),
+    };
+    const t = tenantTable('test_sorted', {
+      id: uuidPk(),
+      ...fieldColumns(sorted),
+    });
+    const list = listQuery(fieldList(sorted, t as never));
+    const { sort } = list.parse({ sort: 'a,b,c' });
+    // JSON escapes a control character at six bytes: the worst case.
+    const worst = '\u0001'.repeat(MAX_SORTED_STRING);
+    const cursor = encodeCursor(sort!, {
+      id: randomUUID(),
+      a: worst,
+      b: worst,
+      c: worst,
+    });
+    expect(list.schema.safeParse({ sort: 'a,b,c', cursor }).success).toBe(true);
   });
 
   it('refuses sortable() on a kind that does not sort', () => {
