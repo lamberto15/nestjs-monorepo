@@ -202,15 +202,15 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   }
 
   /**
-   * A new record of `owner`'s: `values` are its columns
-   * (`recordValues(INVOICE, dto)` and what the service derives); the owner
+   * A new record of `owner`'s: `values` are its columns, typed from the
+   * row (`recordValues(INVOICE, dto)` and what the service derives); the owner
    * and, with units, the owner's unit (their only current one, else none;
    * with `unit: 'fromRequest'`, the body's `unitId` when it names one) are
    * added. `by` acts, when not the owner (a system job).
    */
   async create(
     owner: Principal,
-    values: Record<string, unknown>,
+    values: Partial<Row>,
     { by = owner, input = {} }: { by?: Principal; input?: object } = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;
@@ -262,7 +262,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   async update(
     by: Principal,
     id: string,
-    changes: Record<string, unknown>,
+    changes: Partial<Row>,
     { check, input = {} }: WriteOptions<Row> = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;

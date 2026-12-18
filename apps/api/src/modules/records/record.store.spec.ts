@@ -14,11 +14,16 @@ function storeWith(...extensions: Partial<RecordHooks>[]) {
     withTransaction: (work: () => unknown) => work(),
     isTransactionActive: () => true,
   };
+  const unused = {} as never;
   return new RecordStore(
     feature,
     txHost as never,
     records,
-    ...([{}, {}, {}, {}, {}] as never[]),
+    unused,
+    unused,
+    unused,
+    unused,
+    unused,
   );
 }
 
@@ -47,5 +52,22 @@ describe('RecordStore hooks', () => {
     await expect(store.update(owner, '1', {})).rejects.toThrow(
       /Numbering and Renumbering both set "number"/,
     );
+  });
+});
+
+describe('RecordStore write inputs', () => {
+  it('are typed from the row: a mistyped column or value does not compile', () => {
+    type Row = { id: string; ownerId: string; title: string };
+    const store = storeWith() as unknown as RecordStore<Row>;
+    const owner = { kind: 'system', key: 'test', label: 'Test' } as never;
+    // Type-level only: never awaited.
+    const compileOnly = () => {
+      void store.create(owner, { title: 'A' });
+      // @ts-expect-error `titel` is no column of the row.
+      void store.create(owner, { titel: 'A' });
+      // @ts-expect-error a title is a string.
+      void store.update(owner, '1', { title: 3 });
+    };
+    expect(compileOnly).toBeTypeOf('function');
   });
 });
