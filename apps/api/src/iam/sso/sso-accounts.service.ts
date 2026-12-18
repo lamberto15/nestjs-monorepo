@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { SessionService, SignInService } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Propagation, TransactionHost } from '@nestjs-cls/transactional';
+import { z } from 'zod';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { AccessService } from '../access/access.service.js';
 import { RolesService } from '../access/roles.service.js';
@@ -109,6 +110,10 @@ export class SsoAccounts {
         if (!known.active) {
           throw new SsoRefused('account_inactive');
         }
+        // A domain whose verification ended (it changed hands) ends the connection's right to its addresses.
+        if (!(await this.domains.isVerified(emailDomain(known.email)))) {
+          throw new SsoRefused('domain_unverified');
+        }
         const provisioned = await this.ensureMember(
           connection,
           known.userId,
@@ -127,6 +132,10 @@ export class SsoAccounts {
       const email = identity.email ? normalizeEmail(identity.email) : undefined;
       if (!email) {
         throw new SsoRefused('no_email');
+      }
+      // Stored as a verified address: one mail can't be sent to is refused, as SCIM refuses it.
+      if (!z.email().safeParse(email).success) {
+        throw new SsoRefused('email_invalid');
       }
       // Before `emailVerified` is read: `verified-domains` relies on it.
       if (!(await this.domains.isVerified(emailDomain(email)))) {

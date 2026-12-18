@@ -74,6 +74,8 @@ vi.hoisted(() => {
     String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
   );
   process.env.REDIS_PREFIX = `test-sso-${process.pid}-${Date.now()}`;
+  // Every browser here is one address: the file starts more than the 30 sign-ins a minute a route allows it.
+  process.env.RATE_LIMIT_MULTIPLIER = '10';
 });
 
 // selfsigned (the SP keys of SAML connections) isn't installed yet: the
@@ -424,6 +426,17 @@ describe('enterprise SSO (e2e)', () => {
       expect(failed(await callback(fourth.b, once))).toBe(true);
     });
 
+    it('refuses an address mail cannot be sent to', async () => {
+      const { b, location } = await start();
+      const params = idp.issue(location, {
+        sub: randomUUID(),
+        email: `not an address@${DOMAIN}`,
+        email_verified: true,
+      });
+      expect(failed(await callback(b, params))).toBe(true);
+      expect((await refusals())[0]).toBe('email_invalid');
+    });
+
     it('refuses an ID token signed with another key', async () => {
       const { b, location } = await start();
       const { privateKey } = generateKeyPairSync('rsa', {
@@ -572,6 +585,26 @@ describe('enterprise SSO (e2e)', () => {
       expect(unmapped.statusCode, unmapped.body).toBe(200);
       await signInWith(sub, email, ['admins', 'editors']);
       expect(await rolesOf(id)).toEqual([]);
+    });
+
+    it('signs a known identity in only while its domain stays verified', async () => {
+      const sub = randomUUID();
+      await signInWith(sub, `${randomUUID().slice(0, 8)}@${GAMMA}`, []);
+      // The domain changed hands: the nightly check ends its verification.
+      dns.records.delete(`_sso-verification.${GAMMA}`);
+      await app.get(SsoDomainsCheckJob).run();
+      const b = browser(app);
+      const login = await b.get(local(connection.loginUrl));
+      const params = idp.issue(login.headers.location as string, {
+        sub,
+        email: `someone-else@${GAMMA}`,
+        email_verified: true,
+      });
+      const landed = await b.get(
+        `/v1/auth/sso/${gamma.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
+      );
+      expect(failed(landed.headers.location as string)).toBe(true);
+      expect((await b.get('/probe/me')).statusCode).toBe(401);
     });
   });
 

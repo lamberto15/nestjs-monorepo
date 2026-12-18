@@ -16,10 +16,14 @@ import { ssoIdentities, ssoRoleGrants } from './sso.tables.js';
 export class SsoAccountsRepository {
   constructor(@InjectTransaction() private readonly db: Database) {}
 
-  /** The account of a known identity, and whether it is active. */
+  /** The account of a known identity, its address, and whether it is active. */
   async findIdentity(connectionId: string, subject: string) {
     const [row] = await this.db
-      .select({ userId: ssoIdentities.userId, active: users.active })
+      .select({
+        userId: ssoIdentities.userId,
+        email: users.email,
+        active: users.active,
+      })
       .from(ssoIdentities)
       .innerJoin(users, eq(users.id, ssoIdentities.userId))
       .where(
