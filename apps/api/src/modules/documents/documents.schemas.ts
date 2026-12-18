@@ -49,7 +49,11 @@ export type DocumentView = z.infer<typeof documentSchema>;
 export const documentQueuedSchema = z
   .object({
     id: z.uuid(),
-    status: z.literal('queued'),
+    status: z
+      .enum(['queued', 'completed'])
+      .describe(
+        '`queued`: a worker renders it. `completed`: the record is unchanged since a document of it in this template, language, time zone and fields was asked for: that one, already issued.',
+      ),
   })
   .meta({ id: 'DocumentQueued' });
 

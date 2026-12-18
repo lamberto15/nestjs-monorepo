@@ -14,7 +14,8 @@ export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 /**
  * Documents asked for (a PDF of a record): the request, then its job's
  * state, then the issued file on the private disk. Issued documents never
- * change: asking again issues a new one. They go with their record when it
+ * change: asking again issues a new one once the record changed
+ * (DocumentsService.request()). They go with their record when it
  * is deleted for good (DocumentsExtension.purged).
  */
 export const documents = tenantTable(

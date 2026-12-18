@@ -22,7 +22,10 @@ CSS, `data:` images). The context has `title`, `record` (field to text),
 
 - `POST /v1/<path>/{id}/pdf` (`Idempotency-Key`, `?lang=`): 202 `{ id, status }`.
   Whoever may read the record; 10 a minute per user; 409 `document_pending`;
-  503 `documents_unavailable`.
+  503 `documents_unavailable`. A record unchanged (`updated_at`) since a
+  document of it in the same template, language, time zone and readable
+  fields was asked for gets that one back, `status: completed`: repeats
+  render and store nothing.
 - `GET /v1/<path>/{id}/documents`: the record's documents, newest first, paged.
 - `GET /v1/documents/{id}`: state; `GET /v1/documents/{id}/download[?inline=true]`:
   302 to a five-minute signed link. Both need the right to read the record

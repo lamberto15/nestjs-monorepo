@@ -27,7 +27,7 @@ import {
 import { AttachmentsService } from '../attachments/attachments.service.js';
 import { PeopleService } from '../people/people.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
-import { recordView } from '../records/record.js';
+import { type RecordDeclaration, recordView } from '../records/record.js';
 import { Records } from '../records/records.service.js';
 import { tenantFileKey } from '../storage/storage.keys.js';
 import { StoredFiles } from '../storage/storage.release.js';
@@ -99,7 +99,8 @@ export const documentKey = (tenantId: string, id: string, runToken: string) =>
  * `forRecord()` is filled with the fields the requester may read, a queue
  * job renders the PDF (Gotenberg, on the workers), and the transaction that
  * completes the job links the file on the private disk. Issued documents
- * never change; asking again issues a new one. The requester hears
+ * never change; asking again issues a new one, unless one already shows the
+ * record unchanged as the requester would see it (request()). The requester hears
  * `document.ready` (or `document.failed`) over realtime; anyone who may
  * read the record follows it at GET /v1/documents/{id}.
  */
@@ -131,7 +132,10 @@ export class DocumentsService {
    * rendered by a worker. 503 `documents_unavailable` while GOTENBERG_URL is
    * unset; 409 `document_pending` while the same requester's document of the
    * record, in the same language, is queued or rendering (one at a time: the
-   * partial unique index decides a race).
+   * partial unique index decides a race). A record unchanged since a
+   * document of it was asked for, in the same template, language, time zone
+   * and readable fields, gets that document back (`completed`): nothing is
+   * rendered or stored again, so asking repeatedly costs no storage.
    */
   async request(
     principal: RequestPrincipal,
@@ -149,10 +153,11 @@ export class DocumentsService {
       });
     }
     const source = this.sources.of(request.subject);
+    const { store, presenter, declaration } = this.records.of(request.subject);
     // A 404 for a record the requester may not read.
-    await this.records
-      .of(request.subject)
-      .store.findOne(request.recordId, { visibleTo: principal });
+    const found = await store.findOne(request.recordId, {
+      visibleTo: principal,
+    });
     const tenantId = requireTenantId('A document');
     if (principal.tenantId !== tenantId) {
       // A bug, never a caller's choice: the render would run in another tenant.
@@ -166,6 +171,38 @@ export class DocumentsService {
       requestedBy: principalKey(principal),
       locale: request.locale,
     };
+    const shown = await presenter.one(
+      principal,
+      recordView(declaration, found) as Record<string, unknown>,
+    );
+    const issued = await this.repository.findIssued(
+      {
+        subject: request.subject,
+        recordId: request.recordId,
+        template: source.template.name,
+        locale: request.locale,
+        timezone,
+        fields: shownFields(declaration, shown).sort(),
+      },
+      // shortcut: no record version, so "unchanged" is updated_at before the request; a write stamped earlier but committed after the render read reuses a stale PDF, a documents.record_updated_at column would make it exact.
+      found.updatedAt as Date,
+    );
+    if (issued) {
+      await this.audit.record(principal, {
+        action: 'document.requested',
+        targetType: 'document',
+        targetId: issued.id,
+        details: {
+          source: pending.source,
+          subject: request.subject,
+          recordId: request.recordId,
+          locale: request.locale,
+          reused: true,
+        },
+        ip: request.ip,
+      });
+      return { id: issued.id, status: 'completed' as const };
+    }
     const row = await this.txHost
       .withTransaction(async () => {
         const row = await this.repository.insert({
@@ -332,11 +369,8 @@ export class DocumentsService {
           ? String(value)
           : JSON.stringify(value);
     const record: Record<string, string | null> = {};
-    for (const name of Object.keys(declaration.fields)) {
-      // A field the requester may not read is not in `shown`: not in the PDF.
-      if (name in shown) {
-        record[name] = shown[name] == null ? null : show(shown[name]);
-      }
+    for (const name of shownFields(declaration, shown)) {
+      record[name] = shown[name] == null ? null : show(shown[name]);
     }
     const title =
       Object.values(record).find((value) => value !== null) ?? declaration.noun;
@@ -558,6 +592,12 @@ export class DocumentsService {
     );
   }
 }
+
+/** The record's fields a PDF shows: those the requester may read (in `shown`). */
+const shownFields = (
+  declaration: RecordDeclaration,
+  shown: Record<string, unknown>,
+) => Object.keys(declaration.fields).filter((name) => name in shown);
 
 const reasonOf = (error: unknown): DocumentError =>
   error instanceof DocumentFailure

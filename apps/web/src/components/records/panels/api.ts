@@ -134,7 +134,8 @@ export const unwatchRecord = (base: string, id: string) =>
  * Asks for the record's PDF in `lang` (`POST <base>/pdf?lang=`,
  * apps/api/src/modules/documents/README.md): 202 with the document's id, a
  * worker renders it. A new `Idempotency-Key` goes with every POST (the client);
- * asking again is a new document.
+ * asking again is a new document, unless the record is unchanged (`completed`:
+ * the one it has).
  */
 export const issueDocument = (base: string, id: string, lang: string) =>
   unwrap(

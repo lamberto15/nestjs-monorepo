@@ -1,6 +1,6 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import {
   afterCursor,
@@ -50,6 +50,37 @@ export class DocumentsRepository {
           inArray(documents.status, [...statuses]),
         ),
       );
+    return row;
+  }
+
+  /**
+   * The newest issued document of a record in this template, language,
+   * time zone and fields (sorted), asked for after `since`.
+   */
+  async findIssued(
+    document: Pick<
+      NewDocument,
+      'subject' | 'recordId' | 'template' | 'locale' | 'timezone'
+    > & { fields: string[] },
+    since: Date,
+  ) {
+    const [row] = await this.db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.subject, document.subject),
+          eq(documents.recordId, document.recordId),
+          eq(documents.template, document.template),
+          eq(documents.locale, document.locale),
+          eq(documents.timezone, document.timezone),
+          eq(documents.fields, document.fields),
+          eq(documents.status, 'completed'),
+          gt(documents.createdAt, since),
+        ),
+      )
+      .orderBy(desc(documents.createdAt))
+      .limit(1);
     return row;
   }
 

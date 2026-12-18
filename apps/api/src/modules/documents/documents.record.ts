@@ -116,6 +116,8 @@ export function documentRoutes(record: RecordDeclaration): Type {
         `Whoever may read the ${noun}. Answers at once with the document id; a worker renders the PDF in the request's language (\`?lang=\`, \`X-Lang\`, your saved language; right to left in Arabic) and your time zone, from the fields you may read.`,
         '',
         'Follow it at GET /v1/documents/{id}; your realtime connection hears `document.ready { id, subject, recordId }` (download it at GET /v1/documents/{id}/download) or `document.failed { id, subject, recordId, error }`. Audited (document.requested, document.issued).',
+        '',
+        `When the ${noun} is unchanged since a document of it in the same template, language, time zone and fields you may read was asked for, answers that one (\`status: completed\`, no event): nothing is rendered or stored again.`,
       ].join('\n'),
     })
     @ApiAcceptedResponse({ standardSchema: documentQueuedSchema })

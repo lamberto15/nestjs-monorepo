@@ -369,8 +369,65 @@ describe('documents (e2e)', () => {
       id: first.json().id,
     });
     await done(team.editor.headers, first.json().id);
-    // Done: asking again issues a new document.
+    // Done: asking again answers at once.
     expect((await ask(team.editor.headers, record.id)).statusCode).toBe(202);
+  });
+
+  it('answers the PDF it has of an unchanged record, to anyone who would see the same, and renders again once the record changed', async () => {
+    const record = await createTestItem(app, team.editor.headers, {
+      title: 'Price list',
+    });
+    // The viewer and the administrator read the same fields (the editor's asks are spent: 10 a minute).
+    const first = await ask(team.viewer.headers, record.id);
+    await done(team.viewer.headers, first.json().id);
+    expect(gotenberg.pages).toHaveLength(1);
+
+    // Asked again, by them and by another who reads the same fields: that one, nothing rendered or stored.
+    for (const headers of [team.viewer.headers, team.admin.headers]) {
+      const again = await ask(headers, record.id);
+      expect(again.statusCode).toBe(202);
+      expect(again.json()).toEqual({
+        id: first.json().id,
+        status: 'completed',
+      });
+    }
+    expect(gotenberg.pages).toHaveLength(1);
+    const attachmentsOf = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/test-items/${record.id}/attachments`,
+          headers: team.editor.headers,
+        })
+      ).json<{ items: unknown[] }>().items;
+    expect(await attachmentsOf()).toHaveLength(1);
+    const requested = await inTenant(() =>
+      db
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.targetId, first.json().id),
+            eq(auditLog.action, 'document.requested'),
+          ),
+        ),
+    );
+    expect(requested).toHaveLength(3);
+
+    // Changed: a new document.
+    const changed = await app.inject({
+      method: 'PATCH',
+      url: `/v1/test-items/${record.id}`,
+      headers: team.editor.headers,
+      payload: { title: 'Price list 2027' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const fresh = await ask(team.admin.headers, record.id);
+    expect(fresh.json()).toEqual({ id: expect.any(String), status: 'queued' });
+    expect(fresh.json().id).not.toBe(first.json().id);
+    await done(team.admin.headers, fresh.json().id);
+    expect(pageOf(fresh.json().id)).toContain('Price list 2027');
+    expect(await attachmentsOf()).toHaveLength(2);
   });
 
   it('a reader without TestItem.body cannot download a PDF that includes it, nor see its document', async () => {
