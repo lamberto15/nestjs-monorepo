@@ -43,6 +43,7 @@ import {
 } from './webhooks.schemas.js';
 import { IncomingSendersService } from './incoming-senders.service.js';
 import { WebhookPolicy } from './webhooks.policy.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /**
  * The senders of the tenant's incoming webhooks: who may POST to
@@ -81,6 +82,7 @@ export class IncomingSendersController {
   }
 
   @Post()
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @RecentAuthentication()
   @ApiOperation({
     summary: 'Register a sender',
@@ -117,6 +119,7 @@ export class IncomingSendersController {
   }
 
   @Post(':id/rotate-secret')
+  @AgentExclude() // Answers a secret shown once: never through an agent.
   @RecentAuthentication()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

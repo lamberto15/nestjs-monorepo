@@ -53,7 +53,10 @@ The request names the record by its collection path (`source: 'notes'`).
   proposals (`propose_update_setting`, `propose_invite_user`,
   `propose_create_role`, `<path>_propose_create`/`_update`/`_delete`, and
   `propose_api_call` for any OpenAPI-cataloged `POST`/`PUT`/`PATCH`/`DELETE`
-  route alongside `search_api`/`describe_api`/`call_api`). Future modules and
+  route alongside `search_api`/`describe_api`/`call_api`). The setting,
+  invitation and role proposals are calls of their routes
+  (`PUT /v1/settings/{key}`, `POST /v1/access/users`, `POST /v1/access/roles`),
+  so every guard and rule of the route applies when approved. Future modules and
   generated features are automatically covered without writing custom
   `*.tools.ts`. Proposals expire after 15 minutes, never mutate data until
   explicitly approved via HTTP, and re-verify live caller permissions at

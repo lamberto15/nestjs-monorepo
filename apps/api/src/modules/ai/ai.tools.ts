@@ -24,10 +24,13 @@ import {
   toAgentHttpException,
 } from '../../core/http/internal-api-invoker.service.js';
 import { AccessPolicy } from '../../iam/access/access.policy.js';
+import { roleInputSchema } from '../../iam/access/access.schemas.js';
 import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import { RolesService } from '../../iam/access/roles.service.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
+import { inviteSchema } from '../../iam/invitations/invitations.schemas.js';
 import { SettingsPolicy } from '../settings/settings.policy.js';
+import { setSettingSchema } from '../settings/settings.schemas.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { AiActionsService } from './ai-actions.service.js';
 
@@ -126,81 +129,21 @@ const listSettingsInput = z.object({
     ),
 });
 
-const proposeUpdateSettingInput = z.object({
+// The routes' own body schemas: what the model may propose is what the route
+// takes, and the route validates it again when the proposal is approved.
+const proposeUpdateSettingInput = setSettingSchema.extend({
   key: z
     .string()
     .trim()
     .min(1)
     .max(120)
     .describe('The setting key to update (e.g. "auth.mfaRequired").'),
-  value: z
-    .unknown()
-    .describe(
-      'The new typed value for the setting (boolean, number, string, or object).',
-    ),
-  scope: z
-    .enum(['tenant', 'unit', 'user'])
-    .default('tenant')
-    .describe('Scope to apply the setting at (default: tenant).'),
-  scopeId: z
-    .uuid()
-    .optional()
-    .describe('Unit id or user id when scope is unit or user.'),
 });
 
-const proposeInviteUserInput = z.object({
-  email: z.email().describe('Email address of the person to invite.'),
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(120)
-    .optional()
-    .describe('Optional display name for the new account.'),
-  roleIds: z
-    .array(z.uuid())
-    .max(20)
-    .default([])
-    .describe(
-      'Role UUIDs to assign (call list_roles first to look up valid IDs).',
-    ),
-  unitIds: z
-    .array(z.uuid())
-    .max(20)
-    .optional()
-    .describe('Optional organizational unit UUIDs.'),
-});
-
-const proposeCreateRoleInput = z.object({
-  name: z.string().trim().min(1).max(100).describe('Role display name.'),
-  description: z
-    .string()
-    .trim()
-    .max(500)
-    .optional()
-    .describe('Optional short description of what this role grants.'),
-  permissions: z
-    .array(
-      z.object({
-        subject: z.string().trim().min(1).max(100),
-        action: z.string().trim().min(1).max(100),
-        conditions: z
-          .array(
-            z.object({
-              key: z.string().trim().min(1).max(100),
-              params: z.record(z.string(), z.unknown()).optional(),
-            }),
-          )
-          .default([]),
-        fields: z.array(z.string().trim().min(1).max(100)).optional(),
-      }),
-    )
-    .min(1)
-    .max(100)
-    .describe(
-      'Permissions granted to the role (call list_permissions first for valid subjects/actions).',
-    ),
-});
+// `send` stays the route's default (true): this tool invites.
+const proposeInviteUserInput = inviteSchema
+  .omit({ send: true })
+  .required({ email: true });
 
 const searchApiInput = z.object({
   query: z
@@ -391,28 +334,27 @@ export class AiAssistantTools {
   @AgentFunction({
     name: 'propose_update_setting',
     description:
-      'Proposes updating a non-secret workspace setting and displays an Approve/Deny confirmation card to the user. Does NOT apply the change until the user clicks Approve. Requires Setting.update.',
+      'Proposes updating a non-secret workspace setting (PUT /v1/settings/{key}) and displays an Approve/Deny confirmation card to the user. Does NOT apply the change until the user clicks Approve. Requires Setting.update.',
     inputSchema: proposeUpdateSettingInput,
   })
   @AiWriteProposal()
   @Can(SettingsPolicy, 'update')
   async proposeUpdateSetting(
-    input: z.infer<typeof proposeUpdateSettingInput>,
+    { key, ...body }: z.infer<typeof proposeUpdateSettingInput>,
     _context: unknown,
     @CurrentUser() user: RequestPrincipal,
   ) {
-    const decl = this.settings.declaration(input.key);
+    const decl = this.settings.declaration(key);
     if (decl.secret) {
       throw new BadRequestException(t('ai.secretSettingRefused'));
     }
     return this.actions.propose(user, {
-      action: 'settings.update',
-      summary: `Update setting ${input.key} (${input.scope}) to ${JSON.stringify(input.value)}`,
+      action: 'api.call',
+      summary: `Update setting ${key} (${body.scope}) to ${JSON.stringify(body.value)}`,
       payload: {
-        key: input.key,
-        value: input.value,
-        scope: input.scope,
-        ...(input.scopeId && { scopeId: input.scopeId }),
+        method: 'PUT',
+        path: `/v1/settings/${encodeURIComponent(key)}`,
+        body,
       },
     });
   }
@@ -420,7 +362,7 @@ export class AiAssistantTools {
   @AgentFunction({
     name: 'propose_invite_user',
     description:
-      'Proposes inviting a new member to this tenant and displays an Approve/Deny confirmation card to the user. Does NOT send the invitation until the user clicks Approve. Requires Access.manageUsers.',
+      'Proposes inviting a new member to this tenant (POST /v1/access/users) and displays an Approve/Deny confirmation card to the user. Does NOT send the invitation until the user clicks Approve. Call list_roles first for valid role ids. Requires Access.manageUsers, and the roles must be ones the user may grant.',
     inputSchema: proposeInviteUserInput,
   })
   @AiWriteProposal()
@@ -431,38 +373,29 @@ export class AiAssistantTools {
     @CurrentUser() user: RequestPrincipal,
   ) {
     return this.actions.propose(user, {
-      action: 'invitations.create',
+      action: 'api.call',
       summary: `Invite ${input.email}${input.name ? ` (${input.name})` : ''} to this workspace`,
-      payload: {
-        email: input.email,
-        ...(input.name && { name: input.name }),
-        roleIds: input.roleIds,
-        ...(input.unitIds && { unitIds: input.unitIds }),
-      },
+      payload: { method: 'POST', path: '/v1/access/users', body: input },
     });
   }
 
   @AgentFunction({
     name: 'propose_create_role',
     description:
-      'Proposes creating a new role with the given permissions and displays an Approve/Deny confirmation card to the user. Does NOT create the role until the user clicks Approve. Requires Access.manageRoles.',
-    inputSchema: proposeCreateRoleInput,
+      'Proposes creating a new role with the given permissions (POST /v1/access/roles) and displays an Approve/Deny confirmation card to the user. Does NOT create the role until the user clicks Approve. Call list_permissions first for valid subjects and actions. Requires Access.manageRoles.',
+    inputSchema: roleInputSchema,
   })
   @AiWriteProposal()
   @Can(AccessPolicy, 'manageRoles')
   proposeCreateRole(
-    input: z.infer<typeof proposeCreateRoleInput>,
+    input: z.infer<typeof roleInputSchema>,
     _context: unknown,
     @CurrentUser() user: RequestPrincipal,
   ) {
     return this.actions.propose(user, {
-      action: 'roles.create',
+      action: 'api.call',
       summary: `Create role "${input.name}" with ${input.permissions.length} permission(s)`,
-      payload: {
-        name: input.name,
-        ...(input.description && { description: input.description }),
-        permissions: input.permissions,
-      },
+      payload: { method: 'POST', path: '/v1/access/roles', body: input },
     });
   }
 
