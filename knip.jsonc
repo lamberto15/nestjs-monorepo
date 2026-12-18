@@ -35,6 +35,10 @@
         // Started as a worker_threads thread by the module that owns it (a
         // URL, not an import).
         "src/**/*.worker.ts",
+        // The tables of a removed module and what they import, kept by
+        // `pnpm module:remove` for drizzle-kit's glob (docs/removing-a-module.md):
+        // nothing imports them. Matches nothing until a module is removed.
+        "src/removed/**/*.ts",
       ],
       // openssl: a spec signs a test certificate chain with it.
       "ignoreBinaries": ["openssl"],

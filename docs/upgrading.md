@@ -68,12 +68,30 @@ Then, for each conflict:
 | `env.example`, the typed client, the route tree  | Take either side, then `pnpm env:example`, `pnpm client:generate`, `pnpm build`: they are written again.                                         |
 | A template file you edited                       | Both edits, by hand.                                                                                                                             |
 
-Migrations don't conflict: each is a folder of its own
-(`apps/api/drizzle/<timestamp>_<name>`), and the migrator applies every one
-the database has not seen, by name, in whatever order the branches made them.
+### Migrations
+
+Each migration is a folder of its own (`apps/api/drizzle/<timestamp>_<name>`),
+so git merges the release's without a conflict, and the migrator applies
+every one the database has not seen, by name. Two things follow:
+
+- **A release's migration must find its tables.** It may alter, index or drop
+  a table of any module, a removed one included (v0.7.0 rebuilt an index of
+  `report_schedules`, a table of `reports`). That is why `module:remove`
+  keeps a module's tables ([removing-a-module](removing-a-module.md), "Its
+  tables stay"): the migration applies to the empty table. Had the project
+  dropped it (`--drop-tables`), the migration fails at deploy on the missing
+  table, the run rolls back and the app does not start; drizzle-kit's
+  `generate --fix-conflicts` would delete migrations the database already
+  ran. Drop tables only in a project that takes no more releases.
+- **Order differs between databases.** A fresh one (CI, the e2e tests) runs
+  them all by name, the template's and yours interleaved by date; a deployed
+  one runs only the new ones, after those it ran. Both work while your
+  migrations touch only your own tables (your features and modules).
+
 `pnpm --filter api exec drizzle-kit check` (CI runs it) says whether the
-template's and yours touch the same table in ways that don't commute; the
-next `pnpm db:generate` builds on both.
+template's and yours touch the same table in ways that don't commute: that
+happens only when the project changed a template table, an edit to resolve
+by hand. The next `pnpm db:generate` builds on both.
 
 Then prove it, and merge the branch:
 

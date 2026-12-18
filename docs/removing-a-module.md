@@ -3,8 +3,8 @@
 Every module is on by default ([AGENTS.md](../AGENTS.md), "Decisions"): an
 adopter drops what the app won't use. A module is its folder and its line in
 `apps/api/src/app.module.ts` (rules 2 and 3), so removing one is deleting both,
-then regenerating what was derived from it. `tools/module.mjs` does that, and
-first says what it would do.
+then regenerating what was derived from it. Its tables stay (below).
+`tools/module.mjs` does that, and first says what it would do.
 
 ```bash
 pnpm module:list                     # every module above core, and who uses it
@@ -29,7 +29,9 @@ when the module is used by:
 - the feature generator: its templates (`apps/api/schematics`), or another
   add-on's `<name>.addon.js` naming it;
 - the web app outside the module's own pages (below), or a browser test
-  that is not the module's own.
+  that is not the module's own;
+- with `--drop-tables`, the kept tables of a module removed before
+  (`apps/api/src/removed`) that import it.
 
 A web file also blocks it when it imports a name that one of the module's
 marked blocks (below) exports: once the block is gone, that file would not
@@ -60,11 +62,41 @@ What a module needs so that nothing else must change when it goes:
   when the module goes (`ReadOnlyPerCall` in `modules/mode`, which `mcp`
   takes). Otherwise knip reports it as unused once the module is gone.
 
+## Its tables stay
+
+A shipped module's tables are not dropped. Its `*.tables.ts`, with the files
+of its folder they import (the types of their JSON columns), move to
+`apps/api/src/removed/<name>/`, at the same depth, so their imports still
+resolve; drizzle-kit's glob (`src/**/*.tables.ts`) still finds them, so no
+migration is written and the tables stay in the database, empty. Nothing
+imports them (knip.jsonc takes the folder as an entry; the module graph and
+its layers leave it out); the tenant wall still covers them, as their
+policies stay.
+
+Why: the template keeps one migration history for every module. A later
+release may ship a migration that changes a module's table (v0.7.0 rebuilt an
+index of `report_schedules`; a later one adds a column to `ai_runs`). Had the
+removal dropped that table, the merge would bring the migration with no
+conflict and `node dist/migrate` would then fail on the missing table,
+stopping the deploy; drizzle-kit's only remedy deletes migrations the
+database already ran. With the tables kept, every later migration applies,
+and git applies the release's change to a kept file at its new path
+([upgrading](upgrading.md)).
+
+When a module is removed later whose files kept tables import (a `references()`
+to its table, a type), those files are kept beside them in the same way.
+
+`--drop-tables` drops them instead, as a migration (`db:generate --name
+remove-<name>`), with their data: only for a project that takes no more
+releases, and it says so. A feature (`features/<name>`) is the project's own,
+which no release migrates: its tables are dropped by default. To drop kept
+tables later, delete `apps/api/src/removed/<name>` and run `pnpm db:generate`.
+
 ## What it removes
 
 | What                  | How it is found                                                                                                                                                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The folder            | `apps/api/src/<level>/<name>`: routes, services, tables, config, texts, tests, README, add-on; and `apps/api/test/fixtures/<name>`.                                                                                                                                                                                             |
+| The folder            | `apps/api/src/<level>/<name>`: routes, services, config, texts, tests, README, add-on; and `apps/api/test/fixtures/<name>`. Its tables' files move to `apps/api/src/removed/<name>` (above).                                                                                                                                   |
 | `app.module.ts`       | Read with the TypeScript compiler: the imports from the folder and their entries in `imports: [...]`. A comment above an entry goes with it when it heads that entry alone.                                                                                                                                                     |
 | The web app's part    | `apps/web/src/features/<f>`, where `<f>` is the module's name or its route's (`naming-series` for `/v1/naming-series`): its pages, nav entry and tests; the `routes/` files built from it (besides it, they may take only the permission gate, `requirePermission`); `locales/<lng>/<f>.json`; `apps/web-e2e/test/<f>.spec.ts`. |
 | Marked blocks         | Code a module adds to a shared web file sits between `// capability:<name> begin` and `// capability:<name> end` (`{/* … */}` in JSX). The blocks go; the file stays, unless every line of it was marked: then it goes too.                                                                                                     |
@@ -81,9 +113,10 @@ Then `--apply` runs the generators, never hand-writing what they write:
    `test/fixtures/generated-feature.options.json`, the ones its drift test
    reads; then `pnpm --filter api db:generate:fixtures` (also when the module
    had fixtures of its own).
-3. `pnpm --filter api db:generate --name remove-<name>`: the migration that
-   **drops its tables**. Applied on the next deploy, it deletes them with their
-   data: export what must be kept first, and read the SQL.
+3. Only with `--drop-tables` (or for a feature): `pnpm --filter api db:generate
+   --name remove-<name>`, the migration that **drops its tables**. Applied on
+   the next deploy, it deletes them with their data: export what must be kept
+   first, and read the SQL.
 4. `pnpm env:example`: its variables leave `env.example`.
 5. `pnpm client:generate`: its routes leave the OpenAPI document and the typed
    client.
