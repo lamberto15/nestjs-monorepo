@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { apiPathPattern, appNavigationMatcher } from './pwa-paths.ts';
 
@@ -6,6 +7,8 @@ describe('the service worker navigation denylist', () => {
   // Swagger UI and its documents, signed file links, the socket).
   it.each([
     '/v1/auth/me',
+    '/v2/anything',
+    '/v10',
     '/v1/exports?format=csv',
     '/health',
     '/api',
@@ -29,7 +32,8 @@ describe('the service worker navigation denylist', () => {
     '/files-list',
     '/files-list?q=report',
     '/healthy',
-    '/v10',
+    '/v',
+    '/vx',
   ])('serves the app shell for %s', (path) => {
     expect(apiPathPattern.test(path)).toBe(false);
   });
@@ -49,5 +53,20 @@ describe('the service worker navigation denylist', () => {
     expect(match('/settings', 'navigate', false)).toBe(false);
     expect(appNavigationMatcher.toString()).not.toContain('apiPathPattern');
     expect(appNavigationMatcher.toString()).toContain(apiPathPattern.source);
+  });
+});
+
+describe('the API own paths', () => {
+  const names = (source: string) =>
+    new Set(source.match(/\(\??:?([^()]*\|[^()]*)\)/)![1]!.split('|'));
+
+  it('are the ones the API page fallback leaves alone (API_PATHS, except assets)', () => {
+    const config = readFileSync(
+      '../api/src/core/web/web.config.ts',
+      'utf8',
+    );
+    const api = names(config.match(/API_PATHS =\s*\/(.*)\//)![1]!);
+    api.delete('assets');
+    expect(names(apiPathPattern.source)).toEqual(api);
   });
 });

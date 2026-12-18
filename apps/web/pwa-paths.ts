@@ -1,3 +1,6 @@
+/** A versioned route's first segment (`v1`, `v2`...): the dev proxy uses it too. */
+export const versionSegment = String.raw`v\d+`;
+
 /**
  * The paths the service worker must never answer with the app shell: the ones
  * the API serves itself, on the same origin as the app. A same-origin
@@ -7,10 +10,12 @@
  * Whole path segments, no bare prefixes: `api` is Swagger UI, and `api-json`
  * and `api-yaml` its documents, but `/api-keys` is the web app's own page.
  * A segment may end at `/`, `?` (query string, e.g. `/files?key=…&signature=…`)
- * or end of string. pwa-paths.test.ts checks it.
+ * or end of string. pwa-paths.test.ts checks it, and that it names the same
+ * paths as the API's `API_PATHS` (core/web/web.config.ts).
  */
-export const apiPathPattern =
-  /^\/(v1|health|api|api-json|api-yaml|files|socket\.io|\.well-known)([/?]|$)/;
+export const apiPathPattern = new RegExp(
+  String.raw`^/(${versionSegment}|health|api|api-json|api-yaml|files|socket\.io|\.well-known)([/?]|$)`,
+);
 
 /**
  * Workbox `urlPattern` for app-shell navigations: same-origin navigations
