@@ -970,6 +970,22 @@ describe('AI assistant chat (e2e)', () => {
       status: 'executed',
       result: { status: 201, method: 'POST', path: '/v1/access/roles' },
     });
+    // The route's answer goes to the approver once, and is not kept: an
+    // answer can hold a secret shown once (an API key).
+    const createdRoleId = (
+      approveOk.json() as { result: { data: { id: string } } }
+    ).result.data.id;
+    expect(createdRoleId).toMatch(/^[0-9a-f-]{36}$/);
+    const stored = await app.inject({
+      method: 'GET',
+      url: `/v1/ai/actions/${proposed.actionId}`,
+      headers: team.admin.headers,
+    });
+    expect(stored.json().result).toEqual({
+      status: 201,
+      method: 'POST',
+      path: '/v1/access/roles',
+    });
 
     script.push(() => ({ text: 'Confirmed executed!' }));
     const followUp = await app.inject({
@@ -993,6 +1009,7 @@ describe('AI assistant chat (e2e)', () => {
     const enrichedPrompt = JSON.stringify(fake.calls.at(-1)!.options.prompt);
     expect(enrichedPrompt).toContain('"currentStatus":"executed"');
     expect(enrichedPrompt).toContain('/v1/access/roles');
+    expect(enrichedPrompt).not.toContain(createdRoleId);
 
     // Verify live permission check runs at approval time (editor lacks manageRoles).
     script.push(

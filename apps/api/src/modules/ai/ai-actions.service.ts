@@ -180,12 +180,16 @@ export class AiActionsService {
       throw error;
     }
 
+    // A route's answer can hold a secret shown once (a new API key): it goes
+    // to the approver in this response only, never to the row, which the
+    // action's GET, the personal-data export and the next prompt read.
+    const { data: _answer, ...kept } = result;
     const updated = await this.txHost.withTransaction(async () => {
       const done = await this.repository.finish(
         claimed.id,
         ownerKey,
         'executed',
-        result,
+        kept,
         now,
       );
       await this.audit.record(principal, {
@@ -203,7 +207,7 @@ export class AiActionsService {
       });
       return done!;
     });
-    return actionView(updated);
+    return { ...actionView(updated), result };
   }
 
   private async claimOrThrow(
