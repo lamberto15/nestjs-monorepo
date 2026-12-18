@@ -37,6 +37,9 @@ vi.hoisted(() => {
     WEB_URL: 'https://web.example.com',
     AUTH_SIGN_UP: 'on',
     NATIVE_REDIRECT_URIS: 'com.example.app:/auth',
+    // A provider whose start needs no network (OAuth 2.0, no discovery).
+    GITHUB_CLIENT_ID: 'github-client',
+    GITHUB_CLIENT_SECRET: 'github-secret',
   });
 });
 
@@ -399,6 +402,21 @@ describe('account (e2e)', () => {
     expect(
       (await asking.post('/v1/auth/magic-link', { email })).statusCode,
     ).toBe(429);
+  });
+
+  it('lets an office behind one address start its provider sign-ins, and still refuses a flood from it', async () => {
+    const office = '203.0.113.61';
+    const start = () =>
+      browser(app, office).get('/v1/auth/oidc/github/login?redirectTo=/');
+    // Past the 20 the address once had for 15 minutes; 30 a minute now.
+    for (let i = 0; i < 30; i++) {
+      const started = await start();
+      expect(started.statusCode, started.body).toBe(302);
+      expect(started.headers.location).toMatch(
+        /^https:\/\/github\.com\/login\/oauth\/authorize\?/,
+      );
+    }
+    expect((await start()).statusCode).toBe(429);
   });
 
   it('lists browsers and apps, and signs one out', async () => {

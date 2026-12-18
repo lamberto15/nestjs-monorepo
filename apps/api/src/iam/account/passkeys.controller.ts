@@ -97,14 +97,16 @@ const tokenSchema = signInSchema.extend({
 });
 /**
  * The public ceremonies' own budget per address (options, browser and app
- * answers together): a usernameless sign-in names no email for the global
- * guard's `email|address` key, and one that names an email may name a new
- * one each time. 15 sign-ins (two requests each) in 15 minutes.
+ * answers together), against a flood of challenges and verifications: a
+ * usernameless sign-in names no account to count by. Sized for everyone
+ * behind one address (an office, a carrier's NAT), not for one person: 30
+ * sign-ins (two requests each) a minute. Nothing to guess (an assertion is
+ * a signature), so no tighter count per person is needed.
  */
 const CEREMONIES = AddressThrottle({
   name: 'passkey',
-  limit: 30,
-  ttl: minutes(15),
+  limit: 60,
+  ttl: minutes(1),
 });
 
 const tokensSchema = z.object({
@@ -118,9 +120,9 @@ const tokensSchema = z.object({
  * in with one. A ceremony is two requests: the options (with a one-time
  * challenge), then the authenticator's answer. Registering, renaming and
  * removing want a recent sign-in (`@RecentAuthentication()`); signing in
- * is public, limited per address (the ceremonies have their own limits:
- * usernameless, nothing but the address identifies the caller) and
- * behind the same bot check as the password sign-in.
+ * is public, limited per address (CEREMONIES: usernameless, nothing but
+ * the address identifies the caller) and behind the same bot check as the
+ * password sign-in.
  */
 @ApiTags('auth')
 @Controller('auth/passkeys')
@@ -295,7 +297,7 @@ export class PasskeysController {
   @ApiNotFoundResponse({ description: 'Passkeys are off (PASSKEYS=off).' })
   @ApiTooManyRequestsResponse({
     description:
-      'More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.',
+      'More than 60 passkey sign-in requests (options and answers) from this address in a minute.',
   })
   signInOptions(
     @Body({ schema: signInOptionsSchema })
@@ -324,7 +326,7 @@ export class PasskeysController {
   })
   @ApiTooManyRequestsResponse({
     description:
-      'More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.',
+      'More than 60 passkey sign-in requests (options and answers) from this address in a minute.',
   })
   async signIn(
     @Body({ schema: signInSchema }) body: z.infer<typeof signInSchema>,
@@ -364,7 +366,7 @@ export class PasskeysController {
   })
   @ApiTooManyRequestsResponse({
     description:
-      'More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.',
+      'More than 60 passkey sign-in requests (options and answers) from this address in a minute.',
   })
   issueTokens(
     @Body({ schema: tokenSchema }) body: z.infer<typeof tokenSchema>,
