@@ -77,17 +77,6 @@ export class ApprovalsService {
     private readonly authorization: AuthorizationService,
   ) {}
 
-  /** Nobody decides, withdraws, resubmits or delegates while acting as someone else. */
-  assertNotImpersonating(principal: Principal) {
-    if (principal.kind === 'user' && principal.impersonator) {
-      throw this.engine.problem(
-        HttpStatus.FORBIDDEN,
-        'approval_impersonation',
-        'impersonating',
-      );
-    }
-  }
-
   /** `approvalId`: the open request (the problem's own `requestId` is the HTTP request's). */
   private pendingConflict(approvalId?: string) {
     return this.engine.problem(
@@ -466,7 +455,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ): Promise<ApprovalDetail> {
-    this.assertNotImpersonating(principal);
+    this.engine.assertNotImpersonating(principal);
     const row = await this.engine.run(async (after) => {
       const locked = await this.locked(principal, id, ifMatch);
       if (locked.requester === principalKey(principal)) {
@@ -559,7 +548,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ) {
-    this.assertNotImpersonating(principal);
+    this.engine.assertNotImpersonating(principal);
     await this.engine.run(async (after) => {
       const locked = await this.locked(principal, id, ifMatch);
       if (
@@ -602,7 +591,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ) {
-    this.assertNotImpersonating(principal);
+    this.engine.assertNotImpersonating(principal);
     const current = await this.find(principal, id);
     if (current.requester !== principalKey(principal)) {
       throw new ForbiddenException({
@@ -697,7 +686,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ) {
-    this.assertNotImpersonating(principal);
+    this.engine.assertNotImpersonating(principal);
     const row = await this.engine.run(async (after) => {
       const locked = await this.locked(principal, id, ifMatch);
       if (!(await this.access.can(principal, 'abandon', 'Approval', locked))) {
