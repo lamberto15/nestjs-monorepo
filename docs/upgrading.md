@@ -34,46 +34,99 @@ edit goes away.
 ## See what you changed
 
 ```bash
-pnpm template:check
+pnpm template:check            # what you changed since your release
+pnpm template:check v0.10.0    # and what merging that later tag would conflict in
 ```
 
-It compares the project with the release's tag and sorts the differences:
+It compares the project with the release's tag and sorts the differences,
+each file named:
 
-- **template files you changed**: where an upgrade may conflict;
-- **removed**: template files you deleted, or that only lost lines (what
-  `module:remove` takes out of shared files): the modules you dropped;
+- **template files you changed**: where an upgrade may conflict, a line you
+  deleted by hand included;
+- **removed**: template files you deleted, and shared files that only lost a
+  dropped module's lines (what `module:remove` takes out: its
+  `capability:` blocks, its doc links, its allowlist and knip entries);
 - **expected to differ**: what every project changes or a command writes
   again (`package.json`, the lockfile, `app.module.ts`, the migrations,
-  `env.example`, the typed client, the route tree, the names people see);
+  `env.example`, the typed client, the route tree, the names people see, the
+  kept tables in `apps/api/src/removed`);
 - **your own files**: files the template does not have.
 
-It only reports; it never fails.
+Given a later tag, it also lists the files a merge of it would conflict in
+(`git merge-tree`: your commits only, nothing is written). It only reports;
+it never fails.
 
 ## Merge a release
 
 ```bash
-pnpm template:check                 # what may conflict
 git fetch template --tags
+git show v0.2.0:docs/releases/0.2.0.md   # its notes: what breaks, manual steps, migrations
+pnpm template:check v0.2.0          # what you changed, and where the merge will conflict
 git switch -c upgrade-v0.2.0
-git merge v0.2.0                    # the release notes: the repository's Releases
+git merge v0.2.0
 ```
 
-Then, for each conflict:
+Then resolve, in this order: each step needs the one before it.
 
-| Conflict                                         | Resolve                                                                                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A file of a module you removed ("deleted by us") | `git rm <file>`: it stays removed. A new file of that module, merged in without a conflict, goes too: `pnpm module:remove <name> --apply` again. |
-| A shared file `module:remove` trimmed            | The template's changes, without the dropped module's lines.                                                                                      |
-| `pnpm-lock.yaml`                                 | Take either side, then `pnpm install`: it is written again.                                                                                      |
-| `env.example`, the typed client, the route tree  | Take either side, then `pnpm env:example`, `pnpm client:generate`, `pnpm build`: they are written again.                                         |
-| A template file you edited                       | Both edits, by hand.                                                                                                                             |
+1. **What a command writes, either side.** `pnpm-lock.yaml`,
+   `package.json` versions, `apps/api/env.example`, the typed client
+   (`packages/api-client`), `apps/web/src/routeTree.gen.ts`, and the test
+   fixtures written by commands (`apps/api/test/fixtures/generated-feature`,
+   `apps/api/test/fixtures/drizzle`; no database keeps them): take the
+   release's side (`git checkout --theirs <file>`, `git add`). They are
+   written again in step 5. In `package.json`, keep your own lines (your
+   scripts, your dependencies).
+2. **A removed module's files.** One the release changed is "deleted by
+   us": `git rm <file>`, it stays removed. A file the release changed among
+   its kept tables (`apps/api/src/removed/<name>`) needs nothing: git follows
+   the move and applies the change there. A file the release adds to a
+   removed module lands in `apps/api/src/removed/<name>` ("CONFLICT (file
+   location)", git takes the folder for moved): `git add` it when a kept file
+   imports it, `git rm` it otherwise.
+3. **Shared files and your edits.** `app.module.ts`,
+   `src/module-graph.spec.ts`, `knip.jsonc`, `tools/ci/raw-sql.allow.json`,
+   a web file with `capability:` blocks: the release's changes, without the
+   dropped modules' lines. A template file you edited: both edits, by hand.
+4. **`pnpm install`**, then `pnpm module:remove <name> --apply` again for
+   each module you removed whose folder the merge brought back (a file it
+   added outside conflicts, or one left by step 2): it removes it again,
+   keeping its tables, and regenerates what it derived. When
+   `packages/api-client/openapi.json` still holds conflict markers, it warns
+   and finds the module's web pages by name only.
+5. **Regenerate**: `pnpm --filter <workspace> remove <package>` for a
+   dependency of a removed module the release's lockfile brought back
+   (`pnpm knip` names it); the generated fixture and its migration
+   ([adding-a-feature](adding-a-feature.md), "Examples"); `pnpm env:example`;
+   `pnpm client:generate`; `pnpm build` (the route tree).
 
-Migrations don't conflict: each is a folder of its own
-(`apps/api/drizzle/<timestamp>_<name>`), and the migrator applies every one
-the database has not seen, by name, in whatever order the branches made them.
+Your generated features may no longer compile when the records engine they
+build on changed: the release's notes say what to change
+([releases](releases/README.md)).
+
+### Migrations
+
+Each migration is a folder of its own (`apps/api/drizzle/<timestamp>_<name>`),
+so git merges the release's without a conflict, and the migrator applies
+every one the database has not seen, by name. Two things follow:
+
+- **A release's migration must find its tables.** It may alter, index or drop
+  a table of any module, a removed one included (v0.7.0 rebuilt an index of
+  `report_schedules`, a table of `reports`). That is why `module:remove`
+  keeps a module's tables ([removing-a-module](removing-a-module.md), "Its
+  tables stay"): the migration applies to the empty table. Had the project
+  dropped it (`--drop-tables`), the migration fails at deploy on the missing
+  table, the run rolls back and the app does not start; drizzle-kit's
+  `generate --fix-conflicts` would delete migrations the database already
+  ran. Drop tables only in a project that takes no more releases.
+- **Order differs between databases.** A fresh one (CI, the e2e tests) runs
+  them all by name, the template's and yours interleaved by date; a deployed
+  one runs only the new ones, after those it ran. Both work while your
+  migrations touch only your own tables (your features and modules).
+
 `pnpm --filter api exec drizzle-kit check` (CI runs it) says whether the
-template's and yours touch the same table in ways that don't commute; the
-next `pnpm db:generate` builds on both.
+template's and yours touch the same table in ways that don't commute: that
+happens only when the project changed a template table, an edit to resolve
+by hand. The next `pnpm db:generate` builds on both.
 
 Then prove it, and merge the branch:
 
@@ -105,6 +158,8 @@ was made from, and set `template.json` to it.
 
 ```bash
 # template.json: "version": "0.2.0"
+# docs/releases/0.2.0.md: its notes (docs/releases/README.md)
+git add docs/releases/0.2.0.md
 git commit -am "chore(release): 0.2.0"
 git push origin main
 # wait: CI passes on that commit and publish.yml builds its image (sha-<commit>)
@@ -120,5 +175,6 @@ is published).
 The tag runs `.github/workflows/release.yml`: it checks the tag matches
 `template.json`, publishes `create-nestjs-monorepo` at that version to npm
 (trusted publishing, with provenance) and writes the release's notes from the
-commits since the last tag. `publish.yml` publishes the image for the same
-tag ([ci](ci.md)).
+commits since the last tag; replace them with the hand-written ones (`gh
+release edit v0.2.0 --notes-file docs/releases/0.2.0.md`). `publish.yml`
+publishes the image for the same tag ([ci](ci.md)).

@@ -1,17 +1,20 @@
 #!/usr/bin/env node
-// `pnpm module:list` and `pnpm module:remove <name> [--apply]`: what an
-// adopter may drop, and dropping it (docs/removing-a-module.md). A module is
-// its folder and its line in app.module.ts (AGENTS.md, rules 2 and 3), so
-// removing one is deleting both, its web pages, then running the commands
-// that regenerate what was derived from it: the migration, env.example, the
-// typed client and the route tree. Without --apply it only says what it
-// would do. It refuses while anything else uses the module: who depends on
-// whom comes from the same graph the dependency rule is checked on
+// `pnpm module:list` and `pnpm module:remove <name> [--apply] [--drop-tables]`:
+// what an adopter may drop, and dropping it (docs/removing-a-module.md). A
+// module is its folder and its line in app.module.ts (AGENTS.md, rules 2 and
+// 3), so removing one is deleting both, its web pages, then running the
+// commands that regenerate what was derived from it: env.example, the typed
+// client and the route tree. A shipped module's tables stay (its tables files
+// move to apps/api/src/removed), so the template's later migrations still
+// apply; --drop-tables drops them. Without --apply it only says what it would
+// do. It refuses while anything else uses the module: who depends on whom
+// comes from the same graph the dependency rule is checked on
 // (apps/api/test/module-graph.ts).
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   globSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmdirSync,
@@ -29,6 +32,8 @@ import { regenerateRouteTree } from './route-tree.mjs';
 const API = 'apps/api';
 const SRC = `${API}/src`;
 const WEB = 'apps/web/src';
+/** Where a removed module's tables files are kept (keptFiles()). */
+const REMOVED = `${SRC}/removed`;
 
 const graphUrl = (root) =>
   pathToFileURL(path.join(root, API, 'test/module-graph.ts')).href;
@@ -138,7 +143,9 @@ const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
  * Everything outside the module's folder that uses it, in the API: modules
  * (the dependency graph, tests left out, as the rule reads it), the
  * entry points and commands (src/cli, src/demo, main.ts…), tests, and the
- * feature generator, which names its add-ons by path.
+ * feature generator, which names its add-ons by path. The kept tables of a
+ * module removed before (src/removed) only when its tables are dropped:
+ * otherwise what they import of it is kept too (keptFiles()).
  */
 export function apiDependents(
   root,
@@ -146,6 +153,7 @@ export function apiDependents(
   graph,
   addons,
   edges = graph.moduleGraph(path.join(root, SRC)),
+  keep = true,
 ) {
   const src = path.join(root, SRC);
   const found = [];
@@ -164,7 +172,8 @@ export function apiDependents(
       under(name, fixtureOf(target)) ||
       // Generator output, written again after the removal (regenerated()).
       under(name, GENERATED) ||
-      name === `${SRC}/app.module.ts`
+      name === `${SRC}/app.module.ts` ||
+      (keep && under(name, REMOVED))
     ) {
       continue;
     }
@@ -175,7 +184,10 @@ export function apiDependents(
     if (
       graph.importsOf(file).some((to) => owned.some((dir) => under(to, dir)))
     ) {
-      found.push({ kind: isTest ? 'test' : 'app', by: name });
+      found.push({
+        kind: under(name, REMOVED) ? 'kept' : isTest ? 'test' : 'app',
+        by: name,
+      });
     }
   }
   // The generator's templates name what a feature imports by path
@@ -227,10 +239,19 @@ export function routesOf(root, target) {
         [...read(root, file).matchAll(/\bclass\s+(\w+)/g)].map(([, n]) => n),
       ),
   );
+  let paths;
+  try {
+    ({ paths } = JSON.parse(readFileSync(doc, 'utf8')));
+  } catch {
+    // Mid-merge it may hold conflict markers (docs/upgrading.md): the web
+    // part is then found by the module's name only.
+    console.warn(
+      `${doc} does not parse (a merge conflict?): its routes are not read. Run pnpm client:generate, then this again, to have them.`,
+    );
+    return [];
+  }
   const routes = [];
-  for (const [route, operations] of Object.entries(
-    JSON.parse(readFileSync(doc, 'utf8')).paths,
-  )) {
+  for (const [route, operations] of Object.entries(paths)) {
     for (const [method, operation] of Object.entries(operations)) {
       const owner = operation?.operationId?.split('_')[0];
       if (owner && classes.has(owner)) {
@@ -481,7 +502,61 @@ export function webPart(root, target, routes, LEVELS) {
   };
 }
 
-/** The tables and enums its `*.tables.ts` declare: the drop migration's contents. */
+/**
+ * What stays of the module when its tables are kept: its `*.tables.ts`, the
+ * files of its folder they import (the types of their JSON columns), and
+ * those that kept tables of a module removed before import from it; each
+ * with where it goes, `apps/api/src/removed/<name>/<same path>`. The depth
+ * is the same, so a kept file's imports, and a later release's change to
+ * it, still apply (git follows the move).
+ */
+export function keptFiles(root, target, graph) {
+  const own = (file) => under(rel(root, file), target.dir) && existsSync(file);
+  const ts = (file) => file.replace(/\.js$/, '.ts');
+  const removed = path.join(root, REMOVED);
+  const kept = new Set();
+  const visit = (file) => {
+    if (kept.has(file) || !own(file)) return;
+    kept.add(file);
+    for (const to of graph.importsOf(file)) visit(ts(to));
+  };
+  for (const file of files(root, '**/*.tables.ts', target.dir)) {
+    visit(path.join(root, file));
+  }
+  for (const file of existsSync(removed) ? graph.sources(removed) : []) {
+    for (const to of graph.importsOf(file)) visit(ts(to));
+  }
+  return [...kept].sort().map((file) => {
+    const from = rel(root, file);
+    return {
+      from,
+      to: `${REMOVED}/${target.name}/${path.relative(target.dir, from)}`,
+    };
+  });
+}
+
+/**
+ * `text`'s relative imports, for a file that moves from `from` to `to`
+ * (absolute paths) while `moved` (absolute `.ts` paths, old to new) move
+ * too. Imports that still resolve are left as they are.
+ */
+export function repoint(text, from, to, moved) {
+  return text.replace(
+    /((?:from|import)\s*\(?\s*')(\.\.?\/[^']+)'/g,
+    (_, head, spec) => {
+      const old = path.resolve(path.dirname(from), spec);
+      const dest =
+        moved.get(old.replace(/\.js$/, '.ts'))?.replace(/\.ts$/, '.js') ?? old;
+      const next = path
+        .relative(path.dirname(to), dest)
+        .split(path.sep)
+        .join('/');
+      return `${head}${next.startsWith('.') ? next : `./${next}`}'`;
+    },
+  );
+}
+
+/** The tables and enums its `*.tables.ts` declare: kept, or what the drop migration drops. */
 export function tablesOf(root, target) {
   return files(root, '**/*.tables.ts', target.dir).map((file) => ({
     file,
@@ -652,9 +727,7 @@ export function docsOf(root, target) {
   const mdFiles = files(root, '**/*.md').filter(
     (file) => !under(file, target.dir) && !file.includes('node_modules'),
   );
-  const moduleRef = new RegExp(
-    `(?:^|[^\\w/-])${target.id}(?:$|[^\\w-])`,
-  );
+  const moduleRef = new RegExp(`(?:^|[^\\w/-])${target.id}(?:$|[^\\w-])`);
   for (const file of mdFiles) {
     read(root, file)
       .split('\n')
@@ -911,12 +984,18 @@ export function removalNote(root, target) {
   return found?.replace(/\s+/g, ' ').trim();
 }
 
-/** Everything `remove` needs to say or do, computed without touching a file. */
-export async function plan(root, name) {
+/**
+ * Everything `remove` needs to say or do, computed without touching a file.
+ * A module's tables are kept unless `dropTables`; a feature's are dropped:
+ * it is the project's own, and no release of the template migrates it.
+ */
+export async function plan(root, name, { dropTables = false } = {}) {
   root = path.resolve(root);
   const graph = await loadGraph(root);
   const ts = await loadTypeScript(root);
   const target = resolveName(root, name, graph.LEVELS);
+  const keep = !dropTables && !target.id.startsWith('features/');
+  const kept = keep ? keptFiles(root, target, graph) : [];
   const routes = routesOf(root, target);
   const web = webPart(root, target, routes, graph.LEVELS);
   const edges = graph.moduleGraph(path.join(root, SRC));
@@ -943,7 +1022,14 @@ export async function plan(root, name) {
       statSync(path.join(root, f)).isFile(),
     ),
     dependents: [
-      ...apiDependents(root, target, graph, await loadAddons(root), edges),
+      ...apiDependents(
+        root,
+        target,
+        graph,
+        await loadAddons(root),
+        edges,
+        keep,
+      ),
       ...web.blockers,
     ],
     removeFirst: removalOrder(edges, target.id),
@@ -955,6 +1041,8 @@ export async function plan(root, name) {
       ? knipEdit(ts, root, read(root, KNIP), gone)
       : undefined,
     tables: tablesOf(root, target),
+    keep,
+    kept,
     env: envOf(root, target),
     routes,
     web: web.remove,
@@ -965,7 +1053,12 @@ export async function plan(root, name) {
     fixtures,
     generated,
   };
-  p.dependencies = dependenciesOf(root, p, gone);
+  // A kept file still imports its packages.
+  p.dependencies = dependenciesOf(
+    root,
+    p,
+    (file) => gone(file) && !kept.some((k) => k.from === file),
+  );
   return p;
 }
 
@@ -976,6 +1069,7 @@ const KINDS = {
   generator: 'feature generator',
   web: 'web app',
   'web-e2e': 'browser test',
+  kept: 'tables kept from a removed module',
 };
 
 /** A refusal's way out: one line for each kind of place that uses the module. */
@@ -995,6 +1089,8 @@ function hints(p) {
       `A test outside its folder: move what tests ${name} into ${p.target.dir}, or change the test so it no longer imports it.`,
     (kinds.has('app') || kinds.has('generator')) &&
       `App code or the feature generator: change it so it no longer imports ${id}.`,
+    kinds.has('kept') &&
+      `Tables kept from a removed module (${REMOVED}) use it: remove it without --drop-tables (what they use is kept too), or drop those first (docs/removing-a-module.md, "Its tables stay").`,
   ].filter(Boolean);
 }
 
@@ -1043,10 +1139,20 @@ export function describe(p) {
       p.appModule.comments,
     );
   }
-  list(
-    'Tables dropped (the migration `drizzle-kit generate` writes, with their DATA):',
-    p.tables.flatMap((t) => t.names.map((n) => `${n}  (${t.file})`)),
+  const tables = p.tables.flatMap((t) =>
+    t.names.map((n) => `${n}  (${t.file})`),
   );
+  if (p.keep) {
+    list(
+      `Tables kept, with their files (no migration; a later release's migration of one still applies; --drop-tables drops them):`,
+      [...tables, ...p.kept.map((k) => `${k.from} -> ${k.to}`)],
+    );
+  } else {
+    list(
+      `Tables dropped (the migration \`drizzle-kit generate\` writes, with their DATA${shipped(p) ? '; a later release whose migration changes one then fails at deploy, docs/upgrading.md' : ''}):`,
+      tables,
+    );
+  }
   list(
     'Environment variables gone from env.example:',
     p.env.map((v) =>
@@ -1088,6 +1194,9 @@ export function describe(p) {
   return out.join('\n');
 }
 
+/** A module the template ships, whose tables its later releases may migrate (a feature is the project's own). */
+const shipped = (p) => !p.target.id.startsWith('features/');
+
 const refused = (p) =>
   p.dependents.length > 0 || p.appModule.problems.length > 0;
 
@@ -1099,9 +1208,45 @@ function pruneEmptyDirs(dir, stop) {
   }
 }
 
+/** What src/removed holds, said where a reader finds it. */
+const REMOVED_README = `# Tables of removed modules
+
+\`pnpm module:remove\` keeps a removed module's \`*.tables.ts\` here, with the
+files of its folder they import: drizzle-kit (\`src/**/*.tables.ts\`) still
+finds them, so no migration drops them and a later release's migration that
+changes one still applies. Nothing imports them; the tables stay, empty
+(docs/removing-a-module.md, "Its tables stay").
+`;
+
+/** The kept files moved to src/removed, and the imports of those already there re-pointed. */
+function moveKept(root, kept) {
+  const abs = (file) => path.join(root, file);
+  const moved = new Map(kept.map((k) => [abs(k.from), abs(k.to)]));
+  const before = existsSync(abs(REMOVED))
+    ? files(root, '**/*.ts', REMOVED)
+    : [];
+  for (const { from, to } of kept) {
+    mkdirSync(path.dirname(abs(to)), { recursive: true });
+    writeFileSync(
+      inside(root, to),
+      repoint(read(root, from), abs(from), abs(to), moved),
+    );
+  }
+  for (const file of before) {
+    writeFileSync(
+      inside(root, file),
+      repoint(read(root, file), abs(file), abs(file), moved),
+    );
+  }
+  if (!existsSync(abs(`${REMOVED}/README.md`))) {
+    writeFileSync(inside(root, `${REMOVED}/README.md`), REMOVED_README);
+  }
+}
+
 /** The file edits and deletions; the generators run after. */
 export function applyEdits(root, p) {
   writeFileSync(path.join(root, SRC, 'app.module.ts'), p.appModule.text);
+  if (p.kept.length) moveKept(root, p.kept);
   rmSync(inside(root, p.target.dir), { recursive: true });
   if (p.fixtures) rmSync(inside(root, p.fixtures), { recursive: true });
   for (const file of p.web) {
@@ -1126,7 +1271,11 @@ export function applyEdits(root, p) {
   if (p.rawSql.length) {
     const file = path.join(root, 'tools/ci/raw-sql.allow.json');
     const allowed = JSON.parse(readFileSync(file, 'utf8'));
-    for (const key of p.rawSql) delete allowed[key];
+    for (const key of p.rawSql) {
+      const kept = p.kept.find((k) => k.from === key);
+      if (kept) allowed[kept.to] = allowed[key];
+      delete allowed[key];
+    }
     writeFileSync(file, `${JSON.stringify(allowed, null, 2)}\n`);
   }
   if (p.graphSpec?.entries.length) {
@@ -1192,8 +1341,9 @@ function newMigrations(root, before) {
   );
 }
 
-async function remove(root, name, apply) {
-  const p = await plan(root, name);
+async function remove(root, name, { apply, dropTables }) {
+  const p = await plan(root, name, { dropTables });
+  const drops = !p.keep && p.tables.some((t) => t.names.length);
   console.log(describe(p));
   if (refused(p)) return 1;
   const steps = [
@@ -1207,7 +1357,7 @@ async function remove(root, name, apply) {
           `pnpm --filter api db:generate:fixtures --name remove-${p.target.name}`,
         ]
       : []),
-    ...(p.tables.some((t) => t.names.length)
+    ...(drops
       ? [`pnpm --filter api db:generate --name remove-${p.target.name}`]
       : []),
     'pnpm env:example',
@@ -1222,12 +1372,14 @@ async function remove(root, name, apply) {
     return 0;
   }
   applyEdits(root, p);
-  console.log(`\nRemoved ${p.target.dir} and its lines.`);
+  console.log(
+    `\nRemoved ${p.target.dir} and its lines${p.kept.length ? `; its tables' files kept in ${REMOVED}/${p.target.name}` : ''}.`,
+  );
   for (const { name, packages } of p.dependencies) {
     run(root, 'pnpm', ['--filter', name, 'remove', ...packages]);
   }
   const before = files(root, '*/migration.sql', `${API}/drizzle`);
-  if (p.tables.some((t) => t.names.length)) {
+  if (drops) {
     run(root, 'pnpm', [
       '--filter',
       'api',
@@ -1258,7 +1410,7 @@ async function remove(root, name, apply) {
   console.log(`\nDone. Still to check:`);
   if (migrations.length) {
     console.log(
-      `\n${bar}\n  ${migrations.join(', ')} DROPS ${p.tables.flatMap((t) => t.names).join(', ')}.\n  Applied on the next deploy, it deletes those tables WITH THEIR DATA.\n  Export what must be kept first. Read the SQL before committing.\n${bar}`,
+      `\n${bar}\n  ${migrations.join(', ')} DROPS ${p.tables.flatMap((t) => t.names).join(', ')}.\n  Applied on the next deploy, it deletes those tables WITH THEIR DATA.\n  Export what must be kept first. Read the SQL before committing.${shipped(p) ? '\n  A later template release whose migration changes one of them then\n  fails at deploy (docs/upgrading.md): drop only if you take no more.' : ''}\n${bar}`,
     );
   }
   for (const line of [
@@ -1319,7 +1471,10 @@ async function main(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { apply: { type: 'boolean', default: false } },
+    options: {
+      apply: { type: 'boolean', default: false },
+      'drop-tables': { type: 'boolean', default: false },
+    },
   });
   const [command, name, ...rest] = positionals;
   if (command === 'list' && !name) {
@@ -1327,10 +1482,13 @@ async function main(argv) {
     return 0;
   }
   if (command === 'remove' && name && rest.length === 0) {
-    return remove(REPO, name, values.apply);
+    return remove(REPO, name, {
+      apply: values.apply,
+      dropTables: values['drop-tables'],
+    });
   }
   console.error(
-    'Usage: pnpm module:list | pnpm module:remove <name> [--apply]',
+    'Usage: pnpm module:list | pnpm module:remove <name> [--apply] [--drop-tables]',
   );
   return 2;
 }

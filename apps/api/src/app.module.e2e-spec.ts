@@ -7,6 +7,7 @@ import {
 } from '@nestjs/core';
 import { METHOD_METADATA } from '@nestjs/common/constants.js';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import { signedInUser } from '../test/auth.js';
 import { bootModules } from '../test/boot.js';
 import { ApiCatalogService } from './core/http/api-catalog.service.js';
 import { buildOpenApiDocument } from './core/http/openapi.js';
@@ -43,6 +44,39 @@ describe('the whole app (e2e)', () => {
     expect((await app.inject({ url: '/v1/access/roles' })).statusCode).toBe(
       401,
     );
+  });
+
+  // Every other spec boots auth with one module; only here does a request
+  // pass every global guard of every module, in their real order.
+  it('answers a signed-in member through every global guard', async () => {
+    const { headers, email } = await signedInUser(app);
+    const response = await app.inject({ url: '/v1/auth/me', headers });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ user: { email } });
+  });
+
+  // app.module.ts: the rate limit, then who is calling (AuthModule), then
+  // what they may do (AccessModule's AuthorizationGuard), then the guards
+  // that need both. A module that imports AccessModule listed above
+  // AuthModule would put the permission check before the principal it needs.
+  it('runs the global guards in order: rate limit, principal, then permissions', () => {
+    const names = app
+      .get(ApplicationConfig)
+      .getGlobalGuards()
+      .map((guard) => guard.constructor.name);
+    expect(names).toEqual([
+      'ScaledThrottlerGuard',
+      // nestjs-cls's pass-through (a plain object: the middleware sets the context).
+      'Object',
+      'PrincipalGuard',
+      'UserThrottlerGuard',
+      'MfaEnrollmentGuard',
+      'OnboardingGuard',
+      'AuthorizationGuard',
+      'CaptchaGuard',
+      'SsoRequiredGuard',
+      'ModeGuard',
+    ]);
   });
 
   // Idempotency's boot warning lists the global interceptors outside it.

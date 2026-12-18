@@ -105,8 +105,17 @@ export class AppModule {}
     "@Controller('notes')\nexport class NotesController {}\n",
   );
   put(
+    'apps/api/src/modules/labels/labels.tables.ts',
+    "export const labels = tenantTable('labels', {});\n",
+  );
+  // Its tables import another module's and a type of its own folder.
+  put(
     'apps/api/src/modules/notes/notes.tables.ts',
-    "export const notes = tenantTable('notes', {});\nexport const noteKind = pgEnum('note_kind', ['a']);\n",
+    "import { labels } from '../labels/labels.tables.js';\nimport type { Kind } from './notes.types.js';\nexport const notes = tenantTable('notes', {});\nexport const noteKind = pgEnum('note_kind', ['a']);\n",
+  );
+  put(
+    'apps/api/src/modules/notes/notes.types.ts',
+    "import { DatabaseModule } from '../../core/database/database.module.js';\nexport type Kind = 'a';\n",
   );
   put(
     'apps/api/src/modules/notes/notes.config.ts',
@@ -321,6 +330,8 @@ describe('module', () => {
       '// Notes, with what they need.',
       'notes  (apps/api/src/modules/notes/notes.tables.ts)',
       'note_kind  (apps/api/src/modules/notes/notes.tables.ts)',
+      'Tables kept',
+      'apps/api/src/modules/notes/notes.types.ts -> apps/api/src/removed/notes/notes.types.ts',
       'NOTES_LIMIT',
       'GET /v1/notes',
       'DELETE /v1/notes/{id}',
@@ -343,13 +354,25 @@ describe('module', () => {
     ]) {
       assert.ok(text.includes(expected), `missing: ${expected}\n${text}`);
     }
-    assert.doesNotMatch(text, /PORTING.md:2/);
+    assert.doesNotMatch(text, /PORTING.md:2|Tables dropped/);
+    assert.doesNotMatch(text, /db:generate --name/);
     // Kept: a package another file imports, a pattern other files match.
     assert.doesNotMatch(text, /shared-lib|notesy|\*\/api\.ts/);
     assert.equal(
       readFileSync(path.join(root, 'apps/api/src/app.module.ts'), 'utf8'),
       before,
     );
+  });
+
+  it('drops the tables only when asked, saying what a later release then does', async () => {
+    const p = await plan(root, 'notes', { dropTables: true });
+    assert.deepEqual(p.kept, []);
+    assert.match(
+      describePlan(p),
+      /Tables dropped \(.*a later release whose migration changes one then fails at deploy/,
+    );
+    // A feature is the project's own: its tables go.
+    assert.equal((await plan(root, 'invoices')).keep, false);
   });
 
   it('applies: the folder, its app.module lines, web files, marked blocks, link lines and allowlist entries', async () => {
@@ -432,6 +455,44 @@ const MAY_QUERY = {
       '# Identity\n\n- See [notes](../apps/api/src/modules/notes/README.md) for the rest.\n\nmodules/notes keeps them; modules/notes-archive does not count.\n',
     );
     assert.deepEqual(JSON.parse(read('tools/ci/raw-sql.allow.json')), {});
+    // Its tables' files, kept where drizzle-kit's glob finds them, with
+    // imports that still resolve.
+    assert.equal(
+      read('apps/api/src/removed/notes/notes.tables.ts'),
+      "import { labels } from '../../modules/labels/labels.tables.js';\nimport type { Kind } from './notes.types.js';\nexport const notes = tenantTable('notes', {});\nexport const noteKind = pgEnum('note_kind', ['a']);\n",
+    );
+    assert.match(
+      read('apps/api/src/removed/notes/notes.types.ts'),
+      /from '\.\.\/\.\.\/core\/database\/database\.module\.js'/,
+    );
+    assert.match(read('apps/api/src/removed/README.md'), /module:remove/);
+  });
+
+  it('keeps what kept tables import of a module removed later, or refuses to drop it', async () => {
+    const dropping = await plan(root, 'labels', { dropTables: true });
+    assert.deepEqual(
+      dropping.dependents.filter((d) => d.kind === 'kept'),
+      [{ kind: 'kept', by: 'apps/api/src/removed/notes/notes.tables.ts' }],
+    );
+    assert.match(describePlan(dropping), /remove it without --drop-tables/);
+    const p = await plan(root, 'labels');
+    assert.deepEqual(
+      p.dependents.filter((d) => d.kind === 'kept'),
+      [],
+    );
+    applyEdits(root, p);
+    assert.match(
+      readFileSync(
+        path.join(root, 'apps/api/src/removed/notes/notes.tables.ts'),
+        'utf8',
+      ),
+      /from '\.\.\/labels\/labels\.tables\.js'/,
+    );
+    assert.ok(
+      existsSync(
+        path.join(root, 'apps/api/src/removed/labels/labels.tables.ts'),
+      ),
+    );
   });
 
   it('refuses when app.module.ts names it outside the imports list', async () => {

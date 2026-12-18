@@ -4,8 +4,10 @@
 // The release is template.json's `version`, whose tag (`v<version>`) a copy
 // has from its `template` remote; a merge of a newer tag brings a newer
 // template.json, so nothing else records it. Git already knows every
-// difference: this only sorts them, by how an upgrade treats them. It warns
-// and exits 0: what the project changes is its own.
+// difference: this only sorts them, by how an upgrade treats them. Given a
+// later tag (`template:check v0.10.0`), it also lists the files merging it
+// would conflict in (git merge-tree). It warns and exits 0: what the project
+// changes is its own.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -23,6 +25,8 @@ const EXPECTED = [
   /^README\.md$/,
   /^compose\.dev\.yaml$/,
   /^apps\/api\/src\/app\.module\.ts$/,
+  // A removed module's tables, kept by module:remove.
+  /^apps\/api\/src\/removed\//,
   /^apps\/api\/drizzle\//,
   /^apps\/api\/env\.example$/,
   /^apps\/api\/test\/fixtures\/generated-feature/,
@@ -35,6 +39,18 @@ const EXPECTED = [
   /^apps\/api\/src\/core\/http\/openapi\.ts$/,
 ];
 
+/**
+ * Shared files module:remove trims (tools/module.mjs, applyEdits): a file of
+ * these that only lost lines lost a dropped module's. Any other one did so
+ * when a line it lost is a `capability:` marker.
+ */
+const TRIMMED = [
+  /^apps\/api\/src\/module-graph\.spec\.ts$/,
+  /^knip\.jsonc$/,
+  /^tools\/ci\/raw-sql\.allow\.json$/,
+  /\.md$/,
+];
+
 const git = (root, ...args) => {
   const run = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
   if (run.status !== 0)
@@ -45,10 +61,11 @@ const lines = (text) => text.split('\n').filter(Boolean);
 
 /**
  * The project's differences from the release's tag, sorted:
- * `changed` (template files with lines added or edited: an upgrade may
- * conflict there), `removed` (template files deleted, or that only lost
- * lines, as module:remove leaves them: a conflict in one keeps the
- * removal), `expected` and `own` (files the template
+ * `changed` (template files with lines added or edited, or that lost lines
+ * module:remove would not take: an upgrade may conflict there), `removed`
+ * (template files deleted, or that only lost a dropped module's lines, as
+ * module:remove leaves them: a conflict in one keeps the removal),
+ * `expected` and `own` (files the template
  * does not have: an upgrade never conflicts on them, unless the template
  * adds one at the same path).
  */
@@ -90,15 +107,41 @@ export function check(root) {
       }),
     ),
   ];
+  const trimmed = (file) =>
+    TRIMMED.some((pattern) => pattern.test(file)) ||
+    /^-.*capability:[\w-]+ (begin|end)\b/m.test(
+      git(root, 'diff', tag, '--', file),
+    );
   for (const { status, file } of entries) {
     if (EXPECTED.some((pattern) => pattern.test(file)))
       result.expected.push(file);
-    else if (status === 'D' || (status === 'M' && added.get(file) === '0'))
+    else if (
+      status === 'D' ||
+      (status === 'M' && added.get(file) === '0' && trimmed(file))
+    )
       result.removed.push(file);
     else if (status === 'A') result.own.push(file);
     else result.changed.push(file);
   }
   return result;
+}
+
+/**
+ * The files a merge of `tag` into HEAD (commits only) would conflict in, as
+ * `git merge` would see them: nothing is written to the work tree.
+ */
+export function conflicts(root, tag) {
+  const run = spawnSync(
+    'git',
+    ['merge-tree', '--write-tree', '--name-only', '--no-messages', 'HEAD', tag],
+    { cwd: root, encoding: 'utf8' },
+  );
+  // 0: a clean merge, 1: conflicts; anything else is git's own error.
+  if (run.status !== 0 && run.status !== 1) {
+    throw new Error(run.stderr.trim() || 'git merge-tree failed');
+  }
+  // The first line is the merged tree's id.
+  return lines(run.stdout).slice(1);
 }
 
 function report(result) {
@@ -118,8 +161,9 @@ function report(result) {
     console.log('Template files you changed: none.');
   }
   console.log(
-    `\nRemoved: ${result.removed.length} (files deleted, or that only lost lines: a module you dropped; on an upgrade, a conflict in one keeps the removal, docs/upgrading.md).`,
+    `\nRemoved: ${result.removed.length} (files deleted, or shared files that lost a dropped module's lines; on an upgrade, a conflict in one keeps the removal, docs/upgrading.md).`,
   );
+  for (const file of result.removed.sort()) console.log(`  ${file}`);
   console.log(
     `Expected to differ (yours, or written by a command): ${result.expected.length}.`,
   );
@@ -130,8 +174,9 @@ function report(result) {
 
 if (import.meta.main) {
   const { positionals } = parseArgs({ allowPositionals: true });
-  if (positionals[0] !== 'check') {
-    console.error('Usage: node tools/template.mjs check');
+  const [command, next, ...rest] = positionals;
+  if (command !== 'check' || rest.length > 0) {
+    console.error('Usage: node tools/template.mjs check [<later tag>]');
     process.exit(2);
   }
   const remotes = lines(git(REPO, 'remote'));
@@ -142,4 +187,11 @@ if (import.meta.main) {
     process.exit(0);
   }
   report(check(REPO));
+  if (next) {
+    const files = conflicts(REPO, next);
+    console.log(
+      `\nMerging ${next} into HEAD (commits only) would conflict in: ${files.length ? files.length : 'none'}.`,
+    );
+    for (const file of files) console.log(`  ${file}`);
+  }
 }
