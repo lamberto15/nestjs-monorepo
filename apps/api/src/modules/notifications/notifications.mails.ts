@@ -10,6 +10,16 @@ import {
   unsubscribeHeaders,
 } from './notifications.unsubscribe.js';
 
+/**
+ * Text for a mail header (the subject, a recipient's name) on one line.
+ * The mailer refuses a control character there (so nothing is injected), but
+ * the refusal would fail the whole delivery; a name or title another person
+ * wrote can hold a line break.
+ */
+export const oneLine = (text: string) =>
+  // eslint-disable-next-line no-control-regex -- control characters are what this replaces
+  text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+
 /** One notification, mailed at once. */
 export interface NotificationMailData {
   name: string;
@@ -100,7 +110,7 @@ export class NotificationMail
     const { headers, unsubscribeUrl } = this.unsubscribe(unsubscribe);
     return {
       headers,
-      subject: this.text(locale, 'subject', { title }),
+      subject: oneLine(this.text(locale, 'subject', { title })),
       template: 'notification',
       context: {
         greeting: this.text(locale, 'greeting', { name }),

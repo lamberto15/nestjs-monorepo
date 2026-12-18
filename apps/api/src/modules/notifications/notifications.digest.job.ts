@@ -10,7 +10,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { NotificationCatalog } from './notifications.catalog.js';
 import { notificationsConfig } from './notifications.config.js';
-import { NotificationDigestMail } from './notifications.mails.js';
+import { NotificationDigestMail, oneLine } from './notifications.mails.js';
 import { NotificationsRepository } from './notifications.repository.js';
 import { UnsubscribeLinks } from './notifications.unsubscribe.js';
 
@@ -98,7 +98,7 @@ export class NotificationDigestJob {
         );
         try {
           await this.mailQueue.send(NotificationDigestMail, {
-            to: { name: user.name, address: user.email },
+            to: { name: oneLine(user.name), address: user.email },
             data: {
               name: user.name,
               items: listed.map((row) => ({

@@ -22,7 +22,7 @@ import {
   notificationCreatedWebhook,
   notificationStored,
 } from './notifications.events.js';
-import { NotificationMail } from './notifications.mails.js';
+import { NotificationMail, oneLine } from './notifications.mails.js';
 import { NotificationPreferencesService } from './notifications.preferences.service.js';
 import { PUSH_QUEUE, type PushJob } from './notifications.push.js';
 import { NotificationsService } from './notifications.service.js';
@@ -108,7 +108,7 @@ export class NotificationDelivery {
       await this.mailQueue.send(
         NotificationMail,
         {
-          to: { name: user.name, address: user.email },
+          to: { name: oneLine(user.name), address: user.email },
           data: {
             name: user.name,
             ...rendered,
