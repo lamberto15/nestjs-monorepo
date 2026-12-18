@@ -325,7 +325,8 @@ export class OrganizationService implements OnModuleInit {
     await this.assertAuthorityOverMember(actor, input.userId);
     await this.assertAuthorityOverUnit(actor, unitId, input.role);
     const row = await this.txHost.withTransaction(async () => {
-      await this.find(unitId);
+      // One membership change of the unit at a time: two would each find no open membership.
+      await this.find(unitId, true);
       await this.assertNotScimManaged(unitId);
       if (!(await this.repository.isTenantMember(input.userId)))
         throw new BadRequestException('Unknown user.');
@@ -378,7 +379,7 @@ export class OrganizationService implements OnModuleInit {
     // Either way, a lead is made or unmade: a lead's authority.
     await this.assertAuthorityOverUnit(actor, unitId, 'lead');
     const row = await this.txHost.withTransaction(async () => {
-      await this.find(unitId);
+      await this.find(unitId, true);
       await this.assertNotScimManaged(unitId);
       const open = await this.repository.openMembershipOf(unitId, userId);
       if (!open)
@@ -435,7 +436,7 @@ export class OrganizationService implements OnModuleInit {
     await this.assertAuthorityOverMember(actor, userId);
     await this.assertAuthorityOverUnit(actor, unitId);
     await this.txHost.withTransaction(async () => {
-      await this.find(unitId);
+      await this.find(unitId, true);
       await this.assertNotScimManaged(unitId);
       const open = await this.repository.openMembershipOf(unitId, userId);
       if (!open)
@@ -590,8 +591,10 @@ export class OrganizationService implements OnModuleInit {
     if ((await this.scimManaged([id])).has(id)) throw managedByScim();
   }
 
-  private async find(id: string) {
-    const unit = await this.repository.findById(id);
+  private async find(id: string, lock = false) {
+    const unit = lock
+      ? await this.repository.lockById(id)
+      : await this.repository.findById(id);
     if (!unit)
       throw new NotFoundException(`Organizational unit ${id} not found.`);
     return unit;
