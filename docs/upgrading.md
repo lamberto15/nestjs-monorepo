@@ -59,21 +59,49 @@ it never fails.
 ## Merge a release
 
 ```bash
-pnpm template:check                 # what may conflict
 git fetch template --tags
+git show v0.2.0:docs/releases/0.2.0.md   # its notes: what breaks, manual steps, migrations
+pnpm template:check v0.2.0          # what you changed, and where the merge will conflict
 git switch -c upgrade-v0.2.0
-git merge v0.2.0                    # the release notes: the repository's Releases
+git merge v0.2.0
 ```
 
-Then, for each conflict:
+Then resolve, in this order: each step needs the one before it.
 
-| Conflict                                         | Resolve                                                                                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A file of a module you removed ("deleted by us") | `git rm <file>`: it stays removed. A new file of that module, merged in without a conflict, goes too: `pnpm module:remove <name> --apply` again. |
-| A shared file `module:remove` trimmed            | The template's changes, without the dropped module's lines.                                                                                      |
-| `pnpm-lock.yaml`                                 | Take either side, then `pnpm install`: it is written again.                                                                                      |
-| `env.example`, the typed client, the route tree  | Take either side, then `pnpm env:example`, `pnpm client:generate`, `pnpm build`: they are written again.                                         |
-| A template file you edited                       | Both edits, by hand.                                                                                                                             |
+1. **What a command writes, either side.** `pnpm-lock.yaml`,
+   `package.json` versions, `apps/api/env.example`, the typed client
+   (`packages/api-client`), `apps/web/src/routeTree.gen.ts`, and the test
+   fixtures written by commands (`apps/api/test/fixtures/generated-feature`,
+   `apps/api/test/fixtures/drizzle`; no database keeps them): take the
+   release's side (`git checkout --theirs <file>`, `git add`). They are
+   written again in step 5. In `package.json`, keep your own lines (your
+   scripts, your dependencies).
+2. **A removed module's files.** One the release changed is "deleted by
+   us": `git rm <file>`, it stays removed. A file the release changed among
+   its kept tables (`apps/api/src/removed/<name>`) needs nothing: git follows
+   the move and applies the change there. A file the release adds to a
+   removed module lands in `apps/api/src/removed/<name>` ("CONFLICT (file
+   location)", git takes the folder for moved): `git add` it when a kept file
+   imports it, `git rm` it otherwise.
+3. **Shared files and your edits.** `app.module.ts`,
+   `src/module-graph.spec.ts`, `knip.jsonc`, `tools/ci/raw-sql.allow.json`,
+   a web file with `capability:` blocks: the release's changes, without the
+   dropped modules' lines. A template file you edited: both edits, by hand.
+4. **`pnpm install`**, then `pnpm module:remove <name> --apply` again for
+   each module you removed whose folder the merge brought back (a file it
+   added outside conflicts, or one left by step 2): it removes it again,
+   keeping its tables, and regenerates what it derived. When
+   `packages/api-client/openapi.json` still holds conflict markers, it warns
+   and finds the module's web pages by name only.
+5. **Regenerate**: `pnpm --filter <workspace> remove <package>` for a
+   dependency of a removed module the release's lockfile brought back
+   (`pnpm knip` names it); the generated fixture and its migration
+   ([adding-a-feature](adding-a-feature.md), "Examples"); `pnpm env:example`;
+   `pnpm client:generate`; `pnpm build` (the route tree).
+
+Your generated features may no longer compile when the records engine they
+build on changed: the release's notes say what to change
+([releases](releases/README.md)).
 
 ### Migrations
 
@@ -130,6 +158,8 @@ was made from, and set `template.json` to it.
 
 ```bash
 # template.json: "version": "0.2.0"
+# docs/releases/0.2.0.md: its notes (docs/releases/README.md)
+git add docs/releases/0.2.0.md
 git commit -am "chore(release): 0.2.0"
 git push origin main
 # wait: CI passes on that commit and publish.yml builds its image (sha-<commit>)
@@ -145,5 +175,6 @@ is published).
 The tag runs `.github/workflows/release.yml`: it checks the tag matches
 `template.json`, publishes `create-nestjs-monorepo` at that version to npm
 (trusted publishing, with provenance) and writes the release's notes from the
-commits since the last tag. `publish.yml` publishes the image for the same
-tag ([ci](ci.md)).
+commits since the last tag; replace them with the hand-written ones (`gh
+release edit v0.2.0 --notes-file docs/releases/0.2.0.md`). `publish.yml`
+publishes the image for the same tag ([ci](ci.md)).
