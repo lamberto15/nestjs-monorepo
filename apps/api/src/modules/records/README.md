@@ -49,7 +49,9 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
    API clients' own records (`clientAccess: 'own'`), the seed roles' grants
    (editor: their own; unit-lead: their units'; viewer: all).
 6. **`<item>.policy.ts`**: `@Policy() export class ItemPolicy extends RecordPolicy {}`.
-   An ability of the feature's own goes here.
+   An ability of the feature's own goes here: its routes, bulk, merge,
+   automations and recurring creates ask it. Lists filter in SQL by the
+   permissions alone, so an overridden `read` does not narrow a list.
 7. **`<item>s.service.ts`**: injects `RecordStore<Item>`, the feature's
    repository (no repository file of its own), with `AccessService`,
    `AuthorizationService` and `RecordPresenter`; business logic and the
