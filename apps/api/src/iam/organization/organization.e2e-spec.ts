@@ -383,6 +383,19 @@ describe('organizational units (e2e)', () => {
         )
       ).statusCode,
     ).toBe(403);
+    // Nor is a lead taken out by a member: that unmakes the lead too.
+    const lead = await member(app, tenantId, []);
+    await call('POST', `${URL}/${south}/members`, admin.headers, {
+      userId: lead.id,
+      role: 'lead',
+    });
+    const removed = await call(
+      'DELETE',
+      `${URL}/${south}/members/${lead.id}`,
+      manager.headers,
+    );
+    expect(removed.statusCode).toBe(403);
+    expect(removed.json().code).toBe('unit_authority_required');
     // Changing the tree is another permission.
     expect(
       (

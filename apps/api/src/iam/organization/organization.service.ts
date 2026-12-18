@@ -440,6 +440,9 @@ export class OrganizationService implements OnModuleInit {
       const open = await this.repository.openMembershipOf(unitId, userId);
       if (!open)
         throw new NotFoundException('The user is not a member of this unit.');
+      // Removing a lead unmakes one, as a demotion does.
+      if (open.role === 'lead')
+        await this.assertAuthorityOverUnit(actor, unitId, 'lead');
       await this.end(open.id, new Date());
       await this.audit.record(actor, {
         action: 'organizationalUnit.member-removed',
