@@ -742,6 +742,63 @@ describe('AI assistant chat (e2e)', () => {
     expect(denied.json().status).toBe('denied');
   });
 
+  it('refuses an approved record update when the record changed since it was proposed', async () => {
+    await optIn(true);
+    const item = await createTestItem(app, team.admin.headers, {
+      body: 'First words',
+    });
+    const proposeUpdate = async (body: string) => {
+      script.push(
+        () => ({
+          toolCalls: [
+            {
+              name: 'test-items_propose_update',
+              input: { id: item.id, changes: { body } },
+            },
+          ],
+        }),
+        () => ({ text: 'Please approve.' }),
+      );
+      expect((await chat(team.admin.headers, 'Change it')).statusCode).toBe(
+        200,
+      );
+      return toolOutput<{ actionId: string }>('test-items_propose_update')
+        .actionId;
+    };
+    const approve = (actionId: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/ai/actions/${actionId}/approve`,
+        headers: team.admin.headers,
+      });
+    const read = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/test-items/${item.id}`,
+          headers: team.admin.headers,
+        })
+      ).json<{ body: string }>().body;
+
+    // Unchanged since the proposal: applied.
+    const applied = await approve(await proposeUpdate('Second words'));
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect(await read()).toBe('Second words');
+
+    // Changed by someone meanwhile: 412, and their change stays.
+    const stale = await proposeUpdate('Stale words');
+    const changed = await app.inject({
+      method: 'PATCH',
+      url: `/v1/test-items/${item.id}`,
+      headers: team.admin.headers,
+      payload: { body: 'Someone else' },
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    const refused = await approve(stale);
+    expect(refused.statusCode, refused.body).toBe(412);
+    expect(await read()).toBe('Someone else');
+  });
+
   it('approves an invitation through its route: a role the approver may not grant is refused, a grantable one is mailed and audited', async () => {
     await optIn(true);
     const mailbox = app.get(MailTransport) as InMemoryMailTransport;

@@ -159,7 +159,7 @@ export function aiRecordTools(record: RecordDeclaration): Type {
       _context: unknown,
       @CurrentUser() user: RequestPrincipal,
     ) {
-      const { store, feature } = this.registration;
+      const { store, presenter, feature } = this.registration;
       const current = await store.findOne(input.id, { visibleTo: user });
       await this.authorization.authorize(
         feature.policy,
@@ -188,7 +188,13 @@ export function aiRecordTools(record: RecordDeclaration): Type {
       return this.actions.propose(user, {
         action: 'record.update',
         summary: `Update ${record.noun} ${input.id}`,
-        payload: { subject: record.subject, id: input.id, changes: parsed },
+        payload: {
+          subject: record.subject,
+          id: input.id,
+          changes: parsed,
+          // Approved later: refused (412) if the record changed meanwhile.
+          ifMatch: etagOf(await presenter.one(user, current)),
+        },
       });
     }
 
@@ -204,7 +210,7 @@ export function aiRecordTools(record: RecordDeclaration): Type {
       _context: unknown,
       @CurrentUser() user: RequestPrincipal,
     ) {
-      const { store, feature } = this.registration;
+      const { store, presenter, feature } = this.registration;
       const current = await store.findOne(input.id, { visibleTo: user });
       await this.authorization.authorize(
         feature.policy,
@@ -215,7 +221,11 @@ export function aiRecordTools(record: RecordDeclaration): Type {
       return this.actions.propose(user, {
         action: 'record.delete',
         summary: `Delete ${record.noun} ${input.id}`,
-        payload: { subject: record.subject, id: input.id },
+        payload: {
+          subject: record.subject,
+          id: input.id,
+          ifMatch: etagOf(await presenter.one(user, current)),
+        },
       });
     }
   }

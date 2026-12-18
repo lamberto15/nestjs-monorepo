@@ -11,7 +11,7 @@ import {
 import { AuthorizationService } from '@nestjs/authorization';
 import { t } from '@nestjs/i18n';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import { etagOf } from '../../core/http/etag.js';
+import { assertUnchanged, etagOf } from '../../core/http/etag.js';
 import {
   type CallerHttpContext,
   InternalApiInvoker,
@@ -320,6 +320,10 @@ export class AiActionsService {
                 principal,
                 current,
               );
+              assertUnchanged(
+                ifMatchOf(p),
+                await presenter.one(principal, current),
+              );
               await assertWritableFields(
                 this.access,
                 principal,
@@ -339,7 +343,7 @@ export class AiActionsService {
       case 'record.delete': {
         const subject = String(p.subject);
         const recordId = String(p.id);
-        const { store, feature } = this.records.of(subject);
+        const { store, presenter, feature } = this.records.of(subject);
         await store.findOne(recordId, { visibleTo: principal });
         await store.delete(principal, recordId, {
           check: async (current) => {
@@ -348,6 +352,10 @@ export class AiActionsService {
               'delete',
               principal,
               current,
+            );
+            assertUnchanged(
+              ifMatchOf(p),
+              await presenter.one(principal, current),
             );
           },
         });
@@ -359,6 +367,10 @@ export class AiActionsService {
     }
   }
 }
+
+/** The ETag a record proposal saw (none in a proposal made before they were kept). */
+const ifMatchOf = (payload: Record<string, unknown>) =>
+  typeof payload.ifMatch === 'string' ? payload.ifMatch : undefined;
 
 const isReauthRequired = (error: unknown): boolean => {
   if (!(error instanceof HttpException) || error.getStatus() !== 403) {
