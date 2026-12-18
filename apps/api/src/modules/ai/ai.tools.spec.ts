@@ -173,6 +173,8 @@ describe('AiAssistantTools', () => {
       roles as never,
       settings as never,
       actions as never,
+      {} as never,
+      {} as never,
     );
 
     expect(tools.listPermissions()).toEqual({

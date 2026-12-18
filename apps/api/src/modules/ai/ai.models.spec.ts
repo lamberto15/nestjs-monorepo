@@ -63,6 +63,7 @@ describe('aiConfig and aiModuleOptions', () => {
     attempts: 2,
     cacheTtlSeconds: 0,
     runRetentionDays: 400,
+    threadRetentionDays: 30,
     ...values,
   });
 

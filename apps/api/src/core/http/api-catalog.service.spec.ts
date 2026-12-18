@@ -33,7 +33,7 @@ function sampleDocument(): OpenAPIObject {
           tags: ['access'],
           summary: 'List tenant roles',
           responses: {
-            '200': { content: { 'application/json': {} } },
+            '200': { description: 'ok', content: { 'application/json': {} } },
           },
         },
         post: {
@@ -48,7 +48,10 @@ function sampleDocument(): OpenAPIObject {
             },
           },
           responses: {
-            '201': { content: { 'application/json': {} } },
+            '201': {
+              description: 'created',
+              content: { 'application/json': {} },
+            },
           },
         },
       },
@@ -74,7 +77,9 @@ function sampleDocument(): OpenAPIObject {
             required: true,
             content: { 'application/json': { schema: { type: 'object' } } },
           },
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
       },
       '/v1/files/upload': {
@@ -85,7 +90,7 @@ function sampleDocument(): OpenAPIObject {
             required: true,
             content: { 'multipart/form-data': { schema: { type: 'object' } } },
           },
-          responses: { '201': {} },
+          responses: { '201': { description: 'created' } },
         },
       },
       '/v1/files/{id}/download': {
@@ -93,7 +98,10 @@ function sampleDocument(): OpenAPIObject {
           tags: ['files'],
           summary: 'Binary download only',
           responses: {
-            '200': { content: { 'application/octet-stream': {} } },
+            '200': {
+              description: 'ok',
+              content: { 'application/octet-stream': {} },
+            },
           },
         },
       },
@@ -102,7 +110,7 @@ function sampleDocument(): OpenAPIObject {
           tags: ['events'],
           summary: 'SSE stream only',
           responses: {
-            '200': { content: { 'text/event-stream': {} } },
+            '200': { description: 'ok', content: { 'text/event-stream': {} } },
           },
         },
       },
@@ -110,47 +118,64 @@ function sampleDocument(): OpenAPIObject {
         post: {
           tags: ['auth'],
           summary: 'Sign in',
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
       },
       '/v1/auth/me': {
         get: {
           tags: ['auth'],
           summary: 'Current principal',
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
         patch: {
           tags: ['auth'],
           summary: 'Update current profile',
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
       },
       '/v1/ai/actions/{id}/approve': {
         post: {
           tags: ['ai'],
           summary: 'Approve action',
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
       },
       '/v1/mcp': {
         post: {
           tags: ['mcp'],
           summary: 'MCP endpoint',
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
       },
       '/v1/tenants/{id}/break-glass': {
         post: {
           tags: ['tenants'],
           summary: 'Request break glass',
-          responses: { '201': { content: { 'application/json': {} } } },
+          responses: {
+            '201': {
+              description: 'created',
+              content: { 'application/json': {} },
+            },
+          },
         },
       },
       '/v1/secret-internal': {
         get: {
           tags: ['internal'],
           summary: 'Excluded via decorator',
-          responses: { '200': { content: { 'application/json': {} } } },
+          responses: {
+            '200': { description: 'ok', content: { 'application/json': {} } },
+          },
         },
       },
     },

@@ -32,6 +32,10 @@ describe('a tenant export pages every table that names a tenant', () => {
 const SUSPICIOUS = /hash|secret|token|verifier|password|private|credential/i;
 /** Tenant tables' columns that match SUSPICIOUS and hold no secret, each with why. */
 const NOT_SECRET: Record<string, string> = {
+  'ai_messages.inputTokens': 'a count',
+  'ai_messages.outputTokens': 'a count',
+  'ai_messages.cachedInputTokens': 'a count',
+  'ai_runs.cachedInputTokens': 'a count',
   'ai_runs.inputTokens': 'a count',
   'ai_runs.outputTokens': 'a count',
   'auth_policies.passwordMinLength': 'a rule',
