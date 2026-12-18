@@ -25,6 +25,7 @@ import {
   pushRegistration,
   rememberDevice,
   rememberedDevice,
+  unsubscribe,
 } from './web-push';
 
 export const phoneQuery = queryOptions({
@@ -72,17 +73,6 @@ const subscriptionQuery = queryOptions({
       : false;
   },
 });
-
-/** Unsubscribes this browser; its device row goes too unless `removed` already. */
-async function unsubscribe(removed?: string) {
-  const registration = await pushRegistration();
-  await (await registration?.pushManager.getSubscription())?.unsubscribe();
-  const id = rememberedDevice();
-  if (id && id !== removed) {
-    await unwrap(api.DELETE('/v1/devices/{id}', { params: { path: { id } } }));
-  }
-  rememberDevice(null);
-}
 
 /**
  * Push on this browser: asks for permission, subscribes with the API's VAPID
