@@ -1,5 +1,12 @@
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { Controller, Get, Module, VERSION_NEUTRAL } from '@nestjs/common';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  Injectable,
+  Module,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
 import { CurrentUser, MfaService, TokenService } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -33,6 +40,10 @@ import { userRoles } from '../access/access.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
+import {
+  BreakGlassGrantSource,
+  type BreakGlassGrants,
+} from '../auth/break-glass-session.js';
 import type { RequestPrincipal } from '../auth/principal.js';
 import { SsoModule } from './sso.module.js';
 import { SsoDomainsCheckJob, SsoProcessor } from './sso.processor.js';
@@ -41,6 +52,7 @@ import {
   ssoConnections,
   ssoDomainRoutes,
   ssoIdentities,
+  ssoPolicies,
 } from './sso.tables.js';
 import { ssoProvider } from './sso-accounts.service.js';
 
@@ -74,11 +86,27 @@ class ProbeController {
   }
 }
 
+/** Break-glass is iam/break-glass's: a stand-in opening the grants a test plants (id: tenant). */
+const grants = new Map<string, string>();
+@BreakGlassGrantSource()
+@Injectable()
+class TestGrants implements BreakGlassGrants {
+  open(_user: unknown, grantId: string) {
+    const tenantId = grants.get(grantId);
+    if (!tenantId) throw new ForbiddenException();
+    return Promise.resolve({
+      tenantId,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+  }
+}
+
 /** Two-factor is iam/account's: a stand-in saying who is enrolled. */
 const enrolled = new Set<string>();
 @Module({
   controllers: [ProbeController],
   providers: [
+    TestGrants,
     {
       provide: MfaService,
       useValue: {
@@ -1030,6 +1058,34 @@ describe('enterprise SSO (e2e)', () => {
       ).toBe(204);
       expect((await third.get('/probe/me')).statusCode).toBe(401);
     });
+  });
+
+  it("judges a break-glass read by the operators' own tenant's rule", async () => {
+    const requireSso = (tenant: string, on: boolean) =>
+      app.get(Tenancy).run(tenant, () =>
+        db()
+          .insert(ssoPolicies)
+          .values({ requireSso: on })
+          .onConflictDoUpdate({
+            target: ssoPolicies.tenantId,
+            set: { requireSso: on },
+          }),
+      );
+    const operators = await tenantWithAdmin(app);
+    const enterprise = await tenantWithAdmin(app);
+    await requireSso(enterprise.tenantId, true);
+    const grantId = randomUUID();
+    grants.set(grantId, enterprise.tenantId);
+    const headers = { ...operators.admin.headers, 'break-glass': grantId };
+    // The operator never signs in through that tenant's IdP.
+    const read = await call('GET', '/probe/me', headers);
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.json().tenantId).toBe(enterprise.tenantId);
+    // Their own tenant's rule is what holds.
+    await requireSso(operators.tenantId, true);
+    const refused = await call('GET', '/probe/me', headers);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().code).toBe('sso_required');
   });
 
   describe('finding the connection by address', () => {

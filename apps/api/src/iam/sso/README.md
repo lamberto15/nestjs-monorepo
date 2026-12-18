@@ -57,6 +57,8 @@ connection (an enabled one: turned off, it no longer counts) gets 403
 `@WithoutSso()` (iam/auth: sign-out, the tenants list and switch, an
 invitation's acceptance, signing out everywhere); public routes are
 untouched. A password or passkey sign-in asks first (see "How it plugs in").
+A break-glass read (iam/break-glass) is judged by the operators' own
+tenant's policy, not the tenant it reads.
 
 ## SCIM
 
