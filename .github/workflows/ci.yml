@@ -229,7 +229,7 @@ jobs:
           cache: true
       - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
       - run: pnpm storage:up
-      # Measured, not gated yet: the table is in the job summary.
+      # Gated by apps/api/vitest.config.e2e.ts; the table is in the job summary.
       - run: pnpm --filter api test:e2e --coverage
       - name: Coverage in the job summary
         if: ${{ !cancelled() }}

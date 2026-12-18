@@ -251,8 +251,9 @@ A change comes with the tests that prove it, in the module's own test file:
 `apps/api/vitest.config.ts`. The web app (`apps/web/vitest.config.ts`) and the
 client (`packages/api-client/vitest.config.ts`) have their own, run with their
 `test:cov` script. A threshold sits a little under the measured level: raise it
-when a change lifts the numbers, never lower it. The e2e config reports coverage
-with `--coverage` and has no threshold.
+when a change lifts the numbers, never lower it. The e2e suite has its own
+(`apps/api/vitest.config.e2e.ts`), checked by `pnpm --filter api test:e2e
+--coverage` over the whole suite, as CI runs it.
 
 ## Static checks
 
