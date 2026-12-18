@@ -108,6 +108,7 @@ import {
   Streamdown,
   type Components as StreamdownComponents,
 } from 'streamdown';
+import { isSafeUrl } from '@/components/markdown/safe-url';
 import { i18n } from '@/i18n';
 import 'streamdown/styles.css';
 import { useMe } from '@/lib/features';
@@ -624,7 +625,18 @@ function FencedCodeBlock({
   );
 }
 
+// Model output is untrusted (it may repeat what a record said): no images (a
+// remote one tells its host what was read), links like the Markdown viewer's.
 const streamdownComponents: StreamdownComponents = {
+  img: () => null,
+  a({ href, children }) {
+    if (!isSafeUrl(href)) return <>{children}</>;
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  },
   pre({ children }) {
     return <>{children}</>;
   },
@@ -659,6 +671,7 @@ function AssistantMarkdown({
       animated={{ animation: 'fadeIn', duration: 150, sep: 'word' }}
       caret="block"
       components={streamdownComponents}
+      skipHtml
       className="flex flex-col gap-2 text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
       {text}
