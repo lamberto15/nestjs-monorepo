@@ -434,6 +434,34 @@ describe('access control (e2e)', () => {
       ).toEqual([{ roleId: editor, expiresAt: until }]);
     });
 
+    it('lets nobody lengthen their own temporary grant: only shorten it', async () => {
+      const role = await call('POST', '/v1/access/roles', admin.headers, {
+        name: `temporary-${randomUUID().slice(0, 8)}`,
+        permissions: [
+          { subject: 'Access', action: 'manageUsers', conditions: [] },
+        ],
+      });
+      const roleId = role.json().id as string;
+      const user = await member(app, admin.tenantId, []);
+      const end = (ms: number) => new Date(Date.now() + ms).toISOString();
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${user.id}`, admin.headers, {
+            roleIds: [roleId],
+            roleExpiresAt: { [roleId]: end(60_000) },
+          })
+        ).statusCode,
+      ).toBe(204);
+      const own = (roleExpiresAt: Record<string, string>) =>
+        call('PATCH', `/v1/access/users/${user.id}`, user.headers, {
+          roleIds: [roleId],
+          roleExpiresAt,
+        });
+      expect((await own({})).statusCode).toBe(403);
+      expect((await own({ [roleId]: end(3_600_000) })).statusCode).toBe(403);
+      expect((await own({ [roleId]: end(30_000) })).statusCode).toBe(204);
+    });
+
     it("deactivates a membership, never one's own, and refuses an account field", async () => {
       const user = await member(app, admin.tenantId, []);
       expect(

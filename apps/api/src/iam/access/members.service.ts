@@ -2,6 +2,7 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   type OnModuleInit,
@@ -135,6 +136,23 @@ export class MembersService implements OnModuleInit {
       regrant(current, changes.roleIds, changes.roleExpiresAt);
     if (grants) {
       await this.roles.checkRoleGrant(actor, grants.changed);
+    }
+    // A temporary grant would pass the grant rule through itself: only
+    // someone else may lengthen it, as only someone else deactivates you.
+    const lengthened = (roleId: string, end: Date | null) => {
+      const next = grants?.expiries[roleId];
+      return (
+        !!end &&
+        !!changes.roleIds?.includes(roleId) &&
+        (next ? Date.parse(next) : Infinity) > end.getTime()
+      );
+    };
+    if (
+      grants &&
+      id === actor.id &&
+      [...current].some(([roleId, end]) => lengthened(roleId, end))
+    ) {
+      throw new ForbiddenException('You can’t lengthen your own role grant.');
     }
     let deactivated = false;
     await this.txHost.withTransaction(async () => {
