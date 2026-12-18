@@ -26,6 +26,7 @@ import {
 } from '@nestjs/swagger';
 import { httpConfig } from '../../core/http/http.config.js';
 import { MailModule } from '../../core/mail/mail.module.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { UNIT_CONDITION_KEYS } from '../../iam/organization/unit-conditions.js';
@@ -166,6 +167,7 @@ export class SharesModule {
       }
 
       @Post()
+      @AgentExclude() // A link that shows the record outside the tenant, its token shown once: a person's call.
       @Can.Anyone()
       @ApiOperation({
         summary: `Share ${aNoun(record)} by a read-only link`,
