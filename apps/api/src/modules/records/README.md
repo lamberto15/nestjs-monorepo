@@ -5,7 +5,9 @@ and derives its table, schemas, list, permissions, policy, store and
 presenter from it with this module's functions, called in the feature's own
 files. A feature registers itself with `RecordsModule.forFeature()`; no
 central file lists features. Add-ons (tags, comments, sequences…) join a
-record through the extension contract below; the engine knows no add-on.
+record through the extension contract below; the engine knows no add-on,
+but for the stock quota (`forFeature({ quota })`, modules/quotas), which
+the store checks itself on create and restore, under the quota's lock.
 
 Reference: `test/fixtures/test-items` (the files below, in order), tested
 by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
