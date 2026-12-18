@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   AbilityBuilder,
+  buildMongoQueryMatcher,
   createMongoAbility,
   type MongoAbility,
   subject as asSubject,
@@ -65,13 +66,42 @@ type AppAbility = MongoAbility;
 const NO_FIELDS = '$none';
 
 /**
+ * A condition's value for a numeric or bigint column, which the row holds
+ * as a string ('100.00') or a bigint: compared by value, as PostgreSQL
+ * compares it with the number (to a double's precision).
+ */
+class ByValue {
+  constructor(readonly value: unknown) {}
+}
+
+const BY_VALUE = new Set(['PgNumeric', 'PgBigInt64']);
+
+const numberOf = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'bigint'
+    ? Number(value)
+    : value;
+
+/** CASL's comparison (ucast's default), with ByValue compared by value. */
+function compare(a: unknown, b: unknown): 0 | 1 | -1 {
+  const [x, y] =
+    a instanceof ByValue || b instanceof ByValue
+      ? [a, b].map((v) => numberOf(v instanceof ByValue ? v.value : v))
+      : [a, b];
+  return x === y ? 0 : (x as number) > (y as number) ? 1 : -1;
+}
+
+const conditionsMatcher = buildMongoQueryMatcher({}, {}, { compare });
+
+/**
  * A permission's comparisons as one CASL condition, keyed by the record's
  * field names: each field must hold one of its values. Two comparisons of
  * one field narrow it (the lists intersect), as SQL's AND does.
  */
 export function caslCondition(comparisons: readonly FieldComparison[]) {
   const values = new Map<string, readonly unknown[]>();
-  for (const { field, values: allowed } of comparisons) {
+  const byValue = new Set<string>();
+  for (const { field, column, values: allowed } of comparisons) {
+    if (BY_VALUE.has(column.columnType)) byValue.add(field);
     const current = values.get(field);
     values.set(
       field,
@@ -81,7 +111,14 @@ export function caslCondition(comparisons: readonly FieldComparison[]) {
     );
   }
   return Object.fromEntries(
-    [...values].map(([field, allowed]) => [field, { $in: [...allowed] }]),
+    [...values].map(([field, allowed]) => [
+      field,
+      {
+        $in: byValue.has(field)
+          ? allowed.map((value) => new ByValue(value))
+          : [...allowed],
+      },
+    ]),
   );
 }
 
@@ -136,7 +173,7 @@ export function abilityOf(
       can(permission.action, permission.subject);
     }
   }
-  return build();
+  return build({ conditionsMatcher });
 }
 
 /**
