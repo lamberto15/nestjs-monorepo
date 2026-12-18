@@ -16,7 +16,10 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import { principalKey, type Principal } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { PeopleService } from '../people/people.service.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import {
+  MAX_RECIPIENTS,
+  NotificationsService,
+} from '../notifications/notifications.service.js';
 import { SubscriptionsService } from '../notifications/subscriptions.service.js';
 import { InjectRecord } from '../records/record-extension.js';
 import { relationTitle } from '../records/record-relations.js';
@@ -411,28 +414,43 @@ export class CommentsService {
       }
     }
     if (parent) skip.add(parent.author);
-    // The notice quotes the comment: a watcher who may no longer read the record hears nothing.
-    // shortcut: an API client watcher is told unchecked (its permissions aren't loadable here); check it too if one is ever reported.
-    const to: string[] = [];
-    for (const watcher of await this.subscriptions.watchers(
-      this.ref(record.id),
-    )) {
-      if (skip.has(watcher)) continue;
-      if (
-        !watcher.startsWith('user:') ||
-        (await this.activeReader(watcher, record.id))
-      ) {
-        to.push(watcher);
+    const watchers = (
+      await this.subscriptions.watchers(this.ref(record.id))
+    ).filter((watcher) => !skip.has(watcher));
+    // In batches under notify()'s cap, so no number of watchers stops a comment.
+    for (let i = 0; i < watchers.length; i += MAX_RECIPIENTS) {
+      await this.notifications.notify({
+        type: 'comment.added',
+        // The notice quotes the comment: a watcher who may no longer read the record hears nothing.
+        to: await this.readers(record, watchers.slice(i, i + MAX_RECIPIENTS)),
+        data: this.data(record, comment, by),
+        // Several comments collapse into one notification per record, counted up.
+        key: `comment.added:${record.id}`,
+        link: this.link(record.id),
+      });
+    }
+  }
+
+  /** Of these watchers, those who may read the record: the users in two queries, an API client each. */
+  private async readers(record: RecordRow, keys: readonly string[]) {
+    const subject = this.record.subject;
+    const users = keys.flatMap((key) =>
+      key.startsWith('user:') ? [key.slice('user:'.length)] : [],
+    );
+    const readers = new Set(
+      (await this.access.usersWhoCan(users, 'read', subject, record)).map(
+        (id) => `user:${id}`,
+      ),
+    );
+    for (const key of keys) {
+      if (!key.startsWith('client:')) continue;
+      const client = { kind: 'client', id: key.slice('client:'.length) };
+      // The ability reads only the principal's kind and id (usersWhoCan's rule).
+      if (await this.access.can(client as Principal, 'read', subject, record)) {
+        readers.add(key);
       }
     }
-    await this.notifications.notify({
-      type: 'comment.added',
-      to,
-      data: this.data(record, comment, by),
-      // Several comments collapse into one notification per record, counted up.
-      key: `comment.added:${record.id}`,
-      link: this.link(record.id),
-    });
+    return keys.filter((key) => readers.has(key));
   }
 
   private async tellMentioned(
