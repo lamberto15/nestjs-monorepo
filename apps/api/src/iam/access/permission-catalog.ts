@@ -13,6 +13,7 @@ import {
   type AccessContext,
   type Condition,
   type ConditionValue,
+  type DeclaredField,
   isAll,
   type PermissionInput,
   type PermissionsDefinition,
@@ -44,7 +45,7 @@ export class PermissionsRegistration {
 export interface DeclaredSubject {
   actions: Record<string, readonly string[]>;
   conditions: Record<string, Condition<any>>;
-  fields: Record<string, { sensitive?: boolean }>;
+  fields: Record<string, DeclaredField>;
   deletedAt?: AnyPgColumn;
 }
 

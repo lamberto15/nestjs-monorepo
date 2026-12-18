@@ -86,6 +86,12 @@ export interface Condition<P = undefined> {
   ): readonly Comparison[];
 }
 
+/** A field permissions grant one by one (`fields` of a subject). */
+export interface DeclaredField {
+  sensitive?: boolean;
+  properties?: readonly string[];
+}
+
 export interface SubjectDefinition {
   /** Each action, with the keys of the subject's conditions it may carry. */
   actions?: Record<string, readonly string[]>;
@@ -94,9 +100,11 @@ export interface SubjectDefinition {
    * The fields a permission may grant or withhold one by one: a permission
    * with `fields` grants only those. Fields not listed go with any
    * permission on the subject. `sensitive`: personal or secret data,
-   * redacted in audit entries.
+   * redacted in audit entries. `properties`: the row's properties holding
+   * it, when not its name alone (a money pair's two columns), which a
+   * condition compares.
    */
-  fields?: Record<string, { sensitive?: boolean }>;
+  fields?: Record<string, DeclaredField>;
   /**
    * A soft-deletable subject's `deletedAt` column: a deleted record can
    * only be restored (`can()`), and lists see live rows only unless they
