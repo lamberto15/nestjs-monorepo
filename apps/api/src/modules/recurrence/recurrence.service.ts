@@ -35,7 +35,7 @@ import {
 } from './recurrence.schemas.js';
 import { RecurrenceRepository } from './recurrence.repository.js';
 import type { RecordScheduleRow } from './recurrence.tables.js';
-import { ScheduleTargets } from './recurrence.targets.js';
+import { type ScheduleTarget, ScheduleTargets } from './recurrence.targets.js';
 import {
   nextOccurrence,
   parseRule,
@@ -386,8 +386,8 @@ export class RecurrenceService {
    *   due, to be tried again.
    *
    * The owner is looked up again (an inactive one ends the schedule), and
-   * may still create the kind of record; the template is checked again as
-   * the target's schema is now. Failures are counted: the third in a row
+   * may still create the kind of record and set each field of the template;
+   * the template is checked again as the target's schema is now. Failures are counted: the third in a row
    * skips the occurrence (`skipped` in the runs) and goes on to the next.
    */
   async runDue(
@@ -411,18 +411,15 @@ export class RecurrenceService {
         const owner = await this.owner(row);
         if (!owner) return this.stop(row, 'owner_inactive', system);
         const target = this.targets.find(row.target);
-        if (
-          !target ||
-          !(await this.access.can(
-            owner,
-            target.action ?? 'create',
-            target.subject,
-          ))
-        ) {
+        if (!target || !(await this.mayCreate(owner, target))) {
           return this.stop(row, 'import_not_allowed', system);
         }
         const parsed = target.schema.safeParse(row.template);
         if (!parsed.success) return this.stop(row, 'template_invalid', system);
+        // A field taken out of the owner's role since the schedule was saved.
+        if ((await this.forbiddenFields(owner, target, row.template)).length) {
+          return this.stop(row, 'import_not_allowed', system);
+        }
         const claimed = await this.repository.insertRun({
           scheduleId: row.id,
           occurrenceAt: row.nextRunAt,
@@ -644,11 +641,7 @@ export class RecurrenceService {
     template: Record<string, unknown>,
   ) {
     const target = this.targets.find(targetName);
-    const action = target?.action ?? 'create';
-    if (
-      !target ||
-      !(await this.access.can(principal, action, target.subject))
-    ) {
+    if (!target || !(await this.mayCreate(principal, target))) {
       throw invalid([
         {
           path: 'target',
@@ -665,12 +658,7 @@ export class RecurrenceService {
         })),
       );
     }
-    const forbidden = await this.access.forbiddenFields(
-      principal,
-      action,
-      target.subject,
-      template,
-    );
+    const forbidden = await this.forbiddenFields(principal, target, template);
     if (forbidden.length > 0) {
       throw new ForbiddenException({
         code: 'field_forbidden',
@@ -678,6 +666,27 @@ export class RecurrenceService {
         fields: forbidden,
       });
     }
+  }
+
+  /** The principal may have the target create its records: its own rule (a record's policy), else the permission. */
+  private mayCreate(principal: RequestPrincipal, target: ScheduleTarget) {
+    return target.allowed
+      ? target.allowed(principal)
+      : this.access.can(principal, target.action ?? 'create', target.subject);
+  }
+
+  /** The fields of the template the principal may not set on the target's records. */
+  private forbiddenFields(
+    principal: RequestPrincipal,
+    target: ScheduleTarget,
+    template: Record<string, unknown>,
+  ) {
+    return this.access.forbiddenFields(
+      principal,
+      target.action ?? 'create',
+      target.subject,
+      template,
+    );
   }
 
   /** One at a time per owner, in one transaction: two creates at once can't both take the last place. */

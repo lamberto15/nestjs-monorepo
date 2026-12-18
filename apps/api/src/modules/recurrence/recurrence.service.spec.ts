@@ -23,7 +23,7 @@ describe('RecurrenceService', () => {
     findClient: vi.fn(),
   };
   const targets = { find: vi.fn() };
-  const access = { can: vi.fn() };
+  const access = { can: vi.fn(), forbiddenFields: vi.fn() };
   const audit = { record: vi.fn() };
   const users = { inTenant: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as RequestPrincipal;
@@ -103,6 +103,7 @@ describe('RecurrenceService', () => {
     repository.lock.mockResolvedValue(schedule);
     repository.findClient.mockResolvedValue({ active: true, name: 'c' });
     access.can.mockResolvedValue(true);
+    access.forbiddenFields.mockResolvedValue([]);
     targets.find.mockReturnValue({
       subject: 'Note',
       schema: { safeParse: (data: unknown) => ({ success: true, data }) },
