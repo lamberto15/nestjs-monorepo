@@ -125,24 +125,55 @@ export class SubscriptionsService implements OnModuleInit {
   }
 
   /**
-   * Notifies the record's watchers, in the change's transaction, but
-   * `except` (the one who made the change: they know). Returns the
-   * notification ids.
+   * Notifies the record's watchers who may still read it (`row`, as it is
+   * now), in the change's transaction, but `except` (the one who made the
+   * change: they know). A watcher who lost the right since they started
+   * watching hears nothing of it. Returns the notification ids.
    */
   async notifyWatchers(
-    input: RecordRef & Omit<NotifyInput, 'to'> & { except?: Who | string },
+    input: RecordRef &
+      Omit<NotifyInput, 'to'> & {
+        row: Record<string, unknown>;
+        except?: Who | string;
+      },
   ) {
-    const { subject, recordId, except, ...notification } = input;
+    const { subject, recordId, row, except, ...notification } = input;
     const skip =
       except === undefined
         ? null
         : typeof except === 'string'
           ? except
           : principalKey(except);
-    const to = (await this.watchers({ subject, recordId })).filter(
+    const watchers = (await this.watchers({ subject, recordId })).filter(
       (watcher) => watcher !== skip,
     );
+    const to = await this.readers(subject, row, watchers);
     return this.notifications.notify({ ...notification, to });
+  }
+
+  /** Of these watchers, those who may read `row`: the users in two queries, an API client each. */
+  private async readers(
+    subject: string,
+    row: Record<string, unknown>,
+    keys: readonly string[],
+  ) {
+    const users = keys.flatMap((key) =>
+      key.startsWith('user:') ? [key.slice('user:'.length)] : [],
+    );
+    const readers = new Set(
+      (await this.access.usersWhoCan(users, 'read', subject, row)).map(
+        (id) => `user:${id}`,
+      ),
+    );
+    for (const key of keys) {
+      if (!key.startsWith('client:')) continue;
+      const client = { kind: 'client', id: key.slice('client:'.length) };
+      // The ability reads only the principal's kind and id (usersWhoCan's rule).
+      if (await this.access.can(client as Principal, 'read', subject, row)) {
+        readers.add(key);
+      }
+    }
+    return keys.filter((key) => readers.has(key));
   }
 
   /** A page of what the principal watches. */

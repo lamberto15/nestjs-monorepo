@@ -9,7 +9,7 @@ import {
 } from '@nestjs/outbox';
 import type { Queue } from 'bullmq';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import { MailQueue } from '../../core/mail/mail.queue.js';
+import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Events, OnDomainEvent } from '../../core/outbox/events.js';
 import { onceJob } from '../../core/queues/queues.js';
 import type { Principal } from '../../iam/auth/principal.js';
@@ -108,7 +108,7 @@ export class NotificationDelivery {
       await this.mailQueue.send(
         NotificationMail,
         {
-          to: { name: user.name, address: user.email },
+          to: { name: oneLine(user.name), address: user.email },
           data: {
             name: user.name,
             ...rendered,

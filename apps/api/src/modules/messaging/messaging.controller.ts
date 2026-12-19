@@ -28,6 +28,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { z } from 'zod';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import { notWhileImpersonating } from '../../iam/account/account.schemas.js';
 import type { Principal, UserPrincipal } from '../../iam/auth/principal.js';
 import { listSchema } from '../../core/http/pagination.js';
@@ -67,6 +68,7 @@ export class MessagingController {
 
   @Put('messaging/devices')
   @Can.Anyone()
+  @AgentExclude() // A device registers itself: an agent's token would move the person's pushes to a device it chose.
   @ApiOperation({
     summary: 'Register this mobile device for push, or refresh it',
     description:

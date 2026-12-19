@@ -20,7 +20,7 @@ import {
   type PasswordResetLink,
 } from '@nestjs/authentication';
 import { t } from '@nestjs/i18n';
-import { MailQueue } from '../../core/mail/mail.queue.js';
+import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { authTimeOf, SignInContext } from '../auth/sign-in-context.js';
@@ -52,7 +52,7 @@ const linkMail = (
   address: string,
   link: { url: string; expiresAt: Date },
 ) => ({
-  to: { name: user.name, address },
+  to: { name: oneLine(user.name), address },
   data: {
     name: user.name,
     url: link.url,

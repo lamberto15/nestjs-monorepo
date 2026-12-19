@@ -5,7 +5,7 @@ import { I18nService } from '@nestjs/i18n';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import { MailQueue } from '../../core/mail/mail.queue.js';
+import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { NotificationCatalog } from './notifications.catalog.js';
@@ -98,7 +98,7 @@ export class NotificationDigestJob {
         );
         try {
           await this.mailQueue.send(NotificationDigestMail, {
-            to: { name: user.name, address: user.email },
+            to: { name: oneLine(user.name), address: user.email },
             data: {
               name: user.name,
               items: listed.map((row) => ({

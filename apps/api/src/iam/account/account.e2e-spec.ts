@@ -148,6 +148,23 @@ describe('account (e2e)', () => {
     ).toBe(200);
   });
 
+  // The mailer refuses a line break in a header: left in the name, no link would ever reach them.
+  it('mails a reset link to a person whose name holds a line break, the name on one line', async () => {
+    const user = await createUser(app, { name: 'Ada\r\nBcc: eve@example.com' });
+    const asked = await browser(app).post('/v1/auth/password/forgot', {
+      email: user.email,
+    });
+    expect(asked.statusCode).toBe(202);
+    await tokenMailed(user.email, '/reset-password');
+    const mail = mailbox.mails.find((m) =>
+      m.to.some((a) => a.address === user.email),
+    );
+    expect(mail!.to).toEqual([
+      { name: 'Ada Bcc: eve@example.com', address: user.email },
+    ]);
+    expect(mail!.bcc).toEqual([]);
+  });
+
   it('changes a password with the current one, keeping only this browser signed in', async () => {
     const user = await signedIn();
     const other = browser(app);

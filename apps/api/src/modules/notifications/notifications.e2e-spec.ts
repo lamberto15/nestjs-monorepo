@@ -26,6 +26,7 @@ import { AccessRecordFinder } from '../../iam/access/access-record-finder.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { users } from '../../iam/auth/auth.tables.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { NotificationsSettleCommand } from './notifications.commands.js';
 import { NotificationDelivery } from './notifications.delivery.js';
@@ -79,6 +80,7 @@ class Sender {
     return this.subscriptions.notifyWatchers({
       subject: 'Widget',
       recordId: WIDGET,
+      row: { id: WIDGET },
       type: 'notification.test',
       data: { at: new Date().toISOString() },
       except: by,
@@ -265,6 +267,28 @@ describe('notifications (e2e)', () => {
       .from(pushDevices)
       .where(eq(pushDevices.endpoint, 'https://push.example.com/send/alice'));
     expect(stored!.auth).not.toBe('secret-auth');
+  });
+
+  // The mailer refuses a line break in a header (no injection): left in the
+  // name, the mail would throw and the whole delivery fail, retried.
+  it('mails a person whose name holds a line break, on one header line', async () => {
+    const alice = await person();
+    await db()
+      .update(users)
+      .set({ name: 'Alice\r\nBcc: eve@example.com' })
+      .where(eq(users.id, alice.id));
+    const id = await testNotification(alice);
+    await delivered(id);
+    await vi.waitFor(() =>
+      expect(subjects(alice.email)).toContain('Test notification'),
+    );
+    const mail = mailbox.mails.find((each) =>
+      each.to.some((to) => to.address === alice.email),
+    );
+    expect(mail!.to).toEqual([
+      { name: 'Alice Bcc: eve@example.com', address: alice.email },
+    ]);
+    expect(mail!.bcc).toEqual([]);
   });
 
   it("marks read one, then all; removes one; never touches another person's", async () => {
@@ -583,18 +607,24 @@ describe('notifications (e2e)', () => {
     );
   });
 
-  it("tells the watchers of a record but the one who changed it; lists and ends one's own watching", async () => {
-    const alice = await person();
-    const bob = await person();
+  it("tells the watchers of a record but the one who changed it, and those who may no longer read it; lists and ends one's own watching", async () => {
+    const alice = await person(['administrator']);
+    const bob = await person(['administrator']);
+    // Watched while they could read it; their role was taken away since.
+    const carol = await person();
     const sender = app.get(Sender);
     await inTenant(tenantId, async () => {
       await sender.watch({ kind: 'user', id: alice.id });
       await sender.watch({ kind: 'user', id: bob.id });
+      await sender.watch({ kind: 'user', id: carol.id });
     });
     const ids = await inTenant(tenantId, () =>
       sender.changeWidget(`user:${bob.id}`),
     );
     expect(ids).toHaveLength(1);
+    expect(
+      (await call('GET', '/v1/notifications', carol.headers)).json().items,
+    ).toEqual([]);
     const mine = (await call('GET', '/v1/notifications', alice.headers)).json()
       .items;
     expect(mine.map((item: { id: string }) => item.id)).toContain(ids[0]);

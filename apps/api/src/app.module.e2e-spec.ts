@@ -220,4 +220,13 @@ describe('the whole app (e2e)', () => {
       'PUT /v1/sso/policy',
     ]);
   });
+
+  // A push registration names where the person's notifications go: a
+  // prompt-injected agent must not be able to point them elsewhere.
+  it('keeps push device registrations away from agents', () => {
+    const catalog = app.get(ApiCatalogService, { strict: false });
+    for (const path of ['/v1/devices', '/v1/messaging/devices']) {
+      expect(catalog.match('put', path)).toBeNull();
+    }
+  });
 });

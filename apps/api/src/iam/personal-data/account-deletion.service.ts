@@ -14,7 +14,7 @@ import {
 } from '@nestjs/authentication';
 import { t } from '@nestjs/i18n';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import { MailQueue } from '../../core/mail/mail.queue.js';
+import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
@@ -131,7 +131,7 @@ export class AccountDeletionService {
     });
     await this.tokens.revokeAll(user.id);
     await this.mail.send(AccountDeletionMail, {
-      to: { name: user.name, address: user.email },
+      to: { name: oneLine(user.name), address: user.email },
       data: {
         name: user.name,
         scheduledFor,

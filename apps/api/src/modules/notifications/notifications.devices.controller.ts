@@ -25,6 +25,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { DevicesService } from './notifications.devices.service.js';
 import { person } from './notifications.principals.js';
@@ -70,6 +71,7 @@ export class DevicesController {
 
   @Put()
   @Can.Anyone()
+  @AgentExclude() // A browser registers itself: an agent's subscription would send the person's notifications to a URL and key it chose.
   @ApiOperation({
     summary: 'Register this browser for web push, or refresh it',
     description:

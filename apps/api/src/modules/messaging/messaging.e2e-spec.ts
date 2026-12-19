@@ -383,6 +383,35 @@ describe('push and SMS (e2e)', () => {
       ).toBeNull();
     });
 
+    it('takes a code only for the number it was texted to', async () => {
+      const user = await member(app, tenantId, ['editor']);
+      await call('PUT', '/v1/messaging/phone', user.headers, { phone: NUMBER });
+      await idle();
+      const sent = code();
+      // A new number saved while the old one's code was going out (a job texting it already running).
+      await db
+        .update(phoneNumbers)
+        .set(
+          app
+            .get(EncryptionService)
+            .seal(phoneNumbers.phone, '+4915199999999') as {
+            phone: string;
+            phoneIndex: string;
+          },
+        )
+        .where(eq(phoneNumbers.userId, user.id));
+      const stale = await call(
+        'POST',
+        '/v1/messaging/phone/verify',
+        user.headers,
+        { code: sent },
+      );
+      expect(stale.json().code).toBe('code_invalid');
+      expect(
+        (await call('GET', '/v1/messaging/phone', user.headers)).json(),
+      ).toMatchObject({ phone: '+49•••••••••99', verified: false });
+    });
+
     it('voids a code after five wrong guesses, and refuses a number outside the allowed countries or a malformed one', async () => {
       const user = await member(app, tenantId, ['editor']);
       await call('PUT', '/v1/messaging/phone', user.headers, { phone: NUMBER });

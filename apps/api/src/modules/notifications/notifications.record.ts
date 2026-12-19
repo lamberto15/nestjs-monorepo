@@ -120,6 +120,7 @@ export class WatchingExtension implements RecordHooks {
     await this.subscriptions.notifyWatchers({
       subject,
       recordId: after.id,
+      row: after,
       except: by,
       ...(runId
         ? {

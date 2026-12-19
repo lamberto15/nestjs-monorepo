@@ -114,7 +114,7 @@ export class MessagingProcessor extends TenantWorkerHost<
     }
     const text =
       data.kind === 'code'
-        ? verificationText(await this.messaging.issueCode(data.userId))
+        ? verificationText(await this.messaging.issueCode(data.userId, phone))
         : data.text;
     try {
       await this.sms.send({

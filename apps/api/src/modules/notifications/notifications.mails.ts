@@ -3,6 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import type { Mailable, MailRenderContext } from '@nestjs/mail';
 import { httpConfig } from '../../core/http/http.config.js';
+import { oneLine } from '../../core/mail/mail.queue.js';
 import { observabilityConfig } from '../../core/observability/observability.config.js';
 import { notificationsConfig } from './notifications.config.js';
 import {
@@ -100,7 +101,7 @@ export class NotificationMail
     const { headers, unsubscribeUrl } = this.unsubscribe(unsubscribe);
     return {
       headers,
-      subject: this.text(locale, 'subject', { title }),
+      subject: oneLine(this.text(locale, 'subject', { title })),
       template: 'notification',
       context: {
         greeting: this.text(locale, 'greeting', { name }),

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import type { Mailable, MailRenderContext } from '@nestjs/mail';
+import { oneLine } from '../../core/mail/mail.queue.js';
 import { invitationsConfig } from './invitations.config.js';
 
 export interface TenantInvitation {
@@ -38,7 +39,7 @@ export class TenantInvitationMail implements Mailable<TenantInvitation> {
         args: { app, inviter, tenant, ...args },
       });
     return {
-      subject: text('subject'),
+      subject: oneLine(text('subject')),
       template: 'tenant-invitation',
       context: {
         url,
