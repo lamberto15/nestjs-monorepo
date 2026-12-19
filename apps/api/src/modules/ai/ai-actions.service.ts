@@ -263,9 +263,13 @@ export class AiActionsService {
             : {}),
           ...(p.body !== undefined ? { body: p.body } : {}),
           ...(typeof p.ifMatch === 'string' ? { ifMatch: p.ifMatch } : {}),
+          // An approval runs once: its id is the key a POST route may
+          // require (IDEMPOTENCY=required) when the model sent none.
           ...(typeof p.idempotencyKey === 'string'
             ? { idempotencyKey: p.idempotencyKey }
-            : {}),
+            : method === 'POST'
+              ? { idempotencyKey: row.id }
+              : {}),
         });
         if (!res.ok) {
           throw toHttpProblem(res.status, res.data);

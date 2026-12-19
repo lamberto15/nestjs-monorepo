@@ -787,6 +787,50 @@ describe('AI assistant chat (e2e)', () => {
     );
   });
 
+  it('sends an approved POST with the action as its idempotency key when the model gave none', async () => {
+    // A tenant of its own: the chat route's per-user limit.
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    const body = { title: `Keyed ${Date.now()}` };
+    script.push(
+      () => ({
+        toolCalls: [
+          {
+            name: 'propose_api_call',
+            input: {
+              method: 'POST',
+              path: '/v1/test-items',
+              summary: `Create ${body.title}`,
+              body,
+            },
+          },
+        ],
+      }),
+      () => ({ text: 'Please approve.' }),
+    );
+    expect((await chat(own.admin.headers, 'Create it')).statusCode).toBe(200);
+    const { actionId } = toolOutput<{ actionId: string }>('propose_api_call');
+
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${actionId}/approve`,
+      headers: own.admin.headers,
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    const created = approved.json().result.data as { id: string };
+
+    // Routes that require a key (IDEMPOTENCY=required, the default) take it;
+    // here a request with the action's id as its key replays that create.
+    const replayed = await app.inject({
+      method: 'POST',
+      url: '/v1/test-items',
+      headers: { ...own.admin.headers, 'idempotency-key': actionId },
+      payload: body,
+    });
+    expect(replayed.statusCode).toBe(201);
+    expect(replayed.json().id).toBe(created.id);
+  });
+
   it('refuses an approved record update when the record changed since it was proposed', async () => {
     await optIn(true);
     const item = await createTestItem(app, team.admin.headers, {
