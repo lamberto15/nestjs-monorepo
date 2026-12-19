@@ -59,6 +59,11 @@ export class DocumentTemplates {
 
   constructor(private readonly branding: BrandingService) {}
 
+  /** When what a page shows besides its record last changed: the tenant's brand (templates ship with the code), or null. */
+  changedAt() {
+    return this.branding.documentBrandSetAt();
+  }
+
   async render(
     template: { name: string; dir: string },
     context: Record<string, unknown>,

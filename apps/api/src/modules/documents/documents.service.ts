@@ -132,10 +132,11 @@ export class DocumentsService {
    * rendered by a worker. 503 `documents_unavailable` while GOTENBERG_URL is
    * unset; 409 `document_pending` while the same requester's document of the
    * record, in the same language, is queued or rendering (one at a time: the
-   * partial unique index decides a race). A record unchanged since a
-   * document of it was asked for, in the same template, language, time zone
-   * and readable fields, gets that document back (`completed`): nothing is
-   * rendered or stored again, so asking repeatedly costs no storage.
+   * partial unique index decides a race). A record and a tenant brand
+   * unchanged since a document of it was asked for, in the same template,
+   * language, time zone and readable fields, get that document back
+   * (`completed`): nothing is rendered or stored again, so asking
+   * repeatedly costs no storage.
    */
   async request(
     principal: RequestPrincipal,
@@ -175,6 +176,8 @@ export class DocumentsService {
       principal,
       recordView(declaration, found) as Record<string, unknown>,
     );
+    const updatedAt = found.updatedAt as Date;
+    const brandedAt = await this.templates.changedAt();
     const issued = await this.repository.findIssued(
       {
         subject: request.subject,
@@ -184,8 +187,8 @@ export class DocumentsService {
         timezone,
         fields: shownFields(declaration, shown).sort(),
       },
-      // shortcut: no record version, so "unchanged" is updated_at before the request; a write stamped earlier but committed after the render read reuses a stale PDF, a documents.record_updated_at column would make it exact.
-      found.updatedAt as Date,
+      // shortcut: "unchanged" is the record's updated_at, or the brand's set time when later, before the request; a removed logo or reset colour leaves no time, and a write stamped earlier but committed after the render read is missed: a documents.brand fingerprint and record_updated_at column would make it exact.
+      brandedAt && brandedAt > updatedAt ? brandedAt : updatedAt,
     );
     if (issued) {
       await this.audit.record(principal, {

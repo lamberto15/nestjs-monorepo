@@ -117,7 +117,7 @@ export function documentRoutes(record: RecordDeclaration): Type {
         '',
         'Follow it at GET /v1/documents/{id}; your realtime connection hears `document.ready { id, subject, recordId }` (download it at GET /v1/documents/{id}/download) or `document.failed { id, subject, recordId, error }`. Audited (document.requested, document.issued).',
         '',
-        `When the ${noun} is unchanged since a document of it in the same template, language, time zone and fields you may read was asked for, answers that one (\`status: completed\`, no event): nothing is rendered or stored again.`,
+        `When the ${noun} and the brand are unchanged since a document of it in the same template, language, time zone and fields you may read was asked for, answers that one (\`status: completed\`, no event): nothing is rendered or stored again.`,
       ].join('\n'),
     })
     @ApiAcceptedResponse({ standardSchema: documentQueuedSchema })

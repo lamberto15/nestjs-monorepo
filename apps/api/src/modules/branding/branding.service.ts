@@ -401,6 +401,23 @@ export class BrandingService {
   }
 
   /**
+   * When the brand a PDF shows (forDocument(): the logo, the colour, the
+   * name) was last set in the current tenant, or null. A removal or a reset
+   * deletes its row and leaves no time; an operators' platform value has none here.
+   */
+  async documentBrandSetAt(): Promise<Date | null> {
+    const [logo, color, name] = await Promise.all([
+      this.repository.findLogo('light'),
+      this.settings.overrides(BRANDING_PRIMARY_COLOR.key),
+      this.settings.overrides(BRANDING_MAIL_FROM_NAME.key),
+    ]);
+    const times = [logo, ...color, ...name].flatMap((row) =>
+      row ? [row.updatedAt.getTime()] : [],
+    );
+    return times.length > 0 ? new Date(Math.max(...times)) : null;
+  }
+
+  /**
    * The brand of the tenant whose verified custom domain `hostname` is (the
    * iam/tenants module keeps the domains: its `@HostTenantResolver()`);
    * every field null for any other host, never a tenant's name.

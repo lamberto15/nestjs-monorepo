@@ -428,6 +428,28 @@ describe('documents (e2e)', () => {
     await done(team.admin.headers, fresh.json().id);
     expect(pageOf(fresh.json().id)).toContain('Price list 2027');
     expect(await attachmentsOf()).toHaveLength(2);
+
+    // The tenant's brand changed: a new document in it, then that one again.
+    const rebranded = await app.inject({
+      method: 'PUT',
+      url: '/v1/branding',
+      headers: team.admin.headers,
+      payload: { primaryColor: '#12ab34' },
+    });
+    expect(rebranded.statusCode).toBe(200);
+    const branded = await ask(team.viewer.headers, record.id);
+    expect(branded.json()).toEqual({
+      id: expect.any(String),
+      status: 'queued',
+    });
+    expect(branded.json().id).not.toBe(fresh.json().id);
+    await done(team.viewer.headers, branded.json().id);
+    expect(pageOf(branded.json().id)).toContain('#12ab34');
+    expect((await ask(team.viewer.headers, record.id)).json()).toEqual({
+      id: branded.json().id,
+      status: 'completed',
+    });
+    expect(await attachmentsOf()).toHaveLength(3);
   });
 
   it('a reader without TestItem.body cannot download a PDF that includes it, nor see its document', async () => {
