@@ -27,7 +27,8 @@ import { AccessRecordFinder } from '../../iam/access/access-record-finder.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
-import { users } from '../../iam/auth/auth.tables.js';
+import { sessions, users } from '../../iam/auth/auth.tables.js';
+import { SessionPruneJob } from '../../iam/auth/session-prune.job.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { TenantsService } from '../../iam/tenants/tenants.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
@@ -807,6 +808,16 @@ describe('notifications (e2e)', () => {
       await app.get(TenantsService).afterDeactivation(closing);
       expect(await endpointsOf(gone.alice.id)).toEqual([]);
       expect(await endpointsOf(kept.alice.id)).toHaveLength(2);
+    });
+
+    it('pruning its expired session forgets its browser only', async () => {
+      const { alice, laptop, phone } = await twoBrowsers();
+      await db()
+        .update(sessions)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(sessions.id, laptop.session.id));
+      await app.get(SessionPruneJob).run();
+      expect(await endpointsOf(alice.id)).toEqual([phone.endpoint]);
     });
   });
 

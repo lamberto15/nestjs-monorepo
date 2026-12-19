@@ -15,6 +15,7 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import {
   AUTH_EVENTS,
   type SessionEndedEvent,
+  type SignInsEndedEvent,
 } from '../../iam/auth/auth.events.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import type { RegisterDeviceDto } from './notifications.schemas.js';
@@ -77,8 +78,14 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   @OnEvent(AUTH_EVENTS.sessionEnded)
   async signInEnded({ sid }: SessionEndedEvent) {
     if (sid) {
-      await this.repository.deleteDevicesOfSession(sid).catch(reportError);
+      await this.repository.deleteDevicesOfSessions([sid]).catch(reportError);
     }
+  }
+
+  /** Expired sessions were pruned: the browsers of the sign-ins they ended go, in one statement. */
+  @OnEvent(AUTH_EVENTS.signInsEnded)
+  async signInsEnded({ sids }: SignInsEndedEvent) {
+    await this.repository.deleteDevicesOfSessions(sids).catch(reportError);
   }
 
   /**

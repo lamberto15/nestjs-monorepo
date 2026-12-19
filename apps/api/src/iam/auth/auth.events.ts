@@ -15,6 +15,8 @@ export const AUTH_EVENTS = {
   signInFailed: 'auth.sign-in-failed',
   /** A browser session ended (sign-out, revocation, rotation); `sid` when its sign-in ended with it. */
   sessionEnded: 'auth.session-ended',
+  /** Expired sessions were pruned: the sign-ins (`sid`) that ended with them, once per batch. */
+  signInsEnded: 'auth.sign-ins-ended',
   /** A token family ended: its access tokens' `sid`. */
   tokenSessionEnded: 'auth.token-session-ended',
   /** An API client's key was used from outside its allowlist (once per address and hour). */
@@ -63,6 +65,11 @@ export interface SessionEndedEvent {
    * rotation), or for a session from before it was recorded.
    */
   sid?: string;
+}
+
+export interface SignInsEndedEvent {
+  /** Each sign-in's `metadata.sid`, once; none of them has a session left. */
+  sids: string[];
 }
 
 export interface TokenSessionEndedEvent {

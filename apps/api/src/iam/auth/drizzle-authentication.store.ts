@@ -26,6 +26,7 @@ import type { Database } from '../../core/database/database.js';
 import {
   AUTH_EVENTS,
   type SessionEndedEvent,
+  type SignInsEndedEvent,
   type TokenSessionEndedEvent,
 } from './auth.events.js';
 import { impersonatorOf, refreshTokens, sessions } from './auth.tables.js';
@@ -43,7 +44,8 @@ import { UsersRepository } from './users.repository.js';
  * Queries join the current transaction (`@InjectTransaction()`); outside
  * one each statement commits by itself, as the package expects. What ends
  * a session or a token family is announced (`auth.session-ended`,
- * `auth.token-session-ended`) for the sockets it opened.
+ * `auth.token-session-ended`) for the sockets it opened; the prune, the
+ * sign-ins it ends (`auth.sign-ins-ended`).
  */
 
 const ownedOrImpersonatedBy = (userId: string) =>
@@ -265,30 +267,45 @@ export class DrizzleAuthenticationStore
 
   /**
    * Deletes the sessions and refresh-token families that expired by `now`,
-   * DELETE_BATCH rows a statement (core/database/batches.ts) (SessionPruneJob). Nothing is announced:
-   * an expired session or family authenticates nothing already, and its
-   * sockets were ended by their own deadlines. Returns how many rows went.
+   * DELETE_BATCH rows a statement (core/database/batches.ts) (SessionPruneJob).
+   * No session's end is announced: an expired session or family
+   * authenticates nothing already, and its sockets were ended by their own
+   * deadlines. The sign-ins that ended are, once per batch
+   * (`auth.sign-ins-ended`): what they registered (a push device) goes.
+   * Returns how many rows went.
    */
   async pruneExpired(now: Date) {
-    let total = 0;
-    for (const [table, expiresAt] of [
-      [sessions, sessions.expiresAt],
-      [refreshTokens, refreshTokens.familyExpiresAt],
-    ] as const) {
-      total += await deleteInBatches(async (limit) => {
-        const expired = this.db
-          .select({ id: table.id })
-          .from(table)
-          .where(lte(expiresAt, now))
-          .limit(limit);
-        const deleted = await this.db
-          .delete(table)
-          .where(inArray(table.id, expired))
-          .returning({ id: table.id });
-        return deleted.length;
-      });
-    }
-    return total;
+    const prunedSessions = await deleteInBatches(async (limit) => {
+      const expired = this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(lte(sessions.expiresAt, now))
+        .limit(limit);
+      const deleted = await this.db
+        .delete(sessions)
+        .where(inArray(sessions.id, expired))
+        .returning(endedSession);
+      const sids = [...(await this.endedSignIns(deleted))];
+      if (sids.length > 0) {
+        await this.events.emitAsync(AUTH_EVENTS.signInsEnded, {
+          sids,
+        } satisfies SignInsEndedEvent);
+      }
+      return deleted.length;
+    });
+    const prunedFamilies = await deleteInBatches(async (limit) => {
+      const expired = this.db
+        .select({ id: refreshTokens.id })
+        .from(refreshTokens)
+        .where(lte(refreshTokens.familyExpiresAt, now))
+        .limit(limit);
+      const deleted = await this.db
+        .delete(refreshTokens)
+        .where(inArray(refreshTokens.id, expired))
+        .returning({ id: refreshTokens.id });
+      return deleted.length;
+    });
+    return prunedSessions + prunedFamilies;
   }
 
   private async sessionsEnded(
