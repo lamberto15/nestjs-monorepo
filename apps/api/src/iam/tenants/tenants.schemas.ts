@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { email } from '../account/account.schemas.js';
 
 export const tenantSchema = z.object({
   id: z.uuid(),
@@ -36,9 +37,9 @@ const tenantSlug = z
 export const createTenantSchema = z.object({
   name: tenantName,
   slug: tenantSlug,
-  administratorEmail: z
-    .email()
-    .describe('Its first administrator, invited at this address.'),
+  administratorEmail: email.describe(
+    'Its first administrator, invited at this address.',
+  ),
 });
 
 export const createdTenantSchema = tenantSchema.extend({
@@ -77,13 +78,7 @@ export const requestDeletionSchema = z.object({
 });
 
 export const signUpSchema = z.object({
-  // 254: the longest address mail carries (RFC 5321); a longer one overflowed the unique index (500).
-  email: z
-    .string()
-    .trim()
-    .max(254)
-    .pipe(z.email())
-    .meta({ example: 'ada@example.com' }),
+  email,
   name: z.string().trim().min(1).max(120),
   password: z.string().min(12).max(128),
   locale: z.string().min(2).max(35).optional(),
