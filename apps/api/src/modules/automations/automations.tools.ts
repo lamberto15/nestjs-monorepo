@@ -5,11 +5,11 @@ import { z } from 'zod';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { AUTOMATION_RULE_LIST } from './automations.lists.js';
 import { AutomationRulePolicy } from './automations.policy.js';
+import { automationRuleSchema } from './automations.schemas.js';
 import { AutomationsService } from './automations.service.js';
 
-const listAutomationsInput = z.object({
-  status: z
-    .enum(['active', 'paused'])
+export const listAutomationsInput = z.object({
+  status: automationRuleSchema.shape.status
     .optional()
     .describe('Filter by rule status.'),
   subject: z

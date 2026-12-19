@@ -1,17 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
+import { WebhookEndpoints } from '@nestjs/webhooks';
 import { eq } from 'drizzle-orm';
 import { inject } from 'vitest';
 import { accessModules, tenantWithAdmin } from '../../../test/access.js';
 import { CheapPasswordsModule } from '../../../test/account.js';
-import { createUser, signIn } from '../../../test/auth.js';
+import { apiClient, createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { encryptedNotes } from '../../../test/fixtures/encrypted-notes.tables.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
@@ -35,8 +37,18 @@ import { tenantImported } from './tenant-move.events.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { accountFileKey, tenantFileKey } from '../storage/storage.keys.js';
-import { archiveKey, readManifest, writeManifest } from './move-archive.js';
+import {
+  archiveKey,
+  MANIFEST_PATH,
+  type Manifest,
+  readManifest,
+  readRows,
+  writeEncrypted,
+  writeManifest,
+} from './move-archive.js';
+import { encodeRow } from './move-rows.js';
 import { TenantMoveModule } from './tenant-move.module.js';
 import { MoveRefused, TenantMoveService } from './tenant-move.service.js';
 
@@ -44,6 +56,7 @@ vi.hoisted(() => {
   Object.assign(process.env, {
     SCHEDULER: 'off',
     OUTBOX_RELAY: 'off',
+    WEBHOOKS_WORKER: 'off',
     APP_ROLE: 'all',
     STORAGE_DRIVER: 'local',
     MAIL_TRANSPORT: 'memory',
@@ -133,6 +146,7 @@ function boot(server: Server) {
     PersonalDataModule,
     CheapPasswordsModule,
     MoveTestModule,
+    WebhooksModule,
     TenantMoveModule,
   );
 }
@@ -166,6 +180,9 @@ describe('tenant move (e2e)', () => {
   let avatarKey: string;
   let oldExportKey: string;
   let otherFileKey: string;
+  // An API client's webhook endpoint, kept in the package's own store.
+  let hook: { id: string; tenant: string; secret: string };
+  let otherHook: string;
 
   const db = () => app!.get<Database>(getDrizzleToken());
   const moves = () => app!.get(TenantMoveService);
@@ -252,6 +269,21 @@ describe('tenant move (e2e)', () => {
         .insert(tenantItems)
         .values({ name: 'child', parentId: parent!.id });
     });
+    const endpoints = app.get(WebhookEndpoints);
+    const { client } = await apiClient(app, tenantId);
+    const created = await endpoints.create({
+      tenant: client.id,
+      url: 'https://hooks.example.com/acme',
+      eventTypes: ['*'],
+    });
+    hook = { id: created.id, tenant: client.id, secret: created.secret };
+    otherHook = (
+      await endpoints.create({
+        tenant: (await apiClient(app, other.tenantId)).client.id,
+        url: 'https://hooks.example.com/other',
+        eventTypes: ['*'],
+      })
+    ).id;
     const disk = app.get(StorageDisk);
     fileKey = tenantFileKey(tenantId, 'attachments/big.bin');
     avatarKey = accountFileKey(admin.id, 'avatar/me.png');
@@ -323,6 +355,7 @@ describe('tenant move (e2e)', () => {
     expect(rowsOf('memberships')).toBe(2);
     expect(rowsOf('user_avatars')).toBe(1);
     expect(rowsOf('sessions')).toBeUndefined();
+    expect(rowsOf('webhook_endpoints')).toBe(1);
     expect(
       manifest.tables.find((t) => t.name === 'test_encrypted_notes')?.encrypted,
     ).toEqual(['body']);
@@ -362,6 +395,17 @@ describe('tenant move (e2e)', () => {
 
     expect((await read(fileKey)).equals(big)).toBe(true);
     expect((await read(avatarKey)).equals(avatar)).toBe(true);
+    // Its client's endpoint, with its id and the secret its receiver verifies with; not another tenant's.
+    const endpoints = app.get(WebhookEndpoints);
+    expect(await endpoints.get(hook.id)).toMatchObject({
+      tenant: hook.tenant,
+      url: 'https://hooks.example.com/acme',
+      enabled: true,
+    });
+    expect(await endpoints.getSecret(hook.id, { tenant: hook.tenant })).toBe(
+      hook.secret,
+    );
+    expect(await endpoints.get(otherHook)).toBeUndefined();
     expect(await app.get(StorageDisk).exists(oldExportKey)).toBe(false);
     expect(await app.get(StorageDisk).exists(otherFileKey)).toBe(false);
 
@@ -453,6 +497,119 @@ describe('tenant move (e2e)', () => {
     });
     await signIn(app, admin.email);
     expect((await read(fileKey)).equals(big)).toBe(true);
+  });
+
+  it('refuses an archive whose rows or files name another tenant or account here, writing nothing', async () => {
+    const target = await freshDatabase();
+    dropped.push(target.drop);
+    app = await boot({
+      ...multi,
+      database: target.variables,
+      root: join(archive, '..', 'crafted-disk'),
+      seed: 'off',
+    });
+    const here = await tenantWithAdmin(app);
+    const theirs = tenantFileKey(here.tenantId, 'attachments/theirs.bin');
+    await app.get(StorageDisk).put(theirs, 'theirs');
+    const key = archiveKey(keyText);
+    type Rows = Record<string, unknown>[];
+    // A copy of the archive, re-sealed with its key, one table's rows or its files changed.
+    const crafted = async (
+      name: string,
+      change: {
+        table?: string;
+        rows?: (rows: Rows) => Rows;
+        files?: (files: Manifest['files']) => Manifest['files'];
+      },
+    ) => {
+      const dir = join(archive, '..', name);
+      await cp(archive, dir, { recursive: true });
+      const manifest = await readManifest(dir, key);
+      const entry = manifest.tables.find(
+        (table) => table.name === change.table,
+      );
+      if (entry && change.rows) {
+        const rows: Rows = [];
+        for await (const row of readRows(dir, entry.path, key)) rows.push(row);
+        const changed = change.rows(rows);
+        await rm(join(dir, entry.path));
+        Object.assign(entry, {
+          rows: changed.length,
+          ...(await writeEncrypted(
+            dir,
+            entry.path,
+            key,
+            Readable.from(changed.map((row) => Buffer.from(encodeRow(row)))),
+          )),
+        });
+      }
+      await rm(join(dir, MANIFEST_PATH));
+      await writeManifest(dir, key, {
+        ...manifest,
+        files: change.files?.(manifest.files) ?? manifest.files,
+      });
+      return dir;
+    };
+
+    const refused: [string, string][] = [
+      // A membership in a tenant here: its accounts would join it.
+      [
+        await crafted('foreign-membership', {
+          table: 'memberships',
+          rows: (rows) => [...rows, { ...rows[0], tenantId: here.tenantId }],
+        }),
+        'memberships: a row names a tenant or an account',
+      ],
+      // An account's row (a passkey, an avatar) for someone here.
+      [
+        await crafted('foreign-account-row', {
+          table: 'user_avatars',
+          rows: (rows) =>
+            rows.map((row) => ({ ...row, userId: here.admin.id })),
+        }),
+        'user_avatars: a row names a tenant or an account',
+      ],
+      // A file of a tenant here, overwritten.
+      [
+        await crafted('foreign-file', {
+          files: (files) => [...files, { ...files[0]!, key: theirs }],
+        }),
+        `${theirs} is neither the tenant's file`,
+      ],
+    ];
+    for (const [dir, why] of refused) {
+      await expect(moves().import(actor(), dir, keyText)).rejects.toThrow(why);
+      expect(await global(() => app!.get(Tenancy).find(tenantId))).toBeFalsy();
+    }
+    expect(
+      await global(() =>
+        db()
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(eq(memberships.tenantId, here.tenantId)),
+      ),
+    ).toEqual([{ userId: here.admin.id }]);
+    expect(
+      await global(() =>
+        db()
+          .select()
+          .from(userAvatars)
+          .where(eq(userAvatars.userId, here.admin.id)),
+      ),
+    ).toEqual([]);
+    expect((await read(theirs)).toString()).toBe('theirs');
+
+    // An endpoint for an API client here: refused by the webhooks module,
+    // once the tenant's own rows are in (the package's store is written apart).
+    const { client } = await apiClient(app, here.tenantId);
+    const foreignHook = await crafted('foreign-endpoint', {
+      table: 'webhook_endpoints',
+      rows: (rows) => rows.map((row) => ({ ...row, tenant: client.id })),
+    });
+    await expect(moves().import(actor(), foreignHook, keyText)).rejects.toThrow(
+      'webhook_endpoints: Endpoint',
+    );
+    expect(await app.get(WebhookEndpoints).get(hook.id)).toBeUndefined();
   });
 
   it('erases the moved tenant from the source with its files, once asked; accounts are deleted only with eraseAccounts, never one in another tenant', async () => {

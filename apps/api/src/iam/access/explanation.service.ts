@@ -85,10 +85,22 @@ export class ExplanationService implements OnModuleInit {
         throw new NotFoundException(`${subject} ${recordId} not found.`);
       }
       record = found;
-      const shown = await this.access.redact(asker, 'read', subject, found);
-      hidden = this.catalog
-        .declaredFields(subject)
-        .filter((field) => !(field in shown));
+      // What the asker may not read here, and the row's properties holding
+      // it (a money pair's columns): what a condition compares.
+      const names = Object.keys(declared.fields);
+      const shown = await this.access.redact(
+        asker,
+        'read',
+        subject,
+        Object.fromEntries(names.map((name) => [name, true])),
+        found,
+      );
+      hidden = names
+        .filter((name) => !(name in shown))
+        .flatMap((name) => [
+          name,
+          ...(declared.fields[name]!.properties ?? []),
+        ]);
     }
     // The ability reads only the principal's kind and id (and the request's tenant).
     const principal = { kind: 'user', id: userId } as UserPrincipal;

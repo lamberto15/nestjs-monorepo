@@ -17,6 +17,10 @@ written only in its scope. Modules never know how the wall is built.
   scope. `tenantTable(..., { nullRows: 'outside' })` for a tenant table
   with rows of no tenant (the audit log): a tenant sees its own, work outside
   every tenant sees the rows of none.
+- **A tenant's rows outside the declared tables** (a package's own store):
+  a provider marked `@TenantStore('<name>')` (tenant-stores.ts) gives them,
+  writes them back and counts them, so a tenant's move
+  (modules/tenant-move) carries them.
 - **Queries:** `@InjectTransaction() db: Database`, as core/database says,
   with no tenant filter: the database binds every query to the scope.
 - **`Tenancy`** (global): `tenantId()` (the current one, or

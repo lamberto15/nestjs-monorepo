@@ -11,7 +11,7 @@ import {
   UNIT_CONDITION_KEYS,
   unitConditions,
 } from '../../iam/organization/unit-conditions.js';
-import type { RecordDeclaration } from './record.js';
+import { type RecordDeclaration, recordValues } from './record.js';
 
 /** What a feature adds to its records' standard permissions. */
 export interface RecordPermissionOptions {
@@ -86,7 +86,20 @@ export function recordPermissions(
           ...(declaration.unit && unitConditions(t.unitId!)),
           ...options.conditions,
         },
-        ...(options.fields && { fields: options.fields }),
+        ...(options.fields && {
+          fields: Object.fromEntries(
+            Object.entries(options.fields).map(([name, declared]) => [
+              name,
+              // Its columns as a write names them: a money pair's two.
+              {
+                ...declared,
+                properties: Object.keys(
+                  recordValues(declaration, { [name]: null }),
+                ),
+              },
+            ]),
+          ),
+        }),
         ...(declaration.softDelete && { deletedAt: t.deletedAt! }),
       },
     },

@@ -48,6 +48,7 @@ import { WEBHOOK_PERMISSIONS } from './webhooks.permissions.js';
 import { WebhookPolicy } from './webhooks.policy.js';
 import { WebhooksErasure } from './webhooks.erasure.js';
 import { WebhooksRepository } from './webhooks.repository.js';
+import { WebhookEndpointsMove } from './webhooks.move.js';
 import { WebhooksService } from './webhooks.service.js';
 import { WebhooksAgentTools } from './webhooks.tools.js';
 
@@ -147,6 +148,7 @@ import { WebhooksAgentTools } from './webhooks.tools.js';
     WebhookMetrics,
     SecurityWebhooks,
     WebhooksAgentTools,
+    WebhookEndpointsMove,
     switchFeature(
       'webhooks',
       'Webhook endpoints and their deliveries (`/v1/webhook-endpoints`).',
@@ -222,7 +224,7 @@ export class WebhooksModule {
         subject: record.subject,
         description: `${noun[0]!.toUpperCase()}${noun.slice(1)} was ${name}.`,
         data,
-        record: true,
+        record,
       })),
     );
   }

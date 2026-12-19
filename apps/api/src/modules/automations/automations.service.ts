@@ -292,6 +292,7 @@ export class AutomationsService {
       });
     }
     await this.check(user, current);
+    await this.repository.lockActivations(id);
     if ((await this.repository.countActive()) >= MAX_ACTIVE_RULES) {
       throw invalid([
         {
@@ -377,6 +378,7 @@ export class AutomationsService {
         'read',
         target.declaration.subject,
         recordView(target.declaration, row) as Record<string, unknown>,
+        row,
       );
       matches.push({
         recordId: row.id,

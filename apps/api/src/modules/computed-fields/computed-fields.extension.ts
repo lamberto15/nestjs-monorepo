@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal } from '../../iam/auth/principal.js';
-import type { RecordDeclaration } from '../records/record.js';
+import { type RecordDeclaration, recordValues } from '../records/record.js';
 import {
   InjectRecord,
   RecordExtension,
@@ -40,11 +40,13 @@ export class ComputedFieldsExtension implements RecordHooks {
     // The presenter redacts after the add-ons: ask what it will take out of each.
     return Promise.all(
       shown.map(async (view, index) => {
+        // As the presenter asks it: the conditions read the columns (a money pair).
         const redacted = await this.access.redact(
           principal,
           'read',
           this.record.subject,
           views[index]!,
+          recordValues(this.record, views[index]!),
         );
         const hidden = Object.keys(views[index]!).filter(
           (key) => !(key in redacted),

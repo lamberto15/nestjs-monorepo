@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { bootModules } from '../../../test/boot.js';
+import { at } from '../../core/database/columns.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
 import { DatabaseModule } from '../../core/database/database.module.js';
 import type { Database } from '../../core/database/database.js';
@@ -94,6 +95,7 @@ const typed = pgTable('test_typed_items', {
   flag: boolean('flag'),
   amount: numeric('amount'),
   minor: bigint('minor', { mode: 'bigint' }),
+  seenAt: at('seen_at'),
 });
 
 const TYPED = definePermissions({
@@ -107,6 +109,8 @@ const TYPED = definePermissions({
           'unflagged',
           'hundred',
           'cents',
+          'seenAtNoon',
+          'seenAtEither',
         ],
       },
       conditions: {
@@ -123,6 +127,18 @@ const TYPED = definePermissions({
         },
         // Cents against bigint, which the row holds as a bigint.
         cents: { where: () => [[typed.minor, [100, 250]]] },
+        // ISO strings against timestamptz, which the row holds as a Date.
+        seenAtNoon: {
+          where: () => [[typed.seenAt, '2026-01-01T12:00:00.000Z']],
+        },
+        seenAtEither: {
+          where: () => [
+            [
+              typed.seenAt,
+              ['2026-01-01T12:00:00Z', '2026-01-02T01:00:00+01:00'],
+            ],
+          ],
+        },
       },
     },
   },
@@ -268,12 +284,34 @@ describe('conditions: one declaration, two forms (e2e)', () => {
         count integer,
         flag boolean,
         amount numeric,
-        minor bigint
+        minor bigint,
+        seen_at timestamptz(3)
       )`);
       await owner.insert(typed).values([
-        { label: 'a', count: 1, flag: true, amount: '100.00', minor: 100n },
-        { label: 'b', count: 3, flag: false, amount: '100', minor: 250n },
-        { label: 'c', count: 5, flag: null, amount: '100.5', minor: null },
+        {
+          label: 'a',
+          count: 1,
+          flag: true,
+          amount: '100.00',
+          minor: 100n,
+          seenAt: new Date('2026-01-01T12:00:00Z'),
+        },
+        {
+          label: 'b',
+          count: 3,
+          flag: false,
+          amount: '100',
+          minor: 250n,
+          seenAt: new Date('2026-01-02T00:00:00Z'),
+        },
+        {
+          label: 'c',
+          count: 5,
+          flag: null,
+          amount: '100.5',
+          minor: null,
+          seenAt: new Date('2026-01-01T12:00:00.001Z'),
+        },
         { label: 'd', count: null, flag: true, amount: '99', minor: 101n },
       ]);
       await owner.$client.end();
@@ -305,6 +343,12 @@ describe('conditions: one declaration, two forms (e2e)', () => {
         ['c'],
       ],
       ['numbers against bigint', readTyped('cents'), ['a', 'b']],
+      ['an instant against timestamptz', readTyped('seenAtNoon'), ['a']],
+      [
+        'instants in other notations against timestamptz',
+        readTyped('seenAtEither'),
+        ['a', 'b'],
+      ],
     ] as const)('agrees on %s', async (_name, permission, expected) => {
       const ability = abilityOf(typedCatalog, user, [permission], context);
       const byCasl = typedRows

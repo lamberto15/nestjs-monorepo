@@ -129,14 +129,10 @@ export class FeedService {
       }
       // A type no module declares any more is no one's to read.
       const definition = this.catalog.find(row.type);
+      const readable = definition && readableAs(definition, row.data);
       if (
         !definition ||
-        !(await this.access.can(
-          user,
-          'read',
-          definition.subject,
-          readableAs(definition, row.data),
-        ))
+        !(await this.access.can(user, 'read', definition.subject, readable))
       ) {
         continue;
       }
@@ -151,6 +147,7 @@ export class FeedService {
           'read',
           definition.subject,
           row.data,
+          readable,
         ),
       });
     }

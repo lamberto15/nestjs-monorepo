@@ -79,6 +79,12 @@ still belongs to another tenant is never deleted.
   messages, running workflows and Redis state do not move: check
   `backlog:count --tenant <slug>` and let the worker finish before
   exporting.
+- **Outgoing webhooks keep their endpoints, not their history.** Each API
+  client's endpoints move with their ids and current signing secret (sealed
+  again with the target's keys: receivers keep verifying); a secret in a
+  rotation's overlap does not. The delivery log stays on the source: on the
+  target it starts empty, so deliveries still pending when the tenant froze
+  are not sent from the target.
 
 ## Aborting
 

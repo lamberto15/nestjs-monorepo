@@ -68,27 +68,44 @@ type AppAbility = MongoAbility;
 const NO_FIELDS = '$none';
 
 /**
- * A condition's value for a numeric or bigint column, which the row holds
- * as a string ('100.00') or a bigint: compared by value, as PostgreSQL
- * compares it with the number (to a double's precision).
+ * A condition's value for a column the row holds in another form, compared
+ * by value as PostgreSQL compares it: a numeric or bigint (a string
+ * '100.00' or a bigint) as a number, to a double's precision; a timestamp
+ * or date (a Date, or an ISO string in an event's data) as an instant.
  */
 class ByValue {
-  constructor(readonly value: unknown) {}
+  constructor(
+    readonly value: unknown,
+    readonly read: (value: unknown) => unknown,
+  ) {}
 }
-
-const BY_VALUE = new Set(['PgNumeric', 'PgBigInt64']);
 
 const numberOf = (value: unknown) =>
   typeof value === 'string' || typeof value === 'bigint'
     ? Number(value)
     : value;
 
+const timeOf = (value: unknown) =>
+  value instanceof Date
+    ? value.getTime()
+    : typeof value === 'string'
+      ? Date.parse(value)
+      : value;
+
+const BY_VALUE: Record<string, (value: unknown) => unknown> = {
+  PgNumeric: numberOf,
+  PgBigInt64: numberOf,
+  PgTimestamp: timeOf,
+  PgTimestampString: timeOf,
+  PgDate: timeOf,
+};
+
 /** CASL's comparison (ucast's default), with ByValue compared by value. */
 function compare(a: unknown, b: unknown): 0 | 1 | -1 {
-  const [x, y] =
-    a instanceof ByValue || b instanceof ByValue
-      ? [a, b].map((v) => numberOf(v instanceof ByValue ? v.value : v))
-      : [a, b];
+  const by = a instanceof ByValue ? a : b instanceof ByValue ? b : undefined;
+  const [x, y] = by
+    ? [a, b].map((v) => by.read(v instanceof ByValue ? v.value : v))
+    : [a, b];
   return x === y ? 0 : (x as number) > (y as number) ? 1 : -1;
 }
 
@@ -101,9 +118,10 @@ const conditionsMatcher = buildMongoQueryMatcher({}, {}, { compare });
  */
 export function caslCondition(comparisons: readonly FieldComparison[]) {
   const values = new Map<string, readonly unknown[]>();
-  const byValue = new Set<string>();
+  const byValue = new Map<string, (value: unknown) => unknown>();
   for (const { field, column, values: allowed } of comparisons) {
-    if (BY_VALUE.has(column.columnType)) byValue.add(field);
+    const read = BY_VALUE[column.columnType];
+    if (read) byValue.set(field, read);
     const current = values.get(field);
     values.set(
       field,
@@ -117,7 +135,7 @@ export function caslCondition(comparisons: readonly FieldComparison[]) {
       field,
       {
         $in: byValue.has(field)
-          ? allowed.map((value) => new ByValue(value))
+          ? allowed.map((value) => new ByValue(value, byValue.get(field)!))
           : [...allowed],
       },
     ]),
@@ -532,19 +550,21 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
   /**
    * The record without the declared fields the principal may not `action`
    * (field-level permissions): what a response may show. Undeclared fields
-   * are always kept.
+   * are always kept. `row`: what the conditions read, when `record` is a
+   * view that reshaped columns (a money pair as one object).
    */
   async redact<T extends Record<string, unknown>>(
     principal: Principal,
     action: string,
     subject: string,
     record: T,
+    row: Record<string, unknown> = record,
   ): Promise<Partial<T>> {
     const declared = this.catalog.declaredFields(subject);
     if (declared.length === 0) return record;
     const { ability } = await this.load(principal);
     const allowed = new Set(
-      this.permittedFields(ability, action, subject, record),
+      this.permittedFields(ability, action, subject, row),
     );
     return Object.fromEntries(
       Object.entries(record).filter(
@@ -553,15 +573,18 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     ) as Partial<T>;
   }
 
-  /** `redact()` for each record of a list. */
+  /** `redact()` for each record of a list (`rows`: each one's, as there). */
   redactAll<T extends Record<string, unknown>>(
     principal: Principal,
     action: string,
     subject: string,
     records: T[],
+    rows: Record<string, unknown>[] = records,
   ) {
     return Promise.all(
-      records.map((record) => this.redact(principal, action, subject, record)),
+      records.map((record, i) =>
+        this.redact(principal, action, subject, record, rows[i]),
+      ),
     );
   }
 

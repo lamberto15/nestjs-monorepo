@@ -129,7 +129,14 @@ export class RecordPresenter {
     for (const hooks of this.registration.extensions) {
       if (hooks.present) views = await hooks.present(user, views);
     }
-    return this.access.redactAll(user, 'read', this.declaration.subject, views);
+    // Conditions read the rows: a view has no `<name>Minor` nor `<name>Currency`.
+    return this.access.redactAll(
+      user,
+      'read',
+      this.declaration.subject,
+      views,
+      rows,
+    );
   }
 
   /** One record, as the caller may see it, with what `include` asks for. */

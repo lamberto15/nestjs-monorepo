@@ -473,6 +473,61 @@ describe('access control (e2e)', () => {
       expect((await own({ [roleId]: end(30_000) })).statusCode).toBe(204);
     });
 
+    it('keeps a temporary grant from outliving itself through another role', async () => {
+      const manageUsers = {
+        subject: 'Access',
+        action: 'manageUsers',
+        conditions: [],
+      };
+      const manageRoles = {
+        subject: 'Access',
+        action: 'manageRoles',
+        conditions: [],
+      };
+      const role = async (permissions: object[]) =>
+        (
+          await call('POST', '/v1/access/roles', admin.headers, {
+            name: `role-${randomUUID().slice(0, 8)}`,
+            permissions,
+          })
+        ).json().id as string;
+      const temporary = await role([manageUsers, manageRoles]);
+      const lasting = await role([manageRoles]);
+      const copy = await role([manageUsers]);
+      const sameAsLasting = await role([manageRoles]);
+      const user = await member(app, admin.tenantId, []);
+      expect(
+        (
+          await call('PATCH', `/v1/access/users/${user.id}`, admin.headers, {
+            roleIds: [temporary, lasting],
+            roleExpiresAt: {
+              [temporary]: new Date(Date.now() + 60_000).toISOString(),
+            },
+          })
+        ).statusCode,
+      ).toBe(204);
+      const giveSelf = (roleIds: string[]) =>
+        call('PATCH', `/v1/access/users/${user.id}`, user.headers, {
+          roleIds,
+        });
+      // A role whose permissions they hold only for a while: refused…
+      expect((await giveSelf([temporary, lasting, copy])).statusCode).toBe(403);
+      // …one whose permissions they hold for good: given.
+      expect(
+        (await giveSelf([temporary, lasting, sameAsLasting])).statusCode,
+      ).toBe(204);
+      const editLasting = (permissions: object[]) =>
+        call('PATCH', `/v1/access/roles/${lasting}`, user.headers, {
+          name: `lasting-${randomUUID().slice(0, 8)}`,
+          permissions,
+        });
+      // Nor copied into a role they hold for good; what it already has stays.
+      expect((await editLasting([manageRoles, manageUsers])).statusCode).toBe(
+        403,
+      );
+      expect((await editLasting([manageRoles])).statusCode).toBe(204);
+    });
+
     it("deactivates a membership, never one's own, and refuses an account field", async () => {
       const user = await member(app, admin.tenantId, []);
       expect(

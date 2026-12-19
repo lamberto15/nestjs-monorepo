@@ -57,6 +57,7 @@ export class WebhookPublisher {
       );
     }
     const messages: NewWebhookMessage[] = [];
+    const row = readableAs(definition, data);
     const addressee = (
       definition.to as ((payload: unknown) => string | undefined) | undefined
     )?.(source);
@@ -92,14 +93,7 @@ export class WebhookPublisher {
         ...client,
         tenantId,
       };
-      if (
-        !(await this.access.can(
-          principal,
-          'read',
-          definition.subject,
-          readableAs(definition, data),
-        ))
-      )
+      if (!(await this.access.can(principal, 'read', definition.subject, row)))
         continue;
       messages.push({
         type,
@@ -109,6 +103,7 @@ export class WebhookPublisher {
           'read',
           definition.subject,
           data,
+          row,
         ),
         // The same event to the same client is the same webhook-id, whatever retries.
         id: `msg_${createHash('sha256').update(`${ctx.message.id}:${client.id}`).digest('hex').slice(0, 32)}`,

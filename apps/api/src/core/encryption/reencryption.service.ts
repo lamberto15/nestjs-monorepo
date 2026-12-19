@@ -1,5 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, asc, eq, gt, isNotNull, isNull, notLike, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  notLike,
+  or,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { Database } from '../database/database.js';
@@ -39,7 +49,14 @@ export class ReencryptionService {
 
   /** How many rows of `entry` are still on an old key or format. */
   async stale(db: Database, entry: EncryptedColumn) {
-    return (await this.page(db, entry, undefined, undefined)).length;
+    const where = this.staleWhere(entry);
+    if (!where) return 0;
+    // Counted by the database: the hourly schedule asks it of every column in every tenant.
+    const [row] = await db
+      .select({ n: count() })
+      .from(entry.table)
+      .where(where);
+    return row?.n ?? 0;
   }
 
   private async column(db: Database, entry: EncryptedColumn) {
@@ -76,16 +93,11 @@ export class ReencryptionService {
     }
   }
 
-  /** The stale rows of `entry` after id `after`, in id order. */
-  private async page(
-    db: Database,
-    entry: EncryptedColumn,
-    after: string | undefined,
-    limit: number | undefined,
-  ) {
+  /** The rows of `entry` on an old key or format; undefined without keys. */
+  private staleWhere(entry: EncryptedColumn) {
     const prefix = this.encryption.currentPrefix();
     if (!prefix) {
-      return [];
+      return undefined;
     }
     const indexPrefix = this.encryption.currentIndexPrefix();
     const stale: SQL[] = [notLike(entry.column, `${literal(prefix)}%`)];
@@ -95,22 +107,30 @@ export class ReencryptionService {
         notLike(entry.blindIndex.column, `${literal(indexPrefix)}%`),
       );
     }
-    const query = db
+    return and(isNotNull(entry.column), or(...stale));
+  }
+
+  /** The stale rows of `entry` after id `after`, in id order. */
+  private async page(
+    db: Database,
+    entry: EncryptedColumn,
+    after: string | undefined,
+    limit: number,
+  ) {
+    const where = this.staleWhere(entry);
+    if (!where) {
+      return [];
+    }
+    const rows = await db
       .select({
         id: entry.id as PgColumn,
         value: entry.column,
         tenantId: entry.tenantColumn ?? entry.id,
       })
       .from(entry.table)
-      .where(
-        and(
-          isNotNull(entry.column),
-          or(...stale),
-          after ? gt(entry.id, after) : undefined,
-        ),
-      )
-      .orderBy(asc(entry.id));
-    const rows = await (limit ? query.limit(limit) : query);
+      .where(and(where, after ? gt(entry.id, after) : undefined))
+      .orderBy(asc(entry.id))
+      .limit(limit);
     return rows.map((row) => ({
       id: String(row.id),
       value: String(row.value),
