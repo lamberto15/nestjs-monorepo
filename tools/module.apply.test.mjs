@@ -87,6 +87,13 @@ describe(
       assert.deepEqual(held, HELD);
     });
 
+    // Their commands are their own, and no other module's tests reach into their folders.
+    it('removes encryption-admin and tenant-move with nothing else to change', async () => {
+      for (const name of ['encryption-admin', 'tenant-move']) {
+        assert.deepEqual((await plan(REPO, name)).dependents, [], name);
+      }
+    });
+
     it('removes forms: tables kept, no migration, and the API still type-checks', async () => {
       root = copy();
       const p = await plan(root, 'forms');

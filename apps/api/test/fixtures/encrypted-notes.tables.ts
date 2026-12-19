@@ -1,14 +1,14 @@
 import { index } from 'drizzle-orm/pg-core';
-import { uuidPk } from '../../../src/core/database/columns.js';
-import { normalizers } from '../../../src/core/encryption/data-cipher.js';
+import { uuidPk } from '../../src/core/database/columns.js';
+import { normalizers } from '../../src/core/encryption/data-cipher.js';
 import {
   blindIndexText,
   encrypted,
   encryptedText,
-} from '../../../src/core/encryption/encrypted-columns.js';
-import { tenantTable } from '../../../src/core/tenancy/tenant-tables.js';
+} from '../../src/core/encryption/encrypted-columns.js';
+import { tenantTable } from '../../src/core/tenancy/tenant-tables.js';
 
-/** A tenant table with an encrypted, indexed column, for the encryption-admin tests only. */
+/** A tenant table with an encrypted, indexed column, for the tests of encryption-admin and tenant-move. */
 export const encryptedNotes = tenantTable(
   'test_encrypted_notes',
   {

@@ -13,7 +13,7 @@ import { accessModules, tenantWithAdmin } from '../../../test/access.js';
 import { CheapPasswordsModule } from '../../../test/account.js';
 import { createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
-import { encryptedNotes } from '../../../test/fixtures/encryption-admin/encryption-admin.tables.js';
+import { encryptedNotes } from '../../../test/fixtures/encrypted-notes.tables.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
 import { createDatabase, databaseUrl } from '../../../test/postgres.js';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
