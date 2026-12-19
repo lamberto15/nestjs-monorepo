@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   aiSettings,
   DEFAULT_AI_MODELS,
+  renamedKeyWarning,
   schema,
   type AiConfig,
 } from './ai.config.js';
@@ -85,6 +86,20 @@ describe('aiConfig and aiModuleOptions', () => {
   describe('aiSettings', () => {
     const parse = (env: Record<string, string>) =>
       aiSettings(schema.parse(env));
+
+    it('warns when only the pre-0.10.0 ANTHROPIC_API_KEY is set', () => {
+      expect(renamedKeyWarning({ ANTHROPIC_API_KEY: 'k' })).toMatch(
+        /AI_PROVIDER=anthropic and AI_API_KEY/,
+      );
+      expect(renamedKeyWarning({ ANTHROPIC_API_KEY_FILE: '/run/k' })).toMatch(
+        /ANTHROPIC_API_KEY is set/,
+      );
+      // AI_PROVIDER chosen, even off: renamed already, or the shell's own key.
+      expect(
+        renamedKeyWarning({ ANTHROPIC_API_KEY: 'k', AI_PROVIDER: 'off' }),
+      ).toBeUndefined();
+      expect(renamedKeyWarning({})).toBeUndefined();
+    });
 
     it('defaults to off with nothing sent', () => {
       const off = parse({});

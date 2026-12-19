@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import {
@@ -105,5 +106,22 @@ export function aiSettings(env: z.output<typeof schema>) {
   };
 }
 
-export const aiConfig = registerAs('ai', () => aiSettings(readEnv(schema)));
+/**
+ * Before 0.10.0 the key was ANTHROPIC_API_KEY; nothing reads it now, so a
+ * copy upgraded without renaming it has the helper off with no word. Said at
+ * startup, not refused: the name is also many developers' shell variable.
+ */
+export function renamedKeyWarning(
+  env: Record<string, string | undefined>,
+): string | undefined {
+  if (env.AI_PROVIDER !== undefined) return undefined;
+  if (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_API_KEY_FILE) return undefined;
+  return 'ANTHROPIC_API_KEY is set, but since 0.10.0 the API reads AI_PROVIDER and AI_API_KEY: the AI helper is off. Set AI_PROVIDER=anthropic and AI_API_KEY (or AI_API_KEY_FILE) to turn it on, or AI_PROVIDER=off to keep it off and silence this.';
+}
+
+export const aiConfig = registerAs('ai', () => {
+  const warning = renamedKeyWarning(process.env);
+  if (warning) new Logger('AiConfig').warn(warning);
+  return aiSettings(readEnv(schema));
+});
 export type AiConfig = ReturnType<typeof aiSettings>;
