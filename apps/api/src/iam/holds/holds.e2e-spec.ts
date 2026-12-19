@@ -10,6 +10,8 @@ import {
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessModule } from '../access/access.module.js';
+import { definePermissions } from '../access/permissions.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { HoldsModule } from './holds.module.js';
 import { LegalHoldsService } from './holds.service.js';
@@ -21,6 +23,15 @@ vi.hoisted(() => {
 
 type Headers = Record<string, string>;
 
+/** The subjects of the test's own records, registered as a module registers its own. */
+const HELD_SUBJECTS = definePermissions({
+  subjects: {
+    Widget: { actions: { read: [] } },
+    Gadget: { actions: { read: [] } },
+    Sprocket: { actions: { read: [] } },
+  },
+});
+
 describe('legal holds (e2e)', () => {
   let app: NestNodeApplication;
   let tenantId: string;
@@ -28,7 +39,11 @@ describe('legal holds (e2e)', () => {
   let editor: Headers;
 
   beforeAll(async () => {
-    app = await bootModules(...accessModules(), HoldsModule);
+    app = await bootModules(
+      ...accessModules(),
+      HoldsModule,
+      AccessModule.forFeature(HELD_SUBJECTS),
+    );
     const tenant = await tenantWithAdmin(app);
     tenantId = tenant.tenantId;
     admin = tenant.admin.headers;
@@ -90,6 +105,19 @@ describe('legal holds (e2e)', () => {
     expect((await place({ subject: 'Widget', reason: '' })).statusCode).toBe(
       400,
     );
+    // A subject no module declares (a typo) would hold nothing: refused, named.
+    const typo = await place({ subject: 'Widgets', reason: 'Case 1' });
+    expect(typo.statusCode).toBe(400);
+    expect(typo.json()).toMatchObject({ code: 'unknown_subject' });
+    expect(typo.json().detail).toContain('Widgets');
+    // A person: `User`, which no permission declares.
+    const person = await place({
+      subject: 'User',
+      recordId: randomUUID(),
+      reason: 'Case 1',
+    });
+    expect(person.statusCode).toBe(201);
+    await release(person.json().id);
 
     const released = await release(hold.id, { note: 'Settled' });
     expect(released.statusCode).toBe(200);

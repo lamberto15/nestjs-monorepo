@@ -1,6 +1,7 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { PermissionCatalog } from '../access/permission-catalog.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { LegalHoldsRepository } from './holds.repository.js';
@@ -9,6 +10,7 @@ import { LegalHoldsService } from './holds.service.js';
 /** LegalHoldsService's rules on a stubbed repository: no database. */
 describe('LegalHoldsService', () => {
   const repository = {
+    insert: vi.fn(),
     findById: vi.fn(),
     release: vi.fn(),
     activeHoldsOn: vi.fn(),
@@ -24,6 +26,12 @@ describe('LegalHoldsService', () => {
         LegalHoldsService,
         { provide: LegalHoldsRepository, useValue: repository },
         { provide: AuditService, useValue: audit },
+        {
+          provide: PermissionCatalog,
+          useValue: PermissionCatalog.of({
+            subjects: { Note: { actions: { read: [] } } },
+          }),
+        },
         {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },
@@ -44,6 +52,18 @@ describe('LegalHoldsService', () => {
       ConflictException,
     );
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses a subject the catalog does not declare, naming it', async () => {
+    await expect(
+      service.place(user, { subject: 'Notes', reason: 'Case' }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'unknown_subject',
+        message: expect.stringContaining('Notes'),
+      },
+    });
+    expect(repository.insert).not.toHaveBeenCalled();
   });
 
   it('holds every record of a subject under a hold without a record', async () => {

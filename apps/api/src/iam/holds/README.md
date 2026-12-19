@@ -3,7 +3,9 @@
 Legal holds: records kept whatever a delete, a retention rule or the
 recycle bin's purge would do. A hold names a permission **subject** (`Note`,
 or `User` for a person) and one **record**, or no record to hold every
-record of the subject in the tenant (also the ones made later). It stays
+record of the subject in the tenant (also the ones made later). A subject
+no module declares in the permission catalog (`User` aside) is refused, a 400
+`unknown_subject`: a typo would hold nothing. It stays
 active until released; released holds stay in the list as the record of who
 held what and why. `legal_holds` is a tenant table.
 
