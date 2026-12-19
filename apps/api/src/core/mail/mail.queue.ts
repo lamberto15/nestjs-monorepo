@@ -67,8 +67,8 @@ export const MAIL_JOB_OPTIONS: DefaultJobOptions = {
  * line break.
  */
 export const oneLine = (text: string) =>
-  // eslint-disable-next-line no-control-regex -- control characters are what this replaces
-  text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+  // \p{Cc}: C0 and C1 both, as @nestjs/mail refuses them in a display name.
+  text.replace(/\p{Cc}+/gu, ' ');
 
 /** A rendered mail, ready to send: what a job carries. */
 export interface QueuedMail {

@@ -6,7 +6,7 @@ import { onceJob } from '../queues/queues.js';
 import { MailBrand } from './mail-brand.js';
 import { MailDeliveryPolicy, type MailDelivery } from './mail-delivery.js';
 import { EssentialMail } from './mail.essential.js';
-import { MAIL_JOB_OPTIONS, MailQueue } from './mail.queue.js';
+import { MAIL_JOB_OPTIONS, MailQueue, oneLine } from './mail.queue.js';
 
 class Hello {
   render() {
@@ -202,5 +202,14 @@ describe('MailQueue', () => {
       removeOnComplete: true,
       removeOnFail: { age: 24 * 3600, count: 5000 },
     });
+  });
+});
+
+describe('oneLine', () => {
+  it('puts a header value on one line, C0 and C1 control characters alike', () => {
+    expect(oneLine('Eve\r\nBcc: x@example.com')).toBe('Eve Bcc: x@example.com');
+    expect(oneLine('Tab\there')).toBe('Tab here');
+    expect(oneLine('Next\u0085line')).toBe('Next line');
+    expect(oneLine('Café ✓')).toBe('Café ✓');
   });
 });

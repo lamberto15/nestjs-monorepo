@@ -15,7 +15,7 @@ import { StorageDisk } from '@nestjs/storage';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { toPage } from '../../core/http/pagination.js';
-import { MailQueue } from '../../core/mail/mail.queue.js';
+import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { OnDomainEvent } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { SystemContext } from '../../iam/access/system-context.js';
@@ -424,7 +424,7 @@ export class ReportsService {
     const bcc = recipients.filter((a) => a.toLowerCase() !== own);
     const jobId = `report-${event.id}`;
     // The subject is a header: a control character in the name would refuse every mail of the report.
-    const name = report.name.replace(/\p{Cc}+/gu, ' ');
+    const name = oneLine(report.name);
     if (event.status === 'completed' && event.result.kind === 'export') {
       const hours = this.config.linkTtlHours;
       const url = await this.disk.signedUrl(event.result.key, {
