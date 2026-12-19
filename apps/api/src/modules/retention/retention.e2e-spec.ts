@@ -18,6 +18,8 @@ import {
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessModule } from '../../iam/access/access.module.js';
+import { definePermissions } from '../../iam/access/permissions.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { HoldsModule } from '../../iam/holds/holds.module.js';
 import { RecordPurge, type RecordPurger } from './record-purge.js';
@@ -51,6 +53,12 @@ class ItemsPurger implements RecordPurger {
 
 @Module({
   imports: [
+    // The records' subject, as their module declares it (a legal hold names it).
+    AccessModule.forFeature(
+      definePermissions({
+        subjects: { RetentionItem: { actions: { read: [] } } },
+      }),
+    ),
     RetentionModule.forFeature({
       name: 'item',
       label: 'Items',

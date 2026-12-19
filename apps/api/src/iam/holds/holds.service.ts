@@ -1,11 +1,14 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
+import { PermissionCatalog } from '../access/permission-catalog.js';
+import { AuditHoldSource, type AuditHolds } from '../audit/audit-holds.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Principal, principalKey } from '../auth/principal.js';
 import { LEGAL_HOLD_LIST } from './holds.lists.js';
@@ -37,11 +40,13 @@ const view = (hold: LegalHoldRow) => ({
  * the SQL of the jobs that delete or rewrite for good.
  */
 @Injectable()
-export class LegalHoldsService {
+@AuditHoldSource() // The audit log's retention keeps the entries about what is held.
+export class LegalHoldsService implements AuditHolds {
   constructor(
     private readonly repository: LegalHoldsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly audit: AuditService,
+    private readonly catalog: PermissionCatalog,
   ) {}
 
   /** A page of holds, newest first unless the query sorts, with the fields it picks. */
@@ -65,8 +70,21 @@ export class LegalHoldsService {
     return view(await this.find(id));
   }
 
-  /** Holds a record, or every record of a subject (no `recordId`). */
+  /**
+   * Holds a record, or every record of a subject (no `recordId`): a subject
+   * of the permission catalog, or `User` (a 400 `unknown_subject` otherwise).
+   */
   async place(principal: Principal, dto: PlaceLegalHoldDto, ip?: string) {
+    // A typo (`Invoices`) would be stored and hold nothing, silently.
+    if (
+      dto.subject !== 'User' &&
+      !Object.hasOwn(this.catalog.subjects, dto.subject)
+    ) {
+      throw new BadRequestException({
+        code: 'unknown_subject',
+        message: `No permission subject is named ${dto.subject}: a hold on it would hold nothing.`,
+      });
+    }
     const row = await this.txHost.withTransaction(async () => {
       const hold = await this.repository.insert({
         subject: dto.subject,
@@ -124,6 +142,11 @@ export class LegalHoldsService {
       return released;
     });
     return view(row);
+  }
+
+  /** The tenant's active holds: what the audit log's retention keeps. */
+  activeHolds() {
+    return this.repository.active();
   }
 
   /** The ids among `ids` of `subject` under an active hold (one query). */

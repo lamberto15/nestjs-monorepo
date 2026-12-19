@@ -85,7 +85,8 @@ export class LegalHoldsController {
   })
   @ApiCreatedResponse({ standardSchema: legalHoldSchema })
   @ApiBadRequestResponse({
-    description: 'An invalid body (validation_failed).',
+    description:
+      'An invalid body (validation_failed), or a subject no module declares (unknown_subject).',
   })
   place(
     @CurrentUser() user: RequestPrincipal,
