@@ -668,7 +668,16 @@ function AssistantMarkdown({
   return (
     <Streamdown
       isAnimating={streaming}
-      animated={{ animation: 'fadeIn', duration: 150, sep: 'word' }}
+      // A model sends ~60 words a second in bursts of several: at Streamdown's
+      // defaults (40 ms, 320 ms backlog) a burst lands at once. A word every
+      // 30 ms, up to 2 s behind the stream, reads as steady typing.
+      animated={{
+        animation: 'fadeIn',
+        duration: 150,
+        sep: 'word',
+        stagger: 30,
+        maxBacklogMs: 2000,
+      }}
       caret="block"
       components={streamdownComponents}
       skipHtml
