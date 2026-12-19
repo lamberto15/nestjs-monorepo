@@ -108,6 +108,8 @@ describe('storage: what is erased takes its files (e2e)', () => {
         .insert(tenantLifecycle)
         .values({ tenantId: tenant.id, createdBySignUp: true }),
     );
+    // A sign-up nobody finished: its founder a member, never verified.
+    await createUser(app, { tenantId: tenant.id, emailVerified: false });
     const key = tenantFileKey(tenant.id, 'branding/logo-dark.png');
     await put(key);
 
