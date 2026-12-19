@@ -292,6 +292,7 @@ export class AutomationsService {
       });
     }
     await this.check(user, current);
+    await this.repository.lockActivations(id);
     if ((await this.repository.countActive()) >= MAX_ACTIVE_RULES) {
       throw invalid([
         {

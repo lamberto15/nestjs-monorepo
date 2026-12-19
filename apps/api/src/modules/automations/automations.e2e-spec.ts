@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -24,12 +25,14 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { rolePermissions, roles } from '../../iam/access/access.tables.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { notifications } from '../notifications/notifications.tables.js';
 import { PUSH_QUEUE } from '../notifications/notifications.push.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { AutomationsModule } from './automations.module.js';
 import { AutomationRunRetentionJob } from './automations.retention.job.js';
-import { automationRuns } from './automations.tables.js';
+import { automationRules, automationRuns } from './automations.tables.js';
+import { AutomationsService, MAX_ACTIVE_RULES } from './automations.service.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -536,5 +539,40 @@ describe('automation rules (e2e)', () => {
     );
     expect(left).toEqual([recent]);
     expect(left).not.toContainEqual(old);
+  });
+
+  it('keeps to MAX_ACTIVE_RULES when two activations race', async () => {
+    const notify = { actions: [{ type: 'notify', userIds: [team.admin.id] }] };
+    for (let i = 0; i < MAX_ACTIVE_RULES - 1; i++) {
+      await activate((await rule(notify)).id);
+    }
+    const [first, second] = [await rule(notify), await rule(notify)];
+    const admin = (await app
+      .get(UsersRepository)
+      .inTenant(team.admin.id, team.tenantId))!;
+    // The first activation, done and not committed while the second one runs.
+    let release!: () => void;
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    const committed = inTenant(() =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await app.get(AutomationsService).activate(admin, first.id);
+        held();
+        await new Promise<void>((resolve) => (release = resolve));
+      }),
+    );
+    await holding;
+    const racing = call('POST', `/v1/automation-rules/${second.id}/activate`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    release();
+    await committed;
+    expect((await racing).statusCode).toBe(400);
+    const active = await inTenant(() =>
+      db()
+        .select({ id: automationRules.id })
+        .from(automationRules)
+        .where(eq(automationRules.status, 'active')),
+    );
+    expect(active).toHaveLength(MAX_ACTIVE_RULES);
   });
 });

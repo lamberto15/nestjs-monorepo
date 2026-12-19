@@ -1,6 +1,16 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, count, desc, eq, gt, inArray, lt, type SQL } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lt,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
@@ -79,6 +89,20 @@ export class AutomationsRepository {
 
   async delete(id: string) {
     await this.db.delete(automationRules).where(eq(automationRules.id, id));
+  }
+
+  /**
+   * Holds the tenant's activations one at a time until the commit, so the
+   * count of active rules a check reads stays true until the rule is
+   * active. An advisory lock: Drizzle has no API for it.
+   */
+  async lockActivations(id: string) {
+    await this.db
+      .select({
+        locked: sql`pg_advisory_xact_lock(hashtext('automation_rules:' || ${automationRules.tenantId}))`,
+      })
+      .from(automationRules)
+      .where(eq(automationRules.id, id));
   }
 
   async countActive() {
