@@ -30,7 +30,7 @@ describe('DataTableToolbar', () => {
   it('offers Reset once a filter is set, and clears it', async () => {
     const user = userEvent.setup();
     await renderComponent(
-      <NuqsTestingAdapter>
+      <NuqsTestingAdapter hasMemory>
         <Toolbar />
       </NuqsTestingAdapter>,
     );
