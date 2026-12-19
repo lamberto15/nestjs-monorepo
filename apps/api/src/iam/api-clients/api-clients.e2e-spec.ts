@@ -59,7 +59,11 @@ describe('API clients (e2e)', () => {
       headers: { authorization: `Bearer ${key}` },
     });
   const audit = (tenantId: string) =>
-    app.get(Tenancy).run(tenantId, () => db().select().from(auditLog));
+    app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        db().select().from(auditLog).orderBy(auditLog.at, auditLog.id),
+      );
   const heard: Record<string, unknown[]> = {};
 
   beforeAll(async () => {
