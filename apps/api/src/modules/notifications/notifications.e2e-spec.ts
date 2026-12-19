@@ -2,7 +2,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
 import { Transactional } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
-import { SignInService } from '@nestjs/authentication';
+import { SessionService, SignInService } from '@nestjs/authentication';
 import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
@@ -14,6 +14,7 @@ import {
   accessModules,
   tenantWithAdmin,
 } from '../../../test/access.js';
+import { cookieOf, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
@@ -733,6 +734,67 @@ describe('notifications (e2e)', () => {
       expect(await app.get(DevicesService).forSending(alice.id)).toEqual([]),
     );
     expect(await app.get(DevicesService).forSending(bob.id)).toHaveLength(1);
+  });
+
+  describe('a browser sign-in that ends', () => {
+    /** Alice signed in on two browsers, each registered for push under its own session. */
+    async function twoBrowsers() {
+      const alice = await person();
+      const browsers = [];
+      for (const name of ['laptop', 'phone']) {
+        const { cookie } = await signIn(app, alice.email);
+        const endpoint = `https://push.example.com/send/${name}-${alice.id}`;
+        const response = await call(
+          'PUT',
+          '/v1/devices',
+          { cookie },
+          {
+            name,
+            subscription: {
+              endpoint,
+              keys: { p256dh: 'BPublicKey', auth: 's' },
+            },
+          },
+        );
+        expect(response.statusCode).toBe(200);
+        browsers.push({ cookie, endpoint, session: await sessionOf(cookie) });
+      }
+      return { alice, laptop: browsers[0]!, phone: browsers[1]! };
+    }
+
+    const sessionOf = async (cookie: string) =>
+      (await app
+        .get(SessionService)
+        .validate(cookie.slice(cookie.indexOf('=') + 1)))!;
+
+    const endpointsOf = async (userId: string) =>
+      (await app.get(DevicesService).forSending(userId)).map(
+        (device) => device.endpoint,
+      );
+
+    it('signing out forgets its browser only, after a rotation too', async () => {
+      const { alice, laptop, phone } = await twoBrowsers();
+      // A new session id (a step-up, a tenant switch) is the same sign-in.
+      const rotated = await app.get(SessionService).rotate(laptop.session);
+      expect(await endpointsOf(alice.id)).toHaveLength(2);
+
+      const signedOut = await call('POST', '/v1/auth/sign-out', {
+        cookie: cookieOf(rotated!.cookie),
+      });
+      expect(signedOut.statusCode).toBe(204);
+      expect(await endpointsOf(alice.id)).toEqual([phone.endpoint]);
+    });
+
+    it('revoking it from the other browser forgets its browser only', async () => {
+      const { alice, laptop, phone } = await twoBrowsers();
+      // What DELETE /auth/sessions/:id does, from the phone.
+      expect(
+        await app
+          .get(SessionService)
+          .revoke(laptop.session.id, { userId: alice.id }),
+      ).toBe(true);
+      expect(await endpointsOf(alice.id)).toEqual([phone.endpoint]);
+    });
   });
 
   it('never sends a held-back push to the account a browser moved to since', async () => {

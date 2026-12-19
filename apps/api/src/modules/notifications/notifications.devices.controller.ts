@@ -11,7 +11,7 @@ import {
   ParseUUIDPipe,
   Put,
 } from '@nestjs/common';
-import { CurrentUser } from '@nestjs/authentication';
+import { CurrentSession, CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
   ApiBadRequestResponse,
@@ -26,6 +26,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
+import { signInOf } from '../../iam/auth/authentication-method.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { DevicesService } from './notifications.devices.service.js';
 import { person } from './notifications.principals.js';
@@ -83,6 +84,7 @@ export class DevicesController {
   register(
     @CurrentUser() user: Principal,
     @Body({ schema: registerDeviceSchema }) dto: RegisterDeviceDto,
+    @CurrentSession() session: unknown,
     @Ip() ip: string,
   ) {
     const me = person(user);
@@ -92,7 +94,7 @@ export class DevicesController {
         message: 'Web push is off in this deployment.',
       });
     }
-    return this.devices.register(me, dto, ip);
+    return this.devices.register(me, dto, signInOf(session), ip);
   }
 
   @Get()

@@ -6,11 +6,16 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
 import type { Subscription } from 'rxjs';
 import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
 import { reportError } from '../../core/observability/report-error.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import {
+  AUTH_EVENTS,
+  type SessionEndedEvent,
+} from '../../iam/auth/auth.events.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import type { RegisterDeviceDto } from './notifications.schemas.js';
 import { NotificationsRepository } from './notifications.repository.js';
@@ -45,9 +50,8 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Every session of a user ended (signed out everywhere, a password reset):
-   * no browser is signed in as them, so none of theirs is pushed to again.
-   * shortcut: one session's sign-out keeps its browser (push_devices has no
-   * session column; the web app unsubscribes itself), until a column links them.
+   * no browser is signed in as them, so none of theirs is pushed to again,
+   * those registered with an access token or before `session_id` included.
    */
   onModuleInit() {
     this.signOuts = this.authEvents.events$.subscribe((event) => {
@@ -65,12 +69,30 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * One browser sign-in ended (signed out, revoked from another device,
+   * found expired, replaced by a new sign-in): the browsers it registered
+   * are not signed in as the person any more. A rotation ends no sign-in.
+   */
+  @OnEvent(AUTH_EVENTS.sessionEnded)
+  async signInEnded({ sid }: SessionEndedEvent) {
+    if (sid) {
+      await this.repository.deleteDevicesOfSession(sid).catch(reportError);
+    }
+  }
+
+  /**
    * Registers a browser, or refreshes it (the app calls this when it opens:
    * the last-seen time moves). A subscription another person had moves to the
-   * caller: a browser belongs to whoever is signed in on it.
+   * caller: a browser belongs to whoever is signed in on it, under the
+   * sign-in it registers with (`sessionId`, signInOf()).
    */
   @Transactional()
-  async register(user: UserPrincipal, dto: RegisterDeviceDto, ip?: string) {
+  async register(
+    user: UserPrincipal,
+    dto: RegisterDeviceDto,
+    sessionId: string | undefined,
+    ip?: string,
+  ) {
     const { endpoint, keys } = dto.subscription;
     const values = {
       userId: user.id,
@@ -78,6 +100,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       p256dh: keys.p256dh,
       auth: this.encryption.encrypt(pushDevices.auth, keys.auth),
       lastSeenAt: new Date(),
+      sessionId: sessionId ?? null,
     };
     const row = await this.repository.saveDevice(endpoint, values);
     await this.audit.record(user, {
