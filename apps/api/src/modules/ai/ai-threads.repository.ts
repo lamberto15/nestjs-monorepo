@@ -91,25 +91,19 @@ export class AiThreadsRepository {
     return rows.length > 0;
   }
 
-  /** Returns up to the latest `limit` messages of a thread in chronological order. */
-  async listMessages(
-    threadId: string,
-    limit?: number,
-  ): Promise<AiMessageRow[]> {
-    if (limit !== undefined) {
-      const recent = await this.db
-        .select()
-        .from(aiMessages)
-        .where(eq(aiMessages.threadId, threadId))
-        .orderBy(desc(aiMessages.id))
-        .limit(limit);
-      return recent.reverse();
-    }
+  /** A thread's messages in chronological order, from the `from`-th on. */
+  async listMessages(threadId: string, from = 0): Promise<AiMessageRow[]> {
     return this.db
       .select()
       .from(aiMessages)
       .where(eq(aiMessages.threadId, threadId))
-      .orderBy(asc(aiMessages.id));
+      .orderBy(asc(aiMessages.id))
+      .offset(from);
+  }
+
+  /** How many messages a thread holds. */
+  async countMessages(threadId: string): Promise<number> {
+    return this.db.$count(aiMessages, eq(aiMessages.threadId, threadId));
   }
 
   async appendMessages(rows: NewMessage[]): Promise<AiMessageRow[]> {

@@ -16,7 +16,13 @@ import { aiConfig } from './ai.config.js';
 import { AiRepository } from './ai.repository.js';
 import { AiActionsRepository } from './ai-actions.repository.js';
 import { AiThreadsRepository } from './ai-threads.repository.js';
-import { AI, AI_ERRORS, AiService, billableTokens } from './ai.service.js';
+import {
+  AI,
+  AI_ERRORS,
+  AiService,
+  billableTokens,
+  threadContextStart,
+} from './ai.service.js';
 
 /** AiService's rules on a stubbed repository: no database, no model. */
 describe('AiService', () => {
@@ -164,6 +170,12 @@ describe('AiService', () => {
       );
     });
     expect(writes).toBe(2);
+  });
+
+  it('moves a long thread’s history start 20 messages at a time, not a pair a turn', () => {
+    expect([0, 50, 51, 52, 70, 71, 90, 91].map(threadContextStart)).toEqual([
+      0, 0, 20, 20, 20, 40, 40, 60,
+    ]);
   });
 
   it('weights prompt-cached input tokens at 0.1x in billableTokens()', () => {

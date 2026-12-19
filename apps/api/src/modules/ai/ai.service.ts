@@ -444,7 +444,7 @@ export class AiService {
       incomingUserParts = normalizeParts(latestUser);
       const history = await this.threads.listMessages(
         thread.id,
-        MAX_THREAD_CONTEXT_MESSAGES,
+        threadContextStart(await this.threads.countMessages(thread.id)),
       );
       uiMessages = [
         ...history.map((msg) => ({ role: msg.role, parts: msg.parts })),
@@ -1157,8 +1157,24 @@ const view = (
   updatedAt: row.updatedAt.toISOString(),
 });
 
-/** Maximum prior persisted messages sent to the model per turn. */
+/** Prior persisted messages sent to the model per turn, at most. */
 const MAX_THREAD_CONTEXT_MESSAGES = 50;
+
+/**
+ * Past the maximum, the oldest messages leave this many at a time, not a
+ * pair a turn: the history's start stays put for 10 turns, so the provider's
+ * prompt cache keeps matching it. A start that moved every turn re-sent the
+ * whole history uncached on every turn of a long thread.
+ */
+const THREAD_CONTEXT_STEP = 20;
+
+/** The first of a thread's `total` stored messages sent to the model. */
+export function threadContextStart(total: number): number {
+  const over = total - MAX_THREAD_CONTEXT_MESSAGES;
+  return over > 0
+    ? Math.ceil(over / THREAD_CONTEXT_STEP) * THREAD_CONTEXT_STEP
+    : 0;
+}
 
 /** Maximum length for an auto-derived thread title. */
 const MAX_DERIVED_TITLE_LENGTH = 80;

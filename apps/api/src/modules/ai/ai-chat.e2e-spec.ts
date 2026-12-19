@@ -26,6 +26,7 @@ import { auditLog } from '../../iam/audit/audit.tables.js';
 import { InvitationsModule } from '../../iam/invitations/invitations.module.js';
 import { invitations } from '../../iam/invitations/invitations.tables.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
+import { aiMessages } from './ai.tables.js';
 import { AiModule } from './ai.module.js';
 
 vi.hoisted(() => {
@@ -785,6 +786,63 @@ describe('AI assistant chat (e2e)', () => {
     expect(JSON.stringify(refused)).toContain(
       "The setting ai.enabled doesn't take this value",
     );
+  });
+
+  it('keeps a long thread’s history start in place across turns, so the prompt cache matches it', async () => {
+    // A tenant of its own: the chat route's per-user limit.
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/threads',
+      headers: own.admin.headers,
+      payload: {},
+    });
+    const threadId = (created.json() as { id: string }).id;
+    // 60 stored messages, one at a time: their ids keep this order.
+    await app.get(Tenancy).run(own.tenantId, async () => {
+      for (let i = 0; i < 60; i++) {
+        await db.insert(aiMessages).values({
+          tenantId: own.tenantId,
+          threadId,
+          role: i % 2 === 0 ? 'user' : 'assistant',
+          parts: [{ type: 'text', text: `m${i}` }],
+        });
+      }
+    });
+    const turn = async (text: string) => {
+      script.push(() => ({ text: 'Noted.' }));
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/ai/chat',
+        headers: own.admin.headers,
+        payload: {
+          threadId,
+          messages: [
+            { id: text, role: 'user', parts: [{ type: 'text', text }] },
+          ],
+        },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const prompt = fake.calls
+        .at(-1)!
+        .options.prompt.filter((m) => m.role !== 'system');
+      const first = prompt[0]!.content;
+      return {
+        sent: prompt.length,
+        first: Array.isArray(first)
+          ? first.find((c) => c.type === 'text')
+          : first,
+      };
+    };
+
+    const one = await turn('First new');
+    const two = await turn('Second new');
+    // 60, then 62 stored: both turns start at the 21st (m20), not 11th, then 13th.
+    expect(one.first).toMatchObject({ type: 'text', text: 'm20' });
+    expect(two.first).toEqual(one.first);
+    expect(one.sent).toBe(41);
+    expect(two.sent).toBe(43);
   });
 
   it('sends an approved POST with the action as its idempotency key when the model gave none', async () => {
