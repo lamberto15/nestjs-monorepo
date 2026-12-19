@@ -8226,8 +8226,11 @@ export interface components {
         DocumentQueued: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            status: "queued";
+            /**
+             * @description `queued`: a worker renders it. `completed`: a document of the record as it is now, under the brand as it is now, in this template, language, time zone and fields was issued: that one.
+             * @enum {string}
+             */
+            status: "queued" | "completed";
         };
         RecordDocumentPage: {
             items: components["schemas"]["RecordDocument"][];
@@ -9316,8 +9319,8 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * Format: email
                      * @description Where the link goes; a prepared member (`send: false`) may get it later.
+                     * @example ada@example.com
                      */
                     email?: string;
                     /** @description The name a new account starts with; its owner changes it. */
@@ -14454,9 +14457,9 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.
+             * @description More than 60 passkey sign-in requests (options and answers) from this address in a minute.
              *
-             *     rate_limited: more than 30 requests in 15 minutes from this address.
+             *     rate_limited: more than 60 requests in 1 minutes from this address.
              */
             429: {
                 headers: {
@@ -14534,9 +14537,9 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.
+             * @description More than 60 passkey sign-in requests (options and answers) from this address in a minute.
              *
-             *     rate_limited: more than 30 requests in 15 minutes from this address.
+             *     rate_limited: more than 60 requests in 1 minutes from this address.
              */
             429: {
                 headers: {
@@ -14623,9 +14626,9 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.
+             * @description More than 60 passkey sign-in requests (options and answers) from this address in a minute.
              *
-             *     rate_limited: more than 30 requests in 15 minutes from this address.
+             *     rate_limited: more than 60 requests in 1 minutes from this address.
              */
             429: {
                 headers: {
@@ -15365,8 +15368,8 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * Format: email
                      * @description A new address withdraws a sent link: send again.
+                     * @example ada@example.com
                      */
                     email?: string | null;
                     /** @description The name a new account starts with; its owner changes it. */
@@ -15720,8 +15723,8 @@ export interface operations {
                     /** @description A short handle: lowercase letters, digits and dashes (`acme`). */
                     slug: string;
                     /**
-                     * Format: email
                      * @description Its first administrator, invited at this address.
+                     * @example ada@example.com
                      */
                     administratorEmail: string;
                 };
@@ -32579,7 +32582,7 @@ export interface operations {
                         /** @description 0-23, in `timezone`. */
                         hour: number;
                     };
-                    /** @description Up to 20 addresses. Default for a user: their own; required for an API client. */
+                    /** @description Up to 20 addresses, each an active member's of the tenant. Default for a user: their own; required for an API client. */
                     recipients?: string[];
                     /** @default true */
                     active?: boolean;
@@ -32850,7 +32853,7 @@ export interface operations {
                         /** @description 0-23, in `timezone`. */
                         hour: number;
                     };
-                    /** @description Up to 20 addresses. */
+                    /** @description Up to 20 addresses, each an active member's of the tenant. */
                     recipients?: string[];
                     active?: boolean;
                 };
@@ -33256,6 +33259,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An API client, or a giving or ending while impersonating (approval_impersonation). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     ApprovalDelegationsController_create_v1: {
@@ -33322,6 +33332,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description An API client, or a giving or ending while impersonating (approval_impersonation). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     ApprovalDelegationsController_remove_v1: {
@@ -33343,6 +33360,13 @@ export interface operations {
             };
             /** @description No valid session or user token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An API client, or a giving or ending while impersonating (approval_impersonation). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

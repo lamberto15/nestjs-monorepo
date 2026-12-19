@@ -2013,9 +2013,9 @@
                 "properties": {
                   "email": {
                     "description": "Where the link goes; a prepared member (`send: false`) may get it later.",
+                    "example": "ada@example.com",
                     "type": "string",
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    "maxLength": 254
                   },
                   "name": {
                     "type": "string",
@@ -9664,7 +9664,8 @@
                 "properties": {
                   "email": {
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   }
                 },
                 "required": [
@@ -9936,7 +9937,8 @@
                 "properties": {
                   "email": {
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   },
                   "currentPassword": {
                     "type": "string",
@@ -10029,7 +10031,8 @@
                 "properties": {
                   "email": {
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   }
                 },
                 "required": [
@@ -10287,7 +10290,8 @@
                 "properties": {
                   "email": {
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   },
                   "password": {
                     "type": "string",
@@ -10921,7 +10925,8 @@
                 "properties": {
                   "email": {
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   },
                   "redirectTo": {
                     "type": "string",
@@ -12555,7 +12560,8 @@
                   "email": {
                     "description": "The account whose passkeys to offer. Without it, the browser offers the passkeys it has for this site (usernameless; `useBrowserAutofill`).",
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   }
                 }
               }
@@ -12634,7 +12640,7 @@
             "description": "Passkeys are off (PASSKEYS=off)."
           },
           "429": {
-            "description": "More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
+            "description": "More than 60 passkey sign-in requests (options and answers) from this address in a minute.\n\nrate_limited: more than 60 requests in 1 minutes from this address."
           }
         },
         "summary": "Start signing in with a passkey: the options for the browser",
@@ -12793,7 +12799,7 @@
             "description": "`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
           },
           "429": {
-            "description": "More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
+            "description": "More than 60 passkey sign-in requests (options and answers) from this address in a minute.\n\nrate_limited: more than 60 requests in 1 minutes from this address."
           }
         },
         "summary": "Sign in with a passkey: sets the session cookie",
@@ -12971,7 +12977,7 @@
             "description": "`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
           },
           "429": {
-            "description": "More than 30 passkey sign-in requests (options and answers) from this address in 15 minutes.\n\nrate_limited: more than 30 requests in 15 minutes from this address."
+            "description": "More than 60 passkey sign-in requests (options and answers) from this address in a minute.\n\nrate_limited: more than 60 requests in 1 minutes from this address."
           }
         },
         "summary": "Sign in a token client with a passkey (native apps)",
@@ -14379,9 +14385,9 @@
                   "email": {
                     "description": "A new address withdraws a sent link: send again.",
                     "nullable": true,
+                    "example": "ada@example.com",
                     "type": "string",
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    "maxLength": 254
                   },
                   "name": {
                     "nullable": true,
@@ -15265,10 +15271,10 @@
                     "description": "A short handle: lowercase letters, digits and dashes (`acme`)."
                   },
                   "administratorEmail": {
+                    "example": "ada@example.com",
+                    "description": "Its first administrator, invited at this address.",
                     "type": "string",
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
-                    "description": "Its first administrator, invited at this address."
+                    "maxLength": 254
                   }
                 },
                 "required": [
@@ -16083,7 +16089,8 @@
                 "properties": {
                   "email": {
                     "example": "ada@example.com",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 254
                   },
                   "name": {
                     "type": "string",
@@ -49206,7 +49213,7 @@
                     }
                   },
                   "recipients": {
-                    "description": "Up to 20 addresses. Default for a user: their own; required for an API client.",
+                    "description": "Up to 20 addresses, each an active member's of the tenant. Default for a user: their own; required for an API client.",
                     "minItems": 1,
                     "maxItems": 20,
                     "type": "array",
@@ -49839,7 +49846,7 @@
                       "format": "email",
                       "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                     },
-                    "description": "Up to 20 addresses."
+                    "description": "Up to 20 addresses, each an active member's of the tenant."
                   },
                   "active": {
                     "type": "boolean"
@@ -50585,6 +50592,9 @@
           },
           "401": {
             "description": "No valid session or user token."
+          },
+          "403": {
+            "description": "An API client, or a giving or ending while impersonating (approval_impersonation)."
           }
         },
         "security": [
@@ -50723,6 +50733,9 @@
           },
           "401": {
             "description": "No valid session or user token."
+          },
+          "403": {
+            "description": "An API client, or a giving or ending while impersonating (approval_impersonation)."
           }
         },
         "security": [
@@ -50758,6 +50771,9 @@
           },
           "401": {
             "description": "No valid session or user token."
+          },
+          "403": {
+            "description": "An API client, or a giving or ending while impersonating (approval_impersonation)."
           },
           "404": {
             "description": "Not a delegation you gave."
@@ -70546,8 +70562,10 @@
           "status": {
             "type": "string",
             "enum": [
-              "queued"
-            ]
+              "queued",
+              "completed"
+            ],
+            "description": "`queued`: a worker renders it. `completed`: a document of the record as it is now, under the brand as it is now, in this template, language, time zone and fields was issued: that one."
           }
         },
         "required": [
