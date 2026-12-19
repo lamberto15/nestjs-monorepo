@@ -742,6 +742,51 @@ describe('AI assistant chat (e2e)', () => {
     expect(denied.json().status).toBe('denied');
   });
 
+  it('proposes a setting in its own type, and refuses a value it never takes before showing a card', async () => {
+    // A tenant of its own: the chat route's per-user limit, and the switch this turns off.
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    const propose = async (value: unknown) => {
+      script.push(
+        () => ({
+          toolCalls: [
+            {
+              name: 'propose_update_setting',
+              input: { key: 'ai.enabled', value, scope: 'tenant' },
+            },
+          ],
+        }),
+        () => ({ text: 'Done.' }),
+      );
+      expect((await chat(own.admin.headers, 'Change it')).statusCode).toBe(200);
+      return toolOutput<{ actionId?: string }>('propose_update_setting');
+    };
+
+    // A model sends an untyped value as JSON text: "false" is proposed as false.
+    const proposed = await propose('false');
+    expect(proposed.actionId).toEqual(expect.any(String));
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/ai/actions/${proposed.actionId}/approve`,
+      headers: own.admin.headers,
+    });
+    expect(approved.statusCode).toBe(200);
+    const setting = await app.inject({
+      method: 'GET',
+      url: '/v1/settings/ai.enabled',
+      headers: own.admin.headers,
+    });
+    expect(setting.json().value).toBe(false);
+
+    // A value the setting never takes is the model's to fix: no card.
+    await optIn(true, own.admin.headers);
+    const refused = await propose('maybe');
+    expect(refused?.actionId).toBeUndefined();
+    expect(JSON.stringify(refused)).toContain(
+      "The setting ai.enabled doesn't take this value",
+    );
+  });
+
   it('refuses an approved record update when the record changed since it was proposed', async () => {
     await optIn(true);
     const item = await createTestItem(app, team.admin.headers, {

@@ -140,6 +140,38 @@ const proposeUpdateSettingInput = setSettingSchema.extend({
     .describe('The setting key to update (e.g. "auth.mfaRequired").'),
 });
 
+/**
+ * A setting's value as the model sent it, checked against the setting's own
+ * schema before a card is shown (one the PUT would refuse can only fail once
+ * approved). `value` has no type in the tool's schema, and Claude sends such
+ * a value as JSON text ("true", "30"): a string the setting refuses is read
+ * as JSON once more. Still refused, the model is told what the setting takes.
+ */
+function proposedSettingValue(
+  key: string,
+  schema: z.ZodType,
+  value: unknown,
+): unknown {
+  const first = schema.safeParse(value);
+  if (first.success) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (schema.safeParse(parsed).success) return parsed;
+    } catch {
+      // Not JSON: the schema's own issues below say what it takes.
+    }
+  }
+  throw new BadRequestException(
+    t('ai.settingValueInvalid', {
+      args: {
+        key,
+        issues: first.error.issues.map((issue) => issue.message).join('; '),
+      },
+    }),
+  );
+}
+
 // `send` stays the route's default (true): this tool invites.
 const proposeInviteUserInput = inviteSchema
   .omit({ send: true })
@@ -347,6 +379,9 @@ export class AiAssistantTools {
     const decl = this.settings.declaration(key);
     if (decl.secret) {
       throw new BadRequestException(t('ai.secretSettingRefused'));
+    }
+    if (body.value !== undefined) {
+      body.value = proposedSettingValue(key, decl.schema, body.value);
     }
     return this.actions.propose(user, {
       action: 'api.call',

@@ -21,6 +21,7 @@
     "actionExpired": "This proposed action has expired. Ask the assistant to propose it again.",
     "actionUnavailable": "This action is not enabled on this server.",
     "secretSettingRefused": "Secret settings cannot be changed through the AI assistant.",
+    "settingValueInvalid": "The setting {key} doesn't take this value: {issues}. Send the value as its JSON type (true, not \"true\").",
     "invalidCursor": "The pagination cursor is invalid."
   }
 }
