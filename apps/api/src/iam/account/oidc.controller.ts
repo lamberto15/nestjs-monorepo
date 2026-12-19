@@ -79,8 +79,9 @@ export class OidcController {
   // first to spare the round trip.
   // Each start keeps a pending sign-in for 10 minutes, at most 100,000 of
   // them (account.stores.ts): unthrottled, a few addresses would push
-  // everyone else's out before their callback.
-  @Throttle({ default: { limit: 20, ttl: minutes(15) } })
+  // everyone else's out before their callback. Sized for everyone behind
+  // one address (an office's morning), as the SSO start: 30 a minute.
+  @Throttle({ default: { limit: 30, ttl: minutes(1) } })
   @SessionOnly({ optional: true })
   @Can.Anyone()
   @Get('oidc/:provider/login')

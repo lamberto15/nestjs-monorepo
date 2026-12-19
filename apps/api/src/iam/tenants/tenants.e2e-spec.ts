@@ -170,6 +170,16 @@ describe('tenants (e2e)', () => {
     expect(ops).toMatchObject({ slug: OPS, operator: true, active: true });
   });
 
+  it('refuses an administrator address longer than mail carries, before storing it', async () => {
+    const refused = await call('POST', '/v1/tenants', operator, {
+      name: 'Acme',
+      slug: `t-${randomUUID().slice(0, 8)}`,
+      administratorEmail: `${randomBytes(1500).toString('hex')}@acme.dev`,
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'validation_failed' });
+  });
+
   it('creates a tenant with its first administrator invited, its slug once', async () => {
     const slug = `t-${randomUUID().slice(0, 8)}`;
     const created = await create(slug);

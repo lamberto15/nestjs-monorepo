@@ -363,7 +363,7 @@ describe('HTTP conventions (e2e)', () => {
       expect(overTiny.json().code).toBe('payload_too_large');
     });
 
-    it('parses an HTML form post, up to 10 parameters', async () => {
+    it('parses an HTML form post, up to 100 parameters', async () => {
       const post = (fields: number) =>
         app.inject({
           method: 'POST',
@@ -373,10 +373,10 @@ describe('HTTP conventions (e2e)', () => {
             Array.from({ length: fields }, (_, i) => [`k${i}`, 'v']),
           ).toString(),
         });
-      const ok = await post(10);
+      const ok = await post(100);
       expect(ok.statusCode).toBe(201);
-      expect(Object.keys(ok.json())).toHaveLength(10);
-      expect((await post(11)).statusCode).toBe(413);
+      expect(Object.keys(ok.json())).toHaveLength(100);
+      expect((await post(101)).statusCode).toBe(413);
     });
 
     it('answers a JSON body in an unsupported charset with 415', async () => {

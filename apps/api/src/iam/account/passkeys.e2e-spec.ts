@@ -278,6 +278,40 @@ describe('passkeys (e2e)', () => {
     expect(again.allowCredentials).toEqual(shapes[1]!.allowCredentials);
   });
 
+  it('lets an office behind one address sign in with passkeys, and still refuses a flood from it', async () => {
+    const office = ip();
+    const people = [await person(), await person()];
+    for (const someone of people) {
+      await register(someone);
+    }
+    const ask = () =>
+      browser(app, office).post(
+        '/v1/auth/passkeys/sign-in/options',
+        {},
+        origin,
+      );
+    // Sixteen sign-ins in a row: one more than the address once had for 15 minutes.
+    for (let i = 0; i < 16; i++) {
+      const desk = browser(app, office);
+      const options = await desk.post(
+        '/v1/auth/passkeys/sign-in/options',
+        {},
+        origin,
+      );
+      expect(options.statusCode, options.body).toBe(200);
+      const signedIn = await signIn(
+        people[i % 2]!.device.get(options.json()),
+        desk,
+      );
+      expect(signedIn.statusCode, signedIn.body).toBe(200);
+    }
+    // 32 requests so far; the address's budget is 60 a minute.
+    for (let i = 32; i < 60; i++) {
+      expect((await ask()).statusCode).toBe(200);
+    }
+    expect((await ask()).statusCode).toBe(429);
+  });
+
   it('registers only from a recent sign-in; a password re-authenticates in place, audited', async () => {
     const me = await person();
     const current = async () =>

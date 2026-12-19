@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { newPassword } from '../account/account.schemas.js';
+import { email, newPassword } from '../account/account.schemas.js';
 
 const roleExpiresAt = z
   .record(z.uuid(), z.iso.datetime({ offset: true }))
@@ -21,8 +21,7 @@ const unitIds = z
   .describe('The organizational units the user will belong to, as a member.');
 
 export const inviteSchema = z.strictObject({
-  email: z
-    .email()
+  email: email
     .optional()
     .describe(
       'Where the link goes; a prepared member (`send: false`) may get it later.',
@@ -40,8 +39,7 @@ export const inviteSchema = z.strictObject({
 });
 
 export const updateInvitationSchema = z.strictObject({
-  email: z
-    .email()
+  email: email
     .nullable()
     .optional()
     .describe('A new address withdraws a sent link: send again.'),

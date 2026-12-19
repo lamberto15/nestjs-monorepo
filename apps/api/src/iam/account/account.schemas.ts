@@ -12,10 +12,16 @@ import type { UserPrincipal } from '../auth/principal.js';
 
 /** Passwords: 12 to 128 characters (NIST 800-63B: length over composition rules). */
 export const newPassword = z.string().min(12).max(128);
-/** An email address; spaces around it (a paste) are dropped first. */
+/**
+ * An email address; spaces around it (a paste) are dropped first. 254
+ * characters at most, the longest mail carries (RFC 5321): a longer one
+ * overflowed an index once stored (a 500, not a 400). Sign-up, invitations
+ * and a new tenant's administrator take this one too.
+ */
 export const email = z
   .string()
   .trim()
+  .max(254)
   .pipe(z.email())
   .meta({ example: 'ada@example.com' });
 export const token = z.string().min(1).max(512);

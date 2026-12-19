@@ -6,7 +6,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { minutes } from '@nestjs/throttler';
+import { minutes, Throttle } from '@nestjs/throttler';
 import type { z } from 'zod';
 import { signedUpSchema, signUpSchema } from './tenants.schemas.js';
 import { AddressThrottle } from '../auth/address-throttle.guard.js';
@@ -21,8 +21,11 @@ export class SignUpController {
 
   // Five per address and email every 15 minutes, and bot protection; and
   // five per email from everywhere, so the mail a taken address's owner
-  // gets can't flood their mailbox.
+  // gets can't flood their mailbox. And ten a minute per address whatever
+  // the emails: each makes an account and mails an address the caller
+  // chose, so a script must not turn the app into a mailer.
   @Public()
+  @Throttle({ default: { limit: 10, ttl: minutes(1) } })
   @AddressThrottle({
     name: 'sign-up',
     limit: 5,

@@ -37,6 +37,9 @@ vi.hoisted(() => {
     WEB_URL: 'https://web.example.com',
     AUTH_SIGN_UP: 'on',
     NATIVE_REDIRECT_URIS: 'com.example.app:/auth',
+    // A provider whose start needs no network (OAuth 2.0, no discovery).
+    GITHUB_CLIENT_ID: 'github-client',
+    GITHUB_CLIENT_SECRET: 'github-secret',
   });
 });
 
@@ -238,6 +241,35 @@ describe('account (e2e)', () => {
     ).toBe(200);
   });
 
+  it('refuses a sign-up address longer than mail allows, before storing it', async () => {
+    // Random, so the index can't compress it under its row size.
+    const local = randomBytes(1500).toString('hex');
+    const refused = await browser(app, '203.0.113.62').post(
+      '/v1/auth/sign-up',
+      {
+        email: `${local}@example.com`,
+        name: 'Ada',
+        password: newPassword(),
+      },
+    );
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json().code).toBe('validation_failed');
+  });
+
+  it('refuses a flood of sign-ups from one address, whatever the emails', async () => {
+    const script = browser(app, '203.0.113.64');
+    const signUp = () =>
+      script.post('/v1/auth/sign-up', {
+        email: `flood-${randomUUID()}@example.com`,
+        name: 'Bot',
+        password: newPassword(),
+      });
+    for (let i = 0; i < 10; i++) {
+      expect((await signUp()).statusCode).toBe(202);
+    }
+    expect((await signUp()).statusCode).toBe(429);
+  });
+
   it('answers a sign-up with a taken address as any other, and mails its owner instead', async () => {
     const owner = await createUser(app);
     const again = await browser(app).post('/v1/auth/sign-up', {
@@ -399,6 +431,50 @@ describe('account (e2e)', () => {
     expect(
       (await asking.post('/v1/auth/magic-link', { email })).statusCode,
     ).toBe(429);
+  });
+
+  it('refuses a flood of link requests from one address, whatever the emails', async () => {
+    const flooding = browser(app, '203.0.113.63');
+    const ask = () =>
+      flooding.post('/v1/auth/magic-link', {
+        email: `nobody-${randomUUID()}@example.com`,
+      });
+    for (let i = 0; i < 30; i++) {
+      expect((await ask()).statusCode).toBe(202);
+    }
+    expect((await ask()).statusCode).toBe(429);
+  });
+
+  it("counts a token client's failed sign-ins with the browser's, 30 a minute per address", async () => {
+    const guessing = browser(app, '203.0.113.65');
+    const guess = (route: string) =>
+      guessing.post(route, {
+        email: `nobody-${randomUUID()}@example.com`,
+        password: 'wrong',
+      });
+    for (let i = 0; i < 15; i++) {
+      expect((await guess('/v1/auth/sign-in')).statusCode).toBe(401);
+      expect((await guess('/v1/auth/token')).statusCode).toBe(401);
+    }
+    const limited = await guess('/v1/auth/token');
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ code: 'rate_limited' });
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('lets an office behind one address start its provider sign-ins, and still refuses a flood from it', async () => {
+    const office = '203.0.113.61';
+    const start = () =>
+      browser(app, office).get('/v1/auth/oidc/github/login?redirectTo=/');
+    // Past the 20 the address once had for 15 minutes; 30 a minute now.
+    for (let i = 0; i < 30; i++) {
+      const started = await start();
+      expect(started.statusCode, started.body).toBe(302);
+      expect(started.headers.location).toMatch(
+        /^https:\/\/github\.com\/login\/oauth\/authorize\?/,
+      );
+    }
+    expect((await start()).statusCode).toBe(429);
   });
 
   it('lists browsers and apps, and signs one out', async () => {

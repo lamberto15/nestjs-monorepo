@@ -489,10 +489,29 @@ describe('push and SMS (e2e)', () => {
         )
         .digest('base64');
     const inbound = (body: string, token?: string) => {
+      const sid = `SM${Math.random()}`;
+      // Every field Twilio posts for an inbound SMS, not only those read.
       const fields = {
-        From: '+4915112349999',
+        ToCountry: 'DE',
+        ToState: '',
+        SmsMessageSid: sid,
+        NumMedia: '0',
+        ToCity: '',
+        FromZip: '',
+        SmsSid: sid,
+        FromState: '',
+        SmsStatus: 'received',
+        FromCity: '',
         Body: body,
-        MessageSid: `SM${Math.random()}`,
+        FromCountry: 'DE',
+        To: '+4915112340000',
+        MessagingServiceSid: 'MG0000',
+        ToZip: '',
+        NumSegments: '1',
+        MessageSid: sid,
+        AccountSid: 'AC0000',
+        From: '+4915112349999',
+        ApiVersion: '2010-04-01',
       };
       return app.inject({
         method: 'POST',

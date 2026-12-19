@@ -1172,5 +1172,22 @@ describe('enterprise SSO (e2e)', () => {
         loginUrl: null,
       });
     });
+
+    it('answers as many people behind one address as the login it leads to lets through', async () => {
+      const fromOffice = () =>
+        app.inject({
+          method: 'POST',
+          url: '/v1/auth/sso/discover',
+          payload: { email: `someone@${DOMAIN}` },
+          remoteAddress: '203.0.113.70',
+        });
+      // The login's 30 a minute (times this file's multiplier); the
+      // discovery once refused past a third of it.
+      const limit = 30 * Number(process.env.RATE_LIMIT_MULTIPLIER);
+      for (let i = 0; i < limit; i++) {
+        expect((await fromOffice()).statusCode).toBe(200);
+      }
+      expect((await fromOffice()).statusCode).toBe(429);
+    });
   });
 });

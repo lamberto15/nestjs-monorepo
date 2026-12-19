@@ -1,6 +1,7 @@
 {
   "auth": {
     "invalidCredentials": "Invalid email or password.",
+    "tooManyFailedSignIns": "Too many failed sign-ins from this address: try again in a minute.",
     "emailUnverified": "Confirm your email address first: open the link we sent you.",
     "clientIpNotAllowed": "This API client may not be used from this address.",
     "featureOff": "Not available here: {name} is off in this deployment.",

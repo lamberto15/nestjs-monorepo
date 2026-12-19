@@ -161,13 +161,15 @@ export function setupHttp(app: NestNodeApplication) {
     limit: JSON_BODY_LIMIT,
   });
 
-  // HTML form posts: only SAML's HTTP-POST binding sends them (the assertion
-  // consumer service, iam/sso), a signed assertion of a few KB. Registered
-  // here, the adapter's own (extended, 1000 parameters) is skipped.
+  // HTML form posts: SAML's HTTP-POST binding (the assertion consumer
+  // service, iam/sso), a signed assertion of a few KB, and Twilio's inbound
+  // SMS (modules/messaging), about 20 fields, more with media. Past the
+  // limit the parser answers 413. Registered here, the adapter's own
+  // (extended, 1000 parameters) is skipped.
   app.useBodyParser('urlencoded', {
     extended: false,
     limit: '512kb',
-    parameterLimit: 10,
+    parameterLimit: 100,
   });
 
   // gzip, as the Compression chapter shows for Express-style adapters.

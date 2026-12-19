@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto';
 import {
   ForbiddenException,
+  HttpException,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -7,6 +10,8 @@ import { passwordSha1 } from './password-sha1.js';
 import { PasswordHasher, SignInService } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { t } from '@nestjs/i18n';
+import type { Redis } from 'ioredis';
+import { REDIS } from '../../core/redis/redis.js';
 import {
   AUTH_EVENTS,
   type PasswordVerifiedEvent,
@@ -17,6 +22,16 @@ import { methodMetadata } from './authentication-method.js';
 import { sessionTenant } from './impersonation.js';
 import { SignInGates } from './sign-in-gate.js';
 import { UsersRepository } from './users.repository.js';
+
+/**
+ * Failed password checks one address may make in a window, whatever the
+ * emails: past them, a 429 before any hash until the window ends. A wrong
+ * password costs a hash like a right one (PASSWORD_HASH_CONCURRENCY at a
+ * time), and the limits per email don't see one address trying many. A
+ * success never counts, so an office behind one address signs in freely.
+ */
+const FAILURES_PER_ADDRESS = 30;
+const FAILURE_WINDOW_SECONDS = 60;
 
 export interface SignInRequest {
   ip: string;
@@ -38,21 +53,31 @@ export class PasswordSignIn {
     private readonly signInService: SignInService,
     private readonly events: EventEmitter2,
     private readonly gates: SignInGates,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   /**
    * The account whose password this is, or a 401, announced
    * (`auth.sign-in-failed`, audited). With no account (or none with a
    * password), verify() checks a dummy hash: an unknown email and a wrong
-   * password take the same time and get the same answer.
+   * password take the same time and get the same answer. 429 once the
+   * address has failed FAILURES_PER_ADDRESS times in the window.
    */
   async verify(email: string, password: string, ip: string) {
+    const failures = `sign-in-failures:${createHash('sha256').update(ip).digest('hex')}`;
+    await this.refuseFlood(failures);
     const found = await this.users.findActiveByEmail(email);
     const valid = await this.passwordHasher.verify(
       password,
       found?.passwordHash ?? undefined,
     );
     if (!valid || !found?.passwordHash) {
+      // In Redis, so every instance counts the address alike; the window starts at its first failure.
+      await this.redis
+        .multi()
+        .incr(failures)
+        .expire(failures, FAILURE_WINDOW_SECONDS, 'NX')
+        .exec();
       await this.events.emitAsync(AUTH_EVENTS.signInFailed, {
         email,
         ...(found && { user: found.user }),
@@ -120,5 +145,23 @@ export class PasswordSignIn {
     } satisfies SignedInEvent);
     const mfaRequired = issued.session.mfa === 'pending';
     return { signedIn: !mfaRequired, mfaRequired };
+  }
+
+  /**
+   * Read before the hash and counted after it, so a burst from one address
+   * may overshoot by what is in flight: the hasher's queue bounds that.
+   */
+  private async refuseFlood(failures: string) {
+    if (Number(await this.redis.get(failures)) < FAILURES_PER_ADDRESS) {
+      return;
+    }
+    throw new HttpException(
+      {
+        code: 'rate_limited',
+        message: t('auth.tooManyFailedSignIns'),
+        retryAfter: Math.max(await this.redis.ttl(failures), 1),
+      },
+      429,
+    );
   }
 }

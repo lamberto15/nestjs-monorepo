@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { BadRequestException } from '@nestjs/common';
@@ -408,6 +408,16 @@ describe('invitations (e2e)', () => {
     expect(
       (await call('GET', '/v1/access/invitations', admin.headers)).json().items,
     ).toHaveLength(1);
+  });
+
+  it('refuses an address longer than mail carries, before storing it', async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const email = `${randomBytes(1500).toString('hex')}@acme.dev`;
+    const refused = await call('POST', '/v1/access/users', admin.headers, {
+      email,
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'validation_failed' });
   });
 
   it("refuses a token that is not one, another tenant's, or forged", async () => {
