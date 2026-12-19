@@ -29,13 +29,26 @@ stay). No routes: the operator CLI drives it (`tenant:freeze <tenant>`,
 - **Shared accounts** (also members of another tenant on the source) are
   copied: from then on the two copies are independent. The export lists
   them, and so does the import.
+- **A module's rows outside its tables,** through the module: a provider
+  marked `@TenantStore('<name>')` (core/tenancy/tenant-stores.ts) gives the
+  tenant's rows on export, writes them back on import (once the tables are
+  in, refusing a row that isn't the tenant's) and counts them for the
+  check. The webhooks module moves its API clients' **outgoing endpoints**
+  this way (`webhook_endpoints`, from the package's `nest_webhooks`
+  store): same ids and state, and the current signing secret, held in the
+  clear inside the encrypted archive and sealed again with the target's
+  keys, so receivers keep verifying. A secret still signing in a
+  rotation's overlap does not move.
 - **Files:** everything under `tenants/<id>/`, and the files under
   `accounts/<id>/` that a copied row names (the picture; not old data
   exports), through the app's disk (`StorageDisk`: local or S3, both ways),
   streamed.
 
 What does not move: what runs outside the tables (queued jobs, outbox
-messages, running workflows, Redis), and anything of other tenants.
+messages, running workflows, Redis), the outgoing webhooks' delivery log
+(the package's messages, deliveries and attempts: the target's log starts
+empty; the requests recorded for them are left without their delivery and
+go with the nightly retention), and anything of other tenants.
 
 ## The archive
 
@@ -85,7 +98,8 @@ export refuses a tenant that is not frozen; the command freezes it first
   missing here (a quota plan), a table or encrypted column this server
   lacks.
 - `import(actor, dir, key)`: the rows in one transaction, in the order of
-  their keys (rows pointing at each other, parents first); then the files,
+  their keys (rows pointing at each other, parents first); then the
+  modules' rows outside their tables (`@TenantStore()`); then the files,
   each read back and checked; then every table's count. Audited
   `tenant.imported` in no tenant, and the `tenant.imported` domain event
   (`tenantImported`, tenant-move.events.ts: `{ tenantId, slug }`) published

@@ -3,6 +3,7 @@ import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { InjectTransaction, TransactionHost } from '@nestjs-cls/transactional';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
+import { DiscoveryService } from '@nestjs/core';
 import type { ConfigType } from '@nestjs/config';
 import { StorageDisk } from '@nestjs/storage';
 import {
@@ -36,6 +37,10 @@ import { afterKey, pagingKey } from '../../core/tenancy/table-paging.js';
 import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { type Tenant, tenants } from '../../core/tenancy/tenancy.tables.js';
+import {
+  TenantStore,
+  type TenantStoreRows,
+} from '../../core/tenancy/tenant-stores.js';
 import { tenantTables } from '../../core/tenancy/tenant-tables.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { accountRowTables } from '../../iam/auth/account-rows.js';
@@ -118,6 +123,7 @@ export class TenantMoveService {
     private readonly audit: AuditService,
     private readonly events: Events,
     private readonly accountDeletion: AccountDeletionJob,
+    private readonly discovery: DiscoveryService,
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
   ) {}
@@ -230,12 +236,12 @@ export class TenantMoveService {
     const write = async (
       name: string,
       kind: TableEntry['kind'],
-      table: PgTable,
+      table: PgTable | undefined,
       batches: AsyncIterable<Record<string, unknown>[]>,
       seen?: (row: Record<string, unknown>) => void,
     ) => {
       const path = `rows/${String(tables.length + 1).padStart(3, '0')}-${name}.ndjson`;
-      const encrypted = this.encryptedOf(table);
+      const encrypted = table ? this.encryptedOf(table) : [];
       let rows = 0;
       const reveal = this.reveal.bind(this);
       async function* lines() {
@@ -244,7 +250,7 @@ export class TenantMoveService {
             rows++;
             seen?.(row);
             yield Buffer.from(
-              encodeRow(reveal(encrypted, writable(table, row))),
+              encodeRow(table ? reveal(encrypted, writable(table, row)) : row),
             );
           }
         }
@@ -282,6 +288,15 @@ export class TenantMoveService {
     }
     for (const { name, table } of tenantTables()) {
       await write(name, 'rows', table, this.tenantRows(tenantId, table));
+    }
+    for (const [name, store] of this.stores()) {
+      const rows = await this.tenancy.run(tenantId, () => store.rows(tenantId));
+      await write(
+        name,
+        'store',
+        undefined,
+        one(rows as Record<string, unknown>[]),
+      );
     }
 
     const files: FileEntry[] = [];
@@ -614,6 +629,7 @@ export class TenantMoveService {
     } else {
       await this.insertAll(dir, key, manifest, resolved);
     }
+    await this.restoreStores(dir, key, manifest);
     const files = await this.placeFiles(dir, key, manifest);
     const differs = [
       ...(await this.countDifferences(manifest, resolved)),
@@ -663,6 +679,12 @@ export class TenantMoveService {
     const ids = new Set(manifest.accounts.map((each) => each.id));
     const resolved: Resolved[] = [];
     for (const entry of manifest.tables) {
+      if (entry.kind === 'store') {
+        if (!this.stores().has(entry.name)) {
+          problems.push(`This server has no ${entry.name} to put rows in.`);
+        }
+        continue;
+      }
       const table =
         entry.kind === 'tenant'
           ? tenants
@@ -858,7 +880,51 @@ export class TenantMoveService {
         );
       }
     }
+    for (const entry of manifest.tables.filter((t) => t.kind === 'store')) {
+      const rows = await this.tenancy.run(id, () =>
+        this.stores().get(entry.name)!.count(id),
+      );
+      if (rows !== entry.rows) {
+        differs.push(
+          `${entry.name}: ${rows} row(s) here, ${entry.rows} in the archive.`,
+        );
+      }
+    }
     return differs;
+  }
+
+  /**
+   * The modules' rows outside their tables, through each module
+   * (`@TenantStore()`), in the tenant's scope once its tables are in. On
+   * their own connection, after the rows' commit: a run that stopped
+   * between them writes what is missing when run again.
+   */
+  private async restoreStores(dir: string, key: Buffer, manifest: Manifest) {
+    for (const entry of manifest.tables.filter((t) => t.kind === 'store')) {
+      const rows: unknown[] = [];
+      for await (const row of readRows(dir, entry.path, key)) rows.push(row);
+      await this.tenancy
+        .run(manifest.tenant.id, () =>
+          this.stores().get(entry.name)!.restore(manifest.tenant.id, rows),
+        )
+        .catch((error: unknown) => {
+          throw error instanceof Error
+            ? new MoveRefused(`${entry.name}: ${error.message}`)
+            : error;
+        });
+    }
+  }
+
+  /** The modules' providers of rows outside their tables, by name (`@TenantStore()`). */
+  private stores() {
+    return new Map(
+      this.discovery
+        .getProviders({ metadataKey: TenantStore.KEY })
+        .map((wrapper) => [
+          this.discovery.getMetadataByDecorator(TenantStore, wrapper)!,
+          wrapper.instance as TenantStoreRows,
+        ]),
+    );
   }
 
   private async counted(table: PgTable, where: ReturnType<typeof eq>) {
@@ -1047,6 +1113,9 @@ function ownership(
       return (row) => ids.has(row.id as string);
     case 'rows':
       return (row) => row.tenantId === manifest.tenant.id;
+    case 'store':
+      // The module's restore() refuses another tenant's.
+      return () => true;
     case 'account': {
       const declared = accountRowTables().find((a) => a.name === entry.name)!;
       const [property] = Object.entries(getColumns(declared.table)).find(

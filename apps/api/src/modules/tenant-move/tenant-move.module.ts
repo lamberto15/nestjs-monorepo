@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { DiscoveryModule } from '@nestjs/core';
 import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import { PersonalDataModule } from '../../iam/personal-data/personal-data.module.js';
@@ -15,6 +16,8 @@ import { TenantMoveService } from './tenant-move.service.js';
 @Module({
   imports: [
     ConfigModule.forFeature(tenancyConfig),
+    // The modules' rows outside their tables (`@TenantStore()`).
+    DiscoveryModule,
     AuditModule,
     PersonalDataModule,
     TenantsModule,

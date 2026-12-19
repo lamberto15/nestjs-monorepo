@@ -254,8 +254,8 @@ export const ARCHIVE_FORMAT = 1;
 const tableEntry = z.object({
   /** The table's name. */
   name: z.string(),
-  /** `tenant`: the tenant's row; `users`: the accounts; `account`: an account's rows; `rows`: a table naming the tenant. */
-  kind: z.enum(['tenant', 'users', 'account', 'rows']),
+  /** `tenant`: the tenant's row; `users`: the accounts; `account`: an account's rows; `rows`: a table naming the tenant; `store`: a module's rows outside its tables (`@TenantStore()`). */
+  kind: z.enum(['tenant', 'users', 'account', 'rows', 'store']),
   path: z.string(),
   rows: z.number().int().nonnegative(),
   bytes: z.number().int().nonnegative(),

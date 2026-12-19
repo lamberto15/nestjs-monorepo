@@ -8,11 +8,12 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
+import { WebhookEndpoints } from '@nestjs/webhooks';
 import { eq } from 'drizzle-orm';
 import { inject } from 'vitest';
 import { accessModules, tenantWithAdmin } from '../../../test/access.js';
 import { CheapPasswordsModule } from '../../../test/account.js';
-import { createUser, signIn } from '../../../test/auth.js';
+import { apiClient, createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { encryptedNotes } from '../../../test/fixtures/encryption-admin/encryption-admin.tables.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
@@ -37,6 +38,7 @@ import { tenantImported } from './tenant-move.events.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { accountFileKey, tenantFileKey } from '../storage/storage.keys.js';
 import {
   archiveKey,
@@ -55,6 +57,7 @@ vi.hoisted(() => {
   Object.assign(process.env, {
     SCHEDULER: 'off',
     OUTBOX_RELAY: 'off',
+    WEBHOOKS_WORKER: 'off',
     APP_ROLE: 'all',
     STORAGE_DRIVER: 'local',
     MAIL_TRANSPORT: 'memory',
@@ -146,6 +149,7 @@ function boot(server: Server) {
     PersonalDataModule,
     CheapPasswordsModule,
     MoveTestModule,
+    WebhooksModule,
     TenantMoveModule,
   );
 }
@@ -179,6 +183,9 @@ describe('tenant move (e2e)', () => {
   let avatarKey: string;
   let oldExportKey: string;
   let otherFileKey: string;
+  // An API client's webhook endpoint, kept in the package's own store.
+  let hook: { id: string; tenant: string; secret: string };
+  let otherHook: string;
 
   const db = () => app!.get<Database>(getDrizzleToken());
   const moves = () => app!.get(TenantMoveService);
@@ -265,6 +272,21 @@ describe('tenant move (e2e)', () => {
         .insert(tenantItems)
         .values({ name: 'child', parentId: parent!.id });
     });
+    const endpoints = app.get(WebhookEndpoints);
+    const { client } = await apiClient(app, tenantId);
+    const created = await endpoints.create({
+      tenant: client.id,
+      url: 'https://hooks.example.com/acme',
+      eventTypes: ['*'],
+    });
+    hook = { id: created.id, tenant: client.id, secret: created.secret };
+    otherHook = (
+      await endpoints.create({
+        tenant: (await apiClient(app, other.tenantId)).client.id,
+        url: 'https://hooks.example.com/other',
+        eventTypes: ['*'],
+      })
+    ).id;
     const disk = app.get(StorageDisk);
     fileKey = tenantFileKey(tenantId, 'attachments/big.bin');
     avatarKey = accountFileKey(admin.id, 'avatar/me.png');
@@ -336,6 +358,7 @@ describe('tenant move (e2e)', () => {
     expect(rowsOf('memberships')).toBe(2);
     expect(rowsOf('user_avatars')).toBe(1);
     expect(rowsOf('sessions')).toBeUndefined();
+    expect(rowsOf('webhook_endpoints')).toBe(1);
     expect(
       manifest.tables.find((t) => t.name === 'test_encrypted_notes')?.encrypted,
     ).toEqual(['body']);
@@ -375,6 +398,17 @@ describe('tenant move (e2e)', () => {
 
     expect((await read(fileKey)).equals(big)).toBe(true);
     expect((await read(avatarKey)).equals(avatar)).toBe(true);
+    // Its client's endpoint, with its id and the secret its receiver verifies with; not another tenant's.
+    const endpoints = app.get(WebhookEndpoints);
+    expect(await endpoints.get(hook.id)).toMatchObject({
+      tenant: hook.tenant,
+      url: 'https://hooks.example.com/acme',
+      enabled: true,
+    });
+    expect(await endpoints.getSecret(hook.id, { tenant: hook.tenant })).toBe(
+      hook.secret,
+    );
+    expect(await endpoints.get(otherHook)).toBeUndefined();
     expect(await app.get(StorageDisk).exists(oldExportKey)).toBe(false);
     expect(await app.get(StorageDisk).exists(otherFileKey)).toBe(false);
 
@@ -567,6 +601,18 @@ describe('tenant move (e2e)', () => {
       ),
     ).toEqual([]);
     expect((await read(theirs)).toString()).toBe('theirs');
+
+    // An endpoint for an API client here: refused by the webhooks module,
+    // once the tenant's own rows are in (the package's store is written apart).
+    const { client } = await apiClient(app, here.tenantId);
+    const foreignHook = await crafted('foreign-endpoint', {
+      table: 'webhook_endpoints',
+      rows: (rows) => rows.map((row) => ({ ...row, tenant: client.id })),
+    });
+    await expect(moves().import(actor(), foreignHook, keyText)).rejects.toThrow(
+      'webhook_endpoints: Endpoint',
+    );
+    expect(await app.get(WebhookEndpoints).get(hook.id)).toBeUndefined();
   });
 
   it('erases the moved tenant from the source with its files, once asked; accounts are deleted only with eraseAccounts, never one in another tenant', async () => {
