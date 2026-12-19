@@ -16763,7 +16763,7 @@ export interface operations {
                     "application/json": components["schemas"]["LegalHold"];
                 };
             };
-            /** @description An invalid body (validation_failed). */
+            /** @description An invalid body (validation_failed), or a subject no module declares (unknown_subject). */
             400: {
                 headers: {
                     [name: string]: unknown;

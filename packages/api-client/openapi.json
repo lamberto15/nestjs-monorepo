@@ -17135,7 +17135,7 @@
             }
           },
           "400": {
-            "description": "An invalid body (validation_failed)."
+            "description": "An invalid body (validation_failed), or a subject no module declares (unknown_subject)."
           },
           "401": {
             "description": "No session."
