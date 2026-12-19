@@ -135,6 +135,17 @@ export const isSessionRecord = (session: unknown): session is SessionRecord =>
   typeof (session as SessionRecord).userId === 'string' &&
   (session as SessionRecord).createdAt instanceof Date;
 
+/**
+ * The sign-in a browser session belongs to (`metadata.sid`,
+ * DrizzleAuthenticationStore): the same across its rotations, announced in
+ * `auth.session-ended` once it ends. Undefined for an access token's claims
+ * (a step-up gives a token client a new `sid`) or an older session.
+ */
+export function signInOf(session: unknown) {
+  const sid = isSessionRecord(session) ? session.metadata?.sid : undefined;
+  return typeof sid === 'string' ? sid : undefined;
+}
+
 /** A valid date from an ISO string or epoch seconds, else null. */
 function dateOf(value: unknown, unit: 'iso' | 'seconds') {
   const at =

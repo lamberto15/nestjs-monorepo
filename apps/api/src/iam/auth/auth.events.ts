@@ -13,7 +13,7 @@ export const AUTH_EVENTS = {
   signedIn: 'auth.signed-in',
   /** A sign-in was refused: wrong password, or no such account. */
   signInFailed: 'auth.sign-in-failed',
-  /** A browser session ended (sign-out, revocation). */
+  /** A browser session ended (sign-out, revocation, rotation); `sid` when its sign-in ended with it. */
   sessionEnded: 'auth.session-ended',
   /** A token family ended: its access tokens' `sid`. */
   tokenSessionEnded: 'auth.token-session-ended',
@@ -57,6 +57,12 @@ export interface PasswordVerifiedEvent {
 
 export interface SessionEndedEvent {
   sessionId: string;
+  /**
+   * The sign-in that ended with this session (its `metadata.sid`, which
+   * rotations keep): absent while another session of it is left (a
+   * rotation), or for a session from before it was recorded.
+   */
+  sid?: string;
 }
 
 export interface TokenSessionEndedEvent {
