@@ -60,6 +60,10 @@ import {
 @ApiBearerAuth('user-token')
 @ApiCookieAuth('user-session')
 @ApiUnauthorizedResponse({ description: 'No valid session or user token.' })
+@ApiForbiddenResponse({
+  description:
+    'An API client, or a giving or ending while impersonating (approval_impersonation).',
+})
 @UserOnly()
 @Controller('approvals/delegations')
 export class ApprovalDelegationsController {

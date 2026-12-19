@@ -895,6 +895,8 @@ export default function AiAssistantDrawer(props: {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pendingFocusRef = useRef(false);
+  // What to tell the model of a decision made while the answer still streams.
+  const followUpRef = useRef<string | null>(null);
 
   const requestFocusInput = () => {
     pendingFocusRef.current = true;
@@ -1002,6 +1004,7 @@ export default function AiAssistantDrawer(props: {
     setScrollerSession((n) => n + 1);
     setMessages([]);
     setAttachments([]);
+    followUpRef.current = null;
     setLocalError(null);
     clearError();
     requestFocusInput();
@@ -1020,6 +1023,7 @@ export default function AiAssistantDrawer(props: {
     setScrollerSession((n) => n + 1);
     setMessages([]);
     setAttachments([]);
+    followUpRef.current = null;
     setLocalError(null);
     clearError();
     requestFocusInput();
@@ -1044,6 +1048,7 @@ export default function AiAssistantDrawer(props: {
     setScrollerSession((n) => n + 1);
     setMessages([]);
     setAttachments([]);
+    followUpRef.current = null;
     setLocalError(null);
     clearError();
     void queryClient.invalidateQueries({ queryKey: aiKeys.threads() });
@@ -1182,6 +1187,14 @@ export default function AiAssistantDrawer(props: {
       void sendMessage({ text: trimmed });
     }
   };
+
+  useEffect(() => {
+    const text = followUpRef.current;
+    if (text === null || busy) return;
+    followUpRef.current = null;
+    void submit(text);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once the answer ends: `submit` reads the chat as it is then.
+  }, [busy]);
 
   const starters = [
     t('assistant.starters.permissions'),
@@ -1436,11 +1449,10 @@ export default function AiAssistantDrawer(props: {
                               });
                             }
                             if (
-                              !busy &&
-                              (action.status === 'executed' ||
-                                action.status === 'denied')
+                              action.status === 'executed' ||
+                              action.status === 'denied'
                             ) {
-                              void submit(
+                              const text =
                                 action.status === 'executed'
                                   ? t(
                                       'assistant.confirmation.approvedFollowUp',
@@ -1450,8 +1462,9 @@ export default function AiAssistantDrawer(props: {
                                     )
                                   : t('assistant.confirmation.deniedFollowUp', {
                                       summary: action.summary,
-                                    }),
-                              );
+                                    });
+                              if (busy) followUpRef.current = text;
+                              else void submit(text);
                             }
                           }}
                         />

@@ -584,6 +584,9 @@ describe('comments on test items (e2e)', () => {
     expect(audience.sort()).toEqual([owner.id, viewer.id].sort());
     expect(audience).not.toContain(outsider.id);
     push.mockRestore();
+    // Nor the notice, which quotes the comment.
+    expect(await notified(outsider, 'comment.added')).toEqual([]);
+    expect(await notified(owner, 'comment.added')).toHaveLength(1);
 
     // Gone for good with the record (the recycle bin's purge): its comments go too.
     await comment(owner, item.id, 'Soon gone');

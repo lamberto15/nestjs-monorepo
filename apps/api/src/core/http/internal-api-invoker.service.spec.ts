@@ -1,4 +1,9 @@
-import { toAgentHttpException } from './internal-api-invoker.service.js';
+import type { NestNodeApplication } from '@nestjs/platform-node';
+import type { ApiCatalogService } from './api-catalog.service.js';
+import {
+  InternalApiInvoker,
+  toAgentHttpException,
+} from './internal-api-invoker.service.js';
 
 describe('toAgentHttpException', () => {
   it('appends field validation details from Problem Details errors[]', () => {
@@ -53,5 +58,40 @@ describe('toAgentHttpException', () => {
     const emptyErr = toAgentHttpException(502, null);
     expect(emptyErr.getStatus()).toBe(502);
     expect(emptyErr.getResponse()).toBe('Request failed.');
+  });
+});
+
+/** The invoker's path checks, before any route is matched or called. */
+describe('InternalApiInvoker', () => {
+  const catalog = { match: vi.fn() };
+  const app = { inject: vi.fn() };
+  const invoker = new InternalApiInvoker(
+    catalog as unknown as ApiCatalogService,
+  );
+  invoker.attach(app as unknown as NestNodeApplication);
+
+  beforeEach(() => vi.resetAllMocks());
+
+  it.each([
+    '/v1/notes/%2e%2e/ai/actions/a1/approve',
+    '/v1/notes/%2E%2e/mcp',
+    '/v1/notes/.%2E/mcp',
+  ])('refuses an encoded dot segment: %s', async (path) => {
+    await expect(
+      invoker.invoke({ depth: 0 }, { method: 'POST', path }),
+    ).rejects.toMatchObject({ response: { code: 'invalid_api_path' } });
+    expect(catalog.match).not.toHaveBeenCalled();
+    expect(app.inject).not.toHaveBeenCalled();
+  });
+
+  it('lets an encoded dot through in the query', async () => {
+    catalog.match.mockReturnValue(undefined);
+    await expect(
+      invoker.invoke(
+        { depth: 0 },
+        { method: 'GET', path: '/v1/notes?q=a%2Eb' },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'api_route_not_allowed' } });
+    expect(catalog.match).toHaveBeenCalledWith('GET', '/v1/notes');
   });
 });
