@@ -102,7 +102,7 @@ import {
   Trash2Icon,
   WrenchIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Streamdown,
@@ -114,6 +114,7 @@ import { i18n } from '@/i18n';
 import 'streamdown/styles.css';
 import {
   CheckpointMarker,
+  ApproveAllButton,
   ConfirmationActionCard,
   MessageAttachments,
   ModelTierPicker,
@@ -722,14 +723,14 @@ function ChatMessageRow({
   isLatest,
   busy,
   onAnswer,
-  onActionDecided,
+  onActionsDecided,
 }: {
   message: UIMessage;
   streaming: boolean;
   isLatest: boolean;
   busy: boolean;
   onAnswer: (answer: string) => void;
-  onActionDecided: (action: AiAction) => void;
+  onActionsDecided: (actions: AiAction[]) => void;
 }) {
   const { t } = useTranslation('ai');
   const isUser = message.role === 'user';
@@ -787,6 +788,10 @@ function ChatMessageRow({
   if (groups.length === 0 && sources.length === 0 && !waitingBetweenSteps) {
     return null;
   }
+  const proposals = groups.flatMap((g) =>
+    g.kind === 'confirmation' ? [g.proposal] : [],
+  );
+  const firstConfirmation = groups.find((g) => g.kind === 'confirmation');
 
   return (
     <Message align="start">
@@ -811,11 +816,18 @@ function ChatMessageRow({
               onAnswer={onAnswer}
             />
           ) : group.kind === 'confirmation' ? (
-            <ConfirmationActionCard
-              key={group.key}
-              proposal={group.proposal}
-              onDecided={onActionDecided}
-            />
+            <Fragment key={group.key}>
+              {group === firstConfirmation && !streaming && (
+                <ApproveAllButton
+                  proposals={proposals}
+                  onDecided={onActionsDecided}
+                />
+              )}
+              <ConfirmationActionCard
+                proposal={group.proposal}
+                onDecided={(action) => onActionsDecided([action])}
+              />
+            </Fragment>
           ) : (
             <Bubble key={group.key} variant="ghost" align="start">
               <BubbleContent>
@@ -1434,10 +1446,13 @@ export default function AiAssistantDrawer(props: {
                           isLatest={isLast}
                           busy={busy}
                           onAnswer={(answer) => void submit(answer)}
-                          onActionDecided={(action) => {
+                          onActionsDecided={(actions) => {
                             if (
-                              action.action === 'api.call' &&
-                              action.status === 'executed'
+                              actions.some(
+                                (action) =>
+                                  action.action === 'api.call' &&
+                                  action.status === 'executed',
+                              )
                             ) {
                               void queryClient.invalidateQueries({
                                 predicate: (q) => {
@@ -1457,24 +1472,29 @@ export default function AiAssistantDrawer(props: {
                                 queryKey: ['access'],
                               });
                             }
-                            if (
-                              action.status === 'executed' ||
-                              action.status === 'denied'
-                            ) {
-                              const text =
+                            // One message for a batch: a turn of the model per card would be 13 for 13.
+                            const text = actions
+                              .flatMap((action) =>
                                 action.status === 'executed'
-                                  ? t(
-                                      'assistant.confirmation.approvedFollowUp',
-                                      {
-                                        summary: action.summary,
-                                      },
-                                    )
-                                  : t('assistant.confirmation.deniedFollowUp', {
-                                      summary: action.summary,
-                                    });
-                              if (busy) followUpRef.current = text;
-                              else void submit(text);
-                            }
+                                  ? [
+                                      t(
+                                        'assistant.confirmation.approvedFollowUp',
+                                        { summary: action.summary },
+                                      ),
+                                    ]
+                                  : action.status === 'denied'
+                                    ? [
+                                        t(
+                                          'assistant.confirmation.deniedFollowUp',
+                                          { summary: action.summary },
+                                        ),
+                                      ]
+                                    : [],
+                              )
+                              .join('\n');
+                            if (!text) return;
+                            if (busy) followUpRef.current = text;
+                            else void submit(text);
                           }}
                         />
                         {canRewind && rewindTargetId && (

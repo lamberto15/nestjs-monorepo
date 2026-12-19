@@ -711,6 +711,134 @@ describe('AiAssistant', () => {
     expect(sentTexts).toEqual(['Require MFA', `Approved: ${summary}`]);
   });
 
+  it('approves every pending card of an answer at once: each on its own, one follow-up for all', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    const failure = 'An idempotency key is required for this operation.';
+    const cards = ['Ana', 'Ben', 'Cy'].map((name, i) => ({
+      id: `01950000-0000-7000-8000-00000000080${i}`,
+      action: 'api.call',
+      summary: `Submit the survey for ${name}`,
+      payload: { method: 'POST', path: '/v1/forms/f1/submissions' },
+      expiresAt: '2026-12-16T08:20:00.000Z',
+      createdAt: '2026-12-16T08:05:00.000Z',
+    }));
+    const status = new Map(cards.map((c) => [c.id, 'pending']));
+    const approvedIds: string[] = [];
+    const sentTexts: string[] = [];
+    const view = (card: (typeof cards)[number]) => ({
+      ...card,
+      status: status.get(card.id),
+      result:
+        status.get(card.id) === 'failed'
+          ? { error: failure }
+          : status.get(card.id) === 'executed'
+            ? { status: 201 }
+            : null,
+      decidedAt: null,
+    });
+    server.use(
+      http.get('/v1/ai/actions/:id', ({ params }) =>
+        HttpResponse.json(view(cards.find((c) => c.id === params.id)!)),
+      ),
+      http.post('/v1/ai/actions/:id/approve', ({ params }) => {
+        const card = cards.find((c) => c.id === params.id)!;
+        approvedIds.push(card.id);
+        if (card === cards[1]) {
+          status.set(card.id, 'failed');
+          return HttpResponse.json(
+            {
+              type: 'about:blank',
+              title: 'Bad Request',
+              status: 400,
+              detail: failure,
+            },
+            {
+              status: 400,
+              headers: { 'content-type': 'application/problem+json' },
+            },
+          );
+        }
+        status.set(card.id, 'executed');
+        return HttpResponse.json(view(card));
+      }),
+      http.post('/v1/ai/chat', async ({ request }) => {
+        const body = (await request.json()) as {
+          messages: { parts?: { type: string; text?: string }[] }[];
+        };
+        const text = body.messages
+          .at(-1)
+          ?.parts?.find((p) => p.type === 'text')?.text;
+        if (text) sentTexts.push(text);
+        if (sentTexts.length > 1) {
+          return sseResponse([
+            { type: 'start' },
+            { type: 'start-step' },
+            { type: 'text-start', id: 'done-1' },
+            { type: 'text-delta', id: 'done-1', delta: 'Two are in.' },
+            { type: 'text-end', id: 'done-1' },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'stop' },
+            '[DONE]',
+          ]);
+        }
+        return sseResponse([
+          { type: 'start' },
+          { type: 'start-step' },
+          ...cards.flatMap((card, i) => [
+            {
+              type: 'tool-input-available',
+              toolCallId: `act-${i}`,
+              toolName: 'propose_api_call',
+              input: {},
+            },
+            {
+              type: 'tool-output-available',
+              toolCallId: `act-${i}`,
+              output: {
+                status: 'approval_required',
+                actionId: card.id,
+                action: card.action,
+                summary: card.summary,
+                payload: card.payload,
+                expiresAt: card.expiresAt,
+              },
+            },
+          ]),
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+          '[DONE]',
+        ]);
+      }),
+    );
+
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message the AI assistant' }),
+      'Submit the surveys{Enter}',
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Approve all (3)' }),
+    );
+
+    expect(await screen.findByText('Two are in.')).toBeInTheDocument();
+    expect(approvedIds).toEqual(cards.map((c) => c.id));
+    expect(screen.getAllByText('Approved & applied')).toHaveLength(2);
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText(failure)).toBeInTheDocument();
+    expect(sentTexts).toEqual([
+      'Submit the surveys',
+      `Approved: ${cards[0]!.summary}\nApproved: ${cards[2]!.summary}`,
+    ]);
+    expect(
+      screen.queryByRole('button', { name: /Approve all/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it('renders HTTP method and path badges on api.call confirmation cards and approves cleanly', async () => {
     mockAiSetting(true);
     mockThreads();

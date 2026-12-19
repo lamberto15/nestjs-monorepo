@@ -90,6 +90,7 @@
     "confirmation": {
       "title": "Approval required",
       "approve": "Approve",
+      "approveAll": "Approve all ({{count}})",
       "deny": "Deny",
       "executed": "Approved & applied",
       "denied": "Denied",

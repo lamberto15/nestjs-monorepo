@@ -60,7 +60,11 @@ The request names the record by its collection path (`source: 'notes'`).
   generated features are automatically covered without writing custom
   `*.tools.ts`. Proposals expire after 15 minutes, never mutate data until
   explicitly approved via HTTP, and re-verify live caller permissions at
-  execution time. Threads, messages, and proposals are included in
+  execution time. An approved `POST` the model sent without an
+  `Idempotency-Key` carries the action's id as its key: an approval runs once.
+  The web app's **Approve all** approves the pending cards of one answer one
+  after another, each as its own approval with its own result. Threads,
+  messages, and proposals are included in
   personal-data exports (`ai`) and permanently deleted on account erasure or
   after `AI_THREAD_RETENTION_DAYS`.
 

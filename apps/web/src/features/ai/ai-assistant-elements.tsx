@@ -50,7 +50,12 @@ import {
   TraceLine,
   TraceTitle,
 } from '@nestjs-monorepo/ui/components/trace';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   ArrowUpRightIcon,
   CheckCircle2Icon,
@@ -355,13 +360,18 @@ export function ConfirmationActionCard({
   const pending = actionState === 'pending';
   const mutating = approveMutation.isPending || denyMutation.isPending;
   const mutationError = approveMutation.error ?? denyMutation.error;
+  const storedError =
+    actionState === 'failed' &&
+    typeof statusQuery.data?.result?.error === 'string'
+      ? statusQuery.data.result.error
+      : undefined;
   const errorMessage = mutationError
     ? isApiError(mutationError)
       ? (mutationError.detail ?? mutationError.message)
       : mutationError instanceof Error
         ? mutationError.message
         : t('errors.generic')
-    : undefined;
+    : storedError;
 
   const payloadPreview = JSON.stringify(proposal.payload, null, 2);
   const actionResult =
@@ -488,6 +498,67 @@ export function ConfirmationActionCard({
         </Alert>
       )}
     </div>
+  );
+}
+
+/**
+ * Approves the cards of one answer still pending, one after another in the
+ * order shown: each runs as its own approval (permissions checked again, its
+ * own result on its card), and `onDecided` hears them all at once.
+ */
+export function ApproveAllButton({
+  proposals,
+  onDecided,
+}: {
+  proposals: ProposedActionPart[];
+  onDecided?: (actions: AiAction[]) => void;
+}) {
+  const { t } = useTranslation('ai');
+  const queryClient = useQueryClient();
+  const statuses = useQueries({
+    queries: proposals.map((proposal) => ({
+      ...aiActionQuery(proposal.actionId),
+      meta: { errorToast: false },
+      retry: false,
+    })),
+  });
+  const pending = proposals.filter(
+    (_, i) => statuses[i]?.data?.status === 'pending',
+  );
+
+  const approveAll = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const decided: AiAction[] = [];
+      for (const id of ids) {
+        try {
+          const updated = await approveAiAction(id);
+          queryClient.setQueryData(aiKeys.action(id), updated);
+          decided.push(updated);
+        } catch {
+          // The card shows why, from the action as stored.
+          await queryClient.invalidateQueries({ queryKey: aiKeys.action(id) });
+        }
+      }
+      return decided;
+    },
+    onSuccess: (decided) => onDecided?.(decided),
+  });
+
+  if (pending.length < 2 && !approveAll.isPending) return null;
+  return (
+    <Button
+      type="button"
+      variant="default"
+      size="sm"
+      className="self-end"
+      disabled={approveAll.isPending}
+      onClick={() => approveAll.mutate(pending.map((p) => p.actionId))}
+    >
+      {approveAll.isPending && <Spinner data-icon="inline-start" />}
+      {t('assistant.confirmation.approveAll', {
+        count: approveAll.variables?.length ?? pending.length,
+      })}
+    </Button>
   );
 }
 
