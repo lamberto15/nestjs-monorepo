@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import {
   accessModules,
   member,
@@ -12,6 +12,7 @@ import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessModule } from '../access/access.module.js';
 import { definePermissions } from '../access/permissions.js';
+import { AuditRetentionJob } from '../audit/audit-retention.job.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { HoldsModule } from './holds.module.js';
 import { LegalHoldsService } from './holds.service.js';
@@ -181,5 +182,80 @@ describe('legal holds (e2e)', () => {
       .run(other.tenantId, () =>
         app.get(LegalHoldsService).assertNotHeld('Sprocket', [record]),
       );
+  });
+
+  it('keeps the audit entries a hold covers from the audit retention', async () => {
+    const db = app.get<Database>(getDrizzleToken());
+    const tenancy = app.get(Tenancy);
+    const record = randomUUID();
+    const person = randomUUID();
+    const released = randomUUID();
+    const tag = randomUUID().slice(0, 8);
+    const old = new Date(Date.now() - 401 * 86_400_000);
+    const entry = (action: string, values: object = {}) => ({
+      actor: 'anonymous',
+      actorLabel: 'x',
+      action: `${tag}.${action}`,
+      at: old,
+      ...values,
+    });
+    const other = await tenantWithAdmin(app);
+    await tenancy.run(tenantId, () =>
+      db.insert(auditLog).values([
+        entry('kept.record', { targetType: 'Widget', targetId: record }),
+        entry('gone.other-record', {
+          targetType: 'Widget',
+          targetId: randomUUID(),
+        }),
+        entry('kept.subject', { targetType: 'Gadget', targetId: randomUUID() }),
+        entry('kept.about-person', { targetType: 'user', targetId: person }),
+        entry('kept.by-person', { actor: `user:${person}` }),
+        entry('gone.released', { targetType: 'Sprocket', targetId: released }),
+        entry('gone.no-target'),
+      ]),
+    );
+    // The same record's entry in another tenant: that tenant holds nothing.
+    await tenancy.run(other.tenantId, () =>
+      db.insert(auditLog).values(
+        entry('gone.other-tenant', {
+          targetType: 'Widget',
+          targetId: record,
+        }),
+      ),
+    );
+    const holds = await Promise.all(
+      [
+        { subject: 'Widget', recordId: record },
+        { subject: 'Gadget' },
+        { subject: 'User', recordId: person },
+        { subject: 'Sprocket', recordId: released },
+      ].map(async (body) =>
+        (await place({ ...body, reason: 'Case 4' })).json(),
+      ),
+    );
+    await release(holds[3].id);
+
+    await app.get(AuditRetentionJob).run();
+    const left = (id: string) =>
+      tenancy.run(id, async () =>
+        (
+          await db
+            .select({ action: auditLog.action })
+            .from(auditLog)
+            .where(like(auditLog.action, `${tag}.%`))
+        )
+          .map((row) => row.action)
+          .sort(),
+      );
+    expect(await left(tenantId)).toEqual(
+      [
+        'kept.about-person',
+        'kept.by-person',
+        'kept.record',
+        'kept.subject',
+      ].map((action) => `${tag}.${action}`),
+    );
+    expect(await left(other.tenantId)).toEqual([]);
+    for (const hold of holds.slice(0, 3)) await release(hold.id);
   });
 });

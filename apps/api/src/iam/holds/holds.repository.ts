@@ -69,6 +69,14 @@ export class LegalHoldsRepository {
     return released;
   }
 
+  /** The tenant's active holds. */
+  active() {
+    return this.db
+      .select({ subject: legalHolds.subject, recordId: legalHolds.recordId })
+      .from(legalHolds)
+      .where(isNull(legalHolds.releasedAt));
+  }
+
   /** The active holds of `subject` on these records or on all of them (`recordId` null). */
   activeHoldsOn(subject: string, ids: string[]) {
     return this.db

@@ -35,8 +35,12 @@ names for actors (`withActorNames`); none means the stored labels.
 
 `AuditRetentionJob`: daily at 03:15 UTC on one instance, deletes entries
 older than `AUDIT_RETENTION_DAYS` (400) in every tenant (deactivated ones
-too) and outside them, in batches, and records `audit.pruned`. Legal holds
-are not here yet.
+too) and outside them, in batches, and records `audit.pruned`. In a tenant,
+the entries its active legal holds cover stay: those about a held record
+(target type the subject or its camel case, `TestItem`, `user`; every record
+of it for a hold without one), and for a held person (`User`) what they did
+too. Entries of no tenant are in no tenant's hold. The holds come from the
+provider marked `@AuditHoldSource()` (iam/holds); none, nothing is held.
 
 ## Tests
 

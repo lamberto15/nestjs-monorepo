@@ -8,6 +8,7 @@ import {
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { PermissionCatalog } from '../access/permission-catalog.js';
+import { AuditHoldSource, type AuditHolds } from '../audit/audit-holds.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Principal, principalKey } from '../auth/principal.js';
 import { LEGAL_HOLD_LIST } from './holds.lists.js';
@@ -39,7 +40,8 @@ const view = (hold: LegalHoldRow) => ({
  * the SQL of the jobs that delete or rewrite for good.
  */
 @Injectable()
-export class LegalHoldsService {
+@AuditHoldSource() // The audit log's retention keeps the entries about what is held.
+export class LegalHoldsService implements AuditHolds {
   constructor(
     private readonly repository: LegalHoldsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
@@ -140,6 +142,11 @@ export class LegalHoldsService {
       return released;
     });
     return view(row);
+  }
+
+  /** The tenant's active holds: what the audit log's retention keeps. */
+  activeHolds() {
+    return this.repository.active();
   }
 
   /** The ids among `ids` of `subject` under an active hold (one query). */
