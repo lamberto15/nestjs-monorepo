@@ -134,7 +134,7 @@ export class EmailController {
     return { accepted: true as const };
   }
 
-  // Five per email and IP every 15 minutes, as forgot password; a challenge when CAPTCHA_MODE asks.
+  // Five per address every 15 minutes whatever the emails, as forgot password; a challenge when CAPTCHA_MODE asks.
   @Public()
   @Throttle({ default: { limit: 5, ttl: minutes(15) } })
   @Captcha({ action: 'resend-verification', count: 'requests' })
