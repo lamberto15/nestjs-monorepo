@@ -27,12 +27,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { roles, userRoles } from '../access/access.tables.js';
 import { authConfig } from '../auth/auth.config.js';
-import {
-  memberships,
-  refreshTokens,
-  sessions,
-  users,
-} from '../auth/auth.tables.js';
+import { memberships, refreshTokens, users } from '../auth/auth.tables.js';
 import { tokenSessionId } from '../auth/token-session.js';
 import { tenantList } from './tenants.lists.js';
 import { tenantLifecycle } from './tenants.tables.js';
@@ -255,14 +250,6 @@ export class TenantsRepository {
       .where(
         and(eq(memberships.userId, userId), eq(memberships.tenantId, tenantId)),
       );
-  }
-
-  /** Deletes the sessions acting in the tenant; returns their ids. */
-  deleteSessionsIn(tenantId: string) {
-    return this.db
-      .delete(sessions)
-      .where(sql`${sessions.metadata} ->> 'tenantId' = ${tenantId}`)
-      .returning({ id: sessions.id });
   }
 
   /** Revokes the live refresh tokens acting in the tenant; returns their token sessions. */

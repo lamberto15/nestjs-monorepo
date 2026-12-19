@@ -94,7 +94,9 @@ Events (`auth.events.ts`, @nestjs/event-emitter, `emitAsync`):
 auth never imports it. A browser session's sign-in has an id that its
 rotations keep (`metadata.sid`, read with `signInOf()`);
 `auth.session-ended` carries it as `sid` once no session of it is left, so
-what a sign-in registered (a push device) can go with it.
+what a sign-in registered (a push device) can go with it; the prune job
+announces the sign-ins it ends, once per batch (`auth.sign-ins-ended`,
+`{ sids }`).
 `auth.password-verified` (in process, the
 password's SHA-1, never the password): iam/account re-checks it against
 breaches.
@@ -166,8 +168,9 @@ principal, enters the user's tenant, or a break-glass grant's read only), `MfaEn
 
 `SessionPruneJob` (`session-prune.job.ts`): every hour at :25 UTC, on one
 instance (@nestjs/locks), deletes expired sessions and refresh-token
-families, 5000 rows a statement; nothing is announced (an expired one
-authenticates nothing already). An API key's `lastUsedAt` is written at
+families, 5000 rows a statement; no session's end is announced (an expired
+one authenticates nothing already), only the sign-ins that ended with them
+(`auth.sign-ins-ended`). An API key's `lastUsedAt` is written at
 most once a minute: a request whose key row shows a use within the minute
 writes nothing, and the write itself is conditional, for instances racing.
 

@@ -491,10 +491,10 @@ export class NotificationsRepository {
     await this.db.delete(pushDevices).where(eq(pushDevices.userId, userId));
   }
 
-  async deleteDevicesOfSession(sessionId: string) {
+  async deleteDevicesOfSessions(sessionIds: string[]) {
     await this.db
       .delete(pushDevices)
-      .where(eq(pushDevices.sessionId, sessionId));
+      .where(inArray(pushDevices.sessionId, sessionIds));
   }
 
   private undelivered({ recipient, before, mandatory }: Undelivered) {

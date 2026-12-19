@@ -27,7 +27,10 @@ import { AccessRecordFinder } from '../../iam/access/access-record-finder.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
-import { users } from '../../iam/auth/auth.tables.js';
+import { sessions, users } from '../../iam/auth/auth.tables.js';
+import { SessionPruneJob } from '../../iam/auth/session-prune.job.js';
+import { TenantsModule } from '../../iam/tenants/tenants.module.js';
+import { TenantsService } from '../../iam/tenants/tenants.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { NotificationsSettleCommand } from './notifications.commands.js';
 import { NotificationDelivery } from './notifications.delivery.js';
@@ -128,6 +131,7 @@ describe('notifications (e2e)', () => {
       QueuesModule,
       SecretsModule,
       SharedOutboxModule,
+      TenantsModule,
       SenderModule,
     );
     mailbox = app.get(MailTransport) as InMemoryMailTransport;
@@ -738,8 +742,8 @@ describe('notifications (e2e)', () => {
 
   describe('a browser sign-in that ends', () => {
     /** Alice signed in on two browsers, each registered for push under its own session. */
-    async function twoBrowsers() {
-      const alice = await person();
+    async function twoBrowsers(tenant = tenantId) {
+      const alice = await member(app, tenant);
       const browsers = [];
       for (const name of ['laptop', 'phone']) {
         const { cookie } = await signIn(app, alice.email);
@@ -793,6 +797,26 @@ describe('notifications (e2e)', () => {
           .get(SessionService)
           .revoke(laptop.session.id, { userId: alice.id }),
       ).toBe(true);
+      expect(await endpointsOf(alice.id)).toEqual([phone.endpoint]);
+    });
+
+    it('deactivating a tenant forgets the browsers signed in to it', async () => {
+      const closing = (await tenantWithAdmin(app)).tenantId;
+      const gone = await twoBrowsers(closing);
+      const kept = await twoBrowsers();
+      // What a deactivation (PATCH /tenants/:id, a deletion request) does after its commit.
+      await app.get(TenantsService).afterDeactivation(closing);
+      expect(await endpointsOf(gone.alice.id)).toEqual([]);
+      expect(await endpointsOf(kept.alice.id)).toHaveLength(2);
+    });
+
+    it('pruning its expired session forgets its browser only', async () => {
+      const { alice, laptop, phone } = await twoBrowsers();
+      await db()
+        .update(sessions)
+        .set({ expiresAt: new Date(Date.now() - 60_000) })
+        .where(eq(sessions.id, laptop.session.id));
+      await app.get(SessionPruneJob).run();
       expect(await endpointsOf(alice.id)).toEqual([phone.endpoint]);
     });
   });

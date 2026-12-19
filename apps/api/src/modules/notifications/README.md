@@ -63,7 +63,8 @@ registered browser on the `push` queue, held until the user's quiet hours end
 unless `urgent`; sent only while the browser is still the recipient's, not
 once someone else registered it; a browser the push service says is gone is
 forgotten, and so is a browser whose sign-in ends: signed out, revoked from
-another device, found expired; rotations keep it. Every browser of a person
+another device, found expired or pruned once expired, its tenant
+deactivated; rotations keep it. Every browser of a person
 who signs out everywhere or resets their password goes too, those registered
 with an access token included). A browser's endpoint is a URL its owner names, so it takes
 safeFetch's rules (core/http): `PUT /devices` refuses one that is not https,
