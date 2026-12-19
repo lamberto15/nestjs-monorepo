@@ -274,7 +274,14 @@ function useDataTable<TData extends RowData>({
 
   const debouncedWriteFilters = useDebouncedCallback(
     (columnFilters: ColumnFiltersState, sourceUrlFiltersKey: string) => {
-      if (sourceUrlFiltersKey !== urlFiltersKey) return;
+      // The URL moved since this change, and not by this table's own write
+      // (that one moves the draft with it): a link or Back wins.
+      if (
+        sourceUrlFiltersKey !== urlFiltersKey &&
+        filtersDraft?.urlFiltersKey !== urlFiltersKey
+      ) {
+        return;
+      }
 
       const filters = getActiveFilters(
         columnIndex.normalizeColumnFilters(columnFilters),
@@ -302,7 +309,14 @@ function useDataTable<TData extends RowData>({
 
   function onColumnFiltersChange(updater: Updater<ColumnFiltersState>) {
     const filters = functionalUpdate(updater, columnFilters);
-    setFiltersDraft({ filters, urlFiltersKey });
+    const showsDraft = filtersDraft?.urlFiltersKey === urlFiltersKey;
+    // Typed on the draft: keep its key, which a write still on its way to the
+    // URL moves; a fresh `{ filters, urlFiltersKey }` would drop the keystroke
+    // when that write lands.
+    setFiltersDraft((prev) => ({
+      filters,
+      urlFiltersKey: showsDraft && prev ? prev.urlFiltersKey : urlFiltersKey,
+    }));
     debouncedWriteFilters(filters, urlFiltersKey);
   }
 
