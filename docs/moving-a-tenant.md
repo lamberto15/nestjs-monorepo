@@ -32,7 +32,10 @@ pnpm ops tenant:export acme --out /backups/acme-move
 
 It freezes the tenant first (asked): from then on every write of it is
 refused (503 `tenant_read_only`), by every instance and worker, while its
-people keep reading; signing in to it is refused too. It writes the
+people keep reading; signing in to it is refused too, and so is any change
+to its API clients' webhook endpoints (created, changed, deleted, a secret
+rotated, a test or a retry sent), though the package keeps them in its own
+store. It writes the
 encrypted archive and prints its **key once** (`tmk1.…`), and lists the
 accounts that also belong to other tenants here: they are copied, and the
 two copies are independent from then on. Keep the key apart from the archive.
