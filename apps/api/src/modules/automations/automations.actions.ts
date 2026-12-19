@@ -166,14 +166,14 @@ const notifyParams = z.object({
 });
 type NotifyParams = z.infer<typeof notifyParams>;
 
-/** `{ userIds }`: the `automation.notified` notification, to those of them who may read the record. */
+/** `{ userIds }`: the `automation.notified` notification, to those of them who may read the record (the feature's policy). */
 @AutomationAction('notify')
 @Injectable()
 export class NotifyAction implements AutomationActionHandler<NotifyParams> {
   readonly params = notifyParams;
 
   constructor(
-    private readonly access: AccessService,
+    private readonly authorization: AuthorizationService,
     private readonly users: UsersRepository,
     private readonly notifications: NotificationsService,
   ) {}
@@ -189,7 +189,10 @@ export class NotifyAction implements AutomationActionHandler<NotifyParams> {
     const recipients: string[] = [];
     for (const id of params.userIds) {
       const user = await this.users.inTenant(id, principal.tenantId);
-      if (user && (await this.access.can(user, 'read', subject, row))) {
+      if (
+        user &&
+        (await this.authorization.can(record.feature.policy, 'read', user, row))
+      ) {
         recipients.push(principalKey(user));
       }
     }

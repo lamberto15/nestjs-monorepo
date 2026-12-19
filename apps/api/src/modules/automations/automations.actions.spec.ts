@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import type { RecordRegistration } from '../records/records.service.js';
-import { SetFieldAction } from './automations.actions.js';
+import { NotifyAction, SetFieldAction } from './automations.actions.js';
 
 /** SetFieldAction's checks on stubs: no database. */
 describe('SetFieldAction', () => {
@@ -48,6 +48,56 @@ describe('SetFieldAction', () => {
       'TestItem',
       { body: 'Escalated' },
       locked,
+    );
+  });
+});
+
+/** NotifyAction's recipients on stubs: no database. */
+describe('NotifyAction', () => {
+  it("tells only the members the feature's policy lets read the record", async () => {
+    const users = {
+      inTenant: vi.fn(
+        async (id: string) => ({ kind: 'user', id }) as UserPrincipal,
+      ),
+    };
+    // The feature's policy reads more than the permissions: it refuses u2.
+    const authorization = {
+      can: vi.fn(
+        async (_policy: unknown, _action: string, user: UserPrincipal) =>
+          user.id !== 'u2',
+      ),
+    };
+    const access = { can: vi.fn().mockResolvedValue(true) };
+    const notifications = { notify: vi.fn() };
+    const policy = class {};
+    const row = { id: 'r1', ownerId: 'user:u1', title: 'Late' };
+    const planned = await new NotifyAction(
+      ...([
+        authorization,
+        users,
+        notifications,
+        access,
+      ] as unknown as ConstructorParameters<typeof NotifyAction>),
+    ).plan({
+      record: {
+        declaration: TEST_ITEM,
+        feature: { policy },
+      } as unknown as RecordRegistration,
+      principal: { kind: 'user', id: 'u1', tenantId: 't1' } as UserPrincipal,
+      row,
+      params: { userIds: ['u1', 'u2'] },
+      rule: { id: 'rule', name: 'Rule' },
+    });
+    await planned.apply!();
+    expect(planned.detail).toBe('1 of 2');
+    expect(notifications.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ to: ['user:u1'] }),
+    );
+    expect(authorization.can).toHaveBeenCalledWith(
+      policy,
+      'read',
+      expect.objectContaining({ id: 'u1' }),
+      row,
     );
   });
 });
