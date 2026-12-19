@@ -70,8 +70,9 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * One browser sign-in ended (signed out, revoked from another device,
-   * found expired, replaced by a new sign-in): the browsers it registered
-   * are not signed in as the person any more. A rotation ends no sign-in.
+   * found expired, replaced by a new sign-in, its tenant deactivated): the
+   * browsers it registered are not signed in as the person any more. A
+   * rotation ends no sign-in.
    */
   @OnEvent(AUTH_EVENTS.sessionEnded)
   async signInEnded({ sid }: SessionEndedEvent) {

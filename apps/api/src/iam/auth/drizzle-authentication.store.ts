@@ -152,6 +152,15 @@ export class DrizzleAuthenticationStore
     await this.sessionsEnded(deleted);
   }
 
+  /** Deletes the sessions acting in a tenant (its deactivation, TenantsService), announced as any other. */
+  async deleteTenantSessions(tenantId: string): Promise<void> {
+    const deleted = await this.db
+      .delete(sessions)
+      .where(sql`${sessions.metadata} ->> 'tenantId' = ${tenantId}`)
+      .returning(endedSession);
+    await this.sessionsEnded(deleted);
+  }
+
   // Refresh tokens
 
   async getRefreshToken(id: string): Promise<RefreshTokenRecord | undefined> {
@@ -285,24 +294,44 @@ export class DrizzleAuthenticationStore
   private async sessionsEnded(
     rows: { id: string; userId: string; sid: string | null }[],
   ) {
-    for (const { id, userId, sid } of rows) {
-      // A rotation saves its new session before it deletes the old one, so a
-      // sign-in with a session left goes on; one with none ended with this one.
-      const ended = sid !== null && !(await this.signInLives(userId, sid));
+    const ended = await this.endedSignIns(rows);
+    for (const { id, sid } of rows) {
       await this.events.emitAsync(AUTH_EVENTS.sessionEnded, {
         sessionId: id,
-        ...(ended && { sid }),
+        ...(sid !== null && ended.has(sid) && { sid }),
       } satisfies SessionEndedEvent);
     }
   }
 
-  private async signInLives(userId: string, sid: string) {
-    const [left] = await this.db
-      .select({ id: sessions.id })
+  /**
+   * The sign-ins of these deleted sessions that have no session left, in one
+   * query. A rotation saves its new session before it deletes the old one,
+   * so its sign-in goes on.
+   */
+  private async endedSignIns(
+    rows: { userId: string; sid: string | null }[],
+  ): Promise<Set<string>> {
+    const signIns = rows.filter(
+      (row): row is { userId: string; sid: string } => row.sid !== null,
+    );
+    if (signIns.length === 0) return new Set();
+    const left = await this.db
+      .selectDistinct({ sid: sessionSid })
       .from(sessions)
-      .where(and(eq(sessions.userId, userId), eq(sessionSid, sid)))
-      .limit(1);
-    return left !== undefined;
+      .where(
+        and(
+          // The user's index narrows it; a sid is one sign-in's.
+          inArray(sessions.userId, [...new Set(signIns.map((r) => r.userId))]),
+          inArray(
+            sessionSid,
+            signIns.map((r) => r.sid),
+          ),
+        ),
+      );
+    const living = new Set(left.map((row) => row.sid));
+    return new Set(
+      signIns.map((row) => row.sid).filter((sid) => !living.has(sid)),
+    );
   }
 
   /** Each family's `sid` once (a family has a row per rotation). */

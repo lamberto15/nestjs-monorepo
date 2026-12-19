@@ -24,9 +24,9 @@ import { InvitationsService } from '../invitations/invitations.service.js';
 import { authConfig } from '../auth/auth.config.js';
 import {
   AUTH_EVENTS,
-  type SessionEndedEvent,
   type TokenSessionEndedEvent,
 } from '../auth/auth.events.js';
+import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
 import { isOperatorSlug } from '../auth/operator-only.js';
 import type {
   Principal,
@@ -99,6 +99,7 @@ export class TenantsService {
     @Inject(tenancyConfig.KEY)
     private readonly tenancyMode: ConfigType<typeof tenancyConfig>,
     private readonly outboxRedaction: OutboxRedaction,
+    private readonly store: DrizzleAuthenticationStore,
   ) {}
 
   /**
@@ -413,17 +414,13 @@ export class TenantsService {
   }
 
   /**
-   * Ends what outlives `tenants.active`: every session and token family
-   * acting in the tenant (announced as auth announces its own, for their
-   * sockets), then `tenancy.tenant-deactivated` (realtime closes the rest).
+   * Ends what outlives `tenants.active`: every session (the store announces
+   * each, with its sign-in, for their sockets and push devices) and token
+   * family acting in the tenant, then `tenancy.tenant-deactivated` (realtime
+   * closes the rest).
    */
   async afterDeactivation(tenantId: string) {
-    const ended = await this.repository.deleteSessionsIn(tenantId);
-    for (const { id } of ended) {
-      await this.emitter.emitAsync(AUTH_EVENTS.sessionEnded, {
-        sessionId: id,
-      } satisfies SessionEndedEvent);
-    }
+    await this.store.deleteTenantSessions(tenantId);
     const revoked = await this.repository.revokeRefreshTokensIn(tenantId);
     for (const sid of distinctTokenSessionIds(revoked)) {
       await this.emitter.emitAsync(AUTH_EVENTS.tokenSessionEnded, {
