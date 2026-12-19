@@ -114,11 +114,18 @@ export const pushDevices = pgTable(
     auth: encryptedText('auth').notNull(),
     /** Refreshed each time the app registers it again; the retention sweep reads it. */
     lastSeenAt: at('last_seen_at').notNull().defaultNow(),
+    /**
+     * The browser sign-in that registered it last (signInOf()): the device
+     * goes when that sign-in ends. Null: registered with an access token, or
+     * before this was recorded; those go only when every session does.
+     */
+    sessionId: text('session_id'),
     ...timestamps(),
   },
   (t) => [
     uniqueIndex('push_devices_endpoint_idx').on(t.endpoint),
     index('push_devices_user_id_idx').on(t.userId),
+    index('push_devices_session_id_idx').on(t.sessionId),
   ],
 );
 encrypted(pushDevices.auth);

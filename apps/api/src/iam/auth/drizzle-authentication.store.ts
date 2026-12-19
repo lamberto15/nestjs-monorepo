@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import {
@@ -8,7 +9,18 @@ import {
   type SessionStore,
 } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { and, eq, inArray, isNull, lt, lte, max, min, or } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  max,
+  min,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { deleteInBatches } from '../../core/database/batches.js';
 import type { Database } from '../../core/database/database.js';
 import {
@@ -39,6 +51,16 @@ const ownedOrImpersonatedBy = (userId: string) =>
     eq(sessions.userId, userId),
     eq(impersonatorOf(sessions.metadata), userId),
   );
+
+/** A session's sign-in (`metadata.sid`, createSession()); null before it was recorded. */
+const sessionSid = sql<string | null>`${sessions.metadata} ->> 'sid'`;
+
+/** What a deleted session's announcement needs. */
+const endedSession = {
+  id: sessions.id,
+  userId: sessions.userId,
+  sid: sessionSid,
+};
 
 @Injectable()
 export class DrizzleAuthenticationStore
@@ -73,14 +95,18 @@ export class DrizzleAuthenticationStore
   // Every new session (a sign-in by any method; a rotation copies its
   // metadata) acts in a tenant: the user's last chosen, else the oldest
   // membership, unless the caller named one (a switch, an impersonation)
-  // or none (null).
+  // or none (null). And it belongs to a sign-in (`sid`), which a rotation
+  // keeps: what outlives one session id, such as a push device, is tied to it.
   async createSession(record: SessionRecord): Promise<void> {
+    // In place: the caller's record (the issued session) shows them too.
     if (record.metadata?.tenantId === undefined) {
-      // In place: the caller's record (the issued session) shows it too.
       record.metadata = {
         ...record.metadata,
         tenantId: await this.users.defaultTenant(record.userId),
       };
+    }
+    if (record.metadata.sid === undefined) {
+      record.metadata = { ...record.metadata, sid: randomUUID() };
     }
     await this.db.insert(sessions).values(record);
   }
@@ -98,7 +124,7 @@ export class DrizzleAuthenticationStore
     const deleted = await this.db
       .delete(sessions)
       .where(eq(sessions.id, id))
-      .returning({ id: sessions.id });
+      .returning(endedSession);
     await this.sessionsEnded(deleted);
     return deleted.length > 0;
   }
@@ -122,7 +148,7 @@ export class DrizzleAuthenticationStore
     const deleted = await this.db
       .delete(sessions)
       .where(ownedOrImpersonatedBy(userId))
-      .returning({ id: sessions.id });
+      .returning(endedSession);
     await this.sessionsEnded(deleted);
   }
 
@@ -256,12 +282,27 @@ export class DrizzleAuthenticationStore
     return total;
   }
 
-  private async sessionsEnded(rows: { id: string }[]) {
-    for (const { id } of rows) {
+  private async sessionsEnded(
+    rows: { id: string; userId: string; sid: string | null }[],
+  ) {
+    for (const { id, userId, sid } of rows) {
+      // A rotation saves its new session before it deletes the old one, so a
+      // sign-in with a session left goes on; one with none ended with this one.
+      const ended = sid !== null && !(await this.signInLives(userId, sid));
       await this.events.emitAsync(AUTH_EVENTS.sessionEnded, {
         sessionId: id,
+        ...(ended && { sid }),
       } satisfies SessionEndedEvent);
     }
+  }
+
+  private async signInLives(userId: string, sid: string) {
+    const [left] = await this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.userId, userId), eq(sessionSid, sid)))
+      .limit(1);
+    return left !== undefined;
   }
 
   /** Each family's `sid` once (a family has a row per rotation). */
