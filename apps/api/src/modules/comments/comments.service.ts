@@ -422,35 +422,17 @@ export class CommentsService {
       await this.notifications.notify({
         type: 'comment.added',
         // The notice quotes the comment: a watcher who may no longer read the record hears nothing.
-        to: await this.readers(record, watchers.slice(i, i + MAX_RECIPIENTS)),
+        to: await this.subscriptions.readers(
+          this.record.subject,
+          record,
+          watchers.slice(i, i + MAX_RECIPIENTS),
+        ),
         data: this.data(record, comment, by),
         // Several comments collapse into one notification per record, counted up.
         key: `comment.added:${record.id}`,
         link: this.link(record.id),
       });
     }
-  }
-
-  /** Of these watchers, those who may read the record: the users in two queries, an API client each. */
-  private async readers(record: RecordRow, keys: readonly string[]) {
-    const subject = this.record.subject;
-    const users = keys.flatMap((key) =>
-      key.startsWith('user:') ? [key.slice('user:'.length)] : [],
-    );
-    const readers = new Set(
-      (await this.access.usersWhoCan(users, 'read', subject, record)).map(
-        (id) => `user:${id}`,
-      ),
-    );
-    for (const key of keys) {
-      if (!key.startsWith('client:')) continue;
-      const client = { kind: 'client', id: key.slice('client:'.length) };
-      // The ability reads only the principal's kind and id (usersWhoCan's rule).
-      if (await this.access.can(client as Principal, 'read', subject, record)) {
-        readers.add(key);
-      }
-    }
-    return keys.filter((key) => readers.has(key));
   }
 
   private async tellMentioned(

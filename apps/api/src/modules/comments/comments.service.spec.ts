@@ -33,9 +33,13 @@ describe('CommentsService', () => {
   };
   const audit = { record: vi.fn() };
   const store = { findOne: vi.fn() };
-  const access = { usersWhoCan: vi.fn(), can: vi.fn() };
+  const access = { can: vi.fn() };
   const notifications = { notify: vi.fn() };
-  const subscriptions = { watchers: vi.fn(), subscribe: vi.fn() };
+  const subscriptions = {
+    watchers: vi.fn(),
+    subscribe: vi.fn(),
+    readers: vi.fn(),
+  };
   const people = { names: vi.fn(), keysOfEmails: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const comment = (fields: object = {}) => ({
@@ -145,30 +149,22 @@ describe('CommentsService', () => {
         { length: MAX_RECIPIENTS + 1 },
         (_, i) => `user:w${i}`,
       );
-      access.usersWhoCan.mockImplementation(async (ids: string[]) => ids);
+      subscriptions.readers.mockImplementation(
+        async (_subject: string, _row: unknown, keys: string[]) => keys,
+      );
       const batches = await added(watchers);
       expect(batches.map((to) => to.length)).toEqual([MAX_RECIPIENTS, 1]);
       expect(batches.flat()).toEqual(watchers);
     });
 
-    it('are told only when they may read the record, API clients included', async () => {
-      access.usersWhoCan.mockResolvedValue(['reader']);
-      access.can.mockImplementation(
-        async (client: { id: string }) => client.id === 'allowed',
-      );
-      const batches = await added([
+    it('are told only when they may read the record', async () => {
+      subscriptions.readers.mockResolvedValue(['user:reader']);
+      const batches = await added(['user:reader', 'user:lost-access']);
+      expect(batches).toEqual([['user:reader']]);
+      expect(subscriptions.readers).toHaveBeenCalledWith('Note', { id: 'r1' }, [
         'user:reader',
         'user:lost-access',
-        'client:allowed',
-        'client:refused',
       ]);
-      expect(batches).toEqual([['user:reader', 'client:allowed']]);
-      expect(access.usersWhoCan).toHaveBeenCalledWith(
-        ['reader', 'lost-access'],
-        'read',
-        'Note',
-        { id: 'r1' },
-      );
     });
   });
 

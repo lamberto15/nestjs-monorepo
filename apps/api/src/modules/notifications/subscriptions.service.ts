@@ -151,8 +151,8 @@ export class SubscriptionsService implements OnModuleInit {
     return this.notifications.notify({ ...notification, to });
   }
 
-  /** Of these watchers, those who may read `row`: the users in two queries, an API client each. */
-  private async readers(
+  /** Of these watchers, those who may read `row`: the users in two queries, an API client each. Comments tells its watchers through it too. */
+  async readers(
     subject: string,
     row: Record<string, unknown>,
     keys: readonly string[],
