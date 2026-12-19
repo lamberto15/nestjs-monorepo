@@ -37,6 +37,7 @@ import { RecurrenceRepository } from './recurrence.repository.js';
 import type { RecordScheduleRow } from './recurrence.tables.js';
 import { type ScheduleTarget, ScheduleTargets } from './recurrence.targets.js';
 import {
+  MAX_OCCURRENCES,
   nextOccurrence,
   parseRule,
   type RecurrenceSchedule,
@@ -504,14 +505,21 @@ export class RecurrenceService {
     result: { lastStatus: 'created' | 'failed'; lastError?: string },
   ) {
     const occurrences = row.occurrences + 1;
-    const next =
-      row.maxOccurrences !== null && occurrences >= row.maxOccurrences
-        ? null
-        : this.nextRun(
-            this.scheduleOf(row),
-            await this.calendar(row.calendarId ?? undefined),
-            row.nextRunAt!,
-          );
+    let next: Date | null = null;
+    // A rule without COUNT still stops at MAX_OCCURRENCES records.
+    if (occurrences < (row.maxOccurrences ?? MAX_OCCURRENCES)) {
+      try {
+        next = this.nextRun(
+          this.scheduleOf(row),
+          await this.calendar(row.calendarId ?? undefined),
+          row.nextRunAt!,
+        );
+      } catch (error) {
+        // Its calendar has no working time any more: no occurrence to come. Thrown
+        // here, it would fail the tenant's whole pass at this schedule, every pass.
+        if (!(error instanceof BadRequestException)) throw error;
+      }
+    }
     await this.repository.update(row.id, {
       occurrences,
       failures: 0,

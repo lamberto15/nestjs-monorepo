@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
+import { ApiCatalogService } from '../../core/http/api-catalog.service.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { AttachmentsModule } from '../attachments/attachments.module.js';
@@ -82,6 +83,12 @@ describe('record shares (e2e)', () => {
       url: '/v1/shared/open',
       payload: { token, ...(code && { code }) },
     });
+
+  it('is no route an agent may call to make a link', () => {
+    const catalog = app.get(ApiCatalogService, { strict: false });
+    expect(catalog.match('post', '/v1/test-items/{id}/shares')).toBeNull();
+    expect(catalog.match('get', '/v1/test-items/{id}/shares')).not.toBeNull();
+  });
 
   it('shows the chosen fields to whoever holds the link, until it is revoked', async () => {
     const item = await createTestItem(app, team.editor.headers, {

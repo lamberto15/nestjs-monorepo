@@ -501,6 +501,32 @@ describe('settings (e2e)', () => {
     );
   });
 
+  it("shows the operators' rules' params (other tenants, customers' domains) to operators only", async () => {
+    const url = `/v1/settings/${BETA.key}/platform`;
+    const rules = [
+      {
+        conditions: [
+          { key: 'tenantSlug', params: { slugs: ['acme', 'globex'] } },
+        ],
+        outcome: { value: true },
+      },
+    ];
+    expect(
+      (await call('PUT', url, ops.admin.headers, { rules })).statusCode,
+    ).toBe(200);
+    // Another tenant's administrator, who may read every setting of theirs.
+    expect((await view(admin.headers, BETA.key)).platform.rules).toEqual([
+      {
+        conditions: [{ key: 'tenantSlug', params: {} }],
+        outcome: { value: true },
+      },
+    ]);
+    expect((await view(ops.admin.headers, BETA.key)).platform.rules).toEqual(
+      rules,
+    );
+    await call('DELETE', url, ops.admin.headers);
+  });
+
   it('keeps a secret setting encrypted, out of the API and the audit log', async () => {
     const url = `/v1/settings/${TOKEN.key}`;
     const set = await call('PUT', url, admin.headers, {

@@ -273,10 +273,18 @@ export class ViewsService {
     };
   }
 
-  /** The list of a subject, or a 400 naming the subjects that have one. */
-  private listOf(subject: string): List {
+  /**
+   * The list of a subject as the principal's list route parses it (a
+   * record's with its add-ons' per-request fields: `custom.<key>`), or a
+   * 400 naming the subjects that have one.
+   */
+  private async listOf(
+    principal: RequestPrincipal,
+    subject: string,
+  ): Promise<List> {
+    let source: ReturnType<ListsService['source']>;
     try {
-      return this.lists.source(subject).list;
+      source = this.lists.source(subject);
     } catch (error) {
       if (!(error instanceof NotFoundException)) throw error;
       throw invalid([
@@ -286,6 +294,7 @@ export class ViewsService {
         },
       ]);
     }
+    return source.record ? source.record.listFor(principal) : source.list;
   }
 
   /** The subjects that have a list (GET /v1/lists/{subject}). */
@@ -307,7 +316,7 @@ export class ViewsService {
     columns: string[] | null,
     when: 'save' | 'apply',
   ) {
-    const list = this.listOf(subject);
+    const list = await this.listOf(principal, subject);
     if (!(await this.lists.mayRead(principal, subject))) {
       throw new ForbiddenException({
         code: 'forbidden',

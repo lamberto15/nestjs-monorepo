@@ -206,13 +206,20 @@ export class RevisionsService {
   ) {
     const { store, feature, presenter, declaration } = this.records.of(subject);
     // Only a revision the principal may see: else it would restore what it hides.
-    const { row, shown } = await this.readable(principal, subject, recordId);
+    const { row, shown, allowed } = await this.readable(
+      principal,
+      subject,
+      recordId,
+    );
     const revision = await this.findOne(subject, recordId, number, shown);
     const changed = diff(snapshotOf(declaration, row), revision.snapshot);
-    // Only fields the record still has (a revision may predate a removed one).
+    // Only fields the record still has (a revision may predate a removed
+    // one), and that the principal sees: a hidden one keeps its value.
     const body = Object.fromEntries(
       Object.entries(changed)
-        .filter(([field]) => field in snapshotOf(declaration, row))
+        .filter(
+          ([field]) => field in snapshotOf(declaration, row) && allowed(field),
+        )
         .map(([field, { to }]) => [field, to]),
     );
     const check = async (current: Record<string, unknown>) => {

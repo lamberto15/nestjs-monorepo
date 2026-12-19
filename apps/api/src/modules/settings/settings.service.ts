@@ -390,6 +390,7 @@ export class SettingsService {
     const { value, source } = await this.resolve(declaration, principal);
     const scopes = declaration.scopes ?? ['tenant'];
     canEdit ??= await this.canEdit(principal);
+    canEditPlatform ??= await this.canEditPlatform(principal, canEdit);
     const platform = await this.platformValue(declaration.key);
     return {
       ...this.catalog.valueSchema(declaration.key),
@@ -406,12 +407,23 @@ export class SettingsService {
       canEdit,
       // PUT /settings/{key}/mine takes anyone, for a setting set per user.
       canSetMine: scopes.includes('user'),
-      platform:
-        platform && declaration.secret
-          ? { ...platform, value: null }
-          : (platform ?? null),
-      canEditPlatform:
-        canEditPlatform ?? (await this.canEditPlatform(principal, canEdit)),
+      platform: platform
+        ? {
+            ...platform,
+            value: declaration.secret ? null : platform.value,
+            // A rule's params name other tenants (their slugs) and customers' email domains: operators only.
+            rules: canEditPlatform
+              ? platform.rules
+              : platform.rules?.map((rule) => ({
+                  ...rule,
+                  conditions: rule.conditions.map(({ key }) => ({
+                    key,
+                    params: {},
+                  })),
+                })),
+          }
+        : null,
+      canEditPlatform,
     };
   }
 
@@ -694,27 +706,18 @@ export class SettingsService {
     const parsed = this.parseValue(declaration, value ?? null, issues);
     if (issues.length) throw invalid(issues, 'The value is invalid.');
     this.assertAllowed(key, parsed);
-    await this.write(
-      principal,
-      declaration,
-      'user',
-      principalKey(principal),
-      parsed,
-      null,
-      ip,
-    );
+    const owner = principalKey(principal);
+    await this.assertWriter(principal, key, 'user', owner, parsed);
+    await this.write(principal, declaration, 'user', owner, parsed, null, ip);
     return this.view(declaration, principal);
   }
 
   async unsetMine(principal: Principal, key: string, ip?: string) {
     const declaration = this.declaration(key);
-    await this.remove(
-      principal,
-      declaration,
-      'user',
-      principalKey(principal),
-      ip,
-    );
+    const owner = principalKey(principal);
+    // A removal is a write too, as unset() has it.
+    await this.assertWriter(principal, key, 'user', owner, undefined);
+    await this.remove(principal, declaration, 'user', owner, ip);
     return this.view(declaration, principal);
   }
 

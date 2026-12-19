@@ -16,6 +16,7 @@ import { testItemsModule } from '../../../test/fixtures/test-items/test-items.mo
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { legalHolds } from '../../iam/holds/holds.tables.js';
 import { RecycleBinPurgeJob } from '../records/recycle-bin.job.js';
 import { PeopleModule } from '../people/people.module.js';
 import { RevisionRetentionJob } from './revision-retention.job.js';
@@ -279,6 +280,33 @@ describe('revisions (e2e)', () => {
     ).toEqual([2, 1]);
   });
 
+  it('restores only the fields the reader sees, leaving a hidden one as it is', async () => {
+    const role = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `title-only-${randomUUID().slice(0, 8)}`,
+      // Every test item, none of its granted fields (`body`), to read or change.
+      permissions: [
+        { subject: 'TestItem', action: 'read', conditions: [], fields: [] },
+        { subject: 'TestItem', action: 'update', conditions: [], fields: [] },
+      ],
+    });
+    expect(role.statusCode, role.body).toBe(201);
+    const restorer = await member(app, tenantId, [role.json().id]);
+    const item = await createTestItem(app, admin.headers, {
+      title: 'First',
+      body: 'before',
+    });
+    await patch(item.id, admin.headers, { title: 'Second' });
+    await patch(item.id, admin.headers, { body: 'after' });
+    const restored = await call(
+      'POST',
+      `/v1/test-items/${item.id}/revisions/1/restore`,
+      restorer.headers,
+    );
+    expect(restored.statusCode, restored.body).toBe(200);
+    const now = await call('GET', `/v1/test-items/${item.id}`, admin.headers);
+    expect(now.json()).toMatchObject({ title: 'First', body: 'after' });
+  });
+
   it('restores a revision through the record: audited, a new revision, ETag and permissions as a PATCH', async () => {
     const item = await createTestItem(app, editor.headers, {
       title: 'One',
@@ -360,5 +388,30 @@ describe('revisions (e2e)', () => {
       db().select().from(revisions).where(eq(revisions.recordId, item.id)),
     );
     expect(left.map((r) => r.number)).toEqual([3]);
+  });
+
+  it('keeps every revision of a record under a legal hold', async () => {
+    const item = await createTestItem(app, editor.headers, { title: 'Held' });
+    await patch(item.id, editor.headers, { title: 'Held 2' });
+    const old = new Date(Date.now() - 60 * 86_400_000);
+    await inTenant(async () => {
+      await db()
+        .update(revisions)
+        .set({ changedAt: old })
+        .where(eq(revisions.recordId, item.id));
+      await db()
+        .insert(legalHolds)
+        .values({
+          subject: 'TestItem',
+          recordId: item.id,
+          reason: 'A court case',
+          placedBy: `user:${admin.id}`,
+        });
+    });
+    await app.get(RevisionRetentionJob).run();
+    const left = await inTenant(() =>
+      db().select().from(revisions).where(eq(revisions.recordId, item.id)),
+    );
+    expect(left.map((r) => r.number).sort((a, b) => a - b)).toEqual([1, 2]);
   });
 });

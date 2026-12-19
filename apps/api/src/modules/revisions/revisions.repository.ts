@@ -9,6 +9,7 @@ import {
   inArray,
   isNull,
   lt,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm';
@@ -21,6 +22,7 @@ import {
   pageOffset,
   pageOrder,
 } from '../../core/http/pagination.js';
+import { legalHolds } from '../../iam/holds/holds.tables.js';
 import { REVISION_LIST } from './revisions.list.js';
 import { revisions } from './revisions.tables.js';
 
@@ -126,11 +128,29 @@ export class RevisionsRepository {
   /**
    * Deletes up to `limit` revisions changed before `before` that are not
    * their record's latest (a newer revision of the same record exists,
-   * within its tenant); how many went.
+   * within its tenant) nor of a record under a legal hold (iam/holds); how
+   * many went.
    */
   async deleteOlderThan(before: Date, limit: number) {
     const old = and(
       lt(revisions.changedAt, before),
+      // Across tenants (no row-level security here): the hold of the revision's own tenant.
+      notExists(
+        this.db
+          .select({ one: legalHolds.id })
+          .from(legalHolds)
+          .where(
+            and(
+              eq(legalHolds.tenantId, revisions.tenantId),
+              eq(legalHolds.subject, revisions.subject),
+              isNull(legalHolds.releasedAt),
+              or(
+                isNull(legalHolds.recordId),
+                eq(legalHolds.recordId, revisions.recordId),
+              ),
+            ),
+          ),
+      ),
       exists(
         this.db
           .select({ one: newer.id })

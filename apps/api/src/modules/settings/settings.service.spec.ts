@@ -1,4 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { Test } from '@nestjs/testing';
 import { AuditService } from '../../iam/audit/audit.service.js';
@@ -23,6 +24,7 @@ describe('SettingsService', () => {
     default: 'light',
     scopes: ['tenant', 'unit', 'user'],
     public: false,
+    schema: z.string(),
   };
   const catalog = { declaration: () => declaration };
   const policy = { read: vi.fn() };
@@ -58,6 +60,24 @@ describe('SettingsService', () => {
     await expect(service.viewOf(user, 'theme')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it("refuses a person's own value a write guard refuses, as the tenant's", async () => {
+    const guard = vi.fn().mockResolvedValue({
+      code: 'locked',
+      message: 'Locked.',
+    });
+    service.guardWrite(declaration as never, guard);
+    await expect(service.setMine(user, 'theme', 'dark')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    await expect(service.unsetMine(user, 'theme')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'user', value: 'dark' }),
+    );
+    expect(repository.deleteOverride).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a unit the tenant does not have', async () => {
