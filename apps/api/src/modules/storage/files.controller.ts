@@ -48,8 +48,13 @@ export class FilesController {
     return serveSignedUrl(this.disk, { req, res });
   }
 
+  /**
+   * A URL must sign its length (`signedUpload({ contentLength })`, as
+   * attachments' presign does): one signed without it takes no body, so no
+   * caller can open an upload of any size to this disk.
+   */
   @Put()
   async upload(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await receiveSignedUpload(this.disk, { req, res });
+    await receiveSignedUpload(this.disk, { req, res, maxSize: 0 });
   }
 }

@@ -77,7 +77,7 @@
     "timezoneDefault": "Your time zone",
     "recipients": "Recipients",
     "recipientsPlaceholder": "name@example.com",
-    "recipientsHint": "Up to {{max}} addresses. None: your own. They receive your data; nothing confirms an address.",
+    "recipientsHint": "Up to {{max}} addresses of this workspace's members. None: your own. They receive the data you may see.",
     "recipientInvalid": "Enter valid email addresses.",
     "tooManyRecipients": "At most {{max}} recipients.",
     "active": "Active",

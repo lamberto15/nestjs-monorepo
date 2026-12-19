@@ -5,6 +5,8 @@ one private disk, `files` (the default; inject `StorageDisk`). Nothing is public
 clients get short-lived signed URLs (`signedUrl()`, `signedUpload()`). On the
 local disk the app serves them at `/files` (`FilesController`, GET and PUT,
 with a locked-down Content-Security-Policy); on S3 they point at the bucket.
+An upload URL the app serves must sign its length (`contentLength`): one
+without takes no body (413).
 
 - `storage.keys.ts`: `tenantFileKey(tenantId, path)`, `accountFileKey(userId, path)`
   and `isTenantFileKey()` build and check object keys. The tenant is an argument.

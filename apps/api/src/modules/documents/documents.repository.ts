@@ -53,6 +53,38 @@ export class DocumentsRepository {
     return row;
   }
 
+  /**
+   * The newest issued document of a record in this template, language,
+   * time zone, fields (sorted), brand hash and record `updated_at`. One
+   * issued before those were kept (NULL) never matches.
+   */
+  async findIssued(
+    document: Pick<
+      NewDocument,
+      'subject' | 'recordId' | 'template' | 'locale' | 'timezone'
+    > & { fields: string[]; brand: string; recordUpdatedAt: Date },
+  ) {
+    const [row] = await this.db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.subject, document.subject),
+          eq(documents.recordId, document.recordId),
+          eq(documents.template, document.template),
+          eq(documents.locale, document.locale),
+          eq(documents.timezone, document.timezone),
+          eq(documents.fields, document.fields),
+          eq(documents.brand, document.brand),
+          eq(documents.recordUpdatedAt, document.recordUpdatedAt),
+          eq(documents.status, 'completed'),
+        ),
+      )
+      .orderBy(desc(documents.createdAt))
+      .limit(1);
+    return row;
+  }
+
   /** A page of a record's documents (one row more than the limit). */
   async ofRecord(subject: string, recordId: string, query: PageQuery) {
     return this.db

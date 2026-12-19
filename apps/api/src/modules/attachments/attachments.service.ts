@@ -20,6 +20,7 @@ import {
   TenantScopeMissingError,
 } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
+import { MembersService } from '../../iam/access/members.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
@@ -114,6 +115,7 @@ export class AttachmentsService {
     private readonly holds: LegalHoldsService,
     private readonly quotas: QuotasService,
     private readonly users: UsersRepository,
+    private readonly members: MembersService,
     private readonly subscriptions: SubscriptionsService,
     private readonly realtime: Realtime,
     private readonly scans: AttachmentScanQueue,
@@ -504,22 +506,20 @@ export class AttachmentsService {
       void this.texts.enqueue(attachmentId, `${action}-${randomUUID()}`);
     }
     void (async () => {
-      const keys = [
+      const ids = [
         ...new Set([
           principalKey(by),
           ...(await this.subscriptions.watchers(record)),
         ]),
-      ].slice(0, MAX_AUDIENCE);
-      const audience: { kind: 'user'; id: string }[] = [];
-      const tenantId = requireTenantId('A push');
-      for (const key of keys) {
-        const [kind, id] = key.split(':') as [string, string];
-        if (kind !== 'user') continue;
-        const reader = await this.users.inTenant(id, tenantId);
-        if (reader && (await this.canRead(reader, record, fields))) {
-          audience.push({ kind: 'user', id });
-        }
-      }
+      ]
+        .slice(0, MAX_AUDIENCE)
+        .flatMap((key) =>
+          key.startsWith('user:') ? [key.slice('user:'.length)] : [],
+        );
+      const audience = (await this.readers(ids, record, fields)).map((id) => ({
+        kind: 'user' as const,
+        id,
+      }));
       this.realtime.toPrincipals(audience, recordAttachmentsChanged, {
         subject: record.subject,
         recordId: record.recordId,
@@ -531,6 +531,46 @@ export class AttachmentsService {
         error: String(error),
       }),
     );
+  }
+
+  /**
+   * Of these accounts, the active members who may read the record (and each
+   * of `fields` of it): a few queries for all of them, not two per account.
+   */
+  private async readers(
+    ids: string[],
+    record: RecordRef,
+    fields?: readonly string[] | null,
+  ) {
+    const registration = this.records.find(record.subject);
+    if (!registration || ids.length === 0) return [];
+    let row: Record<string, unknown>;
+    try {
+      row = await registration.store.findOne(record.recordId);
+    } catch (error) {
+      if (error instanceof NotFoundException) return []; // gone, or in the bin
+      throw error;
+    }
+    const readers = await this.access.usersWhoCan(
+      await this.members.active(ids),
+      'read',
+      record.subject,
+      row,
+    );
+    if (!fields?.length) return readers;
+    // An issued document, once per document: the field check needs each reader's own ability.
+    const tenantId = requireTenantId('A push');
+    const shown: string[] = [];
+    for (const id of readers) {
+      const reader = await this.users.inTenant(id, tenantId);
+      if (
+        reader &&
+        (await this.showsFields(reader, record.subject, row, fields))
+      ) {
+        shown.push(id);
+      }
+    }
+    return shown;
   }
 
   /**

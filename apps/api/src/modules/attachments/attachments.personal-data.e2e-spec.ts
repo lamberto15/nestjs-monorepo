@@ -1,6 +1,6 @@
 import { AttachmentsPersonalData } from './attachments.personal-data.js';
 import { AttachmentsRepository } from './attachments.repository.js';
-import { attachments } from './attachments.tables.js';
+import { attachments, attachmentVersions } from './attachments.tables.js';
 import { personalDataSection, uuid } from '../../../test/personal-data.js';
 
 vi.hoisted(() => {
@@ -26,12 +26,32 @@ personalDataSection(
         size: 1,
         contentType: 'text/plain',
       };
-      await c.inTenant(() =>
-        c.db.insert(attachments).values([
-          { ...base, key: 'k/a', name: 'a.txt', uploadedBy: c.a.key },
-          { ...base, key: 'k/b', name: 'b.txt', uploadedBy: c.b.key },
-        ]),
-      );
+      await c.inTenant(async () => {
+        const [, b] = await c.db
+          .insert(attachments)
+          .values([
+            { ...base, key: 'k/a', name: 'a.txt', uploadedBy: c.a.key },
+            {
+              ...base,
+              key: 'k/b',
+              name: 'b.txt',
+              uploadedBy: c.b.key,
+              version: 2,
+            },
+          ])
+          .returning();
+        // B replaced a file A had uploaded: A's is its first version.
+        await c.db.insert(attachmentVersions).values({
+          attachmentId: b!.id,
+          version: 1,
+          key: 'k/b1',
+          name: 'b1.txt',
+          size: 1,
+          contentType: 'text/plain',
+          uploadedBy: c.a.key,
+          uploadedAt: new Date(),
+        });
+      });
     },
     exported: async (c) => {
       const rows = await c.exported(c.a.id, 'attachments');
@@ -49,6 +69,10 @@ personalDataSection(
         ['a.txt', 'anonymized'],
         ['b.txt', c.b.key],
       ]);
+      const versions = await c.inTenant(() =>
+        c.db.select().from(attachmentVersions),
+      );
+      expect(versions.map((v) => v.uploadedBy)).toEqual(['anonymized']);
     },
   },
 );

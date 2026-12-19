@@ -27,6 +27,8 @@ import {
   RecycleBinPurgeJob,
 } from '../records/recycle-bin.job.js';
 import { Records } from '../records/records.service.js';
+import { recordSubscriptions } from '../notifications/notifications.tables.js';
+import { Realtime } from '../realtime/realtime.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
 import { AttachmentsModule } from './attachments.module.js';
@@ -387,6 +389,43 @@ describe('attachments on test items (e2e)', () => {
         )
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('tells the watchers who may read the item of a new file, never one who may not', async () => {
+    const item = await createTestItem(app, editor.headers);
+    // `other` is an editor of their own items only: they watch this one but may not read it.
+    await inTenant(() =>
+      db()
+        .insert(recordSubscriptions)
+        .values(
+          [viewer, other, admin].map((watcher) => ({
+            subject: 'TestItem',
+            recordId: item.id,
+            subscriber: `user:${watcher.id}`,
+          })),
+        ),
+    );
+    const push = vi.spyOn(app.get(Realtime), 'toPrincipals');
+    try {
+      const added = await attach(editor.headers, item.id, {
+        name: 'told.txt',
+        type: 'text/plain',
+        data: TEXT,
+      });
+      const pushed = () =>
+        push.mock.calls.find(
+          ([, event, data]) =>
+            event.name === 'record.attachments.changed' &&
+            (data as { attachmentId?: string }).attachmentId === added.id,
+        );
+      await vi.waitFor(() => expect(pushed()).toBeDefined());
+      const audience = [...(pushed()![0] as Iterable<{ id: string }>)].map(
+        (p) => p.id,
+      );
+      expect(audience.sort()).toEqual([editor.id, viewer.id, admin.id].sort());
+    } finally {
+      push.mockRestore();
+    }
   });
 
   it('is removed by its uploader or whoever may change the item, not by another reader', async () => {
@@ -1173,6 +1212,50 @@ describe('attachments on test items (e2e)', () => {
         spy.mockRestore();
       }
       await chunk(editor.headers, item.id, uploadId, half, PDF.subarray(half));
+      const done = await complete(editor.headers, item.id, uploadId);
+      expect(done.statusCode, done.body).toBe(201);
+      expect(await storedBytes(done.json<Attachment>().id)).toEqual(PDF);
+    });
+
+    it('does not complete while the last chunk is still being moved into place', async () => {
+      const item = await createTestItem(app, editor.headers);
+      const { uploadId } = (await start(editor.headers, item.id)).json<{
+        uploadId: string;
+      }>();
+      await chunk(editor.headers, item.id, uploadId, 0, PDF.subarray(0, half));
+      const disk = app.get(StorageDisk);
+      const move = disk.move.bind(disk);
+      let moving!: () => void;
+      const reached = new Promise<void>((resolve) => (moving = resolve));
+      let proceed!: () => void;
+      const released = new Promise<void>((resolve) => (proceed = resolve));
+      const spy = vi
+        .spyOn(disk, 'move')
+        .mockImplementationOnce(async (from, to, options) => {
+          moving();
+          await released;
+          return move(from, to, options);
+        });
+      try {
+        const last = chunk(
+          editor.headers,
+          item.id,
+          uploadId,
+          half,
+          PDF.subarray(half),
+        );
+        await reached;
+        // `received` already says the whole file: the completion must wait, not assemble without the last part.
+        const early = await complete(editor.headers, item.id, uploadId);
+        expect(early.statusCode, early.body).toBe(409);
+        expect(early.json()).toMatchObject({
+          code: 'attachment_upload_in_progress',
+        });
+        proceed();
+        expect((await last).statusCode).toBe(200);
+      } finally {
+        spy.mockRestore();
+      }
       const done = await complete(editor.headers, item.id, uploadId);
       expect(done.statusCode, done.body).toBe(201);
       expect(await storedBytes(done.json<Attachment>().id)).toEqual(PDF);

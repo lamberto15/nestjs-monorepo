@@ -21,6 +21,7 @@ import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { brandingLogos } from '../branding/branding.tables.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import {
   RECYCLE_BIN_PURGE,
@@ -369,8 +370,144 @@ describe('documents (e2e)', () => {
       id: first.json().id,
     });
     await done(team.editor.headers, first.json().id);
-    // Done: asking again issues a new document.
+    // Done: asking again answers at once.
     expect((await ask(team.editor.headers, record.id)).statusCode).toBe(202);
+  });
+
+  it('answers the PDF it has of an unchanged record under an unchanged brand, to anyone who would see the same, and renders again once either changed', async () => {
+    const record = await createTestItem(app, team.editor.headers, {
+      title: 'Price list',
+    });
+    // The viewer and the administrator read the same fields (the editor's asks are spent: 10 a minute).
+    const first = await ask(team.viewer.headers, record.id);
+    await done(team.viewer.headers, first.json().id);
+    expect(gotenberg.pages).toHaveLength(1);
+
+    // Asked again, by them and by another who reads the same fields: that one, nothing rendered or stored.
+    for (const headers of [team.viewer.headers, team.admin.headers]) {
+      const again = await ask(headers, record.id);
+      expect(again.statusCode).toBe(202);
+      expect(again.json()).toEqual({
+        id: first.json().id,
+        status: 'completed',
+      });
+    }
+    expect(gotenberg.pages).toHaveLength(1);
+    const attachmentsOf = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/test-items/${record.id}/attachments`,
+          headers: team.editor.headers,
+        })
+      ).json<{ items: unknown[] }>().items;
+    expect(await attachmentsOf()).toHaveLength(1);
+    const requested = await inTenant(() =>
+      db
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.targetId, first.json().id),
+            eq(auditLog.action, 'document.requested'),
+          ),
+        ),
+    );
+    expect(requested).toHaveLength(3);
+
+    // Changed: a new document.
+    const changed = await app.inject({
+      method: 'PATCH',
+      url: `/v1/test-items/${record.id}`,
+      headers: team.editor.headers,
+      payload: { title: 'Price list 2027' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const fresh = await ask(team.admin.headers, record.id);
+    expect(fresh.json()).toEqual({ id: expect.any(String), status: 'queued' });
+    expect(fresh.json().id).not.toBe(first.json().id);
+    await done(team.admin.headers, fresh.json().id);
+    expect(pageOf(fresh.json().id)).toContain('Price list 2027');
+    expect(await attachmentsOf()).toHaveLength(2);
+
+    // Each change of the brand to one not rendered yet: a new document, then that one again.
+    let last = fresh.json().id as string;
+    const rendersAgain = async (headers: Headers) => {
+      const asked = await ask(headers, record.id);
+      expect(asked.json()).toEqual({
+        id: expect.any(String),
+        status: 'queued',
+      });
+      expect(asked.json().id).not.toBe(last);
+      last = asked.json().id;
+      await done(headers, last);
+      expect((await ask(headers, record.id)).json()).toEqual({
+        id: last,
+        status: 'completed',
+      });
+      return pageOf(last)!;
+    };
+    const brand = (payload: Record<string, string | null>) =>
+      app.inject({
+        method: 'PUT',
+        url: '/v1/branding',
+        headers: team.admin.headers,
+        payload,
+      });
+
+    // A logo.
+    const key = `tenants/${team.tenantId}/branding/logo-documents-test`;
+    await app
+      .get(StorageDisk)
+      .put(
+        key,
+        Buffer.concat([
+          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          Buffer.alloc(64),
+        ]),
+      );
+    await inTenant(() =>
+      db
+        .insert(brandingLogos)
+        .values({ variant: 'light', key, contentType: 'image/png', size: 72 }),
+    );
+    expect(await rendersAgain(team.admin.headers)).toContain(
+      'data:image/png;base64,',
+    );
+
+    // A colour and a name.
+    expect(
+      (await brand({ primaryColor: '#12ab34', mailFromName: 'Acme Docs' }))
+        .statusCode,
+    ).toBe(200);
+    const coloured = await rendersAgain(team.viewer.headers);
+    expect(coloured).toContain('#12ab34');
+    expect(coloured).toContain('Acme Docs');
+
+    // The logo removed.
+    const removed = await app.inject({
+      method: 'DELETE',
+      url: '/v1/branding/logo',
+      headers: team.admin.headers,
+    });
+    expect(removed.statusCode).toBe(204);
+    expect(await rendersAgain(team.admin.headers)).not.toContain(
+      'data:image/png',
+    );
+
+    // The name reset to none.
+    expect((await brand({ mailFromName: null })).statusCode).toBe(200);
+    expect(await rendersAgain(team.viewer.headers)).not.toContain('Acme Docs');
+    expect(await attachmentsOf()).toHaveLength(6);
+
+    // The colour reset too: back to the brand of the document after the
+    // record's change, which is that page again.
+    expect((await brand({ primaryColor: null })).statusCode).toBe(200);
+    expect((await ask(team.viewer.headers, record.id)).json()).toEqual({
+      id: fresh.json().id,
+      status: 'completed',
+    });
+    expect(await attachmentsOf()).toHaveLength(6);
   });
 
   it('a reader without TestItem.body cannot download a PDF that includes it, nor see its document', async () => {

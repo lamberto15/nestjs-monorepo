@@ -9,7 +9,10 @@ import {
 
 const templates = new DocumentTemplates({
   forDocument: () =>
-    Promise.resolve({ name: 'Acme', color: '#336699', logo: null }),
+    Promise.resolve({
+      brand: { name: 'Acme', color: '#336699', logo: null },
+      hash: 'acme',
+    }),
 } as unknown as BrandingService);
 const template = { name: 'pdf-record', dir: DOCUMENT_TEMPLATES_DIR };
 
@@ -18,22 +21,24 @@ const note = (
   values: Partial<Record<string, string | null>> = {},
   locale = 'en',
 ) =>
-  templates.render(
-    template,
-    {
-      labels: { document: 'Record', issued: 'Issued today' },
-      title: values.title ?? 'Hello',
-      rows: Object.entries({
-        number: 'INV-2026-00001',
-        status: 'Draft',
-        body: 'World',
-        ...values,
-      })
-        .filter(([key, value]) => key !== 'title' && value != null)
-        .map(([key, value]) => ({ label: key, value })),
-    },
-    { locale, title: values.title ?? 'Hello' },
-  );
+  templates
+    .render(
+      template,
+      {
+        labels: { document: 'Record', issued: 'Issued today' },
+        title: values.title ?? 'Hello',
+        rows: Object.entries({
+          number: 'INV-2026-00001',
+          status: 'Draft',
+          body: 'World',
+          ...values,
+        })
+          .filter(([key, value]) => key !== 'title' && value != null)
+          .map(([key, value]) => ({ label: key, value })),
+      },
+      { locale, title: values.title ?? 'Hello' },
+    )
+    .then((page) => page.html);
 
 /** The page's body: what the record template put in it, without the layout. */
 const body = (html: string) => html.slice(html.indexOf('<body>'));

@@ -1,6 +1,6 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { Injectable, Logger } from '@nestjs/common';
-import { StorageDisk } from '@nestjs/storage';
+import { StorageDisk, StorageFileNotFoundError } from '@nestjs/storage';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { Counter } from '@opentelemetry/api';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
@@ -23,7 +23,7 @@ import { AttachmentsRepository } from './attachments.repository.js';
 import type { Attachment } from './attachments.tables.js';
 
 /** How a scan ended, as `attachments_scanned{result}` counts it. */
-export type ScanOutcome = 'clean' | 'infected' | 'error';
+export type ScanOutcome = 'clean' | 'infected' | 'missing' | 'error';
 
 /**
  * How long an upload may stay pending before `retryPending()` queues its
@@ -43,13 +43,15 @@ const BATCH = 1000;
  * audited `attachment.rejected` by `system:attachment-scan`, and the uploader
  * is notified. A scanner that fails leaves it pending and the job is tried
  * again; a file is never clean without a scan, unless scanning is switched
- * off (MALWARE_SCANNER=off), which releases what is pending.
+ * off (MALWARE_SCANNER=off), which releases what is pending. A file no longer
+ * in the store cannot be scanned and never will be: it is rejected as an
+ * infected one is (audited with `reason: missing`, no one notified).
  */
 @Injectable()
 export class AttachmentScanService {
   private readonly logger = new Logger('AttachmentScan');
 
-  /** `attachments_scanned{result}`: clean, infected, or error (the scan failed; it is tried again). */
+  /** `attachments_scanned{result}`: clean, infected, missing (the file was gone), or error (the scan failed; it is tried again). */
   private readonly scanned: Counter;
 
   constructor(
@@ -91,6 +93,12 @@ export class AttachmentScanService {
           const file = await this.disk.get(row.key);
           verdict = await this.scanner.scan(file.body);
         } catch (error) {
+          if (error instanceof StorageFileNotFoundError) {
+            // Retried, it would fail every five minutes for good; kept pending, it is never served anyway.
+            await this.reject(row, { reason: 'missing' }, system);
+            this.scanned.add(1, { result: 'missing' });
+            return 'missing';
+          }
           this.scanned.add(1, { result: 'error' });
           throw error;
         }
@@ -105,7 +113,7 @@ export class AttachmentScanService {
           }
           return 'clean';
         }
-        await this.reject(row, verdict.signature, system);
+        await this.reject(row, { signature: verdict.signature }, system);
         this.scanned.add(1, { result: 'infected' });
         return 'infected';
       },
@@ -179,9 +187,10 @@ export class AttachmentScanService {
     }
   }
 
+  /** Drops a pending file: infected (`signature`), or gone from the store (`reason: missing`). */
   private async reject(
     row: Attachment,
-    signature: string,
+    why: { signature: string } | { reason: 'missing' },
     system: SystemPrincipal,
   ) {
     let reverted: Attachment | null = null;
@@ -207,23 +216,26 @@ export class AttachmentScanService {
           size: row.size,
           contentType: row.contentType,
           uploadedBy: row.uploadedBy,
-          signature,
+          ...why,
         },
       });
-      if (/^(user|client):/.test(row.uploadedBy)) {
+      // The notice says malware: a missing file is the deployment's fault, not the uploader's.
+      if ('signature' in why && /^(user|client):/.test(row.uploadedBy)) {
         await this.notifications.notify({
           type: 'attachment.rejected',
           to: row.uploadedBy,
-          data: { name: row.name, subject: row.subject, signature },
+          data: { name: row.name, subject: row.subject, ...why },
         });
       }
       return true;
     });
     if (removed) {
-      this.logger.warn('An upload was rejected as malware', {
-        attachment: row.id,
-        signature,
-      });
+      this.logger.warn(
+        'signature' in why
+          ? 'An upload was rejected as malware'
+          : 'An upload was dropped: its file is not in the store',
+        { attachment: row.id, ...why },
+      );
       const back = reverted as Attachment | null;
       this.attachments.changed(
         system,

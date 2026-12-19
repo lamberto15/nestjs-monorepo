@@ -623,7 +623,11 @@ describe('branding (e2e)', () => {
       new RegExp(`/v1/branding/${t.tenantId}/logo$`),
     );
     const doc = await tenancy.run(t.tenantId, () => service.forDocument());
-    expect(doc.logo).toMatch(/^data:image\/png;base64,/);
+    expect(doc.brand.logo).toMatch(/^data:image\/png;base64,/);
+    // The hash a request compares is the one of the brand the render used.
+    expect(doc.hash).toBe(
+      await tenancy.run(t.tenantId, () => service.documentBrandHash()),
+    );
     // Another tenant is unbranded.
     const plain = await tenantWithAdmin(app);
     expect(

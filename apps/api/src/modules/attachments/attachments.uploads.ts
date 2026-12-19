@@ -342,11 +342,15 @@ export class AttachmentUploadsService {
       }
       // One conditional update takes the offset, so two requests at one offset
       // cannot both move a part; no transaction or lock is held over the store.
-      // A failed move puts `received` back, and the chunk is sent again.
+      // It also holds the upload as complete()'s claim does, so a completion
+      // cannot assemble the parts before this one is in place. A failed move
+      // puts `received` back, and the chunk is sent again.
+      const hold = new Date();
       const advanced = await this.repository.advanceReceived(
         upload.id,
         offset,
         offset + length,
+        hold,
       );
       if (!advanced) {
         throw offsetMismatch(
@@ -356,13 +360,10 @@ export class AttachmentUploadsService {
       try {
         await this.disk.move(temporary, partKey(upload.key, offset));
       } catch (error) {
-        await this.repository.advanceReceived(
-          upload.id,
-          offset + length,
-          offset,
-        );
+        await this.repository.releaseChunk(upload.id, hold, offset);
         throw error;
       }
+      await this.repository.releaseChunk(upload.id, hold);
       return sessionView(advanced);
     } catch (error) {
       await this.forget(temporary);
@@ -583,7 +584,8 @@ export class AttachmentUploadsService {
     }
     throw new ConflictException({
       code: 'attachment_upload_in_progress',
-      message: 'This upload is being completed by another request.',
+      message:
+        'This upload is busy: a chunk is being stored, or another request is completing it. Try again.',
     });
   }
 
