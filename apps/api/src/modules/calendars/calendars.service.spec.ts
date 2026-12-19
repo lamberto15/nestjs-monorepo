@@ -64,7 +64,7 @@ describe('CalendarsService', () => {
     repository.findById.mockResolvedValue(row);
     repository.update.mockResolvedValue({ ...row, name: 'HQ' });
     await service.update(user, 'c1', { name: 'HQ' });
-    expect(repository.update).toHaveBeenCalledWith('c1', { name: 'HQ' });
+    expect(repository.update).toHaveBeenCalledWith('c1', { name: 'HQ' }, false);
 
     repository.update.mockClear();
     await service.update(user, 'c1', { timezone: 'UTC' });
@@ -76,10 +76,8 @@ describe('CalendarsService', () => {
     repository.update.mockResolvedValue({ ...row, version: 4 });
     const hours = [{ weekday: 2, start: '08:00', end: '16:00' }];
     await service.update(user, 'c1', { hours } as never);
-    expect(repository.update).toHaveBeenCalledWith('c1', {
-      hours,
-      version: 4,
-    });
+    // The next version is counted in the UPDATE itself, so two changes at once never share one.
+    expect(repository.update).toHaveBeenCalledWith('c1', { hours }, true);
     expect(audit.record).toHaveBeenCalledWith(
       user,
       expect.objectContaining({ action: 'businessCalendar.updated' }),

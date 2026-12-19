@@ -1,6 +1,6 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { MAX_CALENDARS } from './calendars.schemas.js';
 import { businessCalendars } from './calendars.tables.js';
@@ -43,10 +43,14 @@ export class CalendarsRepository {
     return row!;
   }
 
-  async update(id: string, values: Partial<NewCalendar>) {
+  /** `nextVersion`: counted in the statement, so two changes at once never share a version. */
+  async update(id: string, values: Partial<NewCalendar>, nextVersion = false) {
     const [row] = await this.db
       .update(businessCalendars)
-      .set(values)
+      .set({
+        ...values,
+        ...(nextVersion && { version: sql`${businessCalendars.version} + 1` }),
+      })
       .where(eq(businessCalendars.id, id))
       .returning();
     return row!;

@@ -126,10 +126,11 @@ export class CalendarsService {
     const moves = changed.some((key) => key !== 'name');
     const row = await this.txHost
       .withTransaction(async () => {
-        const updated = await this.repository.update(id, {
-          ...Object.fromEntries(changed.map((key) => [key, dto[key]])),
-          ...(moves && { version: before.version + 1 }),
-        });
+        const updated = await this.repository.update(
+          id,
+          Object.fromEntries(changed.map((key) => [key, dto[key]])),
+          moves,
+        );
         await this.audit.record(principal, {
           action: 'businessCalendar.updated',
           targetType: 'businessCalendar',
