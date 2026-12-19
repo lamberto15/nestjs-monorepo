@@ -100,9 +100,15 @@ export class AccountDeletionService {
     const scheduledFor = new Date(
       Date.now() + this.config.deletionGraceDays * 86_400_000,
     );
-    const row = await this.accountLevel(() =>
+    const { row, created } = await this.accountLevel(() =>
       this.txHost.withTransaction(async () => {
-        const created = await this.repository.insert({
+        // Two requests at once make one: a second pending one would outlive a cancel.
+        await this.repository.lockAccount(user.id);
+        const pending = await this.repository.findPending(user.id);
+        if (pending) {
+          return { row: pending, created: false };
+        }
+        const inserted = await this.repository.insert({
           userId: user.id,
           scheduledFor,
         });
@@ -113,9 +119,12 @@ export class AccountDeletionService {
           details: { scheduledFor: scheduledFor.toISOString() },
           ip,
         });
-        return created;
+        return { row: inserted, created: true };
       }),
     );
+    if (!created) {
+      return view(row);
+    }
     // After the commit (the package's stores), as a password change does.
     await this.sessions.revokeAll(user.id, {
       ...(sessionId && { except: sessionId }),

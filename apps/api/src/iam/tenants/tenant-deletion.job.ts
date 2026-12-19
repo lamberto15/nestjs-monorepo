@@ -1,4 +1,6 @@
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { Injectable, Logger } from '@nestjs/common';
+import type { DatabaseTransactions } from '../../core/database/database.js';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
 import {
@@ -35,6 +37,7 @@ export class TenantDeletionJob {
     private readonly system: SystemContext,
     private readonly tenancy: Tenancy,
     private readonly tenants: TenantsService,
+    private readonly txHost: TransactionHost<DatabaseTransactions>,
   ) {}
 
   @Cron('30 4 * * *', { name: 'tenant-deletion', timeZone: 'UTC' })
@@ -80,12 +83,17 @@ export class TenantDeletionJob {
   }
 
   /**
-   * Claimed under the row's lock (the UPDATE's), conditionally: a deletion
-   * cancelled since the list was read is skipped.
+   * Claimed under the tenant row's lock, the one a cancel takes, and
+   * conditionally: a deletion cancelled since the list was read, or while
+   * this waited for the lock, is skipped; a cancel after it answers 409.
    */
   private async claim(tenantId: string, now: Date) {
     return this.tenancy.run(null, () =>
-      this.repository.claimDeletion(tenantId, now),
+      this.txHost.withTransaction(
+        async () =>
+          (await this.repository.lock(tenantId)) &&
+          this.repository.claimDeletion(tenantId, now),
+      ),
     );
   }
 }

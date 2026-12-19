@@ -47,7 +47,8 @@ export const tenantList = (operator: SQL) =>
         },
       },
       createdBySignUp: {
-        column: tenantLifecycle.createdBySignUp,
+        // As answered: a tenant with no lifecycle row (an operator's) is no sign-up's.
+        column: sql`coalesce(${tenantLifecycle.createdBySignUp}, false)`,
         type: 'boolean',
         ops: ['eq'],
       },

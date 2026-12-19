@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
@@ -18,6 +19,9 @@ import { definePermissions } from '../access/permissions.js';
 import { ApiClientsModule } from '../api-clients/api-clients.module.js';
 import { auditLog } from '../audit/audit.tables.js';
 import type { Principal } from '../auth/principal.js';
+import { UsersRepository } from '../auth/users.repository.js';
+import { OrganizationRepository } from './organization.repository.js';
+import { OrganizationService } from './organization.service.js';
 import { organizationalUnits } from './organization.tables.js';
 import { UNIT_CONDITION_KEYS, unitConditions } from './unit-conditions.js';
 
@@ -383,6 +387,19 @@ describe('organizational units (e2e)', () => {
         )
       ).statusCode,
     ).toBe(403);
+    // Nor is a lead taken out by a member: that unmakes the lead too.
+    const lead = await member(app, tenantId, []);
+    await call('POST', `${URL}/${south}/members`, admin.headers, {
+      userId: lead.id,
+      role: 'lead',
+    });
+    const removed = await call(
+      'DELETE',
+      `${URL}/${south}/members/${lead.id}`,
+      manager.headers,
+    );
+    expect(removed.statusCode).toBe(403);
+    expect(removed.json().code).toBe('unit_authority_required');
     // Changing the tree is another permission.
     expect(
       (
@@ -570,5 +587,62 @@ describe('organizational units (e2e)', () => {
     expect((await call('GET', URL, other.admin.headers)).json().items).toEqual(
       [],
     );
+  });
+
+  it('opens one membership of two dated additions at once', async () => {
+    const { tenantId, admin, south } = await tree();
+    const user = await member(app, tenantId, []);
+    const validTo = new Date(Date.now() + 86_400_000).toISOString();
+    const actor = (await app
+      .get(UsersRepository)
+      .inTenant(admin.id, tenantId))!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let added!: () => void;
+    const first = new Promise<void>((resolve) => (added = resolve));
+    // The first addition, its transaction kept open after its insert.
+    const holding = app.get(Tenancy).run(tenantId, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await app
+          .get(OrganizationService)
+          .addMember(actor, south, { userId: user.id, validTo });
+        added();
+        await held;
+      }),
+    );
+    await first;
+    const second = call('POST', `${URL}/${south}/members`, admin.headers, {
+      userId: user.id,
+      validTo,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await holding;
+    expect((await second).statusCode).toBe(409);
+  });
+
+  it("never waits on another tenant's change of its tree", async () => {
+    const busy = await tenantWithAdmin(app);
+    const other = await tenantWithAdmin(app);
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    let started!: () => void;
+    const locked = new Promise<void>((resolve) => (started = resolve));
+    // A tree change of the busy tenant, its transaction (and lock) kept open.
+    const running = app.get(Tenancy).run(busy.tenantId, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await app.get(OrganizationRepository).moveInTree(randomUUID(), null);
+        started();
+        await held;
+      }),
+    );
+    await locked;
+    const created = await Promise.race([
+      call('POST', URL, other.admin.headers, { type: 'team', name: 'Free' }),
+      new Promise((resolve) => setTimeout(resolve, 3000, 'waited')),
+    ]);
+    finish();
+    await running;
+    expect(created).not.toBe('waited');
   });
 });

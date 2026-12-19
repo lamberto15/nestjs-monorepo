@@ -88,6 +88,7 @@ export class TenantsController {
   }
 
   @Post()
+  @AgentExclude() // Invites an Administrator of a new tenant: the operator's call, not an agent's.
   @Can(TenantsPolicy, 'manageTenants')
   @ApiOperation({
     summary: 'Create a tenant and invite its first administrator (operators)',
@@ -109,6 +110,7 @@ export class TenantsController {
   }
 
   @Patch(':id')
+  @AgentExclude() // Deactivating signs a whole tenant out: the operator's call, not an agent's.
   @Etag()
   @Can(TenantsPolicy, 'manageTenants')
   @ApiOperation({

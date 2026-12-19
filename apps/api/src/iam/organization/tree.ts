@@ -115,12 +115,13 @@ export class UnitTree {
   }
 
   /**
-   * One change of the tree at a time, until the transaction ends. An
-   * advisory lock: Drizzle has no API for it.
+   * One change of the tenant's tree at a time, until the transaction ends
+   * (another tenant's tree is never in the way). An advisory lock: Drizzle
+   * has no API for it.
    */
   private async lock(db: Database) {
     await db.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${getTableName(this.closure)}))`,
+      sql`select pg_advisory_xact_lock(hashtext(${getTableName(this.closure)}), hashtext(current_setting('app.tenant_id')))`,
     );
   }
 }

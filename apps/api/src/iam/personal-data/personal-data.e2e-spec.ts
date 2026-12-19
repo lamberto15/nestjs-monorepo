@@ -5,7 +5,7 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { accessModules } from '../../../test/access.js';
 import { browser, CheapPasswordsModule } from '../../../test/account.js';
 import { createUser } from '../../../test/auth.js';
@@ -223,6 +223,28 @@ describe('personal data: consents, deletion, export (e2e)', () => {
         'account.deletion-cancelled',
       ]),
     );
+  });
+
+  it('makes one request of two asked at once, so one cancel keeps the account', async () => {
+    const { agent, user, password } = await signedIn();
+    const [first, second] = await Promise.all([
+      agent.post('/v1/account/deletion', { password }),
+      agent.post('/v1/account/deletion', { password }),
+    ]);
+    expect(first.json()).toEqual(second.json());
+    expect((await agent.delete('/v1/account/deletion')).statusCode).toBe(204);
+    const open = await inNoTenant(() =>
+      db
+        .select()
+        .from(accountDeletions)
+        .where(
+          and(
+            eq(accountDeletions.userId, user.id),
+            isNull(accountDeletions.cancelledAt),
+          ),
+        ),
+    );
+    expect(open).toEqual([]);
   });
 
   it("cancels with the mail's link once, without a sign-in", async () => {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { ConflictException, Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -34,6 +34,7 @@ import {
   type TenantDeactivatedEvent,
 } from './tenants.events.js';
 import { TenantsModule } from './tenants.module.js';
+import { TenantsRepository } from './tenants.repository.js';
 import { TenantsService } from './tenants.service.js';
 import { tenantLifecycle } from './tenants.tables.js';
 
@@ -182,6 +183,18 @@ describe('tenants (e2e)', () => {
     const taken = await create(slug);
     expect(taken.statusCode).toBe(409);
     expect(taken.json().code).toBe('tenant_slug_taken');
+    const operators = await call(
+      'GET',
+      `/v1/tenants?createdBySignUp=false&slug=${slug}`,
+      operator,
+    );
+    expect(operators.json().items).toMatchObject([{ slug }]);
+    const long = await call('POST', '/v1/tenants', operator, {
+      name: 'Acme',
+      slug: `t-${randomUUID().slice(0, 8)}`,
+      administratorEmail: `${randomBytes(1500).toString('base64url')}@acme.dev`,
+    });
+    expect(long.statusCode).toBe(400);
   });
 
   it('invites the first administrator as Administrator, and mails the link', async () => {
@@ -347,6 +360,36 @@ describe('tenants (e2e)', () => {
     });
   });
 
+  it('never erases a tenant whose deletion a cancel holds the lock of', async () => {
+    const tenant = (await create()).json();
+    await call('POST', `/v1/tenants/${tenant.id}/deletion`, operator, {
+      slug: tenant.slug,
+    });
+    const repository = app.get(TenantsRepository);
+    let go!: () => void;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    // What a cancel does: the tenant's row locked, read, then unscheduled.
+    const cancel = app.get(Tenancy).run(null, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await repository.lock(tenant.id);
+        locked();
+        await released;
+        await repository.unscheduleDeletion(tenant.id);
+      }),
+    );
+    await holding;
+    const erasing = app
+      .get(TenantDeletionJob)
+      .eraseDue(new Date(Date.now() + 400 * 86_400_000));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    go();
+    await cancel;
+    await erasing;
+    expect(await app.get(Tenancy).find(tenant.id)).toBeDefined();
+  });
+
   it('lets a sign-up make its own tenant, swept when nobody verifies', async () => {
     const email = `signup-${randomUUID()}@acme.dev`;
     const signedUp = await app.inject({
@@ -402,6 +445,24 @@ describe('tenants (e2e)', () => {
       .from(users)
       .where(eq(users.email, email));
     expect(account).toBeDefined();
+  });
+
+  it('never sweeps a sign-up’s tenant whose members all left it', async () => {
+    const email = `left-${randomUUID()}@acme.dev`;
+    await app.inject({
+      method: 'POST',
+      url: '/v1/auth/sign-up',
+      payload: { email, name: 'Ada', password: 'a long enough password' },
+    });
+    const [row] = await db
+      .select({ tenantId: memberships.tenantId, userId: users.id })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(users.email, email));
+    // What erasing the founder's account does (iam/personal-data): no membership left.
+    await db.delete(memberships).where(eq(memberships.userId, row!.userId));
+    await app.get(SignUpSweepJob).sweep(new Date(Date.now() + 8 * 86_400_000));
+    expect(await app.get(Tenancy).find(row!.tenantId)).toBeDefined();
   });
 
   it('lists a user’s tenants and switches between them', async () => {

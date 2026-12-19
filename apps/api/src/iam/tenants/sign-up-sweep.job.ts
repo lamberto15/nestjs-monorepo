@@ -21,7 +21,8 @@ const BATCH = 500;
  * Every night at 04:15 UTC, on one instance, as
  * `system:sign-up-tenant-sweep`. Each tenant in its own transaction,
  * checked again under the lock (an address proved meanwhile keeps its
- * tenant); its row goes (TenantsService.purge(): its members never signed
+ * tenant, and so does one whose members all left: an erased founder's
+ * tenant is no unfinished sign-up); its row goes (TenantsService.purge(): its members never signed
  * in, so it holds nothing outside its tables). The accounts stay, in no
  * tenant. Never an operator tenant.
  */
@@ -62,7 +63,12 @@ export class SignUpSweepJob {
               tenant.id,
               'sign-up-unverified',
               { days: UNVERIFIED_SIGN_UP_GRACE_DAYS },
-              async () => !(await this.repository.anyMemberVerified(tenant.id)),
+              async () => {
+                const verified = await this.repository.membersVerified(
+                  tenant.id,
+                );
+                return verified.length > 0 && !verified.includes(true);
+              },
             );
             if (purged) deleted++;
           } catch (error) {

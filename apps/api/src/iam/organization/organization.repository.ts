@@ -83,6 +83,16 @@ export class OrganizationRepository {
     return unit;
   }
 
+  /** The unit, its row locked until the transaction ends. */
+  async lockById(id: string) {
+    const [unit] = await this.db
+      .select()
+      .from(organizationalUnits)
+      .where(eq(organizationalUnits.id, id))
+      .for('update');
+    return unit;
+  }
+
   async insert(values: {
     type: UnitType;
     name: string;

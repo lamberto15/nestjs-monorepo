@@ -283,6 +283,28 @@ describe('SCIM provisioning (e2e)', () => {
     expect((await account(user.id))?.name).toBe('Ada Lovelace');
   });
 
+  it('refuses a new userName outside the verified domains, by PUT and PATCH alike', async () => {
+    const input = newUser();
+    const user = await provision(input);
+    const put = await send('PUT', `/Users/${user.id}`, scim, {
+      ...input,
+      userName: 'ada@elsewhere.test',
+    });
+    const patch = await send('PATCH', `/Users/${user.id}`, scim, {
+      schemas: [PATCH],
+      Operations: [
+        { op: 'replace', path: 'userName', value: 'ada@elsewhere.test' },
+      ],
+    });
+    for (const refused of [put, patch]) {
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(refused.json().scimType).toBe('invalidValue');
+    }
+    expect((await send('GET', `/Users/${user.id}`, scim)).json().userName).toBe(
+      input.userName,
+    );
+  });
+
   it('deprovisions the last membership: the account off (kept), its session ended, POST brings it back', async () => {
     // A member with a password, signed in, then taken over by the IdP.
     const email = `${randomUUID().slice(0, 8)}@${DOMAIN}`;

@@ -25,6 +25,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { IdempotentRoute } from '../../core/idempotency/idempotent-route.js';
 import type { RequestPrincipal } from '../auth/principal.js';
@@ -95,6 +96,7 @@ export class LegalHoldsController {
   }
 
   @Post(':id/release')
+  @AgentExclude() // Lets held records be deleted again: a person's legal decision, never an agent's.
   @HttpCode(HttpStatus.OK)
   @Can(LegalHoldPolicy, 'manageLegalHolds')
   @ApiOperation({

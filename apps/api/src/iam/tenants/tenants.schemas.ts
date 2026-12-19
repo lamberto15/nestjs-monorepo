@@ -38,6 +38,7 @@ export const createTenantSchema = z.object({
   slug: tenantSlug,
   administratorEmail: z
     .email()
+    .max(254) // An address's longest (RFC 5321); a longer one overflows the invitations' index.
     .describe('Its first administrator, invited at this address.'),
 });
 

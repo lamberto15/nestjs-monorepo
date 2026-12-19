@@ -21,6 +21,7 @@ import { OrganizationUnitDirectory } from './unit-directory.provider.js';
 describe('OrganizationService', () => {
   const repository = {
     findById: vi.fn(),
+    lockById: vi.fn(),
     countChildren: vi.fn(),
     countOpenMemberships: vi.fn(),
     delete: vi.fn(),
@@ -99,7 +100,7 @@ describe('OrganizationService', () => {
   });
 
   it('places only a member of the tenant, once', async () => {
-    repository.findById.mockResolvedValue(unit);
+    repository.lockById.mockResolvedValue(unit);
     repository.isTenantMember.mockResolvedValue(false);
     await expect(
       service.addMember(actor, 'u1', { userId: 'bo' }),
