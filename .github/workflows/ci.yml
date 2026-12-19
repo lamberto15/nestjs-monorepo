@@ -54,7 +54,8 @@ jobs:
   # Build, lint, unit tests and the checks that need no service.
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # It took 18-20 minutes once web coverage, the size budget and the module removal test joined it.
+    timeout-minutes: 30
     # The migration lint reads the pull request's label and when its head was
     # pushed (tools/migration-lint/lint.mjs).
     permissions:
