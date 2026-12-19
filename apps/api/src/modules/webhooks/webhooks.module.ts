@@ -125,7 +125,10 @@ import { WebhooksAgentTools } from './webhooks.tools.js';
   providers: [
     {
       // Endpoints, messages, deliveries and their log, in nest_webhooks: the
-      // app's role may not create tables, so the schema is a migration.
+      // app's role may not create tables, so the schema is a migration. On
+      // the app's Drizzle (its tenant-bound pool), never a pool of its own:
+      // a frozen tenant's endpoint writes are then refused as its others are,
+      // so a move's archive holds its endpoints as they are.
       provide: PostgresWebhookStore,
       inject: [getDrizzleToken(), WebhooksStorage],
       useFactory: (db: Database, storage: WebhooksStorage) =>

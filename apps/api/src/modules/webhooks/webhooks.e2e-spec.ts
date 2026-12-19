@@ -252,6 +252,29 @@ describe('outgoing webhooks (e2e)', () => {
     ).toBe(404);
   });
 
+  it('refuses an endpoint write while the tenant is frozen (503), as its other writes; nothing is stored', async () => {
+    const tenancy = app.get(Tenancy);
+    const { tenantId: moving } = await tenantWithAdmin(app);
+    const created = await apiClient(app, moving);
+    const create = () =>
+      call('POST', '/v1/webhook-endpoints', created.headers, {
+        url: 'https://hooks.example.com/frozen',
+        eventTypes: ['*'],
+      });
+    const stored = () =>
+      app.get(WebhookEndpoints).list({ tenant: created.client.id });
+
+    await tenancy.run(null, () => tenancy.setFrozen(moving, true));
+    const refused = await create();
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ code: 'tenant_read_only' });
+    expect(await stored()).toEqual([]);
+
+    await tenancy.run(null, () => tenancy.setFrozen(moving, false));
+    expect((await create()).statusCode).toBe(201);
+    expect(await stored()).toHaveLength(1);
+  });
+
   it("keeps another client's endpoint out (404), and refuses unknown and reserved types and unsafe URLs (400)", async () => {
     const [a, b] = [await client(), await client()];
     const endpoint = await call('POST', '/v1/webhook-endpoints', a.headers, {
