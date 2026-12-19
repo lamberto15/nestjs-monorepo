@@ -17,7 +17,9 @@ import type { Database } from '../../core/database/database.js';
 import { REDIS } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { CliError } from '../../iam/ops-cli/plan.js';
 import { RequireFlag } from './flag.guard.js';
+import { SettingDeleteCommand } from './settings.commands.js';
 import { rolloutBucket } from './settings.resolution.js';
 import { SettingsModule } from './settings.module.js';
 import { SettingsService } from './settings.service.js';
@@ -565,5 +567,17 @@ describe('settings (e2e)', () => {
           .delete(settingOverrides)
           .where(eq(settingOverrides.key, DELAY.key)),
       );
+  });
+
+  // `pnpm ops setting:delete` (settings.commands.ts).
+  it('setting:delete needs exactly one place and a known setting', async () => {
+    const command = app.get(SettingDeleteCommand);
+    const by = { user: 'alice', host: 'server-1' };
+    await expect(command.plan('app.name', {})).rejects.toThrow(CliError);
+    await expect(
+      command.plan('app.name', { tenant: 'x', platform: true }),
+    ).rejects.toThrow(CliError);
+    const plan = await command.plan('no.such.setting', { platform: true });
+    await expect(plan.apply(by)).rejects.toThrow(CliError);
   });
 });

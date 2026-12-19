@@ -95,4 +95,6 @@ sends the caller a `notification.test` notification.
 
 Add-on: `pnpm feature:add --addons notifications` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `notifications.addon.js`): watching a record, and its watchers told of changes.
 
+`pnpm ops notifications:settle <email> [--before <date>]` (`notifications.commands.ts`, [src/cli](../../cli/README.md)) drops a flooded person's undelivered backlog in every tenant (no push, mail or webhook for it; mandatory types stay), audited `ops.notifications-settled`.
+
 Remove: `pnpm module:remove notifications` ([removing-a-module](../../../../../docs/removing-a-module.md)).

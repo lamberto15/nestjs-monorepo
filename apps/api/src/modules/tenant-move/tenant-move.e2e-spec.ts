@@ -13,7 +13,7 @@ import { accessModules, tenantWithAdmin } from '../../../test/access.js';
 import { CheapPasswordsModule } from '../../../test/account.js';
 import { createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
-import { encryptedNotes } from '../../../test/fixtures/encryption-admin/encryption-admin.tables.js';
+import { encryptedNotes } from '../../../test/fixtures/encrypted-notes.tables.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
 import { createDatabase, databaseUrl } from '../../../test/postgres.js';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
@@ -25,8 +25,7 @@ import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { tenants } from '../../core/tenancy/tenancy.tables.js';
-import { AccessModule } from '../../iam/access/access.module.js';
-import { CLI_PERMISSIONS, OPS_JOB } from '../../cli/cli.jobs.js';
+import { OPS_JOB } from '../../iam/ops-cli/ops-cli.jobs.js';
 import { SystemContext } from '../../iam/access/system-context.js';
 import { AccountModule } from '../../iam/account/account.module.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
@@ -69,11 +68,9 @@ class ImportedListener {
   }
 }
 
+// The actor of every step of a move is the operator CLI's job (OPS_JOB),
+// which TenantMoveModule's commands register.
 @Module({
-  imports: [
-    // The operator CLI's job: the actor of every step of a move.
-    AccessModule.forFeature(CLI_PERMISSIONS),
-  ],
   providers: [EncryptedNotesColumns, ImportedListener],
 })
 class MoveTestModule {}

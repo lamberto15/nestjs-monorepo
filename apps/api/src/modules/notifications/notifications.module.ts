@@ -8,6 +8,7 @@ import { observabilityConfig } from '../../core/observability/observability.conf
 import { DEFAULT_JOB_OPTIONS } from '../../core/queues/queues.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
+import { OpsCliModule } from '../../iam/ops-cli/ops-cli.module.js';
 import type { RecordDeclaration } from '../records/record.js';
 import { RECORD } from '../records/record-extension.js';
 import { RecordsModule } from '../records/records.module.js';
@@ -28,6 +29,7 @@ import {
   SECURITY_NOTIFICATIONS,
   SecurityNotices,
 } from './notifications.security.js';
+import { NotificationsSettleCommand } from './notifications.commands.js';
 import { NotificationsController } from './notifications.controller.js';
 import { NotificationDelivery } from './notifications.delivery.js';
 import { DevicesController } from './notifications.devices.controller.js';
@@ -77,6 +79,7 @@ import { NotificationsPersonalData } from './notifications.personal-data.js';
     ConfigModule.forFeature(observabilityConfig),
     AccessModule,
     AuditModule,
+    OpsCliModule,
     DiscoveryModule,
     MailModule,
     RealtimeModule,
@@ -139,6 +142,7 @@ import { NotificationsPersonalData } from './notifications.personal-data.js';
     BreakGlassNotices,
     SecurityNotices,
     NotificationsAgentTools,
+    NotificationsSettleCommand,
   ],
   exports: [NotificationsService, SubscriptionsService],
 })

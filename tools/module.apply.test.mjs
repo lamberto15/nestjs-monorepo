@@ -34,16 +34,12 @@ const HELD = [
   'iam/account',
   'iam/audit',
   'iam/auth',
+  // What the operator CLI (src/cli) and every module's commands are built on.
+  'iam/ops-cli',
   'iam/organization',
   'iam/tenants',
-  // The operator CLI's commands (src/cli/commands.ts, operations.service.ts).
-  'modules/encryption-admin',
   'modules/fields',
-  'modules/notifications',
-  'modules/ops',
   'modules/records',
-  'modules/settings',
-  'modules/tenant-move',
 ];
 
 /** The repository's files (tracked, and new ones not ignored) in a temp folder, its installed packages linked. */
@@ -89,6 +85,13 @@ describe(
         )
         .map(({ id }) => id);
       assert.deepEqual(held, HELD);
+    });
+
+    // Their commands are their own, and no other module's tests reach into their folders.
+    it('removes encryption-admin and tenant-move with nothing else to change', async () => {
+      for (const name of ['encryption-admin', 'tenant-move']) {
+        assert.deepEqual((await plan(REPO, name)).dependents, [], name);
+      }
     });
 
     it('removes forms: tables kept, no migration, and the API still type-checks', async () => {

@@ -18,7 +18,9 @@ describe('the sequences add-on of the feature generator', () => {
     ).toContain('SequencesModule.forRecord(INVOICE)');
     expect(
       tree.readContent('/src/features/invoices/invoices.tables.ts'),
-    ).toContain('recordTable(INVOICE, { columns: numberColumns() })');
+    ).toContain(
+      'recordTable(INVOICE, {\n  columns: numberColumns(),\n  extras: numberIndex(INVOICE),\n})',
+    );
     expect(
       tree.readContent('/src/features/invoices/invoice.schemas.ts'),
     ).toContain('body: { ...NUMBER_BODY }');

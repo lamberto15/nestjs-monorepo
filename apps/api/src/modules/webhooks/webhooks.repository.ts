@@ -140,7 +140,7 @@ export class WebhooksRepository {
     return request;
   }
 
-  /** The recorded requests whose delivery the package pruned: how many went. */
+  /** The recorded requests whose delivery the package pruned (of every tenant, across tenants): how many went. */
   async deleteOrphanRequests() {
     const deleted = await this.db
       .delete(webhookDeliveryRequests)
@@ -157,18 +157,12 @@ export class WebhooksRepository {
   }
 
   /**
-   * Deletes the stored deliveries (their attempt logs cascade), recorded
-   * requests and messages of an erased tenant's API clients.
+   * Deletes the stored deliveries (their attempt logs cascade) and messages
+   * of an erased tenant's API clients; their recorded requests went with
+   * the tenant's row (a tenant table).
    */
   async purgeClientsData(clientIds: readonly string[]) {
     if (clientIds.length === 0) return;
-    const deliveries = this.db
-      .select({ id: storeDeliveries.id })
-      .from(storeDeliveries)
-      .where(inArray(storeDeliveries.tenant, [...clientIds]));
-    await this.db
-      .delete(webhookDeliveryRequests)
-      .where(inArray(webhookDeliveryRequests.deliveryId, deliveries));
     await this.db
       .delete(storeDeliveries)
       .where(inArray(storeDeliveries.tenant, [...clientIds]));

@@ -24,7 +24,8 @@ Key ids only, never a key.
 ## Another module
 
 `EncryptionAdminModule` exports `EncryptionAdminService` (`status()`,
-`schedule()`, `runNow()`); the CLI's `keys:status` and `keys:reencrypt` use it.
+`schedule()`, `runNow()`). Its `pnpm ops` commands (`encryption-admin.commands.ts`,
+[src/cli](../../cli/README.md)): `keys:generate`, `keys:status`, `keys:reencrypt`.
 Needs EncryptionModule, QueuesModule and SharedLocksModule.
 
 Remove: `pnpm module:remove encryption-admin` ([removing-a-module](../../../../../docs/removing-a-module.md)). The hourly re-encryption then no longer runs.

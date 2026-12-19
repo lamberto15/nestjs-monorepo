@@ -2,7 +2,7 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { Module } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
-import { accessModules } from '../../test/access.js';
+import { accessModules, member, tenantWithAdmin } from '../../test/access.js';
 import { CheapPasswordsModule } from '../../test/account.js';
 import { createUser, signIn } from '../../test/auth.js';
 import { bootModules } from '../../test/boot.js';
@@ -10,14 +10,13 @@ import type { Database } from '../core/database/database.js';
 import { SharedOutboxModule } from '../core/outbox/outbox.module.js';
 import { QueuesModule } from '../core/queues/queues.module.js';
 import { Tenancy } from '../core/tenancy/tenancy.service.js';
-import { AccessModule } from '../iam/access/access.module.js';
 import { AccountModule } from '../iam/account/account.module.js';
 import { AuditModule } from '../iam/audit/audit.module.js';
 import { auditLog } from '../iam/audit/audit.tables.js';
+import { OpsCliModule } from '../iam/ops-cli/ops-cli.module.js';
+import { CliError, type Plan } from '../iam/ops-cli/plan.js';
 import { TenantsModule } from '../iam/tenants/tenants.module.js';
 import { Accounts } from './accounts.service.js';
-import { CLI_PERMISSIONS } from './cli.jobs.js';
-import { CliError, type Plan } from './plan.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -32,12 +31,7 @@ vi.hoisted(() => {
 
 /** What CliModule adds to the app: the plans (the commands only prompt and print). */
 @Module({
-  imports: [
-    AccessModule.forFeature(CLI_PERMISSIONS),
-    AuditModule,
-    AccountModule,
-    TenantsModule,
-  ],
+  imports: [OpsCliModule, AuditModule, AccountModule, TenantsModule],
   providers: [Accounts],
 })
 class CliTestModule {}
@@ -182,5 +176,23 @@ describe('operator CLI (e2e)', () => {
       active: true,
       members: 1,
     });
+  });
+
+  it("user:list shows a tenant's members with their roles and second factor", async () => {
+    const { tenantId } = await tenantWithAdmin(app);
+    const editor = await member(app, tenantId, ['editor']);
+    const { members } = await accounts.userList(tenantId);
+    expect(members).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          email: editor.email,
+          roles: ['editor'],
+          mfa: false,
+          accountActive: true,
+        }),
+        expect.objectContaining({ roles: ['administrator'] }),
+      ]),
+    );
+    await expect(accounts.userList('nobody')).rejects.toThrow(CliError);
   });
 });

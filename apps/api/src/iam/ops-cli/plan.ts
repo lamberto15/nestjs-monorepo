@@ -27,3 +27,13 @@ export const by = (operator: Operator) => ({
   operator: { user: operator.user, host: operator.host },
   via: 'cli',
 });
+
+/** An option's date (ISO 8601), or a CliError; none given, undefined. */
+export const dateOf = (text: string | undefined) => {
+  if (!text) return undefined;
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    throw new CliError(`"${text}" is not a date (2026-10-01T00:00:00Z).`);
+  }
+  return date;
+};

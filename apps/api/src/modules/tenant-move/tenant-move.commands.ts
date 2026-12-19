@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Optional } from '@nestjs/common';
 import {
   Command,
   CommandRunner,
@@ -8,20 +8,21 @@ import {
   Question,
   QuestionSet,
 } from 'nest-commander';
-import { SystemContext } from '../iam/access/system-context.js';
-import type { Manifest } from '../modules/tenant-move/move-archive.js';
+import { SystemContext } from '../../iam/access/system-context.js';
 import {
-  MoveRefused,
-  TenantMoveService,
-} from '../modules/tenant-move/tenant-move.service.js';
-import { Accounts } from './accounts.service.js';
-import { OPS_JOB } from './cli.jobs.js';
-import { carryOut, type ChangeOptions, YES } from './commands.js';
-import { Confirmer } from './confirm.js';
-import { by, CliError } from './plan.js';
+  carryOut,
+  type ChangeOptions,
+  Confirmer,
+  YES,
+} from '../../iam/ops-cli/confirm.js';
+import { OPS_JOB } from '../../iam/ops-cli/ops-cli.jobs.js';
+import { OpsCliService } from '../../iam/ops-cli/ops-cli.service.js';
+import { by, CliError } from '../../iam/ops-cli/plan.js';
+import type { Manifest } from './move-archive.js';
+import { MoveRefused, TenantMoveService } from './tenant-move.service.js';
 
 /**
- * Moving a tenant to a server of its own (modules/tenant-move): freeze,
+ * Moving a tenant to a server of its own (`pnpm ops`, iam/ops-cli): freeze,
  * export on the source, import on the target, then erase it on the source.
  * Every step is a plan, shown and confirmed, run as `system:ops`.
  */
@@ -68,7 +69,7 @@ const sharedLines = (accounts: Manifest['accounts']) =>
 @Injectable()
 abstract class Moving extends CommandRunner {
   constructor(
-    protected readonly accounts: Accounts,
+    protected readonly opsCli: OpsCliService,
     protected readonly moves: TenantMoveService,
     protected readonly confirmer: Confirmer,
     protected readonly system: SystemContext,
@@ -94,7 +95,7 @@ abstract class Moving extends CommandRunner {
 @Injectable()
 export class TenantFreezeCommand extends Moving {
   async run([ref]: string[], options: MoveOptions) {
-    const tenant = await this.accounts.tenant(ref!);
+    const tenant = await this.opsCli.tenant(ref!);
     const { changed } = await refusing(() =>
       carryOut(
         this.confirmer,
@@ -124,7 +125,7 @@ export class TenantFreezeCommand extends Moving {
 @Injectable()
 export class TenantThawCommand extends Moving {
   async run([ref]: string[], options: MoveOptions) {
-    const tenant = await this.accounts.tenant(ref!);
+    const tenant = await this.opsCli.tenant(ref!);
     const { changed } = await refusing(() =>
       carryOut(
         this.confirmer,
@@ -159,7 +160,7 @@ export class TenantExportCommand extends Moving {
       throw new CliError('Name the archive directory: --out <path>.');
     }
     const out = options.out;
-    const tenant = await this.accounts.tenant(ref!);
+    const tenant = await this.opsCli.tenant(ref!);
     const accounts = await this.moves.accounts(tenant.id);
     const shared = sharedLines(accounts);
     const summary = [
@@ -240,13 +241,14 @@ export class TenantExportCommand extends Moving {
 @Injectable()
 export class TenantImportCommand extends Moving {
   constructor(
-    accounts: Accounts,
+    opsCli: OpsCliService,
     moves: TenantMoveService,
     confirmer: Confirmer,
     system: SystemContext,
-    private readonly inquirer: InquirerService,
+    // nest-commander provides it only in `pnpm ops` (as Confirmer's).
+    @Optional() private readonly inquirer?: InquirerService,
   ) {
-    super(accounts, moves, confirmer, system);
+    super(opsCli, moves, confirmer, system);
   }
 
   async run([dir]: string[], options: MoveOptions) {
@@ -304,7 +306,7 @@ export class TenantImportCommand extends Moving {
   }
 
   private async askKey() {
-    if (!process.stdin.isTTY) {
+    if (!process.stdin.isTTY || !this.inquirer) {
       throw new CliError(
         'No terminal to ask the archive key on: pass --key-file <path>.',
       );
@@ -334,7 +336,7 @@ export class TenantImportCommand extends Moving {
 @Injectable()
 export class TenantMovedCommand extends Moving {
   async run([ref]: string[], options: MoveOptions) {
-    const tenant = await this.accounts.tenant(ref!);
+    const tenant = await this.opsCli.tenant(ref!);
     const { accounts, onlyHere } = await refusing(() =>
       this.moves.finishing(tenant.id),
     );
@@ -419,16 +421,13 @@ export class AccountEraseCommand extends Moving {
   }
 }
 
+/** Found by `pnpm ops` (src/cli) among the app's providers. */
 export const TENANT_MOVE_COMMANDS = [
+  ArchiveKeyQuestion,
   TenantFreezeCommand,
   TenantThawCommand,
   TenantExportCommand,
   TenantImportCommand,
   TenantMovedCommand,
   AccountEraseCommand,
-];
-
-export const TENANT_MOVE_PROVIDERS = [
-  ArchiveKeyQuestion,
-  ...TENANT_MOVE_COMMANDS,
 ];

@@ -9,7 +9,7 @@ import { cap, importLines, src } from './kit.js';
 import { titleField } from './fields.js';
 import { label } from './names.js';
 
-/** The pieces the chosen add-ons give one key (body, response, columns). */
+/** The pieces the chosen add-ons give one key (body, response, columns, extras). */
 function pieces(c, key) {
   const out = [];
   for (const name of c.addons) {
@@ -27,10 +27,10 @@ function pieceImports(c, key) {
   for (const name of c.addons) {
     const addon = ADDONS[name];
     if (!addon[key]) continue;
-    if (key === 'columns') {
-      const columns =
-        typeof addon.columns === 'function' ? addon.columns(c) : addon.columns;
-      for (const [n, from] of Object.entries(columns))
+    if (key === 'columns' || key === 'extras') {
+      const named =
+        typeof addon[key] === 'function' ? addon[key](c) : addon[key];
+      for (const [n, from] of Object.entries(named))
         entries.push([n, src(c, from)]);
       continue;
     }
@@ -145,18 +145,34 @@ export function record(c) {
 export function tables(c) {
   const { t } = c;
   const columns = pieces(c, 'columns');
-  const arg =
-    columns.length === 0
-      ? ''
+  // An add-on's extras take the declaration and give recordTable's `extras`.
+  const extras = pieces(c, 'extras');
+  const options = [
+    ...(columns.length === 0
+      ? []
       : columns.length === 1
-        ? ', { columns: ' + columns[0] + '() }'
-        : ', { columns: { ' +
-          columns.map((n) => '...' + n + '()').join(', ') +
-          ' } }';
+        ? ['columns: ' + columns[0] + '()']
+        : [
+            'columns: { ' +
+              columns.map((n) => '...' + n + '()').join(', ') +
+              ' }',
+          ]),
+    ...(extras.length === 0
+      ? []
+      : extras.length === 1
+        ? ['extras: ' + extras[0] + '(' + c.R + ')']
+        : [
+            'extras: (t) => [' +
+              extras.map((n) => '...' + n + '(' + c.R + ')(t)').join(', ') +
+              ']',
+          ]),
+  ];
+  const arg = options.length ? ', { ' + options.join(', ') + ' }' : '';
   return (
     importLines([
       ['recordTable', src(c, 'modules/records/record.js')],
       ...pieceImports(c, 'columns'),
+      ...pieceImports(c, 'extras'),
       [c.R, './' + t.singular + '.record.js'],
     ]) +
     '\n\n' +

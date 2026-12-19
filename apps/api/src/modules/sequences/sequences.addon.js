@@ -24,6 +24,11 @@ export default {
     numberedField(c)
       ? {}
       : { numberColumns: 'modules/sequences/sequences.record.js' },
+  // The number's index: what `?number=` and `?sort=number` read.
+  extras: (c) =>
+    numberedField(c)
+      ? {}
+      : { numberIndex: 'modules/sequences/sequences.record.js' },
   test: (c) => {
     const f = numberedField(c);
     return f

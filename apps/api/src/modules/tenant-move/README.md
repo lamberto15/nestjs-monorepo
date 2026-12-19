@@ -2,10 +2,10 @@
 
 Moving one tenant from a shared server to a server of its own, which runs
 the same app (usually `TENANCY=single`; row-level security and `tenant_id`
-stay). No routes: the operator CLI drives it (`tenant:freeze <tenant>`,
+stay). No routes: its `pnpm ops` commands drive it (`tenant:freeze <tenant>`,
 `tenant:export <tenant> --out <dir>`, `tenant:import <archive> [--key-file]`,
 `tenant:moved <tenant> [--erase-accounts]`, `tenant:thaw <tenant>`,
-`account:erase <email>`;
+`account:erase <email>`; `tenant-move.commands.ts`,
 [src/cli](../../cli/README.md)). The walk-through for an operator is
 [docs/moving-a-tenant.md](../../../../../docs/moving-a-tenant.md).
 
@@ -118,4 +118,4 @@ erase, accounts deleted only when asked and never one in another tenant).
 
 ## Remove
 
-`pnpm module:remove tenant-move` ([removing-a-module](../../../../../docs/removing-a-module.md)). It refuses while `src/cli/tenant-move.commands.ts` uses it: delete that file and its line in `src/cli/cli.module.ts` first.
+`pnpm module:remove tenant-move` ([removing-a-module](../../../../../docs/removing-a-module.md)); its commands go with it.

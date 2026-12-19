@@ -7,7 +7,7 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
   member,
   accessModules,
@@ -24,7 +24,9 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessRecordFinder } from '../../iam/access/access-record-finder.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
+import { auditLog } from '../../iam/audit/audit.tables.js';
 import { Realtime } from '../realtime/realtime.service.js';
+import { NotificationsSettleCommand } from './notifications.commands.js';
 import { NotificationDelivery } from './notifications.delivery.js';
 import { NotificationDigestJob } from './notifications.digest.job.js';
 import { NotificationsModule } from './notifications.module.js';
@@ -907,4 +909,49 @@ describe('notifications (e2e)', () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(subjects(alice.email)).toEqual(['Test notification']);
   }, 60_000);
+
+  // `pnpm ops notifications:settle` (notifications.commands.ts).
+  it("notifications:settle marks a person's undelivered notifications delivered and read, audited", async () => {
+    const command = app.get(NotificationsSettleCommand);
+    const by = { user: 'alice', host: 'server-1' };
+    const person = await member(app, tenantId, []);
+    const recipient = `user:${person.id}`;
+    await inTenant(tenantId, () =>
+      db()
+        .insert(notifications)
+        .values([
+          { recipient, type: 'storm.noise', data: {} },
+          { recipient, type: 'storm.noise', data: {} },
+        ]),
+    );
+    const plan = await command.plan(person.email, {});
+    expect(plan.summary.join(' ')).toContain('2 notification(s)');
+    expect((await plan.apply(by)).notifications).toBe(2);
+
+    const rows = await inTenant(tenantId, () =>
+      db()
+        .select()
+        .from(notifications)
+        .where(eq(notifications.recipient, recipient)),
+    );
+    expect(rows.every((row) => row.deliveredAt && row.readAt)).toBe(true);
+    expect(
+      (await (await command.plan(person.email, {})).apply(by)).notifications,
+    ).toBe(0);
+    const [entry] = await app.get(Tenancy).run(null, () =>
+      db()
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'ops.notifications-settled'),
+            eq(auditLog.targetId, person.id),
+          ),
+        ),
+    );
+    expect(entry).toMatchObject({
+      actor: 'system:ops',
+      details: { notifications: 2, via: 'cli', operator: by },
+    });
+  });
 });

@@ -7,6 +7,7 @@ import {
   HttpWebhookTransport,
   type ResolvedAddress,
   WebhookDestinationBlockedError,
+  type WebhookEndpointRecord,
   type WebhookRequest,
   WebhooksStorage,
   WebhookTransport,
@@ -14,8 +15,11 @@ import {
   type WebhookTransportSendOptions,
 } from '@nestjs/webhooks';
 import { TimeoutPolicy } from '@nestjs/resilience';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { addressAllowed, socketHost } from '../../core/http/safe-fetch.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { apiClients } from '../../iam/auth/auth.tables.js';
 import { webhooksConfig } from './webhooks.config.js';
 import {
   type SigningSecret,
@@ -122,6 +126,7 @@ export class SafeWebhookTransport extends WebhookTransport {
     @Inject(webhooksConfig.KEY) private readonly config: Config,
     @InjectDrizzle() private readonly db: Database,
     private readonly storage: WebhooksStorage,
+    private readonly tenancy: Tenancy,
   ) {
     super();
     this.http = new HttpWebhookTransport({
@@ -146,26 +151,48 @@ export class SafeWebhookTransport extends WebhookTransport {
     return this.http.send(request, options);
   }
 
+  /** In the tenant of the endpoint's API client: none (a client deleted meanwhile), nothing recorded. */
   private async record(request: WebhookRequest, attempt: number) {
     try {
+      const endpoint = await this.storage.endpoints.getEndpoint(
+        request.endpointId,
+      );
+      const tenantId =
+        endpoint?.tenant && (await this.tenantOf(endpoint.tenant));
+      if (!endpoint || !tenantId) return;
       const row = {
         attempt,
         headers: { ...request.headers },
         sentAt: new Date(),
-        signedWith: await this.signingSecrets(request),
+        signedWith: this.signingSecrets(endpoint, request),
       };
-      await this.db
-        .insert(webhookDeliveryRequests)
-        .values({ deliveryId: request.deliveryId, ...row })
-        .onConflictDoUpdate({
-          target: webhookDeliveryRequests.deliveryId,
-          set: row,
-        });
+      await this.tenancy.run(tenantId, () =>
+        this.db
+          .insert(webhookDeliveryRequests)
+          .values({ deliveryId: request.deliveryId, ...row })
+          .onConflictDoUpdate({
+            target: webhookDeliveryRequests.deliveryId,
+            set: row,
+          }),
+      );
     } catch (error) {
       this.logger.warn(
         `Could not record the request of webhook delivery ${request.deliveryId}: ${(error as Error).message}`,
       );
     }
+  }
+
+  /** An API client's tenant: read across tenants, as the worker runs in none. */
+  private async tenantOf(clientId: string) {
+    const [client] = await this.tenancy.acrossTenants(
+      'webhook-delivery-request',
+      () =>
+        this.db
+          .select({ tenantId: apiClients.tenantId })
+          .from(apiClients)
+          .where(eq(apiClients.id, clientId)),
+    );
+    return client?.tenantId;
   }
 
   /**
@@ -176,14 +203,12 @@ export class SafeWebhookTransport extends WebhookTransport {
    * that differs (one expired or was rotated in between) records null.
    * Only when each was made and ends, never the secret.
    */
-  private async signingSecrets(
+  private signingSecrets(
+    endpoint: WebhookEndpointRecord,
     request: WebhookRequest,
-  ): Promise<SigningSecret[] | null> {
-    const endpoint = await this.storage.endpoints.getEndpoint(
-      request.endpointId,
-    );
+  ): SigningSecret[] | null {
     const now = Date.now();
-    const live = (endpoint?.secrets ?? []).filter(
+    const live = endpoint.secrets.filter(
       (secret) => secret.expiresAt === null || secret.expiresAt > now,
     );
     const signatures = (request.headers['webhook-signature'] ?? '')

@@ -9,7 +9,7 @@ import {
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
-import { encryptedNotes } from '../../../test/fixtures/encryption-admin/encryption-admin.tables.js';
+import { encryptedNotes } from '../../../test/fixtures/encrypted-notes.tables.js';
 import type { Database } from '../../core/database/database.js';
 import { DatabaseModule } from '../../core/database/database.module.js';
 import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';

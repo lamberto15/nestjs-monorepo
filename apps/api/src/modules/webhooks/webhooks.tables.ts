@@ -1,8 +1,8 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
-  pgTable,
   text,
   uniqueIndex,
   uuid,
@@ -33,20 +33,27 @@ export interface SigningSecret {
  * with the delivery.
  *
  * Custom: @nestjs/webhooks logs each attempt's status, duration and
- * response, not the request. Not a tenant table: the worker writes outside
- * any tenant, and a row is only read after the package's tenant-scoped
- * `get()` found its delivery.
+ * response, not the request. A tenant table, so it moves with a tenant's
+ * export and goes with its erase: the worker sends outside any tenant, so
+ * the transport writes each row in the tenant of the delivery's API client.
  */
-export const webhookDeliveryRequests = pgTable('webhook_delivery_requests', {
-  /** The package's delivery id (`dlv_…`). */
-  deliveryId: text('delivery_id').primaryKey(),
-  /** 1-based, within the delivery's round (a manual retry starts at 1 again). */
-  attempt: integer('attempt').notNull(),
-  headers: jsonb('headers').$type<Record<string, string>>().notNull(),
-  /** Newest first, in the order of the `v1,…` signatures; null when it couldn't be told. */
-  signedWith: jsonb('signed_with').$type<SigningSecret[]>(),
-  sentAt: at('sent_at').notNull().defaultNow(),
-});
+export const webhookDeliveryRequests = tenantTable(
+  'webhook_delivery_requests',
+  {
+    /** The package's delivery id (`dlv_…`). */
+    deliveryId: text('delivery_id').primaryKey(),
+    /** 1-based, within the delivery's round (a manual retry starts at 1 again). */
+    attempt: integer('attempt').notNull(),
+    headers: jsonb('headers').$type<Record<string, string>>().notNull(),
+    /** Newest first, in the order of the `v1,…` signatures; null when it couldn't be told. */
+    signedWith: jsonb('signed_with').$type<SigningSecret[]>(),
+    sentAt: at('sent_at').notNull().defaultNow(),
+  },
+  // The tenant's key, and its export, which pages by delivery id.
+  (t) => [
+    index('webhook_delivery_requests_tenant_idx').on(t.tenantId, t.deliveryId),
+  ],
+);
 
 /**
  * The senders of a tenant's incoming webhooks (`POST

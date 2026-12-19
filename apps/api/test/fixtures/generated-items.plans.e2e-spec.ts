@@ -65,8 +65,8 @@ describe('generated-items query plans (e2e)', () => {
     { unitId = null as string | null, deleted = false } = {},
   ) {
     await db.query(
-      `insert into generated_items (tenant_id, owner_id, unit_id, title, status, code, deleted_at)
-       select $1, $2, $3, 'Item ' || n, 'draft', $2 || '-' || $4 || '-' || n, $5
+      `insert into generated_items (tenant_id, owner_id, unit_id, title, status, code, number, deleted_at)
+       select $1, $2, $3, 'Item ' || n, 'draft', $2 || '-' || $4 || '-' || n, 'GI-' || n, $5
        from generate_series(1, $6::int) n`,
       [
         tenantId,
@@ -177,6 +177,17 @@ describe('generated-items query plans (e2e)', () => {
       'admin',
     ],
     ['a viewer sorts by due date', '/v1/generated-items?sort=-dueOn', 'viewer'],
+    // The sequences add-on's number (numberIndex()).
+    [
+      'an administrator sorts by number',
+      '/v1/generated-items?sort=number',
+      'admin',
+    ],
+    [
+      'an administrator finds a number',
+      '/v1/generated-items?number=GI-7',
+      'admin',
+    ],
   ] as const)('%s with indexes', async (_, url, who) => {
     const member = who === 'lead' ? lead : team[who];
     const statements = await reads(url, member);
