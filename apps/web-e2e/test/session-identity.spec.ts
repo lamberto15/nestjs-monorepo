@@ -68,19 +68,26 @@ test('a session change in another tab resets this one', async ({ page }) => {
     await reauth.getByRole('button', { name: 'Confirm' }).click();
   }
   await expect(actingAs(other)).toBeVisible();
+  // The other tab's first load announced the administrator's own identity
+  // already, so "any message" is not the change: wait for the announcement of
+  // the impersonated one (the identity ends with the impersonator's id, `
+  // sessionIdentity` in lib/session.ts), before closing the tab that posts it.
+  // Polled: a background tab gets no animation frames.
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { heard: (string | null)[] }).heard.some((id) =>
+        /\|[^|]+$/.test(id ?? ''),
+      ),
+    undefined,
+    { timeout: 30_000, polling: 100 },
+  );
   await other.close();
 
   // This tab never reloaded and navigated nowhere: the announced identity
   // resets its cache, and the `me` refetch under the re-issued cookie shows
-  // the impersonated session — the banner and the user menu, live. The tab is
-  // in the background (the other one was opened after it), where the browser
-  // may delay its work: bring it back, then wait for the announcement.
+  // the impersonated session — the banner and the user menu, live. The tab was
+  // in the background, where the browser may delay its work: bring it back.
   await page.bringToFront();
-  await page.waitForFunction(
-    () => (window as unknown as { heard: unknown[] }).heard.length > 0,
-    undefined,
-    { timeout: 30_000 },
-  );
   await expect(actingAs(page)).toBeVisible();
   await expect(actingAs(page)).toContainText(viewer.email);
   await expect(footer.getByText(viewer.email)).toBeVisible();
