@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Transactional } from '@nestjs-cls/transactional';
 import {
   BadRequestException,
@@ -81,6 +82,16 @@ export const safeName = (value: string | null) =>
   value !== null && value.length <= 60 && DISPLAY_NAME.test(value)
     ? value
     : null;
+
+/** documentBrand()'s hash: what a PDF shows of the brand. */
+const brandHash = (brand: {
+  name: string | null;
+  color: string;
+  logoKey: string | null;
+}) =>
+  createHash('sha256')
+    .update(JSON.stringify([brand.name, brand.color, brand.logoKey]))
+    .digest('hex');
 
 const NONE: PublicBrand = {
   primaryColor: null,
@@ -369,20 +380,16 @@ export class BrandingService {
     };
   }
 
-  /** The current tenant's brand for a PDF: the logo inline, as a `data:` URL. */
-  async forDocument(): Promise<DocumentBrand> {
-    const tenantId = currentTenantScope()?.tenantId;
-    const none = { name: null, color: DEFAULT_BRAND_COLOR, logo: null };
-    if (!tenantId) return none;
-    const [color, name, logo] = await Promise.all([
-      this.settings.get(BRANDING_PRIMARY_COLOR),
-      this.settings.get(BRANDING_MAIL_FROM_NAME),
-      this.repository.findLogo('light'),
-    ]);
+  /**
+   * The current tenant's brand for a PDF (the logo inline, as a `data:`
+   * URL), and its hash (documentBrandHash()) from the same read.
+   */
+  async forDocument(): Promise<{ brand: DocumentBrand; hash: string }> {
+    const shown = await this.documentBrand();
     let data: string | null = null;
-    if (logo) {
+    if (shown.logoKey) {
       try {
-        const bytes = await this.disk.getBuffer(logo.key);
+        const bytes = await this.disk.getBuffer(shown.logoKey);
         // The type the bytes say, from the allowlist, never the stored metadata.
         const type = detectContentType(bytes);
         if (type && (LOGO_TYPES as readonly string[]).includes(type)) {
@@ -394,27 +401,34 @@ export class BrandingService {
       }
     }
     return {
-      name: safeName(name),
-      color: safeColor(color) ?? none.color,
-      logo: data,
+      brand: { name: shown.name, color: shown.color, logo: data },
+      hash: brandHash(shown),
     };
   }
 
   /**
-   * When the brand a PDF shows (forDocument(): the logo, the colour, the
-   * name) was last set in the current tenant, or null. A removal or a reset
-   * deletes its row and leaves no time; an operators' platform value has none here.
+   * A hash of the brand a PDF would show now: equal hashes, the same name,
+   * colour and logo file (by its key: a new upload has a new one; no read).
    */
-  async documentBrandSetAt(): Promise<Date | null> {
-    const [logo, color, name] = await Promise.all([
+  async documentBrandHash() {
+    return brandHash(await this.documentBrand());
+  }
+
+  /** What a PDF shows of the current tenant's brand, the logo by its file's key. */
+  private async documentBrand() {
+    if (!currentTenantScope()?.tenantId) {
+      return { name: null, color: DEFAULT_BRAND_COLOR, logoKey: null };
+    }
+    const [color, name, logo] = await Promise.all([
+      this.settings.get(BRANDING_PRIMARY_COLOR),
+      this.settings.get(BRANDING_MAIL_FROM_NAME),
       this.repository.findLogo('light'),
-      this.settings.overrides(BRANDING_PRIMARY_COLOR.key),
-      this.settings.overrides(BRANDING_MAIL_FROM_NAME.key),
     ]);
-    const times = [logo, ...color, ...name].flatMap((row) =>
-      row ? [row.updatedAt.getTime()] : [],
-    );
-    return times.length > 0 ? new Date(Math.max(...times)) : null;
+    return {
+      name: safeName(name),
+      color: safeColor(color) ?? DEFAULT_BRAND_COLOR,
+      logoKey: logo?.key ?? null,
+    };
   }
 
   /**

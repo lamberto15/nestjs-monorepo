@@ -25,6 +25,7 @@ import {
   type RequestPrincipal,
 } from '../../iam/auth/principal.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
+import { BrandingService } from '../branding/branding.service.js';
 import { PeopleService } from '../people/people.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { type RecordDeclaration, recordView } from '../records/record.js';
@@ -115,6 +116,7 @@ export class DocumentsService {
     private readonly sources: DocumentSources,
     private readonly records: Records,
     private readonly templates: DocumentTemplates,
+    private readonly branding: BrandingService,
     private readonly renderer: PdfRenderer,
     private readonly disk: StorageDisk,
     private readonly files: StoredFiles,
@@ -132,11 +134,11 @@ export class DocumentsService {
    * rendered by a worker. 503 `documents_unavailable` while GOTENBERG_URL is
    * unset; 409 `document_pending` while the same requester's document of the
    * record, in the same language, is queued or rendering (one at a time: the
-   * partial unique index decides a race). A record and a tenant brand
-   * unchanged since a document of it was asked for, in the same template,
-   * language, time zone and readable fields, get that document back
-   * (`completed`): nothing is rendered or stored again, so asking
-   * repeatedly costs no storage.
+   * partial unique index decides a race). A document issued from the
+   * record as it is now (its `updated_at`), under the brand as it is now
+   * (its hash), in the same template, language, time zone and readable
+   * fields, is answered instead (`completed`): nothing is rendered or
+   * stored again, so asking repeatedly costs no storage.
    */
   async request(
     principal: RequestPrincipal,
@@ -176,20 +178,16 @@ export class DocumentsService {
       principal,
       recordView(declaration, found) as Record<string, unknown>,
     );
-    const updatedAt = found.updatedAt as Date;
-    const brandedAt = await this.templates.changedAt();
-    const issued = await this.repository.findIssued(
-      {
-        subject: request.subject,
-        recordId: request.recordId,
-        template: source.template.name,
-        locale: request.locale,
-        timezone,
-        fields: shownFields(declaration, shown).sort(),
-      },
-      // shortcut: "unchanged" is the record's updated_at, or the brand's set time when later, before the request; a removed logo or reset colour leaves no time, and a write stamped earlier but committed after the render read is missed: a documents.brand fingerprint and record_updated_at column would make it exact.
-      brandedAt && brandedAt > updatedAt ? brandedAt : updatedAt,
-    );
+    const issued = await this.repository.findIssued({
+      subject: request.subject,
+      recordId: request.recordId,
+      template: source.template.name,
+      locale: request.locale,
+      timezone,
+      fields: shownFields(declaration, shown).sort(),
+      brand: await this.branding.documentBrandHash(),
+      recordUpdatedAt: found.updatedAt as Date,
+    });
     if (issued) {
       await this.audit.record(principal, {
         action: 'document.requested',
@@ -344,10 +342,12 @@ export class DocumentsService {
   private async content(principal: RequestPrincipal, row: DocumentRow) {
     const { store, presenter, declaration } = this.records.of(row.subject);
     let shown: Record<string, unknown>;
+    let updatedAt: Date;
     try {
       const found = await store.findOne(row.recordId, {
         visibleTo: principal,
       });
+      updatedAt = found.updatedAt as Date;
       shown = await presenter.one(
         principal,
         recordView(declaration, found) as Record<string, unknown>,
@@ -380,6 +380,8 @@ export class DocumentsService {
     return {
       title,
       fields: Object.keys(record),
+      /** The record's `updated_at` as read here: the version the PDF shows. */
+      updatedAt,
       context: {
         title,
         record,
@@ -437,7 +439,7 @@ export class DocumentsService {
       const source = this.sources.of(row.subject);
       const issuedAt = new Date();
       const content = await this.content(principal, row);
-      const html = await this.templates.render(
+      const { html, brand } = await this.templates.render(
         source.template,
         content.context,
         { locale: row.locale, title: content.title },
@@ -473,6 +475,8 @@ export class DocumentsService {
             size: pdf.length,
             fields,
             issuedAt,
+            brand,
+            recordUpdatedAt: content.updatedAt,
             error: null,
           },
           token,

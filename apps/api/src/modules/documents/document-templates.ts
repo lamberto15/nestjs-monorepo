@@ -59,25 +59,26 @@ export class DocumentTemplates {
 
   constructor(private readonly branding: BrandingService) {}
 
-  /** When what a page shows besides its record last changed: the tenant's brand (templates ship with the code), or null. */
-  changedAt() {
-    return this.branding.documentBrandSetAt();
-  }
-
+  /**
+   * The page's HTML, and the hash of the tenant's brand it shows
+   * (BrandingService.documentBrandHash(): a page of the same record under an
+   * equal hash is the same page; the templates ship with the code).
+   */
   async render(
     template: { name: string; dir: string },
     context: Record<string, unknown>,
     { locale, title }: { locale: string; title: string },
-  ): Promise<string> {
+  ): Promise<{ html: string; brand: string }> {
     let engine = this.bodies.get(template.dir);
     if (!engine) {
       engine = new FileTemplateEngine({ dir: template.dir, cache: true });
       this.bodies.set(template.dir, engine);
     }
+    // The tenant's name, colour and logo (a data: URL): modules/branding.
+    const { brand, hash } = await this.branding.forDocument();
     const page = {
       ...context,
-      // The tenant's name, colour and logo (a data: URL): modules/branding.
-      brand: await this.branding.forDocument(),
+      brand,
       lang: locale,
       dir: textDirection(locale),
       title,
@@ -88,6 +89,6 @@ export class DocumentTemplates {
       { ...page, body },
       { locale },
     );
-    return html;
+    return { html, brand: hash };
   }
 }
