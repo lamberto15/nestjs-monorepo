@@ -203,7 +203,6 @@
     "title": "Exempt a member",
     "description": "An exempted member can still sign in with a password or passkey while SSO is required. Only members with two-factor on can be exempted, and only while it stays on.",
     "member": "Member",
-    "memberPlaceholder": "Choose a member",
     "memberRequired": "Choose a member.",
     "reason": "Reason",
     "reasonHint": "Why, for example an emergency administrator.",

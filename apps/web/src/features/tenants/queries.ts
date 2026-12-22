@@ -1,4 +1,6 @@
 import {
+  infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQueryClient,
@@ -12,6 +14,7 @@ import {
 } from '@nestjs-monorepo/api-client';
 import { api } from '@/lib/api';
 import { useFeatures, useMe } from '@/lib/features';
+import { searchFilter } from '@/lib/list-query';
 import { meQuery, tenantsQuery } from '@/lib/session';
 
 export type TenantRow = GetResponse<'/v1/tenants'>['items'][number];
@@ -30,15 +33,29 @@ export type CreateTenantBody = paths['/v1/tenants']['post'] extends {
   : never;
 
 /**
- * Every tenant (`GET /v1/tenants`). Only the operators may ask (anyone else
- * gets 403 `operator_required`): the app asks only once `/me` says the user
- * is one (`isOperator`).
+ * The tenants whose name or slug holds `search`, newest first, in cursor
+ * pages (`GET /v1/tenants`). Only the operators may ask (anyone else gets 403
+ * `operator_required`): the app asks only once `/me` says the user is one
+ * (`isOperator`).
  */
-export const tenantsAdminQuery = queryOptions({
-  queryKey: ['tenants', 'list'],
-  queryFn: () => unwrap(api.GET('/v1/tenants')),
-  retry: false,
-});
+export const tenantsAdminQuery = (search: string) => {
+  const filter = searchFilter(['name', 'slug'], search);
+  return infiniteQueryOptions({
+    queryKey: ['tenants', 'list', filter],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/v1/tenants', {
+          params: {
+            query: { ...filter, ...(pageParam && { cursor: pageParam }) },
+          },
+        }),
+      ),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+};
 
 /** What a PATCH changes: the name, the slug, `active`. */
 export type TenantChanges = paths['/v1/tenants/{id}']['patch'] extends {
@@ -254,7 +271,7 @@ export function useCreateTenant() {
     mutationFn: (body: CreateTenantBody) =>
       unwrap(api.POST('/v1/tenants', { body })),
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: tenantsAdminQuery.queryKey }),
+      queryClient.invalidateQueries({ queryKey: ['tenants', 'list'] }),
   });
 }
 

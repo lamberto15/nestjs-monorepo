@@ -9,32 +9,41 @@ import {
   TableHeader,
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { PlusIcon } from 'lucide-react';
+import { parseAsString, useQueryState } from 'nuqs';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useSwitchTenant } from '@/components/tenant-switcher';
 import { EmptyState } from '@/components/empty-state';
+import { SearchBox } from '@/components/list-page';
 import { Page, PageHeader } from '@/components/page-header';
 import { formatDateTime } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useMe } from '@/lib/features';
+import { SEARCH_KEY } from '@/lib/list-query';
 import { tenantsQuery } from '@/lib/session';
 import { FormAlert } from '@/lib/form';
 import { CreateTenantDialog } from './create-tenant-dialog';
 import { deletionPending, tenantsAdminQuery, useCreateTenant } from './queries';
 
 /**
- * Every tenant of the deployment, for its operators, and a form to make one
- * with its first administrator. A name opens the tenant (rename, slug,
- * deactivate: `tenant-detail.tsx`). A tenant the user is a member of can be
- * switched to from here.
+ * Every tenant of the deployment, for its operators, a page at a time or
+ * searched by name or slug, and a form to make one with its first
+ * administrator. A name opens the tenant (rename, slug, deactivate:
+ * `tenant-detail.tsx`). A tenant the user is a member of can be switched to
+ * from here.
  */
 export function TenantsPage() {
   const { t } = useTranslation('tenants');
-  const list = useQuery(tenantsAdminQuery);
+  const [search, setSearch] = useQueryState(
+    SEARCH_KEY,
+    parseAsString.withDefault(''),
+  );
+  const list = useInfiniteQuery(tenantsAdminQuery(search));
+  const tenants = list.data?.pages.flatMap((page) => page.items) ?? [];
   const mine = useQuery(tenantsQuery);
   const me = useMe();
   const [creating, setCreating] = useState(false);
@@ -53,11 +62,14 @@ export function TenantsPage() {
           </Button>
         }
       />
+      <SearchBox
+        value={search}
+        onSearch={(typed) => void setSearch(typed || null)}
+      />
+      {list.isError && <FormAlert message={errorMessage(list.error)} />}
       {list.isPending ? (
         <Spinner />
-      ) : list.isError ? (
-        <FormAlert message={errorMessage(list.error)} />
-      ) : list.data.items.length ? (
+      ) : tenants.length ? (
         <div className="rounded-md border">
           <Table>
             <TableHeader>
@@ -72,7 +84,7 @@ export function TenantsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {list.data.items.map((tenant) => (
+              {tenants.map((tenant) => (
                 <TableRow key={tenant.id}>
                   <TableCell className="font-medium">
                     <Link
@@ -138,7 +150,20 @@ export function TenantsPage() {
           </Table>
         </div>
       ) : (
-        <EmptyState title={t('list.empty')} />
+        list.isSuccess && (
+          <EmptyState title={t(search ? 'list.noMatch' : 'list.empty')} />
+        )
+      )}
+      {list.hasNextPage && (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {list.isFetchingNextPage && <Spinner />}
+          {t('common:list.loadMore')}
+        </Button>
       )}
       {/* Mounted only while open: a cancelled draft doesn't come back. */}
       {creating && (

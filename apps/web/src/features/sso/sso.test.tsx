@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -527,7 +527,7 @@ describe('group roles', () => {
 });
 
 describe('exemptions', () => {
-  it('exempts a member with a reason', async () => {
+  it('finds a member among all of them and exempts them with a reason', async () => {
     const { calls } = useSsoApi({ can: ADMIN });
     const user = userEvent.setup();
     await renderApp('/sso');
@@ -536,7 +536,13 @@ describe('exemptions', () => {
       await screen.findByRole('button', { name: 'Exempt a member' }),
     );
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('combobox', { name: 'Member' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Exempt' }));
+    expect(await within(dialog).findByText('Choose a member.')).toBeVisible();
+    const member = within(dialog).getByRole('combobox', { name: 'Member' });
+    expect(member).toHaveAccessibleDescription('Choose a member.');
+    await user.click(member);
+    // Dice UI takes the text a frame later: typed at once, not key by key.
+    fireEvent.change(member, { target: { value: 'ann' } });
     await user.click(await screen.findByRole('option', { name: /Ann/ }));
     expect(screen.queryByRole('option', { name: /Off/ })).toBeNull();
     await user.type(within(dialog).getByLabelText('Reason'), 'IdP outage plan');

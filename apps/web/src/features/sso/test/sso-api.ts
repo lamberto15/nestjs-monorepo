@@ -218,23 +218,40 @@ export function useSsoApi(options: {
     http.get('/v1/access/roles', () =>
       HttpResponse.json({ items: [{ id: ROLE_ID, name: 'Editor' }] }),
     ),
-    http.get('/v1/access/users', () =>
-      HttpResponse.json({
-        items: [
-          { id: MEMBER_ID, email: 'ann@acme.com', name: 'Ann', active: true },
-          {
-            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-            email: 'off@acme.com',
-            name: 'Off',
-            active: false,
-          },
-        ],
-        page: 1,
-        nextPage: null,
-        pageCount: 1,
-        total: 2,
-      }),
-    ),
+    // A page by address, narrowed by `filter`: Ann is past the first page.
+    http.get('/v1/access/users', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const filter = JSON.parse(query.get('filter') ?? '{"or":[]}') as {
+        or: { field: 'email' | 'name'; value: string }[];
+      };
+      const members = [
+        ...Array.from({ length: 100 }, (_, index) => ({
+          id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, '0')}`,
+          email: `abe${index}@acme.com`,
+          name: `Abe ${index}`,
+          active: true,
+        })),
+        { id: MEMBER_ID, email: 'ann@acme.com', name: 'Ann', active: true },
+        {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          email: 'anna@acme.com',
+          name: 'Off',
+          active: false,
+        },
+      ];
+      return HttpResponse.json({
+        items: members
+          .filter(
+            (member) =>
+              (query.get('active') !== 'true' || member.active) &&
+              (filter.or.length === 0 ||
+                filter.or.some(({ field, value }) =>
+                  member[field].toLowerCase().includes(value.toLowerCase()),
+                )),
+          )
+          .slice(0, Number(query.get('limit') ?? 50)),
+      });
+    }),
     http.put('/v1/sso/exemptions/:userId', async ({ params, request }) => {
       const body = (await request.json()) as { reason: string };
       calls.exemptionsAdded.push({

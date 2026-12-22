@@ -426,7 +426,10 @@ function FieldsReport({
 /** How long the typing pauses before the list is asked (one request, not one a key). */
 const SEARCH_DEBOUNCE_MS = 250;
 
-function SearchBox(props: { value: string; onSearch: (q: string) => void }) {
+export function SearchBox(props: {
+  value: string;
+  onSearch: (q: string) => void;
+}) {
   const { t } = useTranslation();
   const [value, setValue] = useState(props.value);
   // The `q` this box last saw, and the one it last asked for. A `q` that

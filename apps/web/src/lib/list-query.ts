@@ -626,6 +626,27 @@ export function useListQuery<P extends ListPath>(
   return { ...result, params, q, search };
 }
 
+/** The longest text a filter takes (a longer one is a 400). */
+const MAX_FILTER_TEXT = 200;
+
+/**
+ * What a search box asks of a list that has no `q`: the rows where any of
+ * these fields holds the text, all of them for no text.
+ */
+export function searchFilter(
+  fields: readonly string[],
+  text: string,
+): { filter?: string } {
+  const value = text.trim().slice(0, MAX_FILTER_TEXT);
+  return value
+    ? {
+        filter: filterParam({
+          or: fields.map((field) => ({ field, op: 'contains', value })),
+        }),
+      }
+    : {};
+}
+
 /**
  * The part of a list's query that says WHICH records: the advanced `filter`
  * and the search `q`, as the list route and the export, bulk and report

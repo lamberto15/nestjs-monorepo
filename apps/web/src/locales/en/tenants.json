@@ -4,6 +4,7 @@
     "title": "Tenants",
     "description": "The customers of this deployment. Each tenant is a hard wall around its data; making one invites its first administrator.",
     "empty": "No tenants.",
+    "noMatch": "No tenant matches.",
     "create": "New tenant",
     "columns": {
       "name": "Name",

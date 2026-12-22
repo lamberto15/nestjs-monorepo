@@ -120,11 +120,30 @@ function api(
         ],
       }),
     ),
-    http.get('/v1/tenants', () => {
+    http.get('/v1/tenants', ({ request }) => {
       state.listed += 1;
-      return options.operator === false
-        ? problem(403, 'operator_required')
-        : HttpResponse.json({ items: state.tenants });
+      if (options.operator === false) {
+        return problem(403, 'operator_required');
+      }
+      // Pages of 50, as the API's; `filter` a text in any of these fields.
+      const query = new URL(request.url).searchParams;
+      const { or: conditions = [] } = JSON.parse(
+        query.get('filter') ?? '{}',
+      ) as {
+        or?: { field: 'name' | 'slug'; op: 'contains'; value: string }[];
+      };
+      const found = state.tenants.filter(
+        (tenant) =>
+          conditions.length === 0 ||
+          conditions.some(({ field, value }) =>
+            tenant[field].toLowerCase().includes(value.toLowerCase()),
+          ),
+      );
+      const start = Number(query.get('cursor') ?? 0);
+      return HttpResponse.json({
+        items: found.slice(start, start + 50),
+        nextCursor: found.length > start + 50 ? String(start + 50) : null,
+      });
     }),
     http.post('/v1/tenants', async ({ request }) => {
       const body = (await request.json()) as {
@@ -323,6 +342,35 @@ describe('tenants page', () => {
     expect(
       await (await menu()).findByRole('link', { name: 'Tenants' }),
     ).toHaveAttribute('href', '/tenants');
+  });
+
+  it('reaches every tenant: more pages, and a search by name or slug', async () => {
+    const state = api();
+    state.tenants = Array.from({ length: 60 }, (_, index) =>
+      row(
+        `0199a3f2-0000-7000-8000-0000000001${String(index).padStart(2, '0')}`,
+        `customer-${index}`,
+        { name: index === 59 ? 'Oldest Ltd' : `Customer ${index}` },
+      ),
+    );
+    await renderApp('/tenants');
+    expect(await screen.findByText('Customer 49')).toBeInTheDocument();
+    expect(screen.queryByText('Oldest Ltd')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Oldest Ltd')).toBeInTheDocument();
+    expect(screen.getByText('Customer 0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    await userEvent.type(search, 'oldest');
+    await waitFor(() => expect(screen.queryByText('Customer 0')).toBeNull());
+    expect(screen.getByText('Oldest Ltd')).toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'customer-58');
+    expect(await screen.findByText('Customer 58')).toBeInTheDocument();
+    expect(screen.queryByText('Oldest Ltd')).toBeNull();
+    await userEvent.type(search, 'x');
+    expect(await screen.findByText('No tenant matches.')).toBeInTheDocument();
   });
 
   it('switches to a tenant the user belongs to', async () => {
