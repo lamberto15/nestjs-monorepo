@@ -1,6 +1,7 @@
 import { index, jsonb, text, uuid } from 'drizzle-orm/pg-core';
-import { sql } from 'drizzle-orm';
+import { getColumns, sql } from 'drizzle-orm';
 import { at, uuidPk } from '../../core/database/columns.js';
+import { withholdColumns } from '../../core/database/withheld-columns.js';
 import { tenantTable } from '../../core/tenancy/tenant-tables.js';
 
 /**
@@ -62,3 +63,12 @@ export const auditLog = tenantTable(
   ],
   { nullRows: 'outside' },
 );
+
+// Append-only for the app's role too, but for what a deleted account's
+// erasure rewrites (iam/personal-data); a new column is withheld with the rest.
+const {
+  actorLabel: _label,
+  details: _details,
+  ...written
+} = getColumns(auditLog);
+withholdColumns(auditLog, Object.values(written), { privileges: ['update'] });

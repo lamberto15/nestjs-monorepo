@@ -52,7 +52,8 @@ Three roles on one database (`roles.ts`, run after every migration):
 
 - **DATABASE_URL**, the app's role (api, worker): no superuser, no
   BYPASSRLS, member of nothing, owns nothing, may CREATE nowhere; reads and
-  writes every table of `public` and the owner's schemas. Made from its URL
+  writes every table of `public` and the owner's schemas, but the columns
+  withheld from it (above; the audit log's). Made from its URL
   if missing; an existing role's attributes are checked, never changed. A
   superuser or BYPASSRLS role is refused at start.
 - **DATABASE_OWNER_URL**, the owner: runs the migrations, makes the other

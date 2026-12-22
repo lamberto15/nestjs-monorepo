@@ -63,6 +63,40 @@ describe('the audit log (e2e)', () => {
     });
   });
 
+  it("refuses the app's own role a rewrite of an entry, but for what an erasure takes out", async () => {
+    const entry = eq(auditLog.action, 'test.rewritten');
+    const rewrite = (values: Partial<typeof auditLog.$inferInsert>) =>
+      tenancy.run(null, async () => {
+        await db.update(auditLog).set(values).where(entry);
+      });
+    await tenancy.run(null, () =>
+      db.insert(auditLog).values({
+        actor: 'anonymous',
+        actorLabel: 'typed@acme.dev',
+        action: 'test.rewritten',
+      }),
+    );
+    for (const values of [
+      { actor: 'user:other' },
+      { action: 'test.other' },
+      { at: new Date(0) },
+      { targetId: 'other' },
+      { ip: '10.0.0.1' },
+    ]) {
+      await expect(rewrite(values)).rejects.toMatchObject({
+        cause: { code: '42501' },
+      });
+    }
+    await rewrite({ actorLabel: 'Deleted user', details: null });
+    const [row] = await tenancy.run(null, () =>
+      db.select().from(auditLog).where(entry),
+    );
+    expect(row).toMatchObject({
+      actor: 'anonymous',
+      actorLabel: 'Deleted user',
+    });
+  });
+
   it('prunes old entries per tenant, deactivated ones too, and outside every tenant, recording each', async () => {
     const live = (await tenancy.create({ slug: 'kept', name: 'K' })).id;
     const closed = (await tenancy.create({ slug: 'closed', name: 'C' })).id;

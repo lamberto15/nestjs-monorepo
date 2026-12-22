@@ -5,6 +5,11 @@ with rows of no tenant (`nullRows: 'outside'`): account-level entries
 (sign-in, failed sign-in) are written outside every tenant, a tenant's in its
 scope, and row-level security keeps each side to its own.
 
+The app's database role adds entries and deletes old ones (Retention, below),
+but can't rewrite one: UPDATE is withheld from it (`withholdColumns()`,
+core/database) on every column but `actor_label` and `details`, where a
+deleted account's address is replaced (iam/personal-data).
+
 ## In a module
 
 ```ts
