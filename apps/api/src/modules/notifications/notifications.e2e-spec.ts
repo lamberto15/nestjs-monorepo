@@ -32,7 +32,7 @@ import { AccessRecordFinder } from '../../iam/access/access-record-finder.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
-import { sessions, users } from '../../iam/auth/auth.tables.js';
+import { refreshTokens, sessions, users } from '../../iam/auth/auth.tables.js';
 import { SessionPruneJob } from '../../iam/auth/session-prune.job.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { TenantsService } from '../../iam/tenants/tenants.service.js';
@@ -779,6 +779,39 @@ describe('notifications (e2e)', () => {
       expect(await app.get(DevicesService).forSending(alice.id)).toEqual([]),
     );
     expect(await app.get(DevicesService).forSending(bob.id)).toHaveLength(1);
+  });
+
+  it('pushes nothing to a browser whose token sign-in went idle for good', async () => {
+    const alice = await person();
+    // `person()` signs in with an access token; a cookie session besides.
+    for (const [headers, name] of [
+      [(await signIn(app, alice.email)).headers, 'browser-session'],
+      [alice.headers, 'token-client'],
+    ] as const) {
+      await call('PUT', '/v1/devices', headers, {
+        name,
+        subscription: {
+          endpoint: `https://push.example.com/send/${name}-${alice.id}`,
+          keys: { p256dh: 'BPublicKey', auth: 's' },
+        },
+      });
+    }
+    const devices = app.get(DevicesService);
+    const before = await devices.forSending(alice.id);
+    expect(before).toHaveLength(2);
+    // No refresh for the idle lifetime: every refresh token has lapsed.
+    await db()
+      .update(refreshTokens)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(refreshTokens.userId, alice.id));
+
+    const after = await devices.forSending(alice.id);
+    expect(after.map((device) => device.endpoint)).toEqual([
+      expect.stringContaining('browser-session'),
+    ]);
+    // A push held back by quiet hours asks again.
+    const lapsed = before.find((d) => d.endpoint.includes('token-client'))!;
+    expect(await devices.find(lapsed.id, alice.id)).toBeUndefined();
   });
 
   it('keeps the 20 browsers a person’s app saw last', async () => {

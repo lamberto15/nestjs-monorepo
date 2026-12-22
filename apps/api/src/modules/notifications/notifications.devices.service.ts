@@ -170,16 +170,17 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   /** A user's devices with their keys, for sending. */
   async forSending(userId: string) {
     // Any order: each one is sent to.
-    const rows = await this.repository.devicesOf(userId);
+    const rows = await this.repository.sendableDevicesOf(userId);
     return rows.map((row) => this.subscription(row));
   }
 
   /**
    * One of the user's devices with its keys, or undefined: removed since the
-   * job was queued, or registered by someone else since (it moved to them).
+   * job was queued, registered by someone else since (it moved to them), or
+   * its sign-in lapsed.
    */
   async find(id: string, userId: string) {
-    const row = await this.repository.findDevice(id, userId);
+    const row = await this.repository.findSendableDevice(id, userId);
     return row && this.subscription(row);
   }
 

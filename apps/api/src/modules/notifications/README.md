@@ -62,7 +62,8 @@ NOTIFICATIONS_DIGEST_HOUR in the user's zone; the job lists nothing of a tenant 
 registered browser on the `push` queue, held until the user's quiet hours end
 unless `urgent`; sent only while the browser is still the recipient's, not
 once someone else registered it; a browser the push service says is gone is
-forgotten, and so is a browser whose sign-in ends: signed out, revoked from
+forgotten; a token client's browser is not pushed to once all its refresh
+tokens have expired; and a browser is forgotten when its sign-in ends: signed out, revoked from
 another device, a password change, found expired or pruned once expired, its
 tenant deactivated; rotations and a token client's step-up keep it. Every browser of a person
 who signs out everywhere or resets their password goes too). A person keeps the 20 browsers seen last: registering

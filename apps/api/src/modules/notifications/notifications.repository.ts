@@ -5,11 +5,14 @@ import {
   count,
   desc,
   eq,
+  exists,
+  gt,
   inArray,
   isNotNull,
   isNull,
   lt,
   lte,
+  notExists,
   notInArray,
   or,
   sql,
@@ -23,7 +26,8 @@ import {
   pageOffset,
   pageOrder,
 } from '../../core/http/pagination.js';
-import { apiClients } from '../../iam/auth/auth.tables.js';
+import { apiClients, refreshTokens } from '../../iam/auth/auth.tables.js';
+import { tokenSessionId } from '../../iam/auth/token-session.js';
 import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import { notificationStored } from './notifications.events.js';
 import {
@@ -458,12 +462,47 @@ export class NotificationsRepository {
       .orderBy(pushDevices.createdAt);
   }
 
-  async findDevice(id: string, userId: string) {
+  /** A user's devices that may still be pushed to. */
+  sendableDevicesOf(userId: string) {
+    return this.db
+      .select()
+      .from(pushDevices)
+      .where(and(eq(pushDevices.userId, userId), this.signInNotLapsed(userId)));
+  }
+
+  /** One of them, by its id. */
+  async findSendableDevice(id: string, userId: string) {
     const [row] = await this.db
       .select()
       .from(pushDevices)
-      .where(and(eq(pushDevices.id, id), eq(pushDevices.userId, userId)));
+      .where(
+        and(
+          eq(pushDevices.id, id),
+          eq(pushDevices.userId, userId),
+          this.signInNotLapsed(userId),
+        ),
+      );
     return row;
+  }
+
+  /**
+   * Not registered by a token sign-in whose refresh tokens have all expired:
+   * it can't come back, though its family is pruned only later. A browser
+   * session's sign-in has no refresh tokens: it passes.
+   */
+  private signInNotLapsed(userId: string) {
+    const ofSignIn = and(
+      eq(refreshTokens.userId, userId),
+      eq(tokenSessionId, pushDevices.sessionId),
+    );
+    const tokens = () =>
+      this.db.select({ id: refreshTokens.id }).from(refreshTokens);
+    return or(
+      notExists(tokens().where(ofSignIn)),
+      exists(
+        tokens().where(and(ofSignIn, gt(refreshTokens.expiresAt, new Date()))),
+      ),
+    );
   }
 
   /** Deletes one of a user's devices: its name, when there was one. */
