@@ -23,6 +23,7 @@ describe('InvitationsService', () => {
     insert: vi.fn(),
     lockPending: vi.fn(),
     deletePending: vi.fn(),
+    lockAddress: vi.fn(),
     deletePendingTo: vi.fn(),
     findByLink: vi.fn(),
     findAccountByEmail: vi.fn(),

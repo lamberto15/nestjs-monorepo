@@ -573,6 +573,7 @@ export class InvitationsService {
 
   /** One pending invitation per address: the newest replaces the others. */
   private async replacePendingTo(email: string, keep?: string) {
+    await this.repository.lockAddress(email);
     await this.repository.deletePendingTo(email, keep);
   }
 

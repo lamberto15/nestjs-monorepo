@@ -4,12 +4,14 @@ import {
   and,
   desc,
   eq,
+  getTableName,
   gt,
   inArray,
   isNotNull,
   isNull,
   ne,
   or,
+  sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { roles, userRoles } from '../access/access.tables.js';
@@ -101,6 +103,17 @@ export class InvitationsRepository {
       .where(and(eq(invitations.id, id), isNull(invitations.acceptedAt)))
       .for('update');
     return invitation;
+  }
+
+  /**
+   * One invitation to an address at a time, until the transaction ends: of
+   * two sent at once, the second waits and replaces the first. An advisory
+   * lock (Drizzle has no API for it): there may be no row to lock yet.
+   */
+  async lockAddress(email: string) {
+    await this.db.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${getTableName(invitations)}), hashtext(current_setting('app.tenant_id') || ${email}))`,
+    );
   }
 
   /** Deletes the pending invitations to `email`, but `keep`. */

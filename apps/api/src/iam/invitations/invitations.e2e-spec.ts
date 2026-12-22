@@ -425,6 +425,22 @@ describe('invitations (e2e)', () => {
     ).toHaveLength(1);
   });
 
+  it('keeps one pending invitation to an address invited many times at once', async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const email = emailOf();
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        call('POST', '/v1/access/users', admin.headers, { email, send: false }),
+      ),
+    );
+    expect(new Set(answers.map(({ statusCode }) => statusCode))).toEqual(
+      new Set([202]),
+    );
+    expect(
+      (await call('GET', '/v1/access/invitations', admin.headers)).json().items,
+    ).toHaveLength(1);
+  });
+
   it('refuses an address longer than mail carries, before storing it', async () => {
     const { admin } = await tenantWithAdmin(app);
     const email = `${randomBytes(1500).toString('hex')}@acme.dev`;
