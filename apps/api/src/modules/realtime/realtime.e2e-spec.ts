@@ -29,6 +29,7 @@ import {
 import type { Database } from '../../core/database/database.js';
 import { HttpConventionsModule } from '../../core/http/http-conventions.module.js';
 import { createHttpAdapter, setupHttp } from '../../core/http/http-setup.js';
+import { MaintenanceSource } from '../../core/http/maintenance.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
 import { authenticationOf } from '../../iam/auth/authentication-method.js';
@@ -166,7 +167,18 @@ class StubGate implements SignInGateProvider {
   }
 }
 
-@Module({ providers: [StubPolicies, StubGate] })
+/** Whether the deployment is in maintenance: modules/mode's answer. */
+let maintenance = false;
+
+@Injectable()
+@MaintenanceSource()
+class StubMaintenance implements MaintenanceSource {
+  inMaintenance() {
+    return Promise.resolve(maintenance);
+  }
+}
+
+@Module({ providers: [StubPolicies, StubGate, StubMaintenance] })
 class StubRulesModule {}
 
 /** The server bound to a random port, with the socket.io adapter main.ts sets. */
@@ -292,6 +304,21 @@ describe('realtime', () => {
       expect((await connect({ auth: { token: key } })).error).toBeUndefined();
     },
   );
+
+  it('refuses a connection in maintenance, and lets the client in when it tries again after', async () => {
+    const { headers } = await signedInUser(app);
+    maintenance = true;
+    const { socket, error } = await connect({
+      extraHeaders: headers,
+      reconnection: true,
+      reconnectionDelay: 50,
+    });
+    // The transport's: a refusal of the gateway's own is final for the client.
+    expect(error?.message).toBe('websocket error');
+    maintenance = false;
+    await once(socket, 'connect');
+    expect(await whoami(socket)).toMatchObject({ kind: 'user' });
+  });
 
   it("lets a browser in with its session cookie, in its tenant's and its own rooms", async () => {
     const { user, tenantId, headers } = await signedInUser(app);

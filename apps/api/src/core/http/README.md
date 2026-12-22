@@ -40,6 +40,7 @@ says how a route uses them.
   an IP literal's address).
 - `@AllowInMaintenance()` (`maintenance.ts`): a route that keeps answering
   while modules/mode has the deployment read only or in maintenance.
+  `@MaintenanceSource()`: the provider that tells a realtime connection of it.
 - `@Feature({ name: schema })` (`feature.ts`) on a provider implementing
   `FeatureSwitch` is one key of `GET /v1/features` (modules/features);
   `switchFeature()` makes an on/off one.

@@ -14,6 +14,9 @@ included (it publishes through `@socket.io/redis-emitter`).
   `sso_required`): connect again once that is done. A failure of ours:
   `unavailable`. The cookie counts only from the app's own origin and
   CORS_ORIGINS, as for a request that writes.
+- In maintenance (modules/mode) nobody is let in: the handshake's request is
+  refused, which socket.io-client takes as a network error, so it goes on
+  trying and is back once maintenance has ended.
 - Rooms, joined before the client hears it is connected: the tenant's
   (`tenant:<id>`; a delegated principal only if its declaration says
   `tenantRoom: true`, iam/auth), the principal's in its tenant, the user's account room

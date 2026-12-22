@@ -22,8 +22,15 @@ Where workers run (`APP_ROLE` worker or all) a restricted mode pauses this
 process's queue workers (running jobs finish) and stops the `@Cron` jobs; `normal`
 resumes both. Requests don't wait for it: the process logs `Mode read-only: the
 queue workers have stopped.` once its last running job has ended. Metric
-`app_mode{mode}`. Not covered, they go on: WebSocket messages, jobs already
-running, the outbox relay, workflows and webhook deliveries.
+`app_mode{mode}`. Not covered, they go on: jobs already running, the outbox
+relay, workflows and webhook deliveries.
+
+Realtime sockets: in maintenance a new connection is refused (the client goes
+on trying until it has ended), and a message hears `exception` with
+`errorCode: 'maintenance'` unless its handler carries `@AllowInMaintenance()`;
+a socket already open stays, and hears what is still pushed. In read-only mode
+messages pass: the template's only join and leave rooms, and one of yours that
+writes asks `ModeService.get()` itself.
 
 Locked out of ending it? `DELETE /v1/settings/platform.mode/platform` as an operator
 (a token minted for the operators' tenant), or remove `APP_MODE` and restart.

@@ -7,7 +7,8 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { t } from '@nestjs/i18n';
+import { I18nService, t } from '@nestjs/i18n';
+import { WsException } from '@nestjs/websockets';
 import { ALLOW_IN_MAINTENANCE } from '../../core/http/maintenance.js';
 import { ModeService } from './mode.service.js';
 
@@ -50,14 +51,17 @@ interface ToolOptions {
  * `readOnlyHint: true`, and is refused otherwise, as a write route is.
  * A global guard, not a route guard: it runs on every route and
  * needs no principal, so it is cheap (ModeService keeps the mode for a
- * second). WebSocket messages are not covered: realtime only pushes what an
- * HTTP write already did.
+ * second). A socket's message is refused in maintenance as a request is
+ * (`exception`); read-only mode lets it through, as nothing says whether it
+ * writes: the template's only join and leave rooms. A connection meets no
+ * guard: modules/realtime asks the mode itself (`@MaintenanceSource()`).
  */
 @Injectable()
 export class ModeGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly mode: ModeService,
+    private readonly i18n: I18nService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -72,7 +76,7 @@ export class ModeGuard implements CanActivate {
       }
       throw refusal(mode);
     }
-    if (type !== 'http') {
+    if (type !== 'http' && type !== 'ws') {
       return true;
     }
     const targets = [context.getHandler(), context.getClass()];
@@ -88,6 +92,19 @@ export class ModeGuard implements CanActivate {
     const mode = await this.mode.get();
     if (mode === 'normal') {
       return true;
+    }
+    if (type === 'ws') {
+      if (mode === 'read-only') {
+        return true;
+      }
+      throw new WsException({
+        status: 'error',
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        errorCode: 'maintenance',
+        // Not t(): a socket's guards run before its language is set.
+        message: this.i18n.translate('mode.maintenance'),
+        retryAfter: MODE_RETRY_AFTER_SECONDS,
+      });
     }
     const request = context.switchToHttp().getRequest<{ method: string }>();
     if (

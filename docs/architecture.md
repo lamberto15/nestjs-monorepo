@@ -82,6 +82,7 @@ sibling) module implements it.
 | `@ProcessRole(name)`                    | `core/queues/process-role.ts`                       | An APP_ROLE value of its own.                        |
 | `@TenantStore(name)`                    | `core/tenancy/tenant-stores.ts`                     | A tenant's rows outside its tables (a tenant move).  |
 | `@Feature(shape)`                       | `core/http/feature.ts`                              | A switch of `GET /v1/features`.                      |
+| `@MaintenanceSource()`                  | `core/http/maintenance.ts`                          | Whether the deployment is in maintenance.            |
 | `@EncryptedColumns()`                   | `core/encryption/encrypted-columns.ts`              | The encrypted columns it owns.                       |
 | `@SealedStore(where)`                   | `core/encryption/sealed-stores.ts`                  | What a package stores under the data keys.           |
 | `@MailBrand()`                          | `core/mail/mail-brand.ts`                           | The tenant's mail brand.                             |

@@ -10,6 +10,7 @@ import { WorkerHost } from '@nestjs/bullmq';
 import { DiscoveryService, ModuleRef } from '@nestjs/core';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import type { Worker } from 'bullmq';
+import { MaintenanceSource } from '../../core/http/maintenance.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import {
   queuesConfig,
@@ -41,8 +42,11 @@ const POLL_MS = 5_000;
  * (@nestjs/schedule's `CronJob.stop()`); `normal` resumes both. No request
  * waits for it. Custom: no package ties these to a mode of the app.
  */
+@MaintenanceSource()
 @Injectable()
-export class ModeService implements OnModuleInit, OnApplicationShutdown {
+export class ModeService
+  implements MaintenanceSource, OnModuleInit, OnApplicationShutdown
+{
   private readonly logger = new Logger(ModeService.name);
   private mode: AppMode;
   private readAt = 0;
@@ -106,6 +110,11 @@ export class ModeService implements OnModuleInit, OnApplicationShutdown {
       return this.mode;
     }
     return this.refresh();
+  }
+
+  /** For a realtime connection, which ModeGuard never sees. */
+  async inMaintenance() {
+    return (await this.get()) === 'maintenance';
   }
 
   /** Reads the mode now (one read at a time); the workers follow it on their own. */

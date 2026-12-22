@@ -1,9 +1,12 @@
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
+import { DiscoveryService } from '@nestjs/core';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import type { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
+import { MaintenanceSource } from '../../core/http/maintenance.js';
 import { closeRedis, REDIS } from '../../core/redis/redis.js';
+import { discoverOne } from '../../iam/auth/discover.js';
 
 /** The namespace of the gateway (`/realtime`). */
 export const REALTIME_NAMESPACE = 'realtime';
@@ -22,12 +25,20 @@ export const channelKey = (redis: Redis) =>
  * client connects): long-polling spreads one session over several requests,
  * which only works behind a balancer with sticky sessions, and Redis alone
  * doesn't make it work.
+ *
+ * In maintenance it refuses the handshake's request, as every other one. Not
+ * in the gateway's middleware: a client takes that refusal as final, and this
+ * one as a network error, so it goes on trying until maintenance has ended.
  */
 class RedisIoAdapter extends IoAdapter {
   private readonly clients: Redis[];
   private readonly adapter: ReturnType<typeof createAdapter>;
 
-  constructor(app: INestApplicationContext, redis: Redis) {
+  constructor(
+    app: INestApplicationContext,
+    redis: Redis,
+    private readonly maintenance?: MaintenanceSource,
+  ) {
     super(app);
     const pub = redis.duplicate();
     const sub = redis.duplicate();
@@ -36,9 +47,20 @@ class RedisIoAdapter extends IoAdapter {
   }
 
   override createIOServer(port: number, options?: ServerOptions): Server {
+    const allowRequest: ServerOptions['allowRequest'] =
+      options?.allowRequest ?? ((_request, callback) => callback(null, true));
     const server = super.createIOServer(port, {
       ...options,
       transports: ['websocket'],
+      allowRequest: (request, callback) => {
+        void Promise.resolve(this.maintenance?.inMaintenance()).then(
+          (closed) =>
+            closed
+              ? callback('maintenance', false)
+              : allowRequest(request, callback),
+          () => callback('unavailable', false),
+        );
+      },
     } as ServerOptions);
     server.adapter(this.adapter);
     return server;
@@ -52,5 +74,15 @@ class RedisIoAdapter extends IoAdapter {
 
 /** main.ts, before `listen()`: gateways run on socket.io, fanned out through Redis. */
 export function setupRealtime(app: INestApplication) {
-  app.useWebSocketAdapter(new RedisIoAdapter(app, app.get<Redis>(REDIS)));
+  app.useWebSocketAdapter(
+    new RedisIoAdapter(
+      app,
+      app.get<Redis>(REDIS),
+      discoverOne<MaintenanceSource>(
+        app.get(DiscoveryService, { strict: false }),
+        MaintenanceSource,
+        'maintenance source (@MaintenanceSource())',
+      ),
+    ),
+  );
 }
