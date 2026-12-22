@@ -1,5 +1,5 @@
 import { getQueueToken } from '@nestjs/bullmq';
-import { Module } from '@nestjs/common';
+import { BadRequestException, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
@@ -340,8 +340,17 @@ describe('recurring record schedules (e2e)', () => {
       occurrences: 0,
     });
     expect((await state(id)).nextRunAt).toEqual(nextRunAt);
+    // A refusal says which field.
+    failWith.error = new BadRequestException({
+      code: 'validation_failed',
+      message: 'The request is invalid.',
+      errors: [{ path: 'custom.region', message: 'Required.' }],
+    });
     await run(now);
-    expect((await state(id)).failures).toBe(2);
+    expect(await state(id)).toMatchObject({
+      failures: 2,
+      lastError: 'custom.region: Required.',
+    });
     await run(now);
     const skipped = await state(id);
     expect(skipped).toMatchObject({ failures: 0, occurrences: 1 });

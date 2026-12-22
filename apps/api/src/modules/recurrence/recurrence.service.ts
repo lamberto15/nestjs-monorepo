@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -55,6 +56,16 @@ export const MAX_PER_PASS = 10;
 
 /** The scheduler's interval (RecurrenceScheduler, every five minutes): one job per tenant in each. */
 const PASS_MS = 5 * 60_000;
+
+/** Why an attempt failed: a validation's errors with the fields they name, else the error's message. */
+function reasonOf(error: unknown) {
+  const body = error instanceof HttpException ? error.getResponse() : {};
+  const { errors } = body as { errors?: { path: string; message: string }[] };
+  if (Array.isArray(errors) && errors.length > 0) {
+    return errors.map(({ path, message }) => `${path}: ${message}`).join(' ');
+  }
+  return error instanceof Error ? error.message : String(error);
+}
 
 const view = (row: RecordScheduleRow) => ({
   id: row.id,
@@ -445,7 +456,7 @@ export class RecurrenceService {
       });
     } catch (error) {
       if (!due) throw error; // before there was anything to run: not ours to hide
-      const message = error instanceof Error ? error.message : String(error);
+      const message = reasonOf(error);
       this.logger.error('A recurring record could not be created', {
         schedule: id,
         error: message,
