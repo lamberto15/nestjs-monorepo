@@ -43,6 +43,7 @@ const ENCRYPTION_ALGORITHMS = new Set([
   'http://www.w3.org/2009/xmlenc11#rsa-oaep',
 ]);
 
+// Trimmed: some IdPs send a byte order mark or a line break first.
 export const parse = (xml: string) =>
   new DOMParser({
     // A document that doesn't parse cleanly is refused, never repaired:
@@ -50,7 +51,7 @@ export const parse = (xml: string) =>
     onError: (_level, message) => {
       throw new Error(message);
     },
-  }).parseFromString(xml, 'text/xml');
+  }).parseFromString(xml.trim(), 'text/xml');
 
 // xmldom's types are the DOM's (lib "dom", referenced by its typings).
 const elements = (root: Document | Element, ns: string, name: string) =>
@@ -58,7 +59,8 @@ const elements = (root: Document | Element, ns: string, name: string) =>
 
 /**
  * What an answer may hold. A real one has about 100 tags (two more for each
- * group) of 40 names, and SAML ends an entity id at 1,024 characters.
+ * group, four where each is an attribute of its own) of 40 names, and SAML
+ * ends an entity id at 1,024 characters.
  */
 const MAX_TAGS = 2_000;
 const MAX_TAG_NAMES = 100;
@@ -85,8 +87,7 @@ export function checkXmlSize(xml: string): string | undefined {
   }
   let document: Document;
   try {
-    // Trimmed: some IdPs send a byte order mark or a line break first.
-    document = parse(xml.trim());
+    document = parse(xml);
   } catch {
     return 'not_xml';
   }

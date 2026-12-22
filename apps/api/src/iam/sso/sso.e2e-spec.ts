@@ -895,6 +895,19 @@ describe('enterprise SSO (e2e)', () => {
       }
     });
 
+    it('accepts an answer that starts with a byte order mark or a line break', async () => {
+      for (const first of ['\uFEFF', '\n']) {
+        const { b, requestId } = await start();
+        const xml = Buffer.from(samlResponse(idp, valid(requestId)), 'base64');
+        const response = Buffer.concat([Buffer.from(first), xml]);
+        expect(
+          failed(await post(b, response.toString('base64'))),
+          JSON.stringify(first),
+        ).toBe(false);
+        expect((await b.get('/probe/me')).statusCode).toBe(200);
+      }
+    });
+
     it('accepts an encrypted assertion, and only that once it is required', async () => {
       const url = `/v1/sso/connections/${connection.id}`;
       const first = await start();

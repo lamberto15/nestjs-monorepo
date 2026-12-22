@@ -98,10 +98,12 @@ nobody with an empty list, everybody with neither.
   `wantAssertionsSigned`), so an encrypted assertion is authenticated
   before it is decrypted. Before all that, an answer that isn't clean XML,
   has a DOCTYPE or HTML in it, or holds or nests far more than a real one
-  (2,000 tags: about 950 groups) is refused (`response_invalid`), since
-  anyone can post one and node-saml could take minutes to read it. An encrypted
-  assertion must pass the same once decrypted, before node-saml reads it.
-  Then every signature, digest and encryption
+  (2,000 tags) is refused (`response_invalid`), since anyone can post one
+  and node-saml could take minutes to read it. That is about 940 groups as
+  the values of one attribute, but 470 where each is an attribute of its own,
+  as Keycloak sends roles unless its mapper's "Single Role Attribute" is on.
+  An encrypted assertion must pass the same once decrypted, before node-saml
+  reads it. Then every signature, digest and encryption
   algorithm must be on an allowlist (`saml-algorithms.ts`, read
   with a namespace-aware parser): RSA or ECDSA with SHA-256/384/512,
   SHA-2 digests, AES-CBC or AES-GCM with RSA-OAEP; SHA-1 (which xml-crypto
