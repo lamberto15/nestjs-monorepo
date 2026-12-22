@@ -7,6 +7,8 @@ import {
   createXlsxWriter,
   EncryptedFileError,
   estimateColumnWidths,
+  MAX_COLS,
+  SheetLimitError,
   type StreamSheet,
   Workbook,
   writeXlsx,
@@ -51,6 +53,9 @@ const DAY_FORMAT = 'yyyy-mm-dd';
 /** What a spreadsheet may unpack to, and how many files it may hold. */
 const MAX_UNZIPPED_BYTES = 300 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 2_000;
+
+/** Columns a file to import may have, up to its last named one: each costs work on every row. */
+const MAX_COLUMNS = 1_000;
 
 /** Rows of an Excel template that get a column's dropdown. */
 const TEMPLATE_ROWS = 1_000;
@@ -400,6 +405,30 @@ export async function* readRecords(
   }
 }
 
+/**
+ * A file's first row as its headers (renameHeaders). The unnamed columns
+ * after the last named one are left out: a sheet once formatted that far has
+ * them.
+ */
+function readHeaders(
+  cells: readonly unknown[],
+  mapping?: ImportMapping,
+  repeatablePrefixes?: ReadonlySet<string>,
+) {
+  const name = (cell: unknown) => cellText(cell ?? '').trim();
+  const width = cells.findLastIndex((cell) => name(cell) !== '') + 1;
+  if (width > MAX_COLUMNS) {
+    throw new FormatError(
+      `The file has ${width} columns and an import reads at most ${MAX_COLUMNS}: remove those it does not need.`,
+    );
+  }
+  return renameHeaders(
+    Array.from(cells.slice(0, width), name),
+    mapping,
+    repeatablePrefixes,
+  );
+}
+
 async function* csvRecords(
   input: Readable,
   mapping?: ImportMapping,
@@ -410,11 +439,7 @@ async function* csvRecords(
   try {
     for await (const cells of csvRows(input as AsyncIterable<Uint8Array>)) {
       if (!headers) {
-        headers = renameHeaders(
-          cells.map((header) => header.trim()),
-          mapping,
-          repeatablePrefixes,
-        );
+        headers = readHeaders(cells, mapping, repeatablePrefixes);
         continue;
       }
       yield {
@@ -449,6 +474,8 @@ async function* xlsxRecords(
 ) {
   const rows = xlsxRows(input as AsyncIterable<Uint8Array>, {
     limits: { maxEntries: MAX_ZIP_ENTRIES, maxTotalBytes: MAX_UNZIPPED_BYTES },
+    // A row is as long as its last cell's column, which the file only claims.
+    maxCols: MAX_COLS,
     profile: 'low-memory',
   });
   let headers: (string | null)[] | undefined;
@@ -457,15 +484,7 @@ async function* xlsxRecords(
     for await (const line of firstSheet(rows)) {
       const cells = line.cells;
       if (!headers) {
-        headers = renameHeaders(
-          Array.from(cells, (header) =>
-            header === null || header === undefined
-              ? ''
-              : cellText(header).trim(),
-          ),
-          mapping,
-          repeatablePrefixes,
-        );
+        headers = readHeaders(cells, mapping, repeatablePrefixes);
         continue;
       }
       yield {
@@ -520,7 +539,11 @@ function xlsxFormatError(error: unknown) {
   ) {
     return new FormatError('The spreadsheet is too large to import.');
   }
-  if (error instanceof ZipLimitError || error instanceof XlsxParseError) {
+  if (
+    error instanceof ZipLimitError ||
+    error instanceof XlsxParseError ||
+    error instanceof SheetLimitError
+  ) {
     return new FormatError('The spreadsheet is not a valid .xlsx file.');
   }
   return error;

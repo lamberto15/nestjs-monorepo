@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { readXlsx, Workbook, writeXlsx } from 'turbosheet';
 import type { TransferFormat } from './data-transfer.types.js';
-import { createWriter, readRecords } from './formats.js';
+import { createWriter, FormatError, readRecords } from './formats.js';
 import { MappingError } from './import-mapping.js';
 import { instantOf, localDateTime } from './zoned-time.js';
 
@@ -269,6 +269,37 @@ describe('readRecords with a column mapping', () => {
   });
 });
 
+describe('the columns of a file', () => {
+  const read = async (format: TransferFormat, header: string[]) => {
+    const workbook = new Workbook();
+    workbook.addWorksheet('Sheet1').addRows([header, ['One']]);
+    const file =
+      format === 'csv'
+        ? `${header.join(',')}\nOne\n`
+        : Buffer.from(writeXlsx(workbook));
+    const records = [];
+    for await (const { record } of readRecords(format, Readable.from([file]))) {
+      records.push(record);
+    }
+    return records;
+  };
+  const names = (count: number) =>
+    Array.from({ length: count }, (_, i) => `c${i + 1}`);
+
+  it.each(['csv', 'xlsx'] as const)(
+    'of a %s are at most 1,000, up to the last named one',
+    async (format) => {
+      await expect(read(format, names(1_001))).rejects.toThrow(
+        'The file has 1001 columns',
+      );
+      const spread = ['title', ...Array<string>(1_000).fill(''), 'far'];
+      await expect(read(format, spread)).rejects.toThrow(FormatError);
+      const unnamed = ['title', ...Array<string>(5_000).fill('')];
+      expect(await read(format, unnamed)).toEqual([{ title: 'One' }]);
+    },
+  );
+});
+
 describe('streaming spreadsheet imports (#618)', () => {
   const read = async (file: Buffer) => {
     const records = [];
@@ -287,6 +318,17 @@ describe('streaming spreadsheet imports (#618)', () => {
     await expect(read(file.subarray(0, file.length / 2))).rejects.toThrow(
       'not a valid .xlsx',
     );
+  });
+
+  it('refuses a cell after the last column Excel has', async () => {
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('Sheet1');
+    sheet.addRow(['title']);
+    sheet.getCell('XFD1').value = 'far';
+    const file = Buffer.from(writeXlsx(workbook, { compression: 0 }));
+    // Renamed in the stored bytes: the writer refuses such a column.
+    file.write('r="ZZZ1"', file.indexOf('r="XFD1"'));
+    await expect(read(file)).rejects.toThrow('not a valid .xlsx');
   });
 
   it("reads a workbook of several sheets: the first sheet's rows", async () => {

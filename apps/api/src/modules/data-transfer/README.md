@@ -113,7 +113,8 @@ tenant settings `dataTransfer.importMaxMiB` and `dataTransfer.importMaxRows`
 may only lower them. The limits are resolved when the upload arrives and
 kept with the job. An import that reaches the row limit, or more than 10,000
 refused rows, stops reading there and finishes: what was written stays and is
-counted, and the errors CSV's last line says where and why it stopped.
+counted, and the errors CSV's last line says where and why it stopped. A file
+of more than 1,000 columns, counted to its last named one, is refused.
 
 ## Status
 
