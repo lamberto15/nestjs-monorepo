@@ -17,13 +17,9 @@ import { principalKey, type Principal } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
 import { PeopleService } from '../people/people.service.js';
-import {
-  MAX_RECIPIENTS,
-  NotificationsService,
-} from '../notifications/notifications.service.js';
+import { RecordNotices } from '../notifications/notifications.record.js';
 import { SubscriptionsService } from '../notifications/subscriptions.service.js';
 import { InjectRecord } from '../records/record-extension.js';
-import { relationTitle } from '../records/record-relations.js';
 import type { RecordDeclaration, RecordRow } from '../records/record.js';
 import { Records } from '../records/records.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
@@ -88,7 +84,7 @@ export class CommentsService {
     private readonly holds: LegalHoldsService,
     private readonly users: UsersRepository,
     private readonly people: PeopleService,
-    private readonly notifications: NotificationsService,
+    private readonly notices: RecordNotices,
     private readonly subscriptions: SubscriptionsService,
     private readonly realtime: Realtime,
   ) {}
@@ -206,7 +202,7 @@ export class CommentsService {
         ip,
       });
       const added = mentions.filter((key) => !comment.mentions.includes(key));
-      await this.tellMentioned(record, updated, principal, added);
+      await this.tell('comment.mentioned', added, record, updated, principal);
       return updated;
     });
     this.pushed(principal, row, 'edited');
@@ -404,54 +400,50 @@ export class CommentsService {
     mentioned: string[],
     parent: Comment | null,
   ) {
-    await this.tellMentioned(record, comment, by, mentioned);
+    await this.tell('comment.mentioned', mentioned, record, comment, by);
     const skip = new Set([principalKey(by), ...mentioned]);
     if (parent && !skip.has(parent.author)) {
       // The thread's author hears of the reply (comment.replied) if they still may read the record.
       const author = await this.activeReader(parent.author, record.id);
       if (author) {
-        await this.notifications.notify({
-          type: 'comment.replied',
-          to: parent.author,
-          data: this.data(record, comment, by),
-          link: this.link(record.id),
-        });
+        await this.tell(
+          'comment.replied',
+          [parent.author],
+          record,
+          comment,
+          by,
+        );
       }
     }
     if (parent) skip.add(parent.author);
     const watchers = (
       await this.subscriptions.watchers(this.ref(record.id))
     ).filter((watcher) => !skip.has(watcher));
-    // In batches under notify()'s cap, so no number of watchers stops a comment.
-    for (let i = 0; i < watchers.length; i += MAX_RECIPIENTS) {
-      await this.notifications.notify({
-        type: 'comment.added',
-        // The notice quotes the comment: a watcher who may no longer read the record hears nothing.
-        to: await this.subscriptions.readers(
-          this.record.subject,
-          record,
-          watchers.slice(i, i + MAX_RECIPIENTS),
-        ),
-        data: this.data(record, comment, by),
-        // Several comments collapse into one notification per record, counted up.
-        key: `comment.added:${record.id}`,
-        link: this.link(record.id),
-      });
-    }
+    // Several comments collapse into one notification per record, counted up.
+    const key = `comment.added:${record.id}`;
+    await this.tell('comment.added', watchers, record, comment, by, key);
   }
 
-  private async tellMentioned(
+  /** Each notice quotes the comment: only to those who may read the record now (RecordNotices). */
+  private async tell(
+    type: string,
+    to: string[],
     record: RecordRow,
     comment: Comment,
     by: Principal,
-    mentioned: string[],
+    key?: string,
   ) {
-    if (mentioned.length === 0) return;
-    await this.notifications.notify({
-      type: 'comment.mentioned',
-      to: mentioned,
-      data: this.data(record, comment, by),
-      link: this.link(record.id),
+    await this.notices.send(this.record, record, to, {
+      type,
+      data: {
+        subject: this.record.subject,
+        recordId: record.id,
+        commentId: comment.id,
+        by: by.name,
+        excerpt: excerpt(comment.body),
+      },
+      key,
+      link: `/${this.record.path}/${record.id}`,
     });
   }
 
@@ -463,24 +455,6 @@ export class CommentsService {
       requireTenantId('A reply'),
     );
     return user && (await this.canRead(user, recordId)) ? user : null;
-  }
-
-  private data(record: RecordRow, comment: Comment, by: Principal) {
-    const field = relationTitle(this.record);
-    const title = field ? record[field] : null;
-    return {
-      subject: this.record.subject,
-      recordId: record.id,
-      commentId: comment.id,
-      title: typeof title === 'string' ? title : this.record.noun,
-      by: by.name,
-      excerpt: excerpt(comment.body),
-    };
-  }
-
-  /** The record in the web app: a path, for notifications. */
-  private link(recordId: string) {
-    return `/${this.record.path}/${recordId}`;
   }
 
   /**

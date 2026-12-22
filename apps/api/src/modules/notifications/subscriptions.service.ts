@@ -162,25 +162,33 @@ export class SubscriptionsService implements OnModuleInit {
     return ids;
   }
 
-  /** Of these watchers, those who may read `row`: the users in two queries, an API client each. Comments tells its watchers through it too. */
+  /** Of these principals' keys, those who may read `row` (and that `field` of it, when given): the users in two queries, an API client each. */
   async readers(
     subject: string,
     row: Record<string, unknown>,
     keys: readonly string[],
+    field?: string,
   ) {
     const users = keys.flatMap((key) =>
       key.startsWith('user:') ? [key.slice('user:'.length)] : [],
     );
     const readers = new Set(
-      (await this.access.usersWhoCan(users, 'read', subject, row)).map(
+      (await this.access.usersWhoCan(users, 'read', subject, row, field)).map(
         (id) => `user:${id}`,
       ),
     );
     for (const key of keys) {
       if (!key.startsWith('client:')) continue;
-      const client = { kind: 'client', id: key.slice('client:'.length) };
       // The ability reads only the principal's kind and id (usersWhoCan's rule).
-      if (await this.access.can(client as Principal, 'read', subject, row)) {
+      const client = {
+        kind: 'client',
+        id: key.slice('client:'.length),
+      } as Principal;
+      if (
+        (await this.access.can(client, 'read', subject, row)) &&
+        (!field ||
+          field in (await this.access.redact(client, 'read', subject, row)))
+      ) {
         readers.add(key);
       }
     }

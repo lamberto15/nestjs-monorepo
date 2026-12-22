@@ -10,11 +10,6 @@ import { inTenantOf } from '../../core/tenancy/tenant-job.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
-import {
-  MAX_RECIPIENTS,
-  NotificationsService,
-} from '../notifications/notifications.service.js';
-import { SubscriptionsService } from '../notifications/subscriptions.service.js';
 import { PeopleService } from '../people/people.service.js';
 import { RECORD } from '../records/record-extension.js';
 import { Records } from '../records/records.service.js';
@@ -34,12 +29,6 @@ describe('CommentsService', () => {
   const audit = { record: vi.fn() };
   const store = { findOne: vi.fn() };
   const access = { can: vi.fn() };
-  const notifications = { notify: vi.fn() };
-  const subscriptions = {
-    watchers: vi.fn(),
-    subscribe: vi.fn(),
-    readers: vi.fn(),
-  };
   const people = { names: vi.fn(), keysOfEmails: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const comment = (fields: object = {}) => ({
@@ -78,8 +67,6 @@ describe('CommentsService', () => {
         { provide: AuditService, useValue: audit },
         { provide: Records, useValue: { of: () => ({ store }) } },
         { provide: AccessService, useValue: access },
-        { provide: NotificationsService, useValue: notifications },
-        { provide: SubscriptionsService, useValue: subscriptions },
         { provide: PeopleService, useValue: people },
         {
           provide: TransactionHost,
@@ -87,7 +74,7 @@ describe('CommentsService', () => {
         },
       ],
     })
-      // Users and realtime: unused by these rules.
+      // Users, notices and realtime: unused by these rules.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(CommentsService);
@@ -127,45 +114,6 @@ describe('CommentsService', () => {
       ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(repository.insert).not.toHaveBeenCalled();
-  });
-
-  describe("the record's watchers", () => {
-    const added = async (watchers: string[]) => {
-      repository.insert.mockResolvedValue(comment());
-      subscriptions.watchers.mockResolvedValue(watchers);
-      people.names.mockResolvedValue(new Map());
-      people.keysOfEmails.mockResolvedValue(new Map());
-      await inTenantOf(
-        { tenantId: '00000000-0000-4000-8000-00000000000a' },
-        () => service.add(user, 'r1', 'Hello'),
-      );
-      return notifications.notify.mock.calls.map(
-        (call) => (call[0] as { to: string[] }).to,
-      );
-    };
-
-    it('are told in batches under the notifications cap, whatever their number', async () => {
-      const watchers = Array.from(
-        { length: MAX_RECIPIENTS + 1 },
-        (_, i) => `user:w${i}`,
-      );
-      subscriptions.readers.mockImplementation(
-        async (_subject: string, _row: unknown, keys: string[]) => keys,
-      );
-      const batches = await added(watchers);
-      expect(batches.map((to) => to.length)).toEqual([MAX_RECIPIENTS, 1]);
-      expect(batches.flat()).toEqual(watchers);
-    });
-
-    it('are told only when they may read the record', async () => {
-      subscriptions.readers.mockResolvedValue(['user:reader']);
-      const batches = await added(['user:reader', 'user:lost-access']);
-      expect(batches).toEqual([['user:reader']]);
-      expect(subscriptions.readers).toHaveBeenCalledWith('Note', { id: 'r1' }, [
-        'user:reader',
-        'user:lost-access',
-      ]);
-    });
   });
 
   it('resolves only a thread', async () => {

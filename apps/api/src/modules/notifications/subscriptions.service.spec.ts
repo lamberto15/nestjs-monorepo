@@ -41,7 +41,7 @@ describe('SubscriptionsService.notifyWatchers', () => {
 });
 
 describe('SubscriptionsService.readers', () => {
-  const access = { usersWhoCan: vi.fn(), can: vi.fn() };
+  const access = { usersWhoCan: vi.fn(), can: vi.fn(), redact: vi.fn() };
 
   it('keeps the watchers who may read the row, API clients included', async () => {
     const module = await Test.createTestingModule({
@@ -57,23 +57,36 @@ describe('SubscriptionsService.readers', () => {
     access.can.mockImplementation(
       async (client: { id: string }) => client.id === 'allowed',
     );
-    const row = { id: 'r1' };
+    const row = { id: 'r1', title: 'Plan' };
+    const service = module.get(SubscriptionsService);
+    const keys = [
+      'user:reader',
+      'user:lost-access',
+      'client:allowed',
+      'client:refused',
+    ];
 
-    const readers = await module
-      .get(SubscriptionsService)
-      .readers('Note', row, [
-        'user:reader',
-        'user:lost-access',
-        'client:allowed',
-        'client:refused',
-      ]);
-
-    expect(readers).toEqual(['user:reader', 'client:allowed']);
+    expect(await service.readers('Note', row, keys)).toEqual([
+      'user:reader',
+      'client:allowed',
+    ]);
     expect(access.usersWhoCan).toHaveBeenCalledWith(
       ['reader', 'lost-access'],
       'read',
       'Note',
       row,
+      undefined,
+    );
+
+    // A field of it: asked for the users, looked for in what an API client reads.
+    access.redact.mockResolvedValue({ id: 'r1' });
+    expect(await service.readers('Note', row, keys, 'title')).toEqual([
+      'user:reader',
+    ]);
+    expect(access.usersWhoCan.mock.lastCall?.at(-1)).toBe('title');
+    access.redact.mockResolvedValue(row);
+    expect(await service.readers('Note', row, keys, 'title')).toContain(
+      'client:allowed',
     );
   });
 });

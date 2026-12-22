@@ -6,8 +6,10 @@ import { member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import {
   createTestItem,
+  grantedTitles,
   type Headers,
   mergeTestItems,
+  readerWithoutTitles,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
@@ -65,7 +67,9 @@ describe('comments on test items (e2e)', () => {
     app = await bootModules(
       ...testItemModules(),
       QueuesModule,
-      testItemsModule({ imports: [CommentsModule.forRecord(TEST_ITEM)] }),
+      testItemsModule({
+        imports: [CommentsModule.forRecord(TEST_ITEM), grantedTitles()],
+      }),
     );
     const team = await recordsTenant(app);
     ({ tenantId, admin } = team);
@@ -448,6 +452,35 @@ describe('comments on test items (e2e)', () => {
       ).toBe(200);
     }
     expect(await notified(colleague, 'comment.mentioned')).toHaveLength(2);
+  });
+
+  it('names the item by its title only to who may read it', async () => {
+    const owner = await person(['editor'], 'Olga');
+    const made = await readerWithoutTitles(app, { tenantId, admin });
+    const reader: Person = { ...made, key: `user:${made.id}` };
+    const item = await createTestItem(app, owner.headers, {
+      title: 'Secret merger',
+    });
+    await watch(owner, item.id);
+    await watch(reader, item.id);
+
+    const asked = await comment(reader, item.id, 'What is this?');
+    await comment(owner, item.id, 'A plan', asked.id);
+    await comment(owner, item.id, `See @${reader.key}`);
+    await comment(owner, item.id, 'Done');
+    for (const type of [
+      'comment.replied',
+      'comment.mentioned',
+      'comment.added',
+    ]) {
+      const [note, ...more] = await notified(reader, type);
+      expect(more, type).toEqual([]);
+      expect(note?.body, type).toContain('"test item"');
+      expect(JSON.stringify(note), type).not.toContain('Secret merger');
+    }
+    // Its owner, told of the reader's question, reads the title.
+    const [told] = await notified(owner, 'comment.added');
+    expect(told!.body).toContain('"Secret merger"');
   });
 
   it("names the authors and the people mentioned: a member who left keeps their name, another tenant's people have none; an address with dots mentions", async () => {

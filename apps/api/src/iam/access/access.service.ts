@@ -470,15 +470,17 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
 
   /**
    * Of these members of the current tenant, those who may `action` this
-   * record of `subject`, as can() decides for each: their grants read in
-   * one query and their units in one, nothing cached (can() per member
-   * would load each one's ability, several queries apiece).
+   * record of `subject` (and that `field` of it, when given, as redact()
+   * shows it), as can() decides for each: their grants read in one query
+   * and their units in one, nothing cached (can() per member would load
+   * each one's ability, several queries apiece).
    */
   async usersWhoCan(
     userIds: readonly string[],
     action: string,
     subject: string,
     record: Record<string, unknown>,
+    field?: string,
   ): Promise<string[]> {
     if (!userIds.length || !currentTenantScope()?.tenantId) return [];
     const now = new Date();
@@ -504,7 +506,14 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
         held.get(id) ?? [],
         contexts?.get(id) ?? NO_UNITS,
       );
-      return this.decide(ability, action, subject, record);
+      return (
+        this.decide(ability, action, subject, record) &&
+        (!field ||
+          !this.catalog.declaredFields(subject).includes(field) ||
+          this.permittedFields(ability, action, subject, record).includes(
+            field,
+          ))
+      );
     });
   }
 

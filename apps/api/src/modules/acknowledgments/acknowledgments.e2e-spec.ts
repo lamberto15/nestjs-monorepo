@@ -8,7 +8,9 @@ import { testItemsModule } from '../../../test/fixtures/test-items/test-items.mo
 import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import {
   createTestItem,
+  grantedTitles,
   type Headers,
+  readerWithoutTitles,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
@@ -55,7 +57,7 @@ describe('acknowledgments of test items (e2e)', () => {
       QueuesModule,
       ImpersonationModule,
       testItemsModule({
-        imports: [AcknowledgmentsModule.forRecord(TEST_ITEM)],
+        imports: [AcknowledgmentsModule.forRecord(TEST_ITEM), grantedTitles()],
       }),
     );
   });
@@ -251,6 +253,40 @@ describe('acknowledgments of test items (e2e)', () => {
     expect(
       (await call('DELETE', url(open.id), team.editor.headers)).statusCode,
     ).toBe(204);
+  });
+
+  it('names the record by its title only to who may read it', async () => {
+    const reader = await readerWithoutTitles(app, team);
+    const item = await createTestItem(app, team.editor.headers, {
+      title: 'Secret merger',
+    });
+    const asked = await ask(item.id, [key(reader), key(team.viewer)]);
+    expect(asked.statusCode, asked.body).toBe(201);
+    await call(
+      'POST',
+      `/v1/test-items/${item.id}/acknowledgments/remind`,
+      team.editor.headers,
+    );
+    const seenBy = async (who: { headers: Headers }) => {
+      const told = await call('GET', '/v1/notifications', who.headers);
+      const mine = await call('GET', '/v1/acknowledgments', who.headers);
+      return {
+        titles: [
+          ...told.json<{ items: { data: { title: string } }[] }>().items,
+          ...mine.json<{ items: { title: string }[] }>().items,
+        ].map((shown) => ('data' in shown ? shown.data.title : shown.title)),
+        text: told.body + mine.body,
+      };
+    };
+    const reading = await seenBy(reader);
+    // Asked, reminded, and in their list.
+    expect(reading.titles).toEqual(['test item', 'test item', 'test item']);
+    expect(reading.text).not.toContain('Secret merger');
+    expect((await seenBy(team.viewer)).titles).toEqual([
+      'Secret merger',
+      'Secret merger',
+      'Secret merger',
+    ]);
   });
 
   it('asks again after the record changes: a new version', async () => {

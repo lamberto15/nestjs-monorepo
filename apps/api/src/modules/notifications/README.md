@@ -88,6 +88,12 @@ watchers who may still read `row`; any number, told in groups of 500), `watchers
 found by the subject's `@AccessRecordFinder`), `GET /subscriptions`,
 `DELETE /subscriptions/{subject}/{recordId}`.
 
+A notification about a record goes through
+`RecordNotices.send(record, row, to, { type, data, key, link })`: only to those
+of `to` who may read the record now, any number of them, each with the name
+they may read as `data.title`: its title (its first text field), else its type,
+with its number when it has one (`invoice INV-7`).
+
 A record is watchable with `NotificationsModule.forRecord(RECORD)` in the feature's imports: `POST|DELETE /<path>/{id}/watch` (whoever may read it; a record they may not read is a 404), `?include=watching`, the creator watching from the start, and the watchers told (`record.changed`, daily mail by default) when someone else updates it; a record's repeated changes collapse into one notification, counted up. A bulk run's changes are one `record.bulk-changed` per run and watcher, counted up, whose link opens the record list filtered to what the run changed (`?bulkRun=<id>`). A purge forgets the watchers; a merge moves the duplicate's to the survivor.
 
 ## Variables (notifications.config.ts)

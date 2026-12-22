@@ -98,7 +98,11 @@ export const acknowledgmentStatusSchema = z.object({
 
 /** An acknowledgment asked of the caller, with the record it is about. */
 export const myAcknowledgmentSchema = acknowledgmentSchema.extend({
-  title: z.string().describe("The record's title or name."),
+  title: z
+    .string()
+    .describe(
+      "The record's title when you may read it, else its type and number.",
+    ),
   link: z.string().describe('The record in the web app.'),
 });
 export type MyAcknowledgmentView = z.infer<typeof myAcknowledgmentSchema>;

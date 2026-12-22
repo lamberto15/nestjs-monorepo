@@ -21,7 +21,7 @@ import { z } from 'zod';
 import { publishSchemas } from '../../core/http/openapi.js';
 import { currentAuditRun } from '../../iam/audit/audit-run.js';
 import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
-import type { Principal } from '../../iam/auth/principal.js';
+import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import type { RecordDeclaration, RecordRow } from '../records/record.js';
 import {
   InjectRecord,
@@ -30,7 +30,13 @@ import {
   type RecordChange,
   type RecordHooks,
 } from '../records/record-extension.js';
+import { relationTitle } from '../records/record-relations.js';
 import { Records } from '../records/records.service.js';
+import {
+  MAX_RECIPIENTS,
+  NotificationsService,
+  type NotifyInput,
+} from './notifications.service.js';
 import { defineNotifications } from './notifications.types.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 
@@ -63,6 +69,66 @@ export const RECORD_NOTIFICATIONS = defineNotifications([
   },
 ]);
 
+/**
+ * What a notification calls a record: its title (relationTitle()), else its
+ * type, with its number when it has one (modules/sequences). `row`: what the
+ * reader may read of it.
+ */
+export function recordName(
+  record: RecordDeclaration,
+  row: Record<string, unknown>,
+): string {
+  const title = row[relationTitle(record) ?? ''];
+  if (typeof title === 'string' && title) return title;
+  const { number } = row;
+  return typeof number === 'string' ? `${record.noun} ${number}` : record.noun;
+}
+
+/** Tells people about a record: the one way a notification names one (its watchers, comments, acknowledgments). */
+@Injectable()
+export class RecordNotices {
+  constructor(
+    private readonly subscriptions: SubscriptionsService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  /**
+   * Notifies those of `to` who may read the record now, each with the name
+   * they may read (`data.title`): a title a role hides is not told here.
+   */
+  async send(
+    record: RecordDeclaration,
+    row: RecordRow,
+    to: readonly string[],
+    { data, ...notice }: Omit<NotifyInput, 'to'>,
+  ) {
+    const named = [relationTitle(record), 'number'].filter(
+      (field) => field !== null && !!row[field],
+    ) as string[];
+    // In groups under notify()'s cap, so no number of watchers stops a change.
+    for (let i = 0; i < to.length; i += MAX_RECIPIENTS) {
+      let left = to.slice(i, i + MAX_RECIPIENTS);
+      // Those who may read its title; of the others, its number; then the rest.
+      for (const field of [...named, undefined]) {
+        const readers = await this.subscriptions.readers(
+          record.subject,
+          row,
+          left,
+          field,
+        );
+        left = left.filter((key) => !readers.includes(key));
+        if (!readers.length) continue;
+        const title = recordName(record, field ? { [field]: row[field] } : {});
+        await this.notifications.notify({
+          ...notice,
+          to: readers,
+          data: { ...data, title },
+        });
+      }
+    }
+  }
+}
+
 const watchingSchema = z
   .object({ watching: z.boolean() })
   .meta({ id: 'Watching' });
@@ -94,6 +160,7 @@ export class WatchingExtension implements RecordHooks {
   constructor(
     @InjectRecord() readonly record: RecordDeclaration,
     private readonly subscriptions: SubscriptionsService,
+    private readonly notices: RecordNotices,
   ) {}
 
   async created({ row }: RecordChange) {
@@ -108,35 +175,34 @@ export class WatchingExtension implements RecordHooks {
   }
 
   async updated({ after, by }: { after: RecordRow; by: Principal }) {
-    const { subject } = this.record;
-    const data = {
-      subject,
-      noun: this.record.noun,
-      title: this.titleOf(after),
-      by: by.name,
-    };
-    const runId = currentAuditRun();
-    // Repeated changes collapse into one notification, counted up: a
-    // record's, or a run's (its link lists the records the run changed).
-    await this.subscriptions.notifyWatchers({
+    const { subject, noun, path } = this.record;
+    const watchers = await this.subscriptions.watchers({
       subject,
       recordId: after.id,
-      row: after,
-      except: by,
-      ...(runId
+    });
+    const data = { subject, noun, by: by.name };
+    const runId = currentAuditRun();
+    await this.notices.send(
+      this.record,
+      after,
+      // Whoever made the change knows.
+      watchers.filter((watcher) => watcher !== principalKey(by)),
+      // Repeated changes collapse into one notification, counted up: a
+      // record's, or a run's (its link lists the records the run changed).
+      runId
         ? {
             type: 'record.bulk-changed',
             data: { ...data, runId },
             key: `record.bulk-changed:${runId}`,
-            link: `/${this.record.path}?bulkRun=${runId}`,
+            link: `/${path}?bulkRun=${runId}`,
           }
         : {
             type: 'record.changed',
             data: { ...data, recordId: after.id },
             key: `record.changed:${after.id}`,
-            link: `/${this.record.path}/${after.id}`,
-          }),
-    });
+            link: `/${path}/${after.id}`,
+          },
+    );
   }
 
   async purged({ ids }: { ids: readonly string[] }) {
@@ -145,15 +211,6 @@ export class WatchingExtension implements RecordHooks {
 
   async merged({ from, to }: { from: RecordRow; to: RecordRow }) {
     await this.subscriptions.merge(this.record.subject, from.id, to.id);
-  }
-
-  /** What the notification calls the record: its first text field, else its id. */
-  private titleOf(row: RecordRow) {
-    const name = Object.entries(this.record.fields).find(
-      ([, field]) => (field as { kind: string }).kind === 'string',
-    )?.[0];
-    const title = name ? row[name] : undefined;
-    return typeof title === 'string' && title ? title : row.id;
   }
 }
 

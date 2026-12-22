@@ -8,7 +8,7 @@ import { I18nService } from '@nestjs/i18n';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { RecordNotices } from '../notifications/notifications.record.js';
 import { AcknowledgmentsRepository } from './acknowledgments.repository.js';
 import {
   AcknowledgmentsService,
@@ -34,7 +34,7 @@ describe('AcknowledgmentsService', () => {
     userNames: vi.fn(),
   };
   const audit = { record: vi.fn() };
-  const notifications = { notify: vi.fn() };
+  const notices = { send: vi.fn() };
   const access = { usersWhoCan: vi.fn() };
   const user = { kind: 'user', id: 'user-1', name: 'Ann' } as UserPrincipal;
   const record = { subject: 'Note', row: { id: 'r1', title: 'Policy' } };
@@ -66,7 +66,7 @@ describe('AcknowledgmentsService', () => {
         AcknowledgmentsService,
         { provide: AcknowledgmentsRepository, useValue: repository },
         { provide: AuditService, useValue: audit },
-        { provide: NotificationsService, useValue: notifications },
+        { provide: RecordNotices, useValue: notices },
         { provide: AccessService, useValue: access },
         { provide: I18nService, useValue: { translate: (key: string) => key } },
       ],
@@ -120,7 +120,7 @@ describe('AcknowledgmentsService', () => {
       ['a2'],
       expect.any(Date),
     );
-    expect(notifications.notify).toHaveBeenCalledTimes(1);
+    expect(notices.send).toHaveBeenCalledTimes(1);
   });
 
   it('reminds nobody who may no longer read the record', async () => {
@@ -142,10 +142,9 @@ describe('AcknowledgmentsService', () => {
       ['a1'],
       expect.any(Date),
     );
-    expect(notifications.notify).toHaveBeenCalledTimes(1);
-    expect(notifications.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ to: ['user:reader'] }),
-    );
+    expect(notices.send.mock.calls.map((call) => call[2])).toEqual([
+      ['user:reader'],
+    ]);
   });
 
   it('keeps a request that was answered', async () => {

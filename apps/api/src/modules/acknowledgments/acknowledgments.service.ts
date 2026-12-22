@@ -15,7 +15,10 @@ import {
   principalKey,
   type UserPrincipal,
 } from '../../iam/auth/principal.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import {
+  RecordNotices,
+  recordName,
+} from '../notifications/notifications.record.js';
 import type { RecordRow } from '../records/record.js';
 import { Records } from '../records/records.service.js';
 import {
@@ -52,7 +55,7 @@ export class AcknowledgmentsService {
     private readonly records: Records,
     private readonly access: AccessService,
     private readonly audit: AuditService,
-    private readonly notifications: NotificationsService,
+    private readonly notices: RecordNotices,
     private readonly i18n: I18nService,
   ) {}
 
@@ -73,14 +76,6 @@ export class AcknowledgmentsService {
   /** Records deleted for good take their requests and versions along. */
   async forget(subject: string, recordIds: readonly string[]) {
     await this.repository.deleteOfRecords(subject, [...recordIds]);
-  }
-
-  private titleOf({ subject, row }: AcknowledgedRecord) {
-    const named = [row.title, row.name].find((v) => typeof v === 'string' && v);
-    return (
-      (named as string | undefined) ??
-      `${this.records.of(subject).declaration.noun} ${row.id}`
-    );
   }
 
   private linkOf(subject: string, recordId: string) {
@@ -329,7 +324,10 @@ export class AcknowledgmentsService {
       const [view] = await this.views([row]);
       items.push({
         ...view!,
-        title: this.titleOf(record),
+        title: recordName(
+          this.records.of(row.subject).declaration,
+          await this.access.redact(principal, 'read', row.subject, record.row),
+        ),
         link: this.linkOf(row.subject, row.recordId),
       });
     }
@@ -383,18 +381,17 @@ export class AcknowledgmentsService {
     to: string[],
     due: Date | null,
   ) {
-    await this.notifications.notify({
+    const { subject, row } = record;
+    await this.notices.send(this.records.of(subject).declaration, row, to, {
       type,
-      to,
       data: {
-        subject: record.subject,
-        recordId: record.row.id,
+        subject,
+        recordId: row.id,
         version,
-        title: this.titleOf(record),
         by: by.name,
         dueAt: due?.toISOString() ?? null,
       },
-      link: this.linkOf(record.subject, record.row.id),
+      link: this.linkOf(subject, row.id),
     });
   }
 

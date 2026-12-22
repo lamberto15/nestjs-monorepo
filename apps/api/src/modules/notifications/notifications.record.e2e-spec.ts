@@ -7,7 +7,9 @@ import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import {
   createTestItem,
+  grantedTitles,
   mergeTestItems,
+  readerWithoutTitles,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
@@ -40,7 +42,9 @@ describe('watching a record (e2e)', () => {
       ...testItemModules(),
       QueuesModule,
       NotificationsModule,
-      testItemsModule({ imports: [NotificationsModule.forRecord(TEST_ITEM)] }),
+      testItemsModule({
+        imports: [NotificationsModule.forRecord(TEST_ITEM), grantedTitles()],
+      }),
     );
     team = await recordsTenant(app);
   });
@@ -175,6 +179,24 @@ describe('watching a record (e2e)', () => {
     expect(await inbox(nobody.headers)).toEqual([]);
     const [note] = await inbox(editor.headers);
     expect(note).toMatchObject({ type: 'record.changed' });
+  });
+
+  it('names the record by its title only to a watcher who may read it', async () => {
+    const reader = await readerWithoutTitles(app, team);
+    const item = await createTestItem(app, team.editor.headers);
+    await call('POST', `/v1/test-items/${item.id}/watch`, reader.headers);
+    const changed = await call(
+      'PATCH',
+      `/v1/test-items/${item.id}`,
+      team.admin.headers,
+      { title: 'Secret merger' },
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    const [seen] = await inbox(team.editor.headers);
+    expect(seen!.body).toContain('"Secret merger"');
+    const [note] = await inbox(reader.headers);
+    expect(note!.body).toContain('"test item"');
+    expect(JSON.stringify(note)).not.toContain('Secret merger');
   });
 
   it('tells a watcher of a bulk run once, opening the list of what it changed', async () => {

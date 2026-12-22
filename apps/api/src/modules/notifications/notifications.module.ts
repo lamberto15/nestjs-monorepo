@@ -51,6 +51,7 @@ import { UnsubscribeController } from './notifications.unsubscribe.controller.js
 import { UnsubscribeService } from './notifications.unsubscribe.service.js';
 import {
   RECORD_NOTIFICATIONS,
+  RecordNotices,
   WatchingExtension,
   watchRoutes,
 } from './notifications.record.js';
@@ -138,13 +139,14 @@ import { NotificationsPersonalData } from './notifications.personal-data.js';
     WebPushTransport,
     PushProcessor,
     SubscriptionsService,
+    RecordNotices,
     NotificationsPersonalData,
     BreakGlassNotices,
     SecurityNotices,
     NotificationsAgentTools,
     NotificationsSettleCommand,
   ],
-  exports: [NotificationsService, SubscriptionsService],
+  exports: [NotificationsService, SubscriptionsService, RecordNotices],
 })
 export class NotificationsModule {
   /**

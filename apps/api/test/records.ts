@@ -4,6 +4,8 @@ import { SharedIdempotencyModule } from '../src/core/idempotency/idempotency.mod
 import { SharedOutboxModule } from '../src/core/outbox/outbox.module.js';
 import { SecretsModule } from '../src/core/secrets/secrets.module.js';
 import { Tenancy } from '../src/core/tenancy/tenancy.service.js';
+import { AccessModule } from '../src/iam/access/access.module.js';
+import { definePermissions } from '../src/iam/access/permissions.js';
 import { systemPrincipal } from '../src/iam/auth/principal.js';
 import { ListsModule } from '../src/modules/lists/lists.module.js';
 import { Records } from '../src/modules/records/records.service.js';
@@ -120,6 +122,37 @@ export async function unitCreator(
     unitIds.push(unitId);
   }
   return { person, unitIds };
+}
+
+/** Among a test's `testItemsModule({ imports })`: the title granted field by field, as a feature may declare it. */
+export const grantedTitles = () =>
+  AccessModule.forFeature(
+    definePermissions({ subjects: { TestItem: { fields: { title: {} } } } }),
+  );
+
+/** Someone who may read every test item, but not its title (with grantedTitles()). */
+export async function readerWithoutTitles(
+  app: NestNodeApplication,
+  { tenantId, admin }: { tenantId: string; admin: { headers: Headers } },
+) {
+  const role = await app.inject({
+    method: 'POST',
+    url: '/v1/access/roles',
+    headers: admin.headers,
+    payload: {
+      name: `No titles ${randomUUID().slice(0, 6)}`,
+      permissions: [
+        {
+          subject: 'TestItem',
+          action: 'read',
+          conditions: [],
+          fields: ['body'],
+        },
+      ],
+    },
+  });
+  if (role.statusCode !== 201) throw new Error(role.body);
+  return member(app, tenantId, [role.json<{ id: string }>().id]);
 }
 
 /** A test item of the caller's (POST /v1/test-items), as answered: 201 or it throws. */
