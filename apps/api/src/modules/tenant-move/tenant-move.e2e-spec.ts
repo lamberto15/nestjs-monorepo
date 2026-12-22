@@ -9,7 +9,7 @@ import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import { WebhookEndpoints } from '@nestjs/webhooks';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { inject } from 'vitest';
 import { accessModules, tenantWithAdmin } from '../../../test/access.js';
 import { CheapPasswordsModule } from '../../../test/account.js';
@@ -29,6 +29,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { OPS_JOB } from '../../iam/ops-cli/ops-cli.jobs.js';
 import { SystemContext } from '../../iam/access/system-context.js';
+import { auditLog } from '../../iam/audit/audit.tables.js';
 import { AccountModule } from '../../iam/account/account.module.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { HoldsModule } from '../../iam/holds/holds.module.js';
@@ -151,6 +152,13 @@ function boot(server: Server) {
   );
 }
 
+/** Names in several scripts, enough of them to cross the archive's chunk borders many times. */
+const worldNames = Array.from(
+  { length: 300 },
+  (_, i) =>
+    `${i} ${'مرحبا بالعالم 你好世界 ¿Qué tal, señor? 👩🏽‍💻🎉 '.repeat(12)}`,
+);
+
 const sha256 = (bytes: Buffer) =>
   createHash('sha256').update(bytes).digest('hex');
 
@@ -268,6 +276,9 @@ describe('tenant move (e2e)', () => {
       await db()
         .insert(tenantItems)
         .values({ name: 'child', parentId: parent!.id });
+      await db()
+        .insert(tenantItems)
+        .values(worldNames.map((name) => ({ name })));
     });
     const endpoints = app.get(WebhookEndpoints);
     const { client } = await apiClient(app, tenantId);
@@ -350,7 +361,7 @@ describe('tenant move (e2e)', () => {
     );
     const rowsOf = (name: string) =>
       manifest.tables.find((table) => table.name === name)?.rows;
-    expect(rowsOf('test_tenant_items')).toBe(2);
+    expect(rowsOf('test_tenant_items')).toBe(302);
     expect(rowsOf('test_encrypted_notes')).toBe(1);
     expect(rowsOf('memberships')).toBe(2);
     expect(rowsOf('user_avatars')).toBe(1);
@@ -391,7 +402,9 @@ describe('tenant move (e2e)', () => {
     const items = await inTenant(tenantId, () =>
       db().select().from(tenantItems),
     );
-    expect(items.map((item) => item.name).sort()).toEqual(['child', 'parent']);
+    expect(items.map((item) => item.name).sort()).toEqual(
+      ['child', 'parent', ...worldNames].sort(),
+    );
 
     expect((await read(fileKey)).equals(big)).toBe(true);
     expect((await read(avatarKey)).equals(avatar)).toBe(true);
@@ -434,7 +447,51 @@ describe('tenant move (e2e)', () => {
     });
     expect(
       (await inTenant(tenantId, () => db().select().from(tenantItems))).length,
-    ).toBe(2);
+    ).toBe(302);
+    // Every completed import is recorded, a repeated one too.
+    const recorded = await global(() =>
+      db()
+        .select({ details: auditLog.details })
+        .from(auditLog)
+        .where(eq(auditLog.action, 'tenant.imported'))
+        .orderBy(asc(auditLog.at)),
+    );
+    expect(recorded.map((entry) => entry.details?.alreadyHere)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    // One character of a row changed, the counts the same: refused, by the table's name.
+    const rename = (from: string, to: string) =>
+      inTenant(tenantId, () =>
+        db()
+          .update(tenantItems)
+          .set({ name: to })
+          .where(eq(tenantItems.name, from)),
+      );
+    const [{ updatedAt }] = (await inTenant(tenantId, () =>
+      db()
+        .select({ updatedAt: tenantItems.updatedAt })
+        .from(tenantItems)
+        .where(eq(tenantItems.name, 'child')),
+    )) as [{ updatedAt: Date }];
+    await rename('child', 'chilD');
+    await inTenant(tenantId, () =>
+      db()
+        .update(tenantItems)
+        .set({ updatedAt })
+        .where(eq(tenantItems.name, 'chilD')),
+    );
+    await expect(moves().import(actor(), archive, keyText)).rejects.toThrow(
+      'test_tenant_items: the content here differs',
+    );
+    await rename('chilD', 'child');
+    await inTenant(tenantId, () =>
+      db()
+        .update(tenantItems)
+        .set({ updatedAt })
+        .where(eq(tenantItems.name, 'child')),
+    );
     // Its people sign in with the passwords they had (no session came along).
     await signIn(app, admin.email);
     await signIn(app, shared.email);
@@ -552,6 +609,15 @@ describe('tenant move (e2e)', () => {
     };
 
     const refused: [string, string][] = [
+      // A value written otherwise than the archive holds it: never "verified".
+      [
+        await crafted('altered-value', {
+          table: 'user_avatars',
+          rows: (rows) =>
+            rows.map((row) => ({ ...row, createdAt: '2020-01-01T00:00:00Z' })),
+        }),
+        'user_avatars: the content here differs',
+      ],
       // A membership in a tenant here: its accounts would join it.
       [
         await crafted('foreign-membership', {

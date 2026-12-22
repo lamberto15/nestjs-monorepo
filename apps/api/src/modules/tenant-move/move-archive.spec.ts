@@ -163,4 +163,19 @@ describe('the move archive', () => {
     } as unknown as Manifest);
     await expect(readManifest(dir, key)).rejects.toThrow('not a manifest');
   });
+
+  it('reads text in any script back as written, wherever a chunk ends', async () => {
+    const key = archiveKey(newArchiveKey());
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      i,
+      text: 'مرحبا 你好世界 señor 👩🏽‍💻 '.repeat(15),
+    }));
+    const lines = rows.map((row) => Buffer.from(`${JSON.stringify(row)}\n`));
+    expect(Buffer.concat(lines).length).toBeGreaterThan(4 * CHUNK_BYTES);
+    await writeEncrypted(dir, 'world.ndjson', key, Readable.from(lines));
+
+    const back: unknown[] = [];
+    for await (const row of readRows(dir, 'world.ndjson', key)) back.push(row);
+    expect(back).toEqual(rows);
+  });
 });

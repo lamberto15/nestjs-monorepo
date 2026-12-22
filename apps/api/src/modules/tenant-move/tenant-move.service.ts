@@ -57,6 +57,7 @@ import {
   type Manifest,
   newArchiveKey,
   readEncrypted,
+  readLines,
   readManifest,
   readRows,
   type TableEntry,
@@ -243,14 +244,14 @@ export class TenantMoveService {
       const path = `rows/${String(tables.length + 1).padStart(3, '0')}-${name}.ndjson`;
       const encrypted = table ? this.encryptedOf(table) : [];
       let rows = 0;
-      const reveal = this.reveal.bind(this);
+      const line = this.line.bind(this);
       async function* lines() {
         for await (const batch of batches) {
           for (const row of batch) {
             rows++;
             seen?.(row);
             yield Buffer.from(
-              encodeRow(table ? reveal(encrypted, writable(table, row)) : row),
+              table ? line(table, encrypted, row) : encodeRow(row),
             );
           }
         }
@@ -606,9 +607,11 @@ export class TenantMoveService {
    * Puts the archive's tenant on this server and verifies it: the rows in
    * one transaction (all or nothing; encrypted columns sealed and indexed
    * with this server's keys), then the files, each read back and checked
-   * against its size and checksum, then every table's count. Run again,
-   * it inserts nothing: a tenant already here is verified against the
-   * archive, the files it lacks are copied, and a difference is refused.
+   * against its size and checksum, then every table's count. Before the
+   * rows are committed, each table's content is read back and compared with
+   * the archive's. Run again, it inserts nothing: a tenant already here is
+   * verified against the archive, the files it lacks are copied, and a
+   * difference is refused.
    */
   async import(actor: Principal, dir: string, keyText: string) {
     const { manifest, key, present, problems } = await this.inspect(
@@ -620,7 +623,13 @@ export class TenantMoveService {
     }
     const resolved = this.resolve(manifest, []);
     if (present) {
-      const differs = await this.countDifferences(manifest, resolved);
+      const counts = await this.countDifferences(manifest, resolved);
+      const differs =
+        counts.length > 0
+          ? counts
+          : await this.tenancy.run(manifest.tenant.id, () =>
+              this.contentDifferences(dir, key, manifest, resolved),
+            );
       if (differs.length > 0) {
         throw new MoveRefused(
           `"${manifest.tenant.slug}" is already here and differs from the archive:\n${differs.join('\n')}`,
@@ -640,29 +649,30 @@ export class TenantMoveService {
         `The import does not match the archive:\n${differs.join('\n')}`,
       );
     }
-    if (!present) {
-      await this.global(() =>
-        this.txHost.withTransaction(async () => {
-          await this.audit.record(actor, {
-            action: 'tenant.imported',
-            targetType: 'tenant',
-            targetId: manifest.tenant.id,
-            details: {
-              slug: manifest.tenant.slug,
-              rows: manifest.tables.reduce((sum, t) => sum + t.rows, 0),
-              files: manifest.files.length,
-              accounts: manifest.accounts.length,
-            },
-          });
-          // With the audit entry: a run that recorded one told the app too.
+    await this.global(() =>
+      this.txHost.withTransaction(async () => {
+        await this.audit.record(actor, {
+          action: 'tenant.imported',
+          targetType: 'tenant',
+          targetId: manifest.tenant.id,
+          details: {
+            slug: manifest.tenant.slug,
+            rows: manifest.tables.reduce((sum, t) => sum + t.rows, 0),
+            files: manifest.files.length,
+            accounts: manifest.accounts.length,
+            alreadyHere: present,
+          },
+        });
+        // Only the run that inserted the rows tells the app.
+        if (!present) {
           await this.events.publish(
             tenantImported,
             { tenantId: manifest.tenant.id, slug: manifest.tenant.slug },
             { key: manifest.tenant.id },
           );
-        }),
-      );
-    }
+        }
+      }),
+    );
     return { manifest, alreadyHere: present, copiedFiles: files.copied };
   }
 
@@ -751,7 +761,10 @@ export class TenantMoveService {
     return problems;
   }
 
-  /** Every row, in the tenant's scope, in one transaction, each table after the ones it points at. */
+  /**
+   * Every row, in the tenant's scope, in one transaction, each table after
+   * the ones it points at; kept only if it reads back as the archive holds it.
+   */
   private async insertAll(
     dir: string,
     key: Buffer,
@@ -764,6 +777,17 @@ export class TenantMoveService {
           await this.insertTable(dir, key, entry).catch((error: unknown) => {
             throw refusalOf(entry.name, error);
           });
+        }
+        const differs = await this.contentDifferences(
+          dir,
+          key,
+          manifest,
+          resolved,
+        );
+        if (differs.length > 0) {
+          throw new MoveRefused(
+            `The rows written here do not match the archive:\n${differs.join('\n')}\nNothing was imported.`,
+          );
         }
       }),
     );
@@ -894,6 +918,71 @@ export class TenantMoveService {
   }
 
   /**
+   * The tables whose rows here are not, byte for byte as the export writes
+   * them, the archive's: a line per table. Summed hashes of the lines, so
+   * two servers' collations may order them differently and nothing is held.
+   * In the tenant's scope.
+   */
+  private async contentDifferences(
+    dir: string,
+    key: Buffer,
+    manifest: Manifest,
+    resolved: Resolved[],
+  ) {
+    const ids = manifest.accounts.map((account) => account.id);
+    const hashOf = (line: Buffer) =>
+      BigInt(`0x${createHash('sha256').update(line).digest('hex')}`);
+    const differs: string[] = [];
+    for (const entry of resolved) {
+      const file = createHash('sha256');
+      let sum = 0n;
+      let frozenAt: unknown;
+      for await (const line of readLines(dir, entry.path, key)) {
+        file.update(line).update('\n');
+        sum += hashOf(line);
+        if (entry.kind === 'tenant') {
+          ({ frozenAt } = JSON.parse(line.toString('utf8')) as Tenant);
+        }
+      }
+      const encrypted = this.encryptedOf(entry.table);
+      for await (const batch of this.rowsHere(entry, manifest.tenant.id, ids)) {
+        for (const row of batch) {
+          // The one value the import changes: the tenant arrives thawed.
+          const here = entry.kind === 'tenant' ? { ...row, frozenAt } : row;
+          const line = this.line(entry.table, encrypted, here);
+          sum -= hashOf(Buffer.from(line.slice(0, -1)));
+        }
+      }
+      if (sum !== 0n || file.digest('hex') !== entry.sha256) {
+        differs.push(
+          `${entry.name}: the content here differs from the archive.`,
+        );
+      }
+    }
+    return differs;
+  }
+
+  /** A table's rows of the tenant here, found as the export finds them. */
+  private rowsHere(
+    entry: Resolved,
+    tenantId: string,
+    ids: string[],
+  ): AsyncIterable<Record<string, unknown>[]> {
+    switch (entry.kind) {
+      case 'tenant':
+        return this.byOwner(tenants.id, [tenantId]);
+      case 'users':
+        return this.byOwner(users.id, ids);
+      case 'account': {
+        const declared = accountRowTables().find((a) => a.name === entry.name)!;
+        return this.byOwner(declared.column, ownerValues(declared.form, ids));
+      }
+      default:
+        return this.tenantRows(tenantId, entry.table);
+    }
+  }
+
+  /**
    * The modules' rows outside their tables, through each module
    * (`@TenantStore()`), in the tenant's scope once its tables are in. On
    * their own connection, after the rows' commit: a run that stopped
@@ -999,13 +1088,16 @@ export class TenantMoveService {
     const table = getColumnTable<PgTable>(column);
     const keys = pagingKey(getTableConfig(table));
     for (const part of chunks(values)) {
-      yield (await this.global(() =>
-        this.db
+      const read = async () =>
+        (await this.db
           .select()
           .from(table)
           .where(inArray(column, part))
-          .orderBy(...keys.map((k) => asc(k))),
-      )) as Record<string, unknown>[];
+          .orderBy(...keys.map((k) => asc(k)))) as Record<string, unknown>[];
+      // The import's check reads inside its own transaction, in the tenant's scope.
+      yield await (this.tenancy.current()?.tenantId
+        ? read()
+        : this.global(read));
     }
   }
 
@@ -1050,6 +1142,15 @@ export class TenantMoveService {
   /** The encrypted columns this server declares on `table`. */
   private encryptedOf(table: PgTable): EncryptedColumn[] {
     return this.encryption.columns().filter((column) => column.table === table);
+  }
+
+  /** A row's line in the archive. */
+  private line(
+    table: PgTable,
+    encrypted: EncryptedColumn[],
+    row: Record<string, unknown>,
+  ) {
+    return encodeRow(this.reveal(encrypted, writable(table, row)));
   }
 
   /** A row with its encrypted columns opened (this server's keys) and its blind indexes left out. */

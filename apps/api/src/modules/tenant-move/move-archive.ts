@@ -226,24 +226,37 @@ export function readEncrypted(dir: string, path: string, key: Buffer) {
   return source.pipe(decrypt);
 }
 
+/**
+ * The lines of a decrypted NDJSON file, as bytes without their newline. Cut
+ * as bytes: a chunk may end inside a character, a newline byte never does.
+ */
+export async function* readLines(
+  dir: string,
+  path: string,
+  key: Buffer,
+): AsyncIterable<Buffer> {
+  let rest = Buffer.alloc(0);
+  for await (const chunk of readEncrypted(dir, path, key)) {
+    rest = Buffer.concat([rest, chunk as Buffer]);
+    let newline = rest.indexOf('\n');
+    while (newline >= 0) {
+      if (newline > 0) yield rest.subarray(0, newline);
+      rest = rest.subarray(newline + 1);
+      newline = rest.indexOf('\n');
+    }
+  }
+  if (rest.length > 0) yield rest;
+}
+
 /** The lines of a decrypted NDJSON file, one parsed object at a time. */
 export async function* readRows(
   dir: string,
   path: string,
   key: Buffer,
 ): AsyncIterable<Record<string, unknown>> {
-  let rest = '';
-  for await (const chunk of readEncrypted(dir, path, key)) {
-    rest += (chunk as Buffer).toString('utf8');
-    let newline = rest.indexOf('\n');
-    while (newline >= 0) {
-      const line = rest.slice(0, newline);
-      rest = rest.slice(newline + 1);
-      if (line) yield JSON.parse(line) as Record<string, unknown>;
-      newline = rest.indexOf('\n');
-    }
+  for await (const line of readLines(dir, path, key)) {
+    yield JSON.parse(line.toString('utf8')) as Record<string, unknown>;
   }
-  if (rest) yield JSON.parse(rest) as Record<string, unknown>;
 }
 
 // The manifest

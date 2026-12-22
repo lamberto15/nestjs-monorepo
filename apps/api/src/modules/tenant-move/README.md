@@ -100,12 +100,16 @@ export refuses a tenant that is not frozen; the command freezes it first
 - `import(actor, dir, key)`: the rows in one transaction, in the order of
   their keys (rows pointing at each other, parents first); then the
   modules' rows outside their tables (`@TenantStore()`); then the files,
-  each read back and checked; then every table's count. Audited
-  `tenant.imported` in no tenant, and the `tenant.imported` domain event
-  (`tenantImported`, tenant-move.events.ts: `{ tenantId, slug }`) published
-  with it, for a module to set the arrived tenant up. Run again it inserts nothing: a tenant
-  already here is checked against the archive, missing or different files
-  are copied again, and a tenant that changed since is refused.
+  each read back and checked; then every table's count. Before the rows are
+  committed, each table is read back, encoded as the export encodes it and
+  compared with the archive by content (in any order: collations differ); a
+  difference writes nothing. The rows outside the tables are checked by count
+  only. Every completed import is audited `tenant.imported` in no tenant; the
+  first also publishes the `tenant.imported` domain event
+  (`tenantImported`, tenant-move.events.ts: `{ tenantId, slug }`),
+  for a module to set the arrived tenant up. Run again it inserts nothing: a tenant
+  already here is checked against the archive, counts and content, missing or
+  different files are copied again, and a tenant that changed since is refused.
 - `finish(system, tenantId, details, { eraseAccounts })`: on the source,
   only for a frozen tenant: `TenantsService.purge()` with reason `moved`
   (the rows by the cascade, the files released and deleted by the worker).

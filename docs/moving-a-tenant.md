@@ -49,7 +49,8 @@ node dist/cli tenant:import /backups/acme-move --key-file key.txt
 
 It refuses with a list when something is in the way (nothing is written
 then), otherwise inserts every row in one transaction, writes the files,
-reads each back against its checksum, and checks every table's count. The
+reads each back against its checksum, and checks every table's count and
+content (read back before the rows are committed). The
 encrypted columns are sealed with this server's keys. It says `verified` at
 the end; run it again after any failure: it inserts nothing twice and copies
 only the files that are missing. Then start the app. People sign in with the
