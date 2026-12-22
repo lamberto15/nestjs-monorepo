@@ -336,6 +336,22 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     });
   }
 
+  /**
+   * First in the transaction in which a person changes the record's files
+   * (modules/attachments): locks it and asks the add-ons' `updating` hooks
+   * as an empty update does (a pending approval refuses), then their
+   * `filesChanging`. The record itself stays as it is.
+   */
+  async filesChanging(by: Principal, id: string) {
+    await this.txHost.withTransaction(async () => {
+      const row = await this.lock(id);
+      for (const hooks of this.hooks) {
+        await hooks.updating?.({ before: row, changes: {}, by, input: {} });
+        await hooks.filesChanging?.({ row, by });
+      }
+    });
+  }
+
   /** Refuses to delete one under a legal hold or that records refer to: for `delete()` and an import's dry run. */
   async assertRemovable(row: Row) {
     await this.holds.assertNotHeld(this.declaration.subject, [row.id]);

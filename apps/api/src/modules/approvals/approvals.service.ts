@@ -220,8 +220,8 @@ export class ApprovalsService {
   }
 
   /**
-   * For a write to the record, in its transaction (the record's row is
-   * locked by then): a 409 `approval_pending` while a request of the record
+   * For a write to the record or its files, in its transaction (the record's
+   * row is locked by then): a 409 `approval_pending` while a request of the record
    * waits for a decision, or was approved and its outcome isn't applied yet,
    * so what is applied is what was approved. Sent back for changes, the
    * record may change. An effect's own writes pass.

@@ -274,6 +274,10 @@ export class AttachmentsService {
       assertOwnFile(file.key);
       await this.checkAudio(file);
       const row = await this.txHost.withTransaction(async () => {
+        // Refused as an update of the record is (409 `approval_pending`).
+        await this.records
+          .of(record.subject)
+          .store.filesChanging(principal, record.recordId);
         // 422 `quota_exceeded` past the tenant's storage; the catch below deletes the file.
         await this.quotas.assertRoom(STORAGE_BYTES, file.size);
         const row = await this.repository.insert({
@@ -444,6 +448,9 @@ export class AttachmentsService {
       throw new ForbiddenException('You may not remove this attachment.');
     }
     await this.txHost.withTransaction(async () => {
+      await this.records
+        .of(row.subject)
+        .store.filesChanging(principal, row.recordId);
       // A held record keeps its files, every version of them (409 `legal_hold`).
       await this.holds.assertNotHeld(row.subject, [row.recordId]);
       const versionKeys = await this.repository.versionKeys([row.id]);

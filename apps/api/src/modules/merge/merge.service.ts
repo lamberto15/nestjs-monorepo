@@ -234,6 +234,8 @@ export class MergeService {
             },
           )
         : survivor;
+    // No value taken, but the duplicate's files: asked as an update is.
+    if (!taken.length) await store.filesChanging(principal, survivor.id);
     // The add-ons move what they keep about the duplicate (RecordHooks.merged).
     await store.merged(principal, duplicate, merged);
     const key = recordKey(this.record);

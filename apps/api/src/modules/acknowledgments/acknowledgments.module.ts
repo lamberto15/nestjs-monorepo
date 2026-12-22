@@ -68,8 +68,8 @@ import { AcknowledgmentsPersonalData } from './acknowledgments.personal-data.js'
 
 /**
  * What acknowledgments add to a record's writes: each change of a record
- * someone was asked about makes a new version (to acknowledge again);
- * deleting it for good removes its requests.
+ * someone was asked about, or of its files, makes a new version (to
+ * acknowledge again); deleting it for good removes its requests.
  */
 @RecordExtension()
 @Injectable()
@@ -81,6 +81,10 @@ export class AcknowledgmentsExtension implements RecordHooks {
 
   async updated({ after }: { after: Record<string, unknown> }) {
     await this.acknowledgments.bump(this.record.subject, after.id as string);
+  }
+
+  async filesChanging({ row }: { row: Record<string, unknown> }) {
+    await this.acknowledgments.bump(this.record.subject, row.id as string);
   }
 
   async purged({ ids }: { ids: readonly string[] }) {
@@ -200,7 +204,7 @@ function acknowledgmentRoutes(record: RecordDeclaration): Type {
     @Can.Anyone() // Checked here: changing the record.
     @ApiOperation({
       summary: `Ask people to acknowledge ${a}`,
-      description: `Whoever may change the ${record.noun}. Each person is asked about its current version (1, then one more with each change); those already asked keep their answer. They must be members who may read the ${record.noun}. They are told (\`acknowledgment.requested\`). Audited. An acknowledgment records that the person confirmed reading that version, and when; it is not a signature.`,
+      description: `Whoever may change the ${record.noun}. Each person is asked about its current version (1, then one more with each change of it or its files); those already asked keep their answer. They must be members who may read the ${record.noun}. They are told (\`acknowledgment.requested\`). Audited. An acknowledgment records that the person confirmed reading that version, and when; it is not a signature.`,
     })
     @ApiCreatedResponse({ standardSchema: acknowledgmentSchema.array() })
     @ApiBadRequestResponse({

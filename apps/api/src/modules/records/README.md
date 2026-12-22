@@ -161,7 +161,10 @@ The contract:
   `creating({ values, owner, by, input })` and `updating({ before, changes, by, input })`
   before the row is written, returning column values to merge (or nothing);
   `created`, `updated`, `deleting` (before a delete: a refusal is a 409),
-  `deleted`, `restored` after; `purged({ ids })` before records go for good
+  `deleted`, `restored` after; `filesChanging({ row, by })` before a person
+  changes the record's files (`store.filesChanging()`: modules/attachments,
+  and a merge that takes no value), once the `updating` hooks let it through
+  as they would an empty update; `purged({ ids })` before records go for good
   (a delete without bin, the bin's purge, a retention rule: never use
   `@RecordPurge()` yourself); `merged({ from, to, by })` in a merge's
   transaction (modules/merge calls `store.merged()` after the survivor's
@@ -207,6 +210,7 @@ Which hook each kind of add-on uses:
 | computed fields                       | `present` computes them on each read (not stored), `shows`                                    |
 | custom fields                         | `created`, `updating` validate `input.custom` and store it; `present`, `listFields`, `mergeFields`, `purged` |
 | approvals                             | `updating` (and `deleting`) throw while one is pending                                        |
+| acknowledgments                       | `updated`, `filesChanging` make a new version; `purged`                                       |
 | tags, comments, attachments, watchers | routes, `present`, `filters`, `deleting`/`purged`, `merged` (and favorites, documents)        |
 | revisions                             | `created`, `updated`, `restored` write a snapshot; `purged`                                   |
 | webhooks, automations, notifications  | `@OnDomainEvent` on `recordEvents()`                                                          |

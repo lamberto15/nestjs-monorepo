@@ -78,6 +78,10 @@ import { attachmentUpload } from './attachments.upload.js';
 import { AttachmentUploadsService } from './attachments.uploads.js';
 import { AttachmentVersionsService } from './attachments.versions.js';
 
+/** What refuses an update of the record refuses a change of its files. */
+const RECORD_LOCKED =
+  "The record can't be changed now (approval_pending while it waits for an approval)";
+
 /**
  * `/v1/attachments/{id}`: one attachment, whatever record it is on. Whoever
  * may read its record reads it (the record's policy, through
@@ -163,8 +167,7 @@ export class AttachmentsController {
       'No such attachment, or version (attachment_version_not_found).',
   })
   @ApiConflictResponse({
-    description:
-      'An issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit).',
+    description: `${RECORD_LOCKED}, an issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit).`,
   })
   @ApiPreconditionFailedResponse({
     description: 'It changed since you read it (precondition_failed).',
@@ -214,10 +217,13 @@ export class AttachmentsController {
   @ApiOperation({
     summary: 'Remove an attachment',
     description:
-      'The uploader, or whoever may change the record; the file goes too. Audited. 409 for an issued document (attachment_locked) or a record under a legal hold.',
+      'The uploader, or whoever may change the record; the file goes too. Audited.',
   })
   @ApiNoContentResponse()
   @ApiForbiddenResponse({ description: 'You may not remove this attachment.' })
+  @ApiConflictResponse({
+    description: `${RECORD_LOCKED}, or is under a legal hold (legal_hold), or an issued document (attachment_locked).`,
+  })
   async remove(
     @CurrentUser() user: Principal,
     @Param('id', ParseUUIDPipe) id: string,
@@ -278,6 +284,7 @@ export function recordAttachmentsController(record: RecordDeclaration): Type {
     @ApiForbiddenResponse({
       description: `You may not change this ${record.noun}.`,
     })
+    @ApiConflictResponse({ description: `${RECORD_LOCKED}.` })
     @ApiPayloadTooLargeResponse({
       description: 'Larger than ATTACHMENT_MAX_MB.',
     })
@@ -317,8 +324,7 @@ export function recordAttachmentsController(record: RecordDeclaration): Type {
       description: `You may not change this ${record.noun}.`,
     })
     @ApiConflictResponse({
-      description:
-        'An issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit).',
+      description: `${RECORD_LOCKED}, an issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit).`,
     })
     @ApiPreconditionFailedResponse({
       description: 'It changed since you read it (precondition_failed).',
@@ -406,8 +412,7 @@ export function recordAttachmentsController(record: RecordDeclaration): Type {
       description: 'No such upload of yours (attachment_upload_not_found).',
     })
     @ApiConflictResponse({
-      description:
-        'Nothing was PUT yet or chunks are missing (attachment_upload_incomplete: try again), or a chunk is still being stored or another request is completing it (attachment_upload_in_progress: try again).',
+      description: `Nothing was PUT yet or chunks are missing (attachment_upload_incomplete: try again), or a chunk is still being stored or another request is completing it (attachment_upload_in_progress: try again). ${RECORD_LOCKED}: the upload is deleted.`,
     })
     @ApiGoneResponse({
       description:

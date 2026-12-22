@@ -12,6 +12,7 @@ import { assertUnchanged } from '../../core/http/etag.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { QuotasService } from '../quotas/quotas.service.js';
+import { Records } from '../records/records.service.js';
 import { renditionKeys } from './attachments.renditions.js';
 import { STORAGE_BYTES } from './attachments.quota.js';
 import { AttachmentsRepository } from './attachments.repository.js';
@@ -65,6 +66,7 @@ export class AttachmentVersionsService {
     private readonly repository: AttachmentsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly disk: StorageDisk,
+    private readonly records: Records,
     private readonly audit: AuditService,
     private readonly attachments: AttachmentsService,
     private readonly scans: AttachmentScanQueue,
@@ -295,10 +297,11 @@ export class AttachmentVersionsService {
   }
 
   /**
-   * The one place a new current file is put in: the quota, the row's change
-   * (only if still the version, and still idle, that the caller read), the
-   * earlier file archived and the audit entry, in one transaction; then the
-   * scan or the renditions queued and the superseded renditions deleted.
+   * The one place a new current file is put in: the record's add-ons asked
+   * (as for an update of it), the quota, the row's change (only if still the
+   * version, and still idle, that the caller read), the earlier file archived
+   * and the audit entry, in one transaction; then the scan or the renditions
+   * queued and the superseded renditions deleted.
    */
   private async swap(
     principal: Principal,
@@ -309,6 +312,9 @@ export class AttachmentVersionsService {
     ip: string | undefined,
   ): Promise<AttachmentView> {
     const row = await this.txHost.withTransaction(async () => {
+      await this.records
+        .of(current.subject)
+        .store.filesChanging(principal, current.recordId);
       await this.quotas.assertRoom(STORAGE_BYTES, next.size);
       const updated = await this.repository.updateIdle(
         current.id,

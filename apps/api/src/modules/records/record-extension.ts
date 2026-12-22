@@ -54,7 +54,7 @@ export type RecordValues = Record<string, unknown>;
  * `@InjectTransaction()`: throwing refuses the change and rolls it back.
  * `creating` and `updating` run before the row is written and may return
  * column values to merge into it; the others run after it (`deleting`:
- * before the delete).
+ * before the delete, `filesChanging`: before the files change).
  */
 export interface RecordHooks {
   /** The record it extends: `@InjectRecord() readonly record: RecordDeclaration`. */
@@ -85,6 +85,13 @@ export interface RecordHooks {
     by: Principal;
     input: Record<string, unknown>;
   }): Promise<void>;
+  /**
+   * Before a person adds, replaces or removes a file of the record
+   * (modules/attachments), or a merge gives it another's. `updating` was
+   * asked first, with no change: what refuses an update refuses this. Not
+   * for a file the app itself writes (an issued document, a rendition).
+   */
+  filesChanging?(change: { row: RecordRow; by: Principal }): Promise<void>;
   /** Before a delete (to the recycle bin or for good): a refusal throws (409). */
   deleting?(change: RecordChange): Promise<void>;
   /** `row` as it is once deleted (in the recycle bin, or as it was). */

@@ -70,6 +70,7 @@ describe('AttachmentsService', () => {
           provide: Records,
           useValue: {
             find: () => ({ store: { findOne: async () => ({ id: 'r1' }) } }),
+            of: () => ({ store: { filesChanging: vi.fn() } }),
           },
         },
         { provide: attachmentsConfig.KEY, useValue: {} },

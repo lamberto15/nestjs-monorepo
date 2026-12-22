@@ -16,8 +16,10 @@ import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { systemPrincipal } from '../../iam/auth/principal.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { notifications } from '../notifications/notifications.tables.js';
+import { Records } from '../records/records.service.js';
 import { RecycleBinPurgeJob } from '../records/recycle-bin.job.js';
 import { AcknowledgmentsModule } from './acknowledgments.module.js';
 import { recordAcknowledgments } from './acknowledgments.tables.js';
@@ -299,6 +301,20 @@ describe('acknowledgments of test items (e2e)', () => {
       version: 2,
       acknowledgedAt: expect.any(String),
     });
+    // So does a changed file (what modules/attachments says before it changes one).
+    await inTenant(() =>
+      app
+        .get(Records)
+        .of('TestItem')
+        .store.filesChanging(
+          systemPrincipal({ key: 'test', label: 'Test' }),
+          item.id,
+        ),
+    );
+    expect((await read(2)).json().code).toBe('acknowledgment_outdated');
+    expect(
+      (await ask(item.id, [key(team.viewer)])).json<Ack[]>()[0]!.version,
+    ).toBe(3);
     const first = await call(
       'GET',
       `/v1/test-items/${item.id}/acknowledgments?version=1`,

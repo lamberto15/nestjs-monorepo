@@ -59,6 +59,12 @@ is one however many records take files.
   transaction and the files once it commits (modules/storage's
   `StoredFiles`: a rollback keeps both); a record in the bin keeps them,
   hidden. A record under a legal hold keeps its files (409).
+- **A record that can't be changed** keeps its files: adding, replacing,
+  restoring or removing one asks the record's add-ons as an update does
+  (`RecordStore.filesChanging()`), so it answers what an update answers (409
+  `approval_pending` while an approval waits), a refusal of the feature's own
+  `updating` hook included. Not for a file the app writes: an issued document,
+  a rendition, what a scan found.
 - **Issued documents**: `AttachmentsService.attachStored()` records a file
   the app wrote, `locked` (409 `attachment_locked` on delete); call
   `changed()` after the commit.

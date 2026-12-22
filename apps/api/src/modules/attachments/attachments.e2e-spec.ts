@@ -14,6 +14,11 @@ import {
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
+import { TestMarksModule } from '../../../test/fixtures/test-items/marks/marks.js';
+import {
+  MARKS_BODY,
+  MARKS_RESPONSE,
+} from '../../../test/fixtures/test-items/marks/marks.schemas.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
@@ -113,7 +118,15 @@ describe('attachments on test items (e2e)', () => {
       QueuesModule,
       MetricsModule,
       StorageModule,
-      testItemsModule({ imports: [AttachmentsModule.forRecord(TEST_ITEM)] }),
+      testItemsModule({
+        imports: [
+          AttachmentsModule.forRecord(TEST_ITEM),
+          // Its `frozen` mark refuses a change of the record, as a pending approval does.
+          TestMarksModule.forRecord(TEST_ITEM),
+        ],
+        response: MARKS_RESPONSE,
+        body: MARKS_BODY,
+      }),
     );
     ({ tenantId, admin, editor, other, viewer } = await recordsTenant(app));
   });
@@ -884,6 +897,42 @@ describe('attachments on test items (e2e)', () => {
           timeout: 10_000,
         },
       );
+    });
+
+    it('changes no file of a record that refuses a change (409)', async () => {
+      const item = await createTestItem(app, editor.headers);
+      const file = await attach(editor.headers, item.id, txt('first'));
+      expect(
+        (await replace(editor.headers, item.id, file.id, txt('second')))
+          .statusCode,
+      ).toBe(201);
+      const frozen = await app.inject({
+        method: 'PUT',
+        url: `/v1/test-items/${item.id}/marks`,
+        headers: editor.headers,
+        payload: { marks: ['frozen'] },
+      });
+      expect(frozen.statusCode, frozen.body).toBe(200);
+
+      const refused = [
+        await upload(editor.headers, item.id, txt('new')),
+        await replace(editor.headers, item.id, file.id, txt('third')),
+        await app.inject({
+          method: 'POST',
+          url: `/v1/attachments/${file.id}/versions/1/restore`,
+          headers: editor.headers,
+          payload: {},
+        }),
+        await call('DELETE', `/v1/attachments/${file.id}`, editor.headers),
+      ];
+      expect(refused.map((r) => r.statusCode)).toEqual([409, 409, 409, 409]);
+      for (const { body } of refused) expect(body).toContain('record_frozen');
+      const left = await call(
+        'GET',
+        `/v1/test-items/${item.id}/attachments`,
+        editor.headers,
+      );
+      expect(left.json().items).toMatchObject([{ id: file.id, version: 2 }]);
     });
 
     it('checks a replacement like any upload, refuses an issued document, a reader, and what the quota has no room for', async () => {

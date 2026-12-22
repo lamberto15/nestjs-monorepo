@@ -186,6 +186,20 @@ describe('approvals on test items (e2e)', () => {
     );
     const again = await call('POST', `${url}/publish`, team.editor.headers);
     expect(again.statusCode).toBe(409);
+    // Nor may its files (what modules/attachments asks before it changes one).
+    const changeFiles = () =>
+      inTenant(() =>
+        app
+          .get(Records)
+          .of('TestItem')
+          .store.filesChanging(
+            systemPrincipal({ key: 'test', label: 'Test' }),
+            record.id,
+          ),
+      );
+    await expect(changeFiles()).rejects.toMatchObject({
+      response: { code: 'approval_pending', approvalId },
+    });
 
     const started = await assigned(approvalId);
     // The default policy: whoever may update the item, never the requester.
@@ -283,6 +297,7 @@ describe('approvals on test items (e2e)', () => {
     });
     expect(freed.statusCode, freed.body).toBe(200);
     expect(await item(record.id)).toMatchObject({ title: 'y', words: 100 });
+    await changeFiles();
   });
 
   it('rejects, sends back for changes, takes a resubmission and a withdrawal', async () => {

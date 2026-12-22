@@ -106,11 +106,11 @@ export class ApprovalsDeactivation {
 
 /**
  * What approvals add to a record's writes: while a request waits for a
- * decision (or its approved outcome isn't applied yet), the record can't be
- * changed or deleted (409 `approval_pending`); deleting it withdraws its
- * requests sent back for changes; deleting it for good removes them. An
- * effect sets only its `.readOnly()` fields (else an Error): a request may
- * set any other without the approval.
+ * decision (or its approved outcome isn't applied yet), the record and its
+ * files can't be changed, nor the record deleted (409 `approval_pending`);
+ * deleting it withdraws its requests sent back for changes; deleting it for
+ * good removes them. An effect sets only its `.readOnly()` fields (else an
+ * Error): a request may set any other without the approval.
  */
 @RecordExtension()
 @Injectable()
@@ -282,7 +282,7 @@ function actionRoute(
     @Can.Anyone() // Checked by the service: updating the record.
     @ApiOperation({
       summary: approval.label,
-      description: `Needs the approval of ${record.subject}.${action}'s policy when it is on for you (GET /v1/approvals/policies/${record.subject}.${action}); otherwise it is done at once. While a request is open, ${aNoun(record)} can't be changed or deleted (409 \`approval_pending\`).`,
+      description: `Needs the approval of ${record.subject}.${action}'s policy when it is on for you (GET /v1/approvals/policies/${record.subject}.${action}); otherwise it is done at once. While a request is open, ${aNoun(record)} can't be changed, nor its files, nor deleted (409 \`approval_pending\`).`,
     })
     @ApiOkResponse({
       standardSchema: actionResultSchema,

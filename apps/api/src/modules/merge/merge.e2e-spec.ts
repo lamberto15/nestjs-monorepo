@@ -580,8 +580,11 @@ describe('merging duplicates (e2e)', () => {
     const title = `Hooked ${randomUUID()}`;
     const survivor = await item({ title });
     const duplicate = await item({ title });
+    updates.length = 0;
     const merged = await merge(survivor.id, { duplicateId: duplicate.id });
     expect(merged.statusCode, merged.body).toBe(200);
     expect(told).toContainEqual([duplicate.id, survivor.id]);
+    // No value taken, but its files: whoever may refuse a change of the survivor was asked.
+    expect(updates).toEqual([{}]);
   });
 });
