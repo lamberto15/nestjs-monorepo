@@ -69,10 +69,16 @@ transaction ages out of the background stores, each by its own setting:
   approval workflows are deleted after the commit (modules/approvals).
 - **Event feed** entries about an erased account's records within
   FEED_RETENTION_DAYS (modules/feed); an erased tenant's go with it.
+- **The audit log** (iam/audit) keeps a deleted account's entries for
+  AUDIT_RETENTION_DAYS (400; longer for those a tenant's legal hold covers):
+  under its id, with the IP address, a sign-in's browser and the person's id
+  at the tenant's sign-on provider. Its email address is replaced in every
+  entry, except in a tenant it never belonged to: one that invited the
+  address keeps it in its log as long. An erased tenant's entries go with it.
 
-So everything is gone within the longest of these: 30 days with the
-defaults (webhook deliveries; 14 for the others). Shorten or lengthen one of
-them and the window follows.
+So all of this is gone within the longest of these: 400 days with the
+defaults (the audit log; 30 for webhook deliveries, 14 or less for the
+others). Shorten or lengthen one of them and the window follows.
 
 ## Non-account subjects: `@ExternalPersonalData()`
 
