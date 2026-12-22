@@ -1,6 +1,6 @@
 import { InjectTransaction, TransactionHost } from '@nestjs-cls/transactional';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   index,
@@ -328,40 +328,35 @@ export class FieldNumberingExtension implements RecordHooks {
     values: Record<string, unknown>;
   }) {
     if (values[this.field]) return;
-    // Each take moves the counter on, so this ends: past the records holding the numbers ahead.
-    for (;;) {
-      const { formatted } = await this.series.next(this.record.subject, {
-        seriesId: input.namingSeriesId as string | undefined,
-        values: input,
-        resolve: referencedValues(this.txHost, this.record, input),
-      });
-      if (!(await this.taken(formatted, values))) {
-        return { [this.field]: formatted };
-      }
-    }
+    const { formatted } = await this.series.next(this.record.subject, {
+      seriesId: input.namingSeriesId as string | undefined,
+      values: input,
+      resolve: referencedValues(this.txHost, this.record, input),
+      held: (numbers) => this.held(numbers, values),
+    });
+    return { [this.field]: formatted };
   }
 
   /**
-   * Whether a record of the tenant holds the value: a live one, as its
+   * Which of these numbers a record of the tenant holds: a live one, as its
    * unique index counts (among those of the same `within`, with one).
    */
-  private async taken(value: string, values: Record<string, unknown>) {
+  private async held(numbers: string[], values: Record<string, unknown>) {
     const table = recordTableOf(this.record) as unknown as PgTable &
       Record<string, AnyPgColumn>;
     const within = this.record.fields[this.field]!.options.uniqueWithin;
     // None of it: the index compares no such records.
-    if (within && values[within] == null) return false;
-    const [row] = await this.db
-      .select({ id: table.id! })
+    if (within && values[within] == null) return [];
+    const rows = await this.db
+      .select({ number: table[this.field]! })
       .from(table)
       .where(
         and(
-          eq(table[this.field]!, value),
+          inArray(table[this.field]!, numbers),
           within ? eq(table[within]!, values[within]) : undefined,
           this.record.softDelete ? isNull(table.deletedAt!) : undefined,
         ),
-      )
-      .limit(1);
-    return row !== undefined;
+      );
+    return rows.map((row) => row.number as string);
   }
 }

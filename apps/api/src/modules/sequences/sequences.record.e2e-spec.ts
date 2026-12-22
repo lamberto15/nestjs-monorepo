@@ -1,14 +1,19 @@
+import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { bootModules } from '../../../test/boot.js';
 import { NumberedItemsModule } from '../../../test/fixtures/sequences/numbered-items.module.js';
 import { ReferencedItemsModule } from '../../../test/fixtures/sequences/referenced-items.module.js';
+import { referencedItems } from '../../../test/fixtures/sequences/referenced-items.tables.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import {
   createTestItem,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
+import type { Database } from '../../core/database/database.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { dateValues } from './naming-pattern.js';
+import { SequencesService } from './sequences.service.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -200,6 +205,45 @@ describe('numbered records (e2e)', () => {
     const next = await post({});
     expect(next.statusCode, next.body).toBe(201);
     expect(next.json().reference).toBe(`REF-${year}-0004`);
+  });
+
+  it("finds the next free number past an import's without taking each", async () => {
+    const { admin, tenantId } = await recordsTenant(app);
+    const reference = (value: number) =>
+      `REF-${year}-${String(value).padStart(4, '0')}`;
+    // As an import leaves them: typed in, the counter not moved; one far ahead.
+    const held = [...Array.from({ length: 1200 }, (_, i) => i + 1), 1203, 9000];
+    await app.get(Tenancy).run(tenantId, () =>
+      app
+        .get<Database>(getDrizzleToken())
+        .insert(referencedItems)
+        .values(
+          held.map((value) => ({
+            ownerId: `user:${admin.id}`,
+            reference: reference(value),
+          })),
+        ),
+    );
+    const post = async () => {
+      const made = await app.inject({
+        method: 'POST',
+        url: '/v1/referenced-items',
+        headers: admin.headers,
+        payload: {},
+      });
+      expect(made.statusCode, made.body).toBe(201);
+      return made.json<{ reference: string }>().reference;
+    };
+    const take = vi.spyOn(app.get(SequencesService), 'take');
+    try {
+      expect(await post()).toBe(reference(1201));
+      expect(take).toHaveBeenCalledTimes(1);
+    } finally {
+      take.mockRestore();
+    }
+    // At once: each its own, none skipped but the one held.
+    const more = await Promise.all([post(), post(), post()]);
+    expect(more.sort()).toEqual([1202, 1204, 1205].map(reference));
   });
 
   it("picks and prints by a referenced record's field: a company's own series and code", async () => {

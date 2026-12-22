@@ -72,6 +72,30 @@ interface Counter {
   render: (value: number) => string;
 }
 
+/** Which of some numbers records hold already: typed in, or imported. */
+type HeldNumbers = (numbers: string[]) => Promise<string[]>;
+
+/** The most numbers one query asks about: each is a parameter, and PostgreSQL takes 65,535. */
+const MAX_ASKED = 10_000;
+
+/**
+ * The first value from `from` on whose number no record holds, asking for
+ * ten times as many each time: past an import's 5,000 in five queries.
+ */
+async function firstFree(
+  from: number,
+  render: Counter['render'],
+  held: HeldNumbers,
+) {
+  for (let count = 1; ; count = Math.min(count * 10, MAX_ASKED)) {
+    const numbers = Array.from({ length: count }, (_, i) => render(from + i));
+    const taken = new Set(await held(numbers));
+    const free = numbers.findIndex((number) => !taken.has(number));
+    if (free >= 0) return from + free;
+    from += count;
+  }
+}
+
 /**
  * How a counter is worked out. `strict`: for a record's number, a field or
  * variable printing nothing is a 400 at `path(field)`; otherwise (lists,
@@ -168,6 +192,7 @@ export class NamingSeriesService {
    * A field or variable the pattern prints with no value is a 400.
    * `resolve`: the values of fields the body doesn't hold (a referenced
    * record's, `{company_code}`), asked for only those a series reads.
+   * `held`: for a field people may also type in, the numbers to pass over.
    */
   async next(
     subject: string,
@@ -176,11 +201,13 @@ export class NamingSeriesService {
       values = {},
       at = new Date(),
       resolve,
+      held,
     }: {
       seriesId?: string;
       values?: Readonly<Record<string, unknown>>;
       at?: Date;
       resolve?: ResolveValues;
+      held?: HeldNumbers;
     } = {},
   ) {
     const numbered = this.numbered(subject);
@@ -203,10 +230,33 @@ export class NamingSeriesService {
       values: known,
       strict: { path: (name) => name },
     });
-    const value = await this.sequences.take(counter.name, counter.key, {
-      carryFrom: counter.carryFrom,
-    });
+    const value = held
+      ? await this.takeFree(counter, held)
+      : await this.sequences.take(counter.name, counter.key, {
+          carryFrom: counter.carryFrom,
+        });
     return { value, formatted: counter.render(value) };
+  }
+
+  /**
+   * The counter's next value whose number no record holds. Looked for before
+   * the counter is locked: an import may leave thousands of numbers ahead,
+   * and every create of the series waits for that lock.
+   */
+  private async takeFree(
+    { name, key, carryFrom, render }: Counter,
+    held: HeldNumbers,
+  ) {
+    for (;;) {
+      const last = await this.sequences.peek(name, key, { carryFrom });
+      const free = await firstFree(last + 1, render, held);
+      if (free > last + 1) {
+        await this.sequences.setAtLeast(name, key, free - 1, { carryFrom });
+      }
+      const value = await this.sequences.take(name, key, { carryFrom });
+      // Another create moved the counter meanwhile: this value wasn't looked at.
+      if (value === free || !(await held([render(value)])).length) return value;
+    }
   }
 
   /** A page of series, newest first unless the query sorts; each with the number it gives next. */
