@@ -691,7 +691,8 @@ describe('embedded child table data transfer (e2e)', () => {
             .split('\r\n')
             .slice(1)
             .filter(Boolean)
-            .map((line) => line.split(',').slice(0, 2).join(' ')),
+            .map((line) => line.split(',').slice(0, 2).join(' '))
+            .sort(),
         });
       }
       return seen;
@@ -703,10 +704,15 @@ describe('embedded child table data transfer (e2e)', () => {
       `,,,B1,Part,${south}`,
       `U-2,Two,${north},A2,Part,${other}`,
       `U-3,Three,${other},A3,Part,`,
+      // One parent in two units: named again, or on the child's row alone.
+      `U-4,Four,${north},A4,Part,`,
+      `U-4,Four,${south},B4,Part,`,
+      `U-5,Five,${north},A5,Part,`,
+      `,,${south},B5,Part,`,
     ]);
     const expected = {
       written: [1, 2],
-      refused: ['3 parts.unitId', '4 parts.unitId'],
+      refused: ['3 parts.unitId', '4 parts.unitId', '6 unitId', '8 unitId'],
     };
     expect(created).toEqual([expected, expected]);
     expect(await unitsOf('U-1')).toEqual({ A1: north, B1: south });

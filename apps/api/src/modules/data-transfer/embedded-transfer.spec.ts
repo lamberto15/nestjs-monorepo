@@ -107,6 +107,14 @@ describe('child-grouping', () => {
     ).toEqual([
       { field: 'title', message: 'Conflicts with the group parent value.' },
     ]);
+    // The unit a new record goes to; one found by its key keeps its own.
+    const [north, south] = [{ unitId: 'north' }, { unitId: 'south' }];
+    expect(
+      parentFieldConflicts(north, south, TEST_ITEM).map((c) => c.field),
+    ).toEqual(['unitId']);
+    expect(parentFieldConflicts(north, north, TEST_ITEM)).toEqual([]);
+    expect(parentFieldConflicts(north, south, TEST_ITEM, 'code')).toEqual([]);
+    expect(parentFieldConflicts(north, south, TEST_STAGE)).toEqual([]);
   });
 });
 

@@ -110,20 +110,23 @@ export function isContiguousKeyContinuation(
 }
 
 /**
- * Returns non-blank parent fields on a repeated-key continuation row that
- * conflict with the group's initial parent row.
+ * Returns non-blank parent fields on a continuation row that conflict with
+ * the group's initial parent row, the unit of a new record among them (one
+ * `matchOn` finds keeps its own).
  */
 export function parentFieldConflicts(
   firstRaw: Record<string, unknown>,
   nextRaw: Record<string, unknown>,
   declaration: RecordDeclaration,
+  matchOn?: string,
 ): { field: string; message: string }[] {
+  const namesUnit = declaration.unit === 'fromRequest' && !matchOn;
   const conflicts: { field: string; message: string }[] = [];
   for (const [key, nextVal] of Object.entries(nextRaw)) {
     if (isBlankCell(nextVal)) continue;
-    const isCustom = key.startsWith('custom.');
+    const own = key.startsWith('custom.') || (namesUnit && key === 'unitId');
     const field = declaration.fields[key];
-    if (!isCustom && (!field || field.options.readOnly)) continue;
+    if (!own && (!field || field.options.readOnly)) continue;
     const firstVal = firstRaw[key];
     if (cellComparable(firstVal) !== cellComparable(nextVal)) {
       conflicts.push({

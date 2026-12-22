@@ -618,22 +618,21 @@ export class DataTransferProcessor extends TenantWorkerHost<
           );
           if (active && continuesGroup(active, parentRecord)) {
             active.to = row;
-            if (parentHasData(parentRecord, declaration, matchOn)) {
-              const conflicts = parentFieldConflicts(
-                active.rawParent,
-                parentRecord,
-                declaration,
+            const conflicts = parentFieldConflicts(
+              active.rawParent,
+              parentRecord,
+              declaration,
+              matchOn,
+            );
+            if (conflicts.length) {
+              active.failed = true;
+              active.errors.push(
+                ...conflicts.map((c) => ({
+                  row,
+                  path: c.field,
+                  message: c.message,
+                })),
               );
-              if (conflicts.length) {
-                active.failed = true;
-                active.errors.push(
-                  ...conflicts.map((c) => ({
-                    row,
-                    path: c.field,
-                    message: c.message,
-                  })),
-                );
-              }
             }
           } else {
             await finalizeActive();
