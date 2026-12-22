@@ -40,14 +40,16 @@ Set `SERVICE_NAME` when you run it.
 - **PostgreSQL 18 or later.** Development uses the `postgres` image of
   `compose.dev.yaml` (`pnpm services:up`).
 - **Redis 7 or later.** Development uses the `redis` image of
-  `compose.dev.yaml`. It holds the queues, rate limits, locks, caches and
-  the realtime fan-out
+  `compose.dev.yaml`. It holds the queues, rate limits, caches and
+  the realtime fan-out (locks are PostgreSQL's)
   ([core/redis](../apps/api/src/core/redis/README.md)). `rediss://` turns TLS
   on, and `REDIS_SENTINELS` switches to Sentinel. It needs
   `maxmemory-policy noeviction` (Redis's own default, not every managed
   cache tier's): an evicting policy drops queued jobs, their deduplication
   ids and rate-limit counters with no error. The app warns at start when
-  `INFO` reports another policy.
+  `INFO` reports another policy. **It must also keep its data on disk**
+  (`appendonly yes`, or the managed service's persistence): queued mail,
+  exports, imports and other jobs live only there until they run.
 - **Files:** `STORAGE_DRIVER=local` writes under `/app/.data`; `s3` uses a
   bucket ([modules/storage](../apps/api/src/modules/storage/README.md)).
 - **Mail:** `MAIL_TRANSPORT` defaults to `file`, which writes `.eml` files.
@@ -110,7 +112,12 @@ The ones a production deployment sets:
   shorter than 32 characters is refused ([core/encryption](../apps/api/src/core/encryption/README.md)).
   Both are secrets: `DATA_ENCRYPTION_KEYS_FILE` and `BLIND_INDEX_KEYS_FILE`
   take them from files (below).
-- `MAIL_TRANSPORT` and its credentials; `STORAGE_DRIVER` with the bucket.
+- `MAIL_TRANSPORT` and its credentials, and `MAIL_FROM` (else
+  `no-reply@example.com`); `STORAGE_DRIVER` with the bucket.
+- `OPERATOR_TENANT` with `TENANCY=multi`: the slug of the operators' tenant
+  (`operators`, say). Unset, nobody can use the operators' routes.
+- `ADMIN_EMAIL` and `ADMIN_PASSWORD`, before the first start: else the first
+  administrator is `admin@example.com` with a password written to the log.
 - `APP_ROLE` per process (below).
 
 Refused in production:
@@ -128,6 +135,24 @@ webhooks' loopback switch and `APP_ATTEST_DEVELOPMENT`.
 `<NAME>_FILE`, the path of a file holding the value (a Docker or Kubernetes
 secret). Giving both is an error. `env.example` marks each such variable.
 The logger masks them.
+
+## Off until you turn them on
+
+| Protection                         | Turn it on                                                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Malware scan of uploads            | `MALWARE_SCANNER=clamav`, `CLAMAV_HOST`                                                             |
+| Captcha on sign-in, sign-up, reset | `CAPTCHA_MODE=after-failures` (or `always`), `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`           |
+| Required two-factor                | no variable: `PATCH /v1/access/auth-policy` (a tenant), `PUT /v1/access/auth-policy/platform` (all) |
+| No reuse of old passwords          | `PASSWORD_HISTORY=<n>`                                                                              |
+| Refuse when a check can't be made  | `PASSWORD_BREACH_ON_ERROR=reject`, `CAPTCHA_ON_ERROR=reject` (both default to `allow`)              |
+| Trust only your proxy's client IP  | `TRUST_PROXY` (default: every private network)                                                      |
+| SES: refuse SHA1-signed messages   | `SES_SNS_REQUIRE_SIGNATURE_V2=on`                                                                   |
+| Fail jobs that forgot their tenant | `UNSCOPED_TENANT_READS=fail`                                                                        |
+
+On by default, and worth knowing: the API sends
+`Strict-Transport-Security: max-age=63072000; includeSubDomains`. A browser
+that saw it over HTTPS refuses plain HTTP on that host **and every subdomain
+of it** for two years. No variable changes it; a proxy can override the header.
 
 ## Health, metrics, observability
 
@@ -158,7 +183,11 @@ The logger masks them.
   and the trace id when tracing is on
   ([core/logging](../apps/api/src/core/logging/README.md)).
 - `APP_MODE` (or the `platform.mode` setting) puts the deployment in
-  `read-only` or `maintenance`, for a risky migration or an incident
+  `read-only` or `maintenance`: requests are refused and queue workers and
+  cron jobs pause. **It does not stop all writes:** running jobs, WebSocket
+  messages, the outbox relay, workflows, webhook deliveries and the routes
+  allowed in maintenance (sign-in, the operators') go on. For a still
+  database (a restore), stop the API and the workers
   ([modules/mode](../apps/api/src/modules/mode/README.md)).
 
 ## Processes and shutdown
@@ -200,10 +229,10 @@ process mounts. Use S3 (`STORAGE_DRIVER=s3`) otherwise.
 Run several API instances and several workers freely. What they share:
 
 - **Redis**, the same one: queues, the rate limit store
-  (`RATE_LIMIT_STORE=redis`, the default), locks and the realtime fan-out.
+  (`RATE_LIMIT_STORE=redis`, the default) and the realtime fan-out.
   `memory` for the rate limits is for one instance and tests only.
-- **The database.** Each process holds up to `DATABASE_POOL_MAX` connections
-  (10), and a worker with `DATABASE_MAINTENANCE_URL` up to
+- **The database.** Locks live here. Each process holds up to
+  `DATABASE_POOL_MAX` connections (10), and a worker with `DATABASE_MAINTENANCE_URL` up to
   `DATABASE_MAINTENANCE_POOL_MAX` more (3) as the maintenance role:
   replicas times both must stay under PostgreSQL's `max_connections`.
 - **Keys.** Secrets the app makes for itself (the access tokens' signing key,
@@ -252,10 +281,44 @@ This repository bundles no operations. The host brings:
 
 - **HTTPS and certificates**, and any reverse proxy or load balancer in front.
   The API sends HSTS and expects to be served over HTTPS.
-- **Backups** of PostgreSQL (and of the bucket), and a tested restore.
+- **Backups** of PostgreSQL, the files and the key lists, and a tested restore
+  (below).
 - **Monitoring and alerting** on the exported metrics, the readiness probe
   and the observability backend. The outbox backlog (`GET /v1/ops/outbox`,
   `lagMs`) is the number to alert on.
 - **Deploying and releasing**: pulling the image `publish.yml` published,
   running `node dist/migrate` before each release, and rolling the instances.
 - **Secrets storage**: the values of the variables above.
+
+## Backup and restore
+
+Back up three things:
+
+- **The database.**
+- **The files:** the bucket, or `/app/.data`.
+- **`DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS`, kept apart from the dump.**
+  Without them a restored database's encrypted values can't be read. Keep a
+  retired key as long as you keep dumps made under it.
+
+None of the app's three roles can dump: row-level security stops the owner,
+and the app's and maintenance roles may not read every schema. Use a
+superuser, a provider's snapshots, or a role of its own (made by a superuser):
+
+```sql
+CREATE ROLE backup LOGIN BYPASSRLS PASSWORD '…';
+GRANT pg_read_all_data TO backup;
+```
+
+```bash
+pg_dump -Fc -f app.dump 'postgres://backup:…@db:5432/app'
+```
+
+To restore, with the API and the workers stopped:
+
+1. Make the roles of your three URLs, same names and passwords (a dump holds
+   none): the owner `LOGIN CREATEROLE`, the app's `LOGIN`, maintenance
+   `LOGIN BYPASSRLS` (only a superuser can), and any outside reader's. Then
+   `CREATE DATABASE app OWNER <owner>`.
+2. `pg_restore -d 'postgres://<superuser>…/app' app.dump`
+3. `node dist/migrate`
+4. Start the app with the same key lists.
