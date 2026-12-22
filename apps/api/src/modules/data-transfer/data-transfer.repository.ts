@@ -21,7 +21,6 @@ import type { Database } from '../../core/database/database.js';
 import { afterKey, pagingKey } from '../../core/tenancy/table-paging.js';
 import { apiClients, memberships, users } from '../../iam/auth/auth.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
-import type { RecordRow } from '../records/record.js';
 import type { RecordKey } from '../records/record-relations.js';
 import { importMappings } from './import-mappings.tables.js';
 
@@ -122,20 +121,20 @@ export class DataTransferRepository {
     return row?.id as string | undefined;
   }
 
-  /** The live children of `parentIds` (in `parentField`) that `allowed` lets through, oldest first. */
-  async childrenOf(
+  /** The live records whose `column` is one of `values` that `allowed` lets through, oldest first. */
+  async recordsWhere(
     table: AnyTable,
-    parentField: string,
-    parentIds: readonly string[],
+    column: string,
+    values: readonly string[],
     allowed: SQL | undefined,
   ) {
-    if (parentIds.length === 0) return [];
+    if (values.length === 0) return [];
     return (await this.db
       .select()
       .from(table as unknown as PgTable)
       .where(
         and(
-          inArray(table[parentField]!, [...parentIds]),
+          inArray(table[column]!, [...values]),
           table.deletedAt ? isNull(table.deletedAt) : undefined,
           allowed,
         ),
@@ -144,27 +143,6 @@ export class DataTransferRepository {
         ...(table.createdAt ? [asc(table.createdAt)] : []),
         asc(table.id!),
       )) as Record<string, unknown>[];
-  }
-
-  /** The live record whose `column` is `value` that `allowed` lets through. */
-  async recordWhere(
-    table: AnyTable,
-    column: string,
-    value: string,
-    allowed: SQL | undefined,
-  ) {
-    const [row] = await this.db
-      .select()
-      .from(table as unknown as PgTable)
-      .where(
-        and(
-          eq(table[column]!, value),
-          table.deletedAt ? isNull(table.deletedAt) : undefined,
-          allowed,
-        ),
-      )
-      .limit(1);
-    return row as RecordRow | undefined;
   }
 
   /**

@@ -38,6 +38,7 @@ import { PeopleModule } from '../people/people.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { TestStagesModule } from '../../../test/fixtures/stages/test-stages.module.js';
 import { DataTransferModule } from './data-transfer.module.js';
+import { DataTransferRepository } from './data-transfer.repository.js';
 import {
   dataExportReady,
   dataFailed,
@@ -482,6 +483,40 @@ describe('data transfer (e2e)', () => {
         result: { rows: 2, created: 0, updated: 0, failed: 2 },
       });
     }
+  });
+
+  it('looks up the records of a dry run together, not one query a row', async () => {
+    const items = [];
+    for (let i = 0; i < 3; i++) {
+      items.push(
+        await createTestItem(app, team.editor.headers, {
+          code: `G-${randomUUID().slice(0, 6)}`,
+        }),
+      );
+    }
+    const lookups = vi.spyOn(
+      app.get(DataTransferRepository, { strict: false }),
+      'recordsWhere',
+    );
+    const check = async (matchOn: string, keys: string[]) => {
+      const started = await importOf(
+        `${matchOn},title\n${keys.map((key) => `${key},New\n`).join('')}`,
+        { matchOn, dryRun: 'true' },
+      );
+      return settled(started.json<{ id: string }>().id);
+    };
+    expect(
+      await check(
+        'code',
+        items.map((item) => String(item.code)),
+      ),
+    ).toMatchObject({ result: { rows: 3, updated: 3, failed: 0 } });
+    expect(lookups).toHaveBeenCalledTimes(1);
+    lookups.mockRestore();
+    // A key written otherwise than it is stored still finds its record.
+    expect(await check('id', [items[0]!.id.toUpperCase()])).toMatchObject({
+      result: { rows: 1, updated: 1, failed: 0 },
+    });
   });
 
   it("names a reference by its record's key: written in exports, taken in imports", async () => {

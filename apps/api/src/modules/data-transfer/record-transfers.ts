@@ -474,7 +474,7 @@ export class RecordTransfers implements OnModuleInit {
         >();
         for (const embed of children) {
           const allowed = await this.childReadFilter(principal, embed);
-          const rawChildren = await this.repository.childrenOf(
+          const rawChildren = await this.repository.recordsWhere(
             embed.child.feature.table,
             embed.field,
             parentIds,
@@ -965,15 +965,25 @@ export class RecordTransfers implements OnModuleInit {
       childrenWritten: 0,
       errors: [],
     };
+    const { matchOn } = options;
     // In one transaction: alone, each query would open its own.
     await this.txHost.withTransaction(async () => {
+      const rows = matchOn
+        ? await this.matched(
+            principal,
+            registration,
+            matchOn,
+            groups.map((group) => group.match!),
+          )
+        : [];
+      const known = new Map(rows.map((row) => [String(row[matchOn!]), row]));
       for (const group of groups) {
         try {
           checked.childrenWritten += await this.writeOneGroup(
             principal,
             registration,
             group,
-            { ...options, dryRun: true },
+            { ...options, dryRun: true, known: known.get(group.match!) },
           );
           checked.written++;
         } catch (error) {
@@ -986,7 +996,10 @@ export class RecordTransfers implements OnModuleInit {
     return checked;
   }
 
-  /** A record and its children, in a `dryRun` only checked. Returns how many children. */
+  /**
+   * A record and its children, in a `dryRun` only checked (`known`: the
+   * record `matchOn` finds, when looked up already). Returns how many children.
+   */
   private async writeOneGroup(
     principal: Principal,
     registration: RecordRegistration,
@@ -995,7 +1008,13 @@ export class RecordTransfers implements OnModuleInit {
       matchOn,
       childMode,
       dryRun = false,
-    }: { matchOn?: string; childMode: ChildImportMode; dryRun?: boolean },
+      known,
+    }: {
+      matchOn?: string;
+      childMode: ChildImportMode;
+      dryRun?: boolean;
+      known?: RecordRow;
+    },
   ): Promise<number> {
     const parentRow = await this.writeOne(
       principal,
@@ -1003,6 +1022,7 @@ export class RecordTransfers implements OnModuleInit {
       group,
       matchOn,
       dryRun,
+      known,
     );
     const embeds = new Map(
       this.embeddedChildren(registration).map((embed) => [embed.prefix, embed]),
@@ -1036,7 +1056,7 @@ export class RecordTransfers implements OnModuleInit {
         continue;
       }
 
-      const existing = await this.repository.childrenOf(
+      const existing = await this.repository.recordsWhere(
         feature.table,
         embed.field,
         [parentRow.id],
@@ -1185,6 +1205,7 @@ export class RecordTransfers implements OnModuleInit {
     { body, match }: ImportGroup,
     matchOn: string | undefined,
     dryRun: boolean,
+    known: RecordRow | undefined,
   ): Promise<RecordRow> {
     const { declaration, store } = registration;
     if (!matchOn) {
@@ -1204,7 +1225,14 @@ export class RecordTransfers implements OnModuleInit {
         input: body,
       });
     }
-    const found = await this.matched(principal, registration, matchOn, match!);
+    // Not known: none, or its key is stored otherwise than the file writes it (`007` for 7).
+    // shortcut: so a dry run asks for each key that finds nothing alone, compare them by the column's type when files of wrong keys check slowly.
+    const found =
+      known ??
+      (await this.matched(principal, registration, matchOn, [match!]))[0];
+    if (!found) {
+      throw new NotFoundException(`No record whose ${matchOn} is "${match}".`);
+    }
     const check = (row: RecordRow) =>
       this.assertMayUpdate(principal, registration, body, row);
     if (dryRun) {
@@ -1241,7 +1269,7 @@ export class RecordTransfers implements OnModuleInit {
   }
 
   /**
-   * The live record `matchOn` names, among those the principal may read: a
+   * The live records `matchOn` names, among those the principal may read: a
    * record they may not read is refused as one that doesn't exist, so a
    * file can't probe which values exist.
    */
@@ -1249,21 +1277,14 @@ export class RecordTransfers implements OnModuleInit {
     principal: Principal,
     { declaration, feature }: RecordRegistration,
     matchOn: string,
-    value: string,
-  ): Promise<RecordRow> {
-    const valid = matchOn !== 'id' || UUID.test(value);
-    const row = valid
-      ? await this.repository.recordWhere(
-          feature.table,
-          matchOn,
-          value,
-          await this.access.sqlFilter(principal, declaration.subject, 'read'),
-        )
-      : undefined;
-    if (!row) {
-      throw new NotFoundException(`No record whose ${matchOn} is "${value}".`);
-    }
-    return row;
+    values: readonly string[],
+  ) {
+    return (await this.repository.recordsWhere(
+      feature.table,
+      matchOn,
+      matchOn === 'id' ? values.filter((value) => UUID.test(value)) : values,
+      await this.access.sqlFilter(principal, declaration.subject, 'read'),
+    )) as RecordRow[];
   }
 }
 
