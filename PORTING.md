@@ -278,8 +278,9 @@ repository.
   modules.
 - Modules of one level may use each other one way, through exports;
   `src/module-graph.spec.ts` checks it.
-- The global rate limit counts HTTP requests only; an MCP tool call or a
-  socket message was counted when it arrived.
+- The global rate limit counts HTTP requests only; an MCP tool call was
+  counted when it arrived, and a socket's messages count per caller
+  (modules/realtime).
 - Usage: `GET /v1/tenant/usage` is `GET /v1/quotas`, and a tenant's for
   the operators is `GET /v1/tenants/{id}/quotas`.
 - Acknowledgments moved from attachments to the record:

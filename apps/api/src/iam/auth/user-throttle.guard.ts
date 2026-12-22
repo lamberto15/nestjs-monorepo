@@ -83,7 +83,7 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
   }
 
   /** The caller's limit a minute where the route sets none. */
-  private defaultLimitOf(caller: RequestPrincipal): number {
+  protected defaultLimitOf(caller: RequestPrincipal): number {
     switch (caller.kind) {
       case 'client':
         return this.apiKeys.rateLimitOf(caller) ?? this.perCaller;

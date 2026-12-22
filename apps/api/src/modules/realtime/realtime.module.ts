@@ -6,6 +6,7 @@ import { AccessModule } from '../../iam/access/access.module.js';
 import { RealtimeRoomsGateway } from './realtime-rooms.gateway.js';
 import { setupRealtime } from './realtime.adapter.js';
 import { RealtimeGateway } from './realtime.gateway.js';
+import { MessageLimit } from './realtime.limit.js';
 import { RealtimeDisconnects } from './realtime.listeners.js';
 import { Realtime } from './realtime.service.js';
 
@@ -24,6 +25,7 @@ appSetups.set('realtime', setupRealtime);
     Realtime,
     RealtimeGateway,
     RealtimeRoomsGateway,
+    MessageLimit,
     RealtimeDisconnects,
     switchFeature('realtime', 'The socket.io gateway at `/realtime`.'),
   ],

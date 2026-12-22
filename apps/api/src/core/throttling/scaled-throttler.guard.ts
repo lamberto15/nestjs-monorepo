@@ -19,6 +19,14 @@ import {
 } from '@nestjs/throttler';
 import { throttlingConfig } from './throttling.config.js';
 
+/** What a caller over a limit is told, and one that can't be counted: a request, and a socket's message (modules/realtime). */
+export const TOO_MANY_REQUESTS = 'Too many requests: try again later.';
+export const RATE_LIMIT_UNAVAILABLE = {
+  code: 'rate_limit_unavailable',
+  message: 'The service is busy: try again shortly.',
+  retryAfter: 2,
+};
+
 /**
  * ThrottlerGuard with every limit multiplied by RATE_LIMIT_MULTIPLIER (1
  * unless set): the load test raises the limits rather than turning them off,
@@ -51,8 +59,9 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
   /**
    * Only HTTP requests are counted. Nest runs global guards on other
    * contexts too (an MCP tool call, a socket message), where there is no
-   * request and so no address: every caller would share one counter. Such a
-   * call arrived in an HTTP request or a connection that was counted.
+   * request and so no address: every caller would share one counter. A tool
+   * call arrived in an HTTP request that was counted; a socket's messages are
+   * counted per caller by modules/realtime (MessageLimit).
    */
   protected override async shouldSkip(context: ExecutionContext) {
     return context.getType() !== 'http' || (await super.shouldSkip(context));
@@ -94,14 +103,9 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
       });
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      throw new ServiceUnavailableException(
-        {
-          code: 'rate_limit_unavailable',
-          message: 'The service is busy: try again shortly.',
-          retryAfter: 2,
-        },
-        { cause: error },
-      );
+      throw new ServiceUnavailableException(RATE_LIMIT_UNAVAILABLE, {
+        cause: error,
+      });
     }
   }
 }

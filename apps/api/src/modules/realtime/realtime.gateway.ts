@@ -15,7 +15,6 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
-import { SkipThrottle } from '@nestjs/throttler';
 import { ClsServiceManager } from 'nestjs-cls';
 import type { Namespace, Socket } from 'socket.io';
 import {
@@ -41,6 +40,7 @@ import { SessionLifetime } from '../../iam/auth/session-lifetime.js';
 import { SignInGates } from '../../iam/auth/sign-in-gate.js';
 import { REALTIME_NAMESPACE } from './realtime.adapter.js';
 import { SocketChecks } from './realtime.checks.js';
+import { MessageLimit } from './realtime.limit.js';
 import {
   keyRoom,
   principalRoom,
@@ -100,9 +100,6 @@ function delegatedExpiryMs(session: ConnectionSession | undefined) {
  * (`connect_error` "unauthorized"; socket.io doesn't retry it). The global
  * guard authenticates every message again.
  */
-// The rate limit is per HTTP address and its guard reads the HTTP request: it
-// can't judge a message.
-@SkipThrottle()
 @WebSocketGateway({ namespace: REALTIME_NAMESPACE })
 export class RealtimeGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
@@ -129,6 +126,7 @@ export class RealtimeGateway
     private readonly delegated: DelegatedPrincipalTypes,
     private readonly policy: AuthPolicy,
     private readonly gates: SignInGates,
+    private readonly limit: MessageLimit,
   ) {}
 
   afterInit(server: Namespace) {
@@ -136,14 +134,21 @@ export class RealtimeGateway
     server.on(AUTH_EVENTS.policyChanged, (tenantId: string | null) =>
       this.recheck((user) => tenantId === null || user.tenantId === tenantId),
     );
-    // Each message in a context of its own, as each request has (the CLS
-    // middleware): PrincipalGuard enters the principal's tenant in it, so a
-    // handler and its @Can() policy read that tenant's rows. socket.io
-    // dispatches the message in a process.nextTick, which keeps the context.
+    // Each message within its caller's limit, then in a context of its own,
+    // as each request has (the CLS middleware): PrincipalGuard enters the
+    // principal's tenant in it, so a handler and its @Can() policy read that
+    // tenant's rows. socket.io dispatches the message in a process.nextTick,
+    // which keeps the context.
     server.use((socket, next) => {
-      socket.use((_packet, dispatch) =>
-        ClsServiceManager.getClsService().run(() => dispatch()),
-      );
+      socket.use(([message], dispatch) => {
+        void this.limit.refusal(socket, message).then((refused) => {
+          if (refused) {
+            socket.emit('exception', refused);
+          } else {
+            ClsServiceManager.getClsService().run(() => dispatch());
+          }
+        });
+      });
       next();
     });
     server.use((socket, next) => {

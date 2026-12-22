@@ -11,7 +11,10 @@ import {
 import { Redis } from 'ioredis';
 import { redisConfig } from '../redis/redis.config.js';
 import { closeRedis, producerRedisOptions } from '../redis/redis.js';
-import { ScaledThrottlerGuard } from './scaled-throttler.guard.js';
+import {
+  ScaledThrottlerGuard,
+  TOO_MANY_REQUESTS,
+} from './scaled-throttler.guard.js';
 import { throttlingConfig } from './throttling.config.js';
 
 /**
@@ -40,7 +43,7 @@ import { throttlingConfig } from './throttling.config.js';
         redis: ConfigType<typeof redisConfig>,
       ) => ({
         throttlers: [{ ttl: minutes(1), limit: config.perIp }],
-        errorMessage: 'Too many requests: try again later.',
+        errorMessage: TOO_MANY_REQUESTS,
         // Its own connection, which fails fast (no offline queue, a reply
         // within a second): on the shared one, which waits for Redis, every
         // request hung in this guard during an outage and ran when Redis came

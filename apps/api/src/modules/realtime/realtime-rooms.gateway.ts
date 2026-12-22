@@ -11,7 +11,6 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
-import { SkipThrottle } from '@nestjs/throttler';
 import type { Namespace, Socket } from 'socket.io';
 import { z } from 'zod';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -48,7 +47,6 @@ const roomRequest = z.object({
  * pass leave. On the namespace of RealtimeGateway, which authenticates the
  * sockets.
  */
-@SkipThrottle()
 @WebSocketGateway({ namespace: REALTIME_NAMESPACE })
 export class RealtimeRoomsGateway
   implements OnGatewayInit, OnGatewayDisconnect, OnModuleInit

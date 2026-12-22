@@ -32,6 +32,7 @@ import { createHttpAdapter, setupHttp } from '../../core/http/http-setup.js';
 import { MaintenanceSource } from '../../core/http/maintenance.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
+import { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
 import { authenticationOf } from '../../iam/auth/authentication-method.js';
 import { authConfig } from '../../iam/auth/auth.config.js';
 import {
@@ -358,6 +359,37 @@ describe('realtime', () => {
     expect(me.rooms).toEqual(
       expect.arrayContaining([expect.stringMatching(/^key:/)]),
     );
+  });
+
+  it("limits a caller's messages as its requests, over all its sockets, before they cost a sign-in check", async () => {
+    const { tenantId } = await signedInUser(app);
+    const { key } = await apiClient(app, tenantId, { rateLimitPerMinute: 3 });
+    const { key: another } = await apiClient(app, tenantId);
+    const open = async (token: string, to = url) =>
+      (await connect({ auth: { token } }, to)).socket;
+    const a = await open(key);
+    const b = await open(key, second.url);
+    for (const socket of [a, a, b]) await whoami(socket);
+
+    const authenticated = vi.spyOn(second.app.get(ApiKeyAuth), 'authenticate');
+    const refused = heard(b, 'exception');
+    const answered = vi.fn();
+    b.emit('whoami', answered);
+    expect(await refused).toEqual({
+      status: 'error',
+      statusCode: 429,
+      errorCode: 'rate_limited',
+      message: 'Too many requests: try again later.',
+      retryAfter: expect.any(Number),
+    });
+    expect(answered).not.toHaveBeenCalled();
+    expect(authenticated).not.toHaveBeenCalled();
+    authenticated.mockRestore();
+    // Another message, and another caller, have a count of their own.
+    expect(await b.emitWithAck('leave', { kind: 'none', key: '1' })).toEqual({
+      joined: false,
+    });
+    await whoami(await open(another));
   });
 
   it("pushes to a principal in the current tenant, to a tenant's sockets, and to nobody else", async () => {

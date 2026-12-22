@@ -11,6 +11,7 @@ import type { SessionAuth } from '../../iam/auth/session-auth.provider.js';
 import { SessionLifetime } from '../../iam/auth/session-lifetime.js';
 import type { SignInGates } from '../../iam/auth/sign-in-gate.js';
 import { RealtimeGateway } from './realtime.gateway.js';
+import type { MessageLimit } from './realtime.limit.js';
 import { principalRoom, tenantRoom, tokenRoom } from './realtime.rooms.js';
 
 /** A tenant's rules, asking nothing of its users unless told. */
@@ -18,6 +19,7 @@ const rules = (mfaEnrollmentRequired = () => Promise.resolve(false)) =>
   [
     { mfaEnrollmentRequired } as unknown as AuthPolicy,
     { admits: () => Promise.resolve(true) } as unknown as SignInGates,
+    {} as MessageLimit,
   ] as const;
 
 describe('RealtimeGateway and token families', () => {

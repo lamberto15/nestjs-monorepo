@@ -126,6 +126,15 @@ request does (PrincipalGuard enters it): a handler's queries see that
 tenant's rows and a `@Can()` policy reads its roles. The global guards
 authenticate and authorise every message.
 
+Before that it is counted (`realtime.limit.ts`): a caller may send as many
+messages of one name a minute, over all its sockets, as requests to one route
+(`RATE_LIMIT_PER_CALLER`, 600; an API client its own limit, as it was when it
+connected). A message past it, or refused by a guard, does not run and gets no
+acknowledgment: the client hears `exception` with `statusCode`, `errorCode`
+and `message`, here 429 `rate_limited` with `retryAfter`, or 503
+`rate_limit_unavailable` while Redis is unreachable. A page that would join a
+room for each of hundreds of rows joins one for its list instead.
+
 ## Events that end sockets
 
 `@OnEvent` listeners (realtime.listeners.ts), emitted by the owner after
@@ -146,8 +155,7 @@ instance through `Realtime.recheck()`.
 
 `setupRealtime(app)` (the adapter; an app without it serves no gateway):
 `realtime.module.ts` adds it to core's `appSetups`, which main.ts runs before
-`listen()`; an e2e test calls it itself. No environment variables. Messages are not
-rate limited (the limit is HTTP's).
+`listen()`; an e2e test calls it itself. No environment variables.
 
 Tests: `realtime.e2e-spec.ts` (connections, pushes, sockets that end, on two instances),
 `realtime-rooms.e2e-spec.ts` (module rooms on two instances: a permission
