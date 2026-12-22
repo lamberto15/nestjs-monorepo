@@ -710,6 +710,23 @@ describe('account (e2e)', () => {
     expect((await ask()).statusCode).toBe(429);
   });
 
+  it('limits reset links per mailbox, whoever asks and with or without an account, not per office', async () => {
+    const ask = (host: number, email: string) =>
+      browser(app, `198.51.100.${host}`).post('/v1/auth/password/forgot', {
+        email,
+      });
+    const nobody = () => `nobody-${randomUUID()}@example.com`;
+    for (const email of [(await createUser(app)).email, nobody()]) {
+      for (let host = 1; host <= 5; host++) {
+        expect((await ask(host, email)).statusCode).toBe(202);
+      }
+      expect((await ask(6, email)).statusCode).toBe(429);
+    }
+    for (let i = 0; i < 6; i++) {
+      expect((await ask(7, nobody())).statusCode).toBe(202);
+    }
+  });
+
   it("counts a token client's failed sign-ins with the browser's, 30 a minute per address", async () => {
     const guessing = browser(app, '203.0.113.65');
     const guess = (route: string) =>

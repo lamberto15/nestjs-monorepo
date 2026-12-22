@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { Throttle, minutes } from '@nestjs/throttler';
 import { z } from 'zod';
+import { AddressThrottle } from '../auth/address-throttle.guard.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { Captcha } from '../captcha/captcha.decorator.js';
 import { RecentAuthentication } from '../auth/recent-authentication.js';
@@ -59,8 +60,17 @@ export class PasswordController {
     private readonly passwordReset: PasswordResetService,
   ) {}
 
+  // Per mailbox, from every address together: links nobody asked for can't
+  // flood it. Looser per address: an office's people share theirs.
   @Public()
-  @Throttle({ default: { limit: 5, ttl: minutes(15) } })
+  @Throttle({ default: { limit: 20, ttl: minutes(15) } })
+  @AddressThrottle({
+    name: 'forgot-password',
+    limit: 5,
+    ttl: minutes(15),
+    perEmail: true,
+    perAccount: { limit: 5, ttl: minutes(15) },
+  })
   @Captcha({ action: 'forgot-password', count: 'requests' })
   @Post('forgot')
   @HttpCode(202)
