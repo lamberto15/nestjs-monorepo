@@ -26,6 +26,7 @@ audit:
     - GHSA-fc5q-39xc-vjpf
 minimumReleaseAgeExclude:
   - '@nestrix-js/nestjs@0.7.0 || 0.8.0 || 0.9.1 || 0.11.0'
+  - turbosheet@0.9.0
 permissions:
   '@tanstack/react-router':
     skills: [migrate-from-react-router, react-router, router-query]

@@ -443,6 +443,8 @@ async function* csvRecords(
     // shortcut: any other one-byte code page is read as Windows-1252, let the upload name its encoding when such files come.
     for await (const cells of csvRows(input as AsyncIterable<Uint8Array>, {
       encoding: 'auto',
+      // A row is held whole, however long the file makes it: Excel's own limit.
+      maxCols: MAX_COLS,
     })) {
       if (cells.every(isBlankCell)) continue;
       if (!headers) {
@@ -461,9 +463,12 @@ async function* csvRecords(
       };
     }
   } catch (error) {
-    throw error instanceof CsvError
-      ? new FormatError(`The file is not valid CSV: ${error.message}.`)
-      : error;
+    if (!(error instanceof CsvError)) throw error;
+    throw new FormatError(
+      error.code === 'TOO_MANY_COLUMNS'
+        ? `A row of the file has more than ${MAX_COLS} columns: remove those it does not need.`
+        : `The file is not valid CSV: ${error.message}.`,
+    );
   }
 }
 

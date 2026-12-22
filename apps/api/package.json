@@ -101,7 +101,7 @@
     "selfsigned": "5.5.0",
     "sharp": "0.35.6",
     "socket.io": "4.8.4",
-    "turbosheet": "0.8.0",
+    "turbosheet": "0.9.0",
     "undici": "8.14.1",
     "unpdf": "2.2.3",
     "web-push": "4.0.0",

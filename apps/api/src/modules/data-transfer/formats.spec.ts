@@ -338,6 +338,19 @@ describe('the columns of a file', () => {
       expect(await read(format, unnamed)).toEqual([{ title: 'One' }]);
     },
   );
+
+  it('of one CSV row are at most 16,384: the rest of the file is not read', async () => {
+    let chunks = 0;
+    const commas = Readable.from(
+      (function* () {
+        while (chunks++ < 100) yield Buffer.alloc(10_000, ',');
+      })(),
+    );
+    await expect(async () => {
+      for await (const _ of readRecords('csv', commas));
+    }).rejects.toThrow('A row of the file has more than 16384 columns');
+    expect(chunks).toBeLessThan(10);
+  });
 });
 
 describe('the rows of a file', () => {

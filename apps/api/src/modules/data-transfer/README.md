@@ -132,7 +132,8 @@ kept with the job. An import that reaches the row limit, or more than 10,000
 refused rows, stops reading there and finishes: what was written stays and is
 counted, and `stopped` and the errors CSV's last line name the first row not
 read and why. A file of more than 1,000 columns, counted to its last named
-one, is refused.
+one, is refused, and so is one with a row of more than 16,384 cells, Excel's
+own limit, empty ones included.
 
 ## Status
 
