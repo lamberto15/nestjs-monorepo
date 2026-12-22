@@ -3,20 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { essence } from './attachments.types.js';
 
-/**
- * The detected types whose text is extracted, as attachments store them
- * (detectAttachmentType): plain text, CSV, PDF, DOCX.
- */
-export const EXTRACTABLE_TYPES: readonly string[] = [
-  'text/plain; charset=utf-8',
-  'text/csv; charset=utf-8',
+/** The types whose text is extracted, without parameters: plain text, CSV, PDF, DOCX. */
+const EXTRACTABLE: ReadonlySet<string> = new Set([
+  'text/plain',
+  'text/csv',
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-];
-
-const EXTRACTABLE: ReadonlySet<string> = new Set(
-  EXTRACTABLE_TYPES.map(essence),
-);
+]);
 
 /** Whether the text of a file of this (detected) type is extracted. */
 export function isExtractable(contentType: string) {
@@ -107,6 +100,7 @@ export class TextExtractor {
         workerData: {
           bytes,
           type: essence(contentType),
+          charset: /charset=([\w-]+)/.exec(contentType)?.[1] ?? 'utf-8',
           maxChars: MAX_TEXT_CHARS,
         },
         env: {},

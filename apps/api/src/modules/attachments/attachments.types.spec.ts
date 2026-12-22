@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertDeclaredType,
+  ATTACHMENT_SAMPLE_BYTES,
   detectAttachmentType,
   isAllowedType,
 } from './attachments.types.js';
@@ -24,6 +25,25 @@ describe('detectAttachmentType', () => {
     expect(
       detectAttachmentType(Buffer.from('a,b\n1,2\n'), { mimetype: 'text/csv' }),
     ).toBe('text/csv; charset=utf-8');
+  });
+
+  it('takes text in Windows-1252 too, and says so in its type', () => {
+    const typeOf = (bytes: Buffer, mimetype = 'text/plain') =>
+      detectAttachmentType(bytes, { mimetype });
+    const latin = Buffer.from('Reuni\xf3n: 5 \x80\n', 'latin1');
+    expect(typeOf(latin)).toBe('text/plain; charset=windows-1252');
+    expect(typeOf(latin, 'text/csv')).toBe('text/csv; charset=windows-1252');
+    // Its last byte could begin a UTF-8 character, but the file ends there.
+    expect(typeOf(Buffer.from('est\xe1', 'latin1'))).toBe(
+      'text/plain; charset=windows-1252',
+    );
+    // The first bytes of a longer UTF-8 file may end inside a character.
+    const sample = Buffer.from(`a${'é'.repeat(ATTACHMENT_SAMPLE_BYTES)}`);
+    expect(typeOf(sample.subarray(0, ATTACHMENT_SAMPLE_BYTES))).toBe(
+      'text/plain; charset=utf-8',
+    );
+    // A byte Windows-1252 has no character for.
+    expect(typeOf(Buffer.from('a\xe9b\x81', 'latin1'))).toBeUndefined();
   });
 
   it('refuses binary it does not know, and empty files', () => {

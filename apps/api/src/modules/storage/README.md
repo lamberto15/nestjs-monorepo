@@ -10,6 +10,8 @@ without takes no body (413).
 
 - `storage.keys.ts`: `tenantFileKey(tenantId, path)`, `accountFileKey(userId, path)`
   and `isTenantFileKey()` build and check object keys. The tenant is an argument.
+- `storage.text.ts`: `textEncoding(bytes, cut)` tells from its first bytes that a
+  file is text, in UTF-8 or else Windows-1252. Imports and attachments use it.
 - **Deleting after the commit** (`storage.release.ts`): a module that deletes
   rows naming files calls `StoredFiles.release(keys)` in that transaction
   (import `StoredFilesModule`). It publishes `storage.files-released` through the

@@ -128,6 +128,12 @@ describe('TextExtractor', { timeout: 30_000 }, () => {
         'text/plain; charset=utf-8',
       ),
     ).resolves.toBe('Quarterly report zebra');
+    await expect(
+      extractor.extract(
+        Buffer.from('Reuni\xf3n: 5 \x80', 'latin1'),
+        'text/plain; charset=windows-1252',
+      ),
+    ).resolves.toBe('Reunión: 5 €');
   });
 
   it('reads the text of a PDF', async () => {

@@ -18,6 +18,7 @@ import {
   ZipLimitError,
 } from 'turbosheet';
 import { CsvError, csvRows, formatCsvRow } from 'turbosheet/csv';
+import { textEncoding } from '../storage/storage.text.js';
 import { isBlankCell } from './child-grouping.js';
 import type {
   ImportColumn,
@@ -632,23 +633,7 @@ export function detectTextFormat(bytes: Buffer): string | undefined {
   if (bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
     return CONTENT_TYPES.xlsx;
   }
-  return isText(bytes) ? CONTENT_TYPES.csv : undefined;
-}
-
-function isText(bytes: Buffer) {
-  try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, {
-      stream: true, // The first bytes may end inside a character.
-    });
-    // oxlint-disable-next-line no-control-regex
-    return !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text);
-  } catch {
-    // Not UTF-8: Windows-1252, unless it has one of the five bytes that has no character.
-    // oxlint-disable-next-line no-control-regex
-    return !/[\x00-\x08\x0b\x0c\x0e-\x1f\x81\x8d\x8f\x90\x9d]/.test(
-      bytes.toString('latin1'),
-    );
-  }
+  return textEncoding(bytes, true) ? CONTENT_TYPES.csv : undefined;
 }
 
 /** The format of a stored upload, from the type the storage detected. */

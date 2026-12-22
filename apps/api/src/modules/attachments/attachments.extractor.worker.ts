@@ -5,7 +5,7 @@
  * of the app: no relative imports, so Node can also start it from the
  * TypeScript source (tests), and no database or disk.
  *
- * - Plain text and CSV: decoded as UTF-8.
+ * - Plain text and CSV: decoded in the charset of their type.
  * - PDF: unpdf (Mozilla's pdf.js for servers), without eval (font programs
  *   are interpreted, not compiled: CVE-2024-4367) and without fetching fonts
  *   or anything else; the data is in memory.
@@ -18,12 +18,14 @@ interface Input {
   bytes: Uint8Array;
   /** The detected type, without parameters: `application/pdf`. */
   type: string;
+  /** The type's charset, for text: `utf-8` or `windows-1252`. */
+  charset: string;
   maxChars: number;
 }
 
-async function extract({ bytes, type }: Input): Promise<string> {
+async function extract({ bytes, type, charset }: Input): Promise<string> {
   if (type === 'text/plain' || type === 'text/csv') {
-    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    return new TextDecoder(charset).decode(bytes);
   }
   if (type === 'application/pdf') {
     const { extractText, getDocumentProxy } = await import('unpdf');

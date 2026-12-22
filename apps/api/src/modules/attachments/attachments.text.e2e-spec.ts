@@ -86,7 +86,7 @@ describe('search inside attachments (e2e)', () => {
       { timeout: 30_000, interval: 200 },
     );
 
-  async function upload(content: string, name: string) {
+  async function upload(content: string | Buffer, name: string) {
     const item = await createTestItem(app, editor.headers);
     const boundary = `----t${randomUUID()}`;
     const response = await app.inject({
@@ -100,12 +100,15 @@ describe('search inside attachments (e2e)', () => {
         Buffer.from(
           `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${name.endsWith('.pdf') ? 'application/pdf' : 'text/plain'}\r\n\r\n`,
         ),
-        Buffer.from(content),
+        typeof content === 'string' ? Buffer.from(content) : content,
         Buffer.from(`\r\n--${boundary}--\r\n`),
       ]),
     });
     expect(response.statusCode, response.body).toBe(201);
-    return { item, added: response.json<{ id: string }>() };
+    return {
+      item,
+      added: response.json<{ id: string; contentType: string }>(),
+    };
   }
 
   /** What the global search would add for `headers`' member: the file hits. */
@@ -145,6 +148,16 @@ describe('search inside attachments (e2e)', () => {
     });
     expect(trashed.statusCode).toBe(204);
     expect(await files(editor, 'zebraquartz')).toEqual([]);
+  });
+
+  it('finds a file in Windows-1252 by an accented word inside it', async () => {
+    const { added } = await upload(
+      Buffer.from('Reuni\xf3n con zarig\xfceyas', 'latin1'),
+      'minutes.txt',
+    );
+    expect(added.contentType).toBe('text/plain; charset=windows-1252');
+    await extracted(added.id);
+    expect(await files(editor, 'zarigüeyas')).toHaveLength(1);
   });
 
   it('matches only the current file, extracts a replaced one again, and drops the text with the attachment', async () => {

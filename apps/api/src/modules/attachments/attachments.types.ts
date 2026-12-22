@@ -1,12 +1,13 @@
 import { UnsupportedMediaTypeException } from '@nestjs/common';
 import { detectContentType, type UploadFileInfo } from '@nestjs/storage';
+import { textEncoding } from '../storage/storage.text.js';
 
 /**
  * Recognizing an attachment by its bytes. @nestjs/storage knows images and
  * PDF by their signature; this adds what it leaves to the app: Office
  * documents and zip (a zip whose first entries are `word/`, `xl/` or
  * `ppt/` is a .docx, .xlsx or .pptx), audio (WAV, MP3, Ogg, FLAC), and
- * UTF-8 text.
+ * text, its encoding in the type's charset.
  */
 
 /** How much of the start of a file `detectAttachmentType` reads. */
@@ -44,19 +45,15 @@ export function detectAttachmentType(
   if (audio) {
     return audio;
   }
-  let text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  if (bytes.length >= ATTACHMENT_SAMPLE_BYTES) {
-    // The sample may end inside a character.
-    text = text.replace(/�{1,3}$/, '');
-  }
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F�]/.test(text)) {
+  // shortcut: text whose first accented letter comes after the sample is taken for UTF-8, read the whole file when such files come.
+  const charset = textEncoding(bytes, bytes.length >= ATTACHMENT_SAMPLE_BYTES);
+  if (!charset) {
     return undefined;
   }
   // Text is served as text, whatever it holds (HTML too): CSV when the client says so.
-  return essence(file.mimetype) === 'text/csv'
-    ? 'text/csv; charset=utf-8'
-    : 'text/plain; charset=utf-8';
+  const type =
+    essence(file.mimetype) === 'text/csv' ? 'text/csv' : 'text/plain';
+  return `${type}; charset=${charset}`;
 }
 
 /**
@@ -225,10 +222,13 @@ const ALIASES: Record<string, string> = {
 /**
  * The `Content-Type` an announced upload is for, from the type the client
  * declares: one of ours, not the client's spelling. Text is `text/plain`
- * (`text/csv` for CSV) with the charset, as an upload through the API stores
- * it. Undefined when the client declares nothing (or
- * `application/octet-stream`): an announced upload names its type, since a
- * signed URL is bound to it.
+ * (`text/csv` for CSV) in UTF-8. Undefined when the client declares nothing
+ * (or `application/octet-stream`): an announced upload names its type, since
+ * a signed URL is bound to it.
+ *
+ * shortcut: text that turns out to be Windows-1252 keeps `charset=utf-8` on
+ * its stored object (the attachment's own type is right), store it again
+ * with the detected type once a client reads the charset of a download.
  */
 export function directUploadType(declared: string): string | undefined {
   const type = essence(declared);
