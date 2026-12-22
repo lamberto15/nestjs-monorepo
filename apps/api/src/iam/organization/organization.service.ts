@@ -190,7 +190,8 @@ export class OrganizationService implements OnModuleInit {
         .update(id, {
           ...(changes.type !== undefined && { type: changes.type }),
           ...(changes.name !== undefined && { name: changes.name }),
-          ...(changes.parentId !== undefined && { parentId: changes.parentId }),
+          // Only with its paths: another move may have changed the parent since it was read.
+          ...(moved && { parentId: changes.parentId }),
         })
         .catch(rethrowNameTaken(changes.name ?? before.name));
       await this.audit.record(actor, {

@@ -621,6 +621,45 @@ describe('organizational units (e2e)', () => {
     expect((await second).statusCode).toBe(409);
   });
 
+  it('keeps a move that a rename sent with the old parent overlaps', async () => {
+    const { tenantId, admin, sales, north, south } = await tree();
+    const actor = (await app
+      .get(UsersRepository)
+      .inTenant(admin.id, tenantId))!;
+    const update = vi.spyOn(app.get(OrganizationRepository), 'update');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    // South goes under North, its transaction kept open.
+    const moving = app.get(Tenancy).run(tenantId, () =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await app
+          .get(OrganizationService)
+          .update(actor, south, { parentId: north });
+        await held;
+      }),
+    );
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    // The unit form sends every field: the parent it read, too.
+    const renamed = call('PATCH', `${URL}/${south}`, admin.headers, {
+      name: 'South Coast',
+      parentId: sales,
+    });
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    release();
+    await moving;
+    expect((await renamed).statusCode).toBe(200);
+    update.mockRestore();
+    const units = (await call('GET', URL, admin.headers)).json().items;
+    expect(units).toContainEqual(
+      expect.objectContaining({
+        id: south,
+        name: 'South Coast',
+        parentId: north,
+        depth: 2,
+      }),
+    );
+  });
+
   it("never waits on another tenant's change of its tree", async () => {
     const busy = await tenantWithAdmin(app);
     const other = await tenantWithAdmin(app);
