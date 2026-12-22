@@ -4,11 +4,14 @@ Operating core/encryption's keys. core/encryption finds what is stored under
 them and rewrites it; this module decides where and when, and shows where the
 keys stand.
 
-- **Rotation:** put a new key in front of DATA_ENCRYPTION_KEYS (and
-  BLIND_INDEX_KEYS), keep the old ones, deploy. Rows move within the hour.
-  Once `GET /v1/encryption/status` (or `pnpm ops keys:status`) says
-  `upToDate`, the old keys may leave the environment, not before. A backup
-  made earlier still needs them.
+- **Rotation:** a new key goes last in DATA_ENCRYPTION_KEYS (and
+  BLIND_INDEX_KEYS), and first in the next deploy, so no running instance
+  meets a value it can't open: the steps are in
+  [deployment](../../../../../docs/deployment.md#changing-the-encryption-keys).
+  Rows move to the first key within the hour. Once
+  `GET /v1/encryption/status` (or `pnpm ops keys:status`) says `upToDate`, the
+  others may leave the environment, not before. A backup made earlier still
+  needs them.
 - **What it covers:** every encrypted column (the app's own secrets and secret
   settings are some) and what packages store under the data keys. Webhook
   endpoints' secrets move with the rest. Workflow payloads can't: a workflow

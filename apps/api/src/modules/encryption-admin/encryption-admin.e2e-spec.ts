@@ -282,7 +282,9 @@ describe('encryption admin (e2e)', () => {
     await app.get(WorkflowClient).delete('test-done');
     expect(stale(await status())).toEqual([]);
     expect(await status()).toMatchObject({ upToDate: true });
-    expect(await printed()).toMatch(/\nUp to date: the old keys may leave\.$/);
+    expect(await printed()).toMatch(
+      /\nUp to date: .*, the others may leave\.$/,
+    );
     await app.close();
 
     app = await boot(keys.fresh);

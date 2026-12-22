@@ -16,7 +16,7 @@ export const encryptionStatusSchema = z
     upToDate: z
       .boolean()
       .describe(
-        'No row is on an old key: the old keys may leave the environment.',
+        'Every row is under the first key of the list: the others may leave the environment.',
       ),
     columns: z
       .array(

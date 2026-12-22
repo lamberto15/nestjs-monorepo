@@ -14,7 +14,7 @@ import { EncryptionAdminService } from './encryption-admin.service.js';
 @Command({
   name: 'keys:generate',
   description:
-    'Print a new key for DATA_ENCRYPTION_KEYS or BLIND_INDEX_KEYS (put it first, keep the old ones)',
+    'Print a new key for DATA_ENCRYPTION_KEYS or BLIND_INDEX_KEYS (add it last, and put it first in the next deploy: docs/deployment.md)',
 })
 @Injectable()
 export class KeyGenerateCommand extends CommandRunner {
@@ -48,7 +48,7 @@ export class KeyStatusCommand extends CommandRunner {
     }
     console.log(
       status.upToDate
-        ? 'Up to date: the old keys may leave.'
+        ? 'Up to date: every row is under the first key, the others may leave.'
         : status.columns.some((entry) => entry.staleRows > 0 && !entry.waitsFor)
           ? 'Not up to date: run keys:reencrypt, and keep the old keys.'
           : 'Not yet: keep the old keys until the rows that wait are gone.',

@@ -258,6 +258,31 @@ Behind a proxy, the client address comes from `X-Forwarded-For`
 network may name its own address, past rate limits and API clients'
 allowlists.
 
+## Changing the encryption keys
+
+`DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS` are lists. The first key of a
+list encrypts, every key in it opens. While a deploy rolls, instances with the
+old list still run beside those with the new one, so a new key is known
+everywhere before it is used. For each list (the commands are
+[the operator CLI](#the-operator-cli)'s):
+
+1. Make a key (`keys:generate`) and put it **last**: `old,new`. Deploy the API
+   and the workers. Nothing is under it yet.
+2. Once no instance without it runs, put it **first**: `new,old`. Deploy
+   again. New values are under the new key.
+3. Once that deploy is done too, wait for the rows to move (within the hour)
+   or move them at once (`keys:reencrypt`).
+4. When `keys:status` says it is up to date, remove the old key: `new`. A
+   finished workflow needs the old one until it is deleted
+   (`WORKFLOWS_RETENTION_DAYS`, 14 days), and so does a backup made before:
+   keep the key with the backup.
+
+A new key put first at once is one the running instances don't have: they fail
+to read what the new ones write (a webhook's secret, a setting, the app's own
+secrets), and one that restarts doesn't come up. Only a deployment that stops
+every instance before it starts the new ones may skip step 1. What moves, and
+what doesn't: [modules/encryption-admin](../apps/api/src/modules/encryption-admin/README.md).
+
 ## The operator CLI
 
 `pnpm ops <command>` in development, and `node dist/cli <command>` in the
