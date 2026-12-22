@@ -26,9 +26,11 @@ Who a tenant is and how it lives, on top of core/tenancy (which owns the
   (30; the slug typed again; a recent sign-in) and cancel. Never the operators'
   tenant, nor its slug changed (409 `operator_tenant`); no other tenant is
   made or renamed with OPERATOR_TENANT's slug, even while none has it (409
-  `tenant_slug_taken`). Every change is audited in the operators' tenant and in the tenant.
+  `tenant_slug_taken`). Every change is audited in the operators' tenant and in the tenant
+  (a frozen one's own log takes no entry).
 - **Deactivation** ends the tenant's sessions and refresh tokens and emits
-  `tenancy.tenant-deactivated` (realtime closes its sockets).
+  `tenancy.tenant-deactivated` (realtime closes its sockets). Asked again, it
+  ends what a try that failed halfway left.
 - **Nightly jobs**: TenantDeletionJob (04:30 UTC) claims a due tenant and
   SignUpSweepJob (04:15 UTC) finds sign-ups' tenants nobody verified within
   7 days; both erase through `TenantsService.purge()`: under the row's lock,

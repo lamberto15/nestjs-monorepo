@@ -21,7 +21,7 @@ import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { roles } from '../access/access.tables.js';
 import { RolesService } from '../access/roles.service.js';
 import { type AuthConfig, authConfig } from '../auth/auth.config.js';
-import { memberships, users } from '../auth/auth.tables.js';
+import { memberships, sessions, users } from '../auth/auth.tables.js';
 import { UsersRepository } from '../auth/users.repository.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { DomainChangeGuard } from './domain-change-guard.js';
@@ -276,6 +276,49 @@ describe('tenants (e2e)', () => {
     );
     expect(ops.statusCode).toBe(409);
     expect(ops.json().code).toBe('operator_tenant');
+  });
+
+  it('closes a frozen tenant, and asked again ends the sessions a first try left', async () => {
+    const { tenantId, email, user } = await createUser(app, {
+      tenantId: (await create()).json().id,
+    });
+    const tenancy = app.get(Tenancy);
+    const sessionsLeft = () =>
+      db.$count(sessions, eq(sessions.userId, user.id));
+    const close = () =>
+      call('PATCH', `/v1/tenants/${tenantId}`, operator, { active: false });
+    await signIn(app, email);
+    await tenancy.run(null, () => tenancy.setFrozen(tenantId, true));
+
+    const closed = await close();
+    expect(closed.statusCode, closed.body).toBe(200);
+    expect(closed.json().active).toBe(false);
+    expect(await sessionsLeft()).toBe(0);
+    expect(app.get(Deactivations).deactivated).toContain(tenantId);
+    // The frozen tenant's own log takes no entry; the operators' has it.
+    expect(
+      await entries('tenant.updated', tenantId, operatorTenantId),
+    ).toHaveLength(1);
+    expect(await entries('tenant.updated', tenantId, tenantId)).toEqual([]);
+    expect((await close()).statusCode).toBe(200);
+
+    const deletion = `/v1/tenants/${tenantId}/deletion`;
+    const { slug } = closed.json();
+    const asked = await call('POST', deletion, operator, { slug });
+    expect(asked.statusCode, asked.body).toBe(200);
+    expect((await call('DELETE', deletion, operator)).statusCode).toBe(200);
+
+    // A first try that stopped after its commit: closed, its sessions left.
+    await tenancy.run(null, () => tenancy.setFrozen(tenantId, false));
+    await call('PATCH', `/v1/tenants/${tenantId}`, operator, { active: true });
+    await signIn(app, email);
+    await db
+      .update(tenants)
+      .set({ active: false })
+      .where(eq(tenants.id, tenantId));
+    expect(await sessionsLeft()).toBe(1);
+    expect((await close()).statusCode).toBe(200);
+    expect(await sessionsLeft()).toBe(0);
   });
 
   it('keeps the operators’ slug to their tenant: never changed, never taken', async () => {

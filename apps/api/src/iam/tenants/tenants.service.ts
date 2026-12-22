@@ -184,10 +184,11 @@ export class TenantsService {
       }
       return { before, after };
     });
-    await this.inTenantLog(id, operator, updatedEntry(before, after, ip));
-    if (before.active && !after.active) {
+    // Asked again too: a try that stopped after its commit left the sessions.
+    if (changes.active === false) {
       await this.afterDeactivation(id);
     }
+    await this.inTenantLog(id, operator, updatedEntry(before, after, ip));
     return after;
   }
 
@@ -238,21 +239,18 @@ export class TenantsService {
       }
       return { before, after, requested: true };
     });
-    if (!outcome.requested) {
-      return outcome.after;
-    }
-    await this.inTenantLog(
-      id,
-      operator,
-      deletionEntry(
-        'tenant.deletion-requested',
-        outcome.after,
-        outcome.before,
-        ip,
-      ),
-    );
-    if (outcome.before.active) {
-      await this.afterDeactivation(id);
+    await this.afterDeactivation(id);
+    if (outcome.requested) {
+      await this.inTenantLog(
+        id,
+        operator,
+        deletionEntry(
+          'tenant.deletion-requested',
+          outcome.after,
+          outcome.before,
+          ip,
+        ),
+      );
     }
     return outcome.after;
   }
@@ -533,16 +531,21 @@ export class TenantsService {
     return this.get(id);
   }
 
-  /** The tenant's own log too, when the operator acts from another tenant. */
+  /**
+   * The tenant's own log too, when the operator acts from another tenant. A
+   * frozen tenant's takes no entry: the change stands in the operators' alone.
+   */
   private async inTenantLog(
     tenantId: string,
     operator: Principal,
     entry: Parameters<AuditService['record']>[1],
   ) {
     if (tenantId !== this.tenancy.current()?.tenantId) {
-      await this.tenancy.run(tenantId, () =>
-        this.audit.record(operator, entry),
-      );
+      await this.tenancy
+        .run(tenantId, () => this.audit.record(operator, entry))
+        .catch((error: unknown) => {
+          if (databaseErrorKind(error) !== 'read_only') throw error;
+        });
     }
   }
 }
