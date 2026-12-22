@@ -90,6 +90,9 @@ export const nestrixModule = () =>
       http: { responseHeaders: ['x-request-id'] },
       // Health probes every few seconds are no trace worth keeping.
       ignore: { paths: ['/health', /^\/health\//] },
+      // Called around every query, microseconds each: 45 of a request's 112
+      // spans, with nothing to see in them.
+      methods: { exclude: ['MetricsService', 'Tenancy'] },
       // The dashboard is the Nestrix server's; this process keeps no copy.
       ui: false,
     }),

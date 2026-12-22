@@ -12,7 +12,8 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { createHttpAdapter } from '../http/http-setup.js';
-import { nestrixModule } from './nestrix.js';
+import { MetricsService } from '../metrics/metrics.service.js';
+import { nestrixInstrument, nestrixModule } from './nestrix.js';
 import { traceContext, traceUser } from './trace-user.js';
 import { nestrixEnabled, observeConfigured } from './observability.config.js';
 import {
@@ -64,10 +65,13 @@ class SignedInGuard implements CanActivate {
 
 @Controller()
 class PingController {
+  constructor(private readonly metrics: MetricsService) {}
+
   @Get('ping')
   // As core/http/request-id.ts answers every request.
   @Header('X-Request-Id', 'the-request-id-1234')
   ping() {
+    this.metrics.databaseQuery.record(0.001);
     return 'ok';
   }
 
@@ -123,14 +127,17 @@ describe('Nestrix against a collector', () => {
           nestrixModule(),
         ],
         controllers: [PingController],
-        providers: [{ provide: APP_GUARD, useClass: SignedInGuard }],
+        providers: [
+          MetricsService,
+          { provide: APP_GUARD, useClass: SignedInGuard },
+        ],
       })
       class TestModule {}
 
       const app = await NestFactory.create<NestNodeApplication>(
         TestModule,
         createHttpAdapter(),
-        { logger: false },
+        { logger: false, instrument: nestrixInstrument() },
       );
       await app.listen(0, '127.0.0.1');
       const url = await app.getUrl();
@@ -153,6 +160,9 @@ describe('Nestrix against a collector', () => {
       const exported = traces.join('\n');
       expect(exported).toContain('GET /ping');
       expect(exported).toContain('nestrix-spec');
+      // The app's own methods, but not those called around every query.
+      expect(exported).toContain('PingController.ping');
+      expect(exported).not.toContain('MetricsService');
       expect(exported).toContain('page=2');
       expect(exported).not.toContain('THE-CODE-1234');
       expect(exported).not.toContain('THE-STATE-5678');
