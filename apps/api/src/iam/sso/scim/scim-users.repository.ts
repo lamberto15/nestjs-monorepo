@@ -102,6 +102,19 @@ export class ScimUsersRepository {
     return row;
   }
 
+  /** What the tenant's directory said of the person, for their export. */
+  profileOf(userId: string) {
+    return this.db
+      .select({
+        externalId: scimUsers.externalId,
+        attributes: scimUsers.attributes,
+        createdAt: scimUsers.createdAt,
+        updatedAt: scimUsers.updatedAt,
+      })
+      .from(scimUsers)
+      .where(eq(scimUsers.userId, userId));
+  }
+
   async findLink(userId: string) {
     const [row] = await this.db
       .select({ userId: scimUsers.userId })

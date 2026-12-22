@@ -123,9 +123,10 @@ memberships, sessions), `consents`, `audit` (entries relabelled
 `Deleted user`, which also replaces their address in everyone's entries),
 and `roles` and `organizational-units` (export only: they
 go with the memberships); iam/account adds `sign-in-methods`,
-iam/invitations `invitations`, iam/sso `sso-identities`; modules/storage adds
-`account-files` (every file under `accounts/<id>/`, deleted after the
-commit).
+iam/invitations `invitations`, iam/sso `sso-identities` and
+`directory-profile` (export only: what SCIM said of them goes with the
+membership); modules/storage adds `account-files` (every file under
+`accounts/<id>/`, deleted after the commit).
 
 `PersonalDataService.export(userId, write)` walks every section, for the
 module that writes the export file. Remove: `pnpm module:remove personal-data` ([removing-a-module](../../../../../docs/removing-a-module.md)).
