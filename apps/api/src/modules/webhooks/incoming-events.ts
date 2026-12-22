@@ -37,7 +37,7 @@ export interface IncomingEventDefinition {
  * the sender's signature lets it call, the handler authorizes the work.
  *
  * ```ts
- * @OnIncomingWebhook('note.publish-requested', { description, data: z.object({ noteId: z.uuid() }), example, delivery })
+ * @OnIncomingWebhook({ type: 'note.publish-requested', description, data: z.object({ noteId: z.uuid() }), example, delivery })
  * async publish({ webhook }: IncomingEventContext) { … }
  * ```
  */

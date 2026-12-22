@@ -118,7 +118,7 @@ sibling) module implements it.
 | `@AutomationAction(name)`               | `modules/automations/automation-actions.ts`         | An action of automation rules.                       |
 | `@ApprovalEffect(options)`              | `modules/approvals/approvals.registry.ts`           | What happens once an action is approved.             |
 | `@WebhookEvents()`                      | `modules/webhooks/webhook-events.ts`                | The webhook events a feature carries.                |
-| `@OnIncomingWebhook(type, options)`     | `modules/webhooks/incoming-events.ts`               | The handler of an incoming webhook type.             |
+| `@OnIncomingWebhook(options)`           | `modules/webhooks/incoming-events.ts`               | The handler of an incoming webhook type.             |
 | `@TransferColumns()`                    | `modules/data-transfer/data-transfer.columns.ts`    | Export and import columns of a record.               |
 | `@BundleSection(name)`                  | `modules/config-bundles/config-bundles.sections.ts` | A section of the configuration bundle.               |
 
