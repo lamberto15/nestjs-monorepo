@@ -21,7 +21,7 @@ export function PersonPicker(props: {
   onChange: (key: string, person: Person | undefined) => void;
   /** Keys not offered (yourself). */
   exclude?: readonly string[];
-  /** What the input shows for the current value before any search. */
+  /** The current value's name, once the caller knows it. */
   initialLabel?: string;
   placeholder?: string;
   invalid?: boolean;

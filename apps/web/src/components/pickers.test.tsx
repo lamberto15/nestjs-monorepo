@@ -1,12 +1,13 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
+import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { PersonPicker } from '@/components/person-picker';
 import { PrincipalPicker } from '@/components/principal-picker';
 import { RecordPicker } from '@/components/records/record-picker';
 import { peopleHandler } from '@/test/people';
-import { principalsHandler } from '@/test/principals';
+import { principalsHandler, userPrincipal } from '@/test/principals';
 import { renderComponent } from '@/test/render-component';
 import { server } from '@/test/server';
 
@@ -100,6 +101,119 @@ describe.each([
   });
 });
 
+const ADA = '0190a6a0-0000-7000-8000-00000000000a';
+const GRACE = '0190a6a0-0000-7000-8000-00000000000b';
+
+type KeptProps = {
+  id: string;
+  label: string;
+  value: string;
+  initialLabel: string | undefined;
+  onChange: (value: string) => void;
+};
+
+/** A form that knows Ada's name, and still waits for the name of anyone picked. */
+function Kept(props: {
+  ada: string;
+  children: (props: KeptProps) => ReactNode;
+}) {
+  const [value, setValue] = useState(props.ada);
+  return (
+    <>
+      {props.children({
+        id: 'picker',
+        label: 'Member',
+        value,
+        initialLabel: value === props.ada ? 'Ada Lovelace' : undefined,
+        onChange: setValue,
+      })}
+      <output>{value}</output>
+      <button onClick={() => setValue(props.ada)}>Ada again</button>
+    </>
+  );
+}
+
+describe.each([
+  [
+    'person',
+    `user:${ADA}`,
+    `user:${GRACE}`,
+    () => server.use(peopleHandler([{ id: GRACE, name: 'Grace Hopper' }])),
+    (props: KeptProps) => <PersonPicker {...props} />,
+  ],
+  [
+    'principal',
+    ADA,
+    GRACE,
+    () =>
+      server.use(
+        principalsHandler([
+          userPrincipal({ id: GRACE, name: 'Grace Hopper', email: '' }),
+        ]),
+      ),
+    (props: KeptProps) => <PrincipalPicker by="id" {...props} />,
+  ],
+  [
+    'record',
+    ADA,
+    GRACE,
+    () =>
+      server.use(
+        http.get('/v1/lists/TestItem/options', ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          return query.has('id')
+            ? new Promise<never>(() => undefined)
+            : HttpResponse.json({
+                items: [{ id: GRACE, title: 'Grace Hopper' }],
+              });
+        }),
+      ),
+    (props: KeptProps) => <RecordPicker subject="TestItem" {...props} />,
+  ],
+] as const)(
+  'the %s picker with a value',
+  (_name, ada, grace, answer, picker) => {
+    it('names its value again when it is left, and is empty only without one', async () => {
+      answer();
+      const user = userEvent.setup();
+      await renderComponent(<Kept ada={ada}>{picker}</Kept>);
+      const input = screen.getByRole('combobox', { name: 'Member' });
+      const value = screen.getByRole('status');
+      expect(input).toHaveValue('Ada Lovelace');
+
+      // Searched in, then left without a pick: by Escape, by Tab.
+      for (const key of ['{Escape}', '{Tab}']) {
+        await user.click(input);
+        fireEvent.change(input, { target: { value: 'gra' } });
+        await waitFor(() => expect(input).toHaveValue('gra'));
+        await user.keyboard(key);
+        expect(input).toHaveValue('Ada Lovelace');
+        expect(value).toHaveTextContent(ada);
+      }
+
+      // Picked: named at once, before its name is asked for, and still focused.
+      await user.click(input);
+      await user.click(
+        await screen.findByRole('option', { name: 'Grace Hopper' }),
+      );
+      expect(value).toHaveTextContent(grace);
+      expect(input).toHaveValue('Grace Hopper');
+      expect(input).toHaveFocus();
+
+      // Another value from its caller: that one's name.
+      await user.click(screen.getByRole('button', { name: 'Ada again' }));
+      expect(input).toHaveValue('Ada Lovelace');
+
+      // Emptied: no value either.
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '' } });
+      await waitFor(() => expect(value).toBeEmptyDOMElement());
+      await user.tab();
+      expect(input).toHaveValue('');
+    });
+  },
+);
+
 describe('the record picker', () => {
   it("searches the subject's records by title as one types, a bounded page, and picks one by its id", async () => {
     const asked: URLSearchParams[] = [];
@@ -135,11 +249,6 @@ describe('the record picker', () => {
     expect(await screen.findByRole('option', { name: 'p2' })).toBeVisible();
     await userEvent.click(screen.getByRole('option', { name: 'Parent plan' }));
     expect(onChange).toHaveBeenCalledWith('p1');
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Parent' })).toHaveValue(
-        'Parent plan',
-      ),
-    );
     const searched = asked.filter((query) => query.has('q')).at(-1);
     expect(searched?.get('q')).toBe('Par');
     expect(searched?.get('limit')).toBe('20');

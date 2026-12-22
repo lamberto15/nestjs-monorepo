@@ -1,17 +1,8 @@
-import {
-  Combobox,
-  ComboboxAnchor,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxTrigger,
-} from '@nestjs-monorepo/ui/components/combobox';
 import { isApiError } from '@nestjs-monorepo/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
+import { SearchCombobox } from '@/components/search-combobox';
 import {
   principalLabel,
   principalSearchQuery,
@@ -38,7 +29,7 @@ export function PrincipalPicker(props: {
   by?: 'key' | 'id';
   /** Ids or keys not offered (yourself). */
   exclude?: readonly string[];
-  /** What the input shows for the current value before any search. */
+  /** The current value's name, once the caller knows it. */
   initialLabel?: string;
   placeholder?: string;
   invalid?: boolean;
@@ -48,9 +39,7 @@ export function PrincipalPicker(props: {
 }) {
   const { t } = useTranslation();
   const by = props.by ?? 'key';
-  const [input, setInput] = useState(props.initialLabel ?? '');
   const [term, setTerm] = useState('');
-  const search = useDebouncedCallback((next: string) => setTerm(next), 250);
   const found = useQuery({
     ...principalSearchQuery({
       q: term,
@@ -75,57 +64,28 @@ export function PrincipalPicker(props: {
         : t('principals.none');
 
   return (
-    <Combobox
+    <SearchCombobox
+      id={props.id}
+      label={props.label}
       value={props.value}
-      onValueChange={(value) => {
-        const principal = items.find((p) => p[by] === value);
-        if (principal) {
-          setInput(principalLabel(principal));
-        }
-        props.onChange(value, principal);
-      }}
-      inputValue={input}
-      onInputValueChange={(next) => {
-        setInput(next);
-        search(next);
-      }}
-      manualFiltering
-      openOnFocus
+      onChange={(value) =>
+        props.onChange(
+          value,
+          items.find((principal) => principal[by] === value),
+        )
+      }
+      onSearch={setTerm}
+      items={items.map((principal) => ({
+        value: principal[by],
+        name: principalLabel(principal),
+        note: principal.kind === 'client' ? t('principals.client') : undefined,
+      }))}
+      empty={empty}
+      initialLabel={props.initialLabel}
+      placeholder={props.placeholder ?? t('principals.placeholder')}
+      invalid={props.invalid}
+      describedBy={props.describedBy}
       disabled={props.disabled}
-    >
-      <ComboboxAnchor>
-        <ComboboxInput
-          id={props.id}
-          aria-label={props.label}
-          aria-invalid={props.invalid}
-          aria-describedby={props.describedBy}
-          placeholder={props.placeholder ?? t('principals.placeholder')}
-        />
-        <ComboboxTrigger
-          aria-label={
-            props.label
-              ? t('combobox.toggle', { label: props.label })
-              : t('combobox.toggleDefault')
-          }
-        />
-      </ComboboxAnchor>
-      <ComboboxContent>
-        <ComboboxEmpty keepVisible={items.length === 0}>{empty}</ComboboxEmpty>
-        {items.map((principal) => (
-          <ComboboxItem
-            key={principal.id}
-            value={principal[by]}
-            label={principalLabel(principal)}
-          >
-            {principalLabel(principal)}
-            {principal.kind === 'client' && (
-              <span className="ms-1 text-muted-foreground">
-                {t('principals.client')}
-              </span>
-            )}
-          </ComboboxItem>
-        ))}
-      </ComboboxContent>
-    </Combobox>
+    />
   );
 }

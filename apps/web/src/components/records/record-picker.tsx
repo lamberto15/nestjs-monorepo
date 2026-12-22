@@ -41,7 +41,7 @@ export function RecordPicker(props: {
   filter?: RecordFilter;
   value: string;
   onChange: (id: string) => void;
-  /** What the input shows for the current value before any search: else its title, once known. */
+  /** The current value's name, when the caller knows it: else its title, once known. */
   initialLabel?: string;
   placeholder?: string;
   invalid?: boolean;
@@ -58,7 +58,6 @@ export function RecordPicker(props: {
     placeholderData: keepPreviousData,
   });
   const names = useRecordNames(props.subject, [props.value]);
-  const known = props.initialLabel ?? names.get(props.value);
   const items = (found.data ?? []).map((item) => ({
     value: item.id,
     name: item.title ?? item.id,
@@ -71,8 +70,6 @@ export function RecordPicker(props: {
 
   return (
     <SearchCombobox
-      // Its input starts with the current record's title: again once that is known.
-      key={known === undefined ? 'unnamed' : 'named'}
       id={props.id}
       label={props.label}
       value={props.value}
@@ -80,7 +77,7 @@ export function RecordPicker(props: {
       onSearch={setTerm}
       items={items}
       empty={empty}
-      initialLabel={known}
+      initialLabel={props.initialLabel ?? names.get(props.value)}
       placeholder={props.placeholder ?? t('picker.placeholder')}
       invalid={props.invalid}
       describedBy={props.describedBy}

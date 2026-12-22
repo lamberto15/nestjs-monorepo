@@ -445,17 +445,14 @@ function PersonField(props: {
   } = useDescribedBy(Boolean(props.description), invalid);
   const formRef = useFormElementRef();
   const names = usePeopleNames([field.state.value]);
-  const known = field.state.value ? names.get(field.state.value) : undefined;
   return (
     <Field ref={formRef} data-invalid={invalid}>
       <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
       <PersonPicker
-        // Again once the current person's name is known.
-        key={known === undefined ? 'unnamed' : 'named'}
         id={id}
         label={props.label}
         value={field.state.value}
-        initialLabel={known}
+        initialLabel={names.get(field.state.value)}
         onChange={(key) => {
           field.handleChange(key);
           field.handleBlur();

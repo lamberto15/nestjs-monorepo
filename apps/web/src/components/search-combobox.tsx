@@ -13,8 +13,8 @@ import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
 
 /**
  * Dice UI's combobox searched by the API as one types (`manualFiltering`):
- * the picker shared by PersonPicker and RecordPicker, which supply the
- * search (`onSearch`, debounced) and its results.
+ * the picker shared by PersonPicker, PrincipalPicker and RecordPicker, which
+ * supply the search (`onSearch`, debounced) and its results.
  */
 export function SearchCombobox(props: {
   id: string;
@@ -22,10 +22,11 @@ export function SearchCombobox(props: {
   value: string;
   onChange: (value: string) => void;
   onSearch: (term: string) => void;
-  items: readonly { value: string; name: string }[];
+  /** `note`: what the list, not the input, shows after the name. */
+  items: readonly { value: string; name: string; note?: string }[];
   /** What the list shows when it offers nothing (searching, failed, no match). */
   empty: string;
-  /** What the input shows for the current value before any search. */
+  /** The current value's name, once the caller knows it. */
   initialLabel?: string;
   placeholder: string;
   invalid?: boolean;
@@ -34,23 +35,26 @@ export function SearchCombobox(props: {
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const [input, setInput] = useState(props.initialLabel ?? '');
+  // Only while the list is open: else the input names the value.
+  const [typed, setTyped] = useState<string>();
+  const [picked, setPicked] = useState<{ value: string; name: string }>();
+  const name = picked?.value === props.value ? picked.name : props.initialLabel;
   const search = useDebouncedCallback(props.onSearch, 250);
 
   return (
     <Combobox
       value={props.value}
       onValueChange={(value) => {
-        const item = props.items.find((candidate) => candidate.value === value);
-        if (item) {
-          setInput(item.name);
-        }
+        setPicked(props.items.find((item) => item.value === value));
         props.onChange(value);
       }}
-      inputValue={input}
-      onInputValueChange={(next) => {
-        setInput(next);
-        search(next);
+      // No onInputValueChange: on leaving, Dice UI blanks a name it did not see picked.
+      inputValue={typed ?? (props.value && name) ?? ''}
+      onOpenChange={(open) => {
+        if (!open) {
+          setTyped(undefined);
+          search('');
+        }
       }}
       manualFiltering
       openOnFocus
@@ -63,6 +67,10 @@ export function SearchCombobox(props: {
           aria-invalid={props.invalid}
           aria-describedby={props.describedBy}
           placeholder={props.placeholder}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            search(event.target.value);
+          }}
         />
         <ComboboxTrigger
           aria-label={
@@ -79,6 +87,9 @@ export function SearchCombobox(props: {
         {props.items.map((item) => (
           <ComboboxItem key={item.value} value={item.value} label={item.name}>
             {item.name}
+            {item.note && (
+              <span className="ms-1 text-muted-foreground">{item.note}</span>
+            )}
           </ComboboxItem>
         ))}
       </ComboboxContent>

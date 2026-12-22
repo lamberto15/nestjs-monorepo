@@ -40,10 +40,8 @@ describe('PersonField', () => {
     await renderComponent(
       <Form value={`user:${ANA}`} onValue={(value) => values.push(value)} />,
     );
-    const agent = () => screen.getByRole('combobox', { name: 'Assignee' });
-    // The input starts again once the name is known: look it up each time.
-    await waitFor(() => expect(agent()).toHaveValue('Ana Cruz'));
-    const input = agent();
+    const input = screen.getByRole('combobox', { name: 'Assignee' });
+    await waitFor(() => expect(input).toHaveValue('Ana Cruz'));
     await userEvent.click(input);
     // Dice UI takes the text a frame later: typed at once, not key by key.
     fireEvent.change(input, { target: { value: 'ben' } });
@@ -51,5 +49,8 @@ describe('PersonField', () => {
       await screen.findByRole('option', { name: /Ben Reyes/ }),
     );
     await waitFor(() => expect(values.at(-1)).toBe(`user:${BEN}`));
+    // The same input still: its name is there at once, and the focus stays.
+    expect(input).toHaveValue('Ben Reyes');
+    expect(input).toHaveFocus();
   });
 });

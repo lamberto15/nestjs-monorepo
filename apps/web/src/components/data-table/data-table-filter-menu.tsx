@@ -699,12 +699,11 @@ function FilterValueInput<TData extends RowData>(
         <Input
           id={inputId}
           type={filter.variant === 'text' ? 'text' : 'number'}
+          step={filter.variant === 'text' ? undefined : 'any'}
           aria-label={t('list.table.valueAria', { label: columnMeta?.label })}
-          inputMode={filter.variant === 'text' ? undefined : 'numeric'}
           placeholder={columnMeta?.placeholder ?? t('list.table.enterValue')}
-          defaultValue={
-            typeof filter.value === 'string' ? filter.value : undefined
-          }
+          // Patched in: not `defaultValue`, which another field's filter kept showing.
+          value={typeof filter.value === 'string' ? filter.value : ''}
           onChange={(event) =>
             onFilterUpdate(filter.filterId, { value: event.target.value })
           }

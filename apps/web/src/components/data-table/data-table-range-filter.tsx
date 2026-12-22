@@ -3,7 +3,7 @@
 import type { Column, RowData } from '@tanstack/react-table';
 
 import { cn } from 'cn';
-import * as React from 'react';
+import type * as React from 'react';
 
 import type { DataTableFeatures } from '@/lib/data-table-features';
 import type { ColumnFilterItem } from '@/lib/data-table-types';
@@ -32,6 +32,8 @@ interface DataTableRangeFilterProps<
   ) => void;
 }
 
+// Patched in (not in the registry): no bounds from the rows of the page shown.
+// A number outside them, which other pages hold, was shown but not sent.
 export function DataTableRangeFilter<TData extends RowData>({
   filter,
   column,
@@ -40,41 +42,9 @@ export function DataTableRangeFilter<TData extends RowData>({
   className,
   ...props
 }: DataTableRangeFilterProps<TData>) {
-  const meta = column.columnDef.meta;
-
-  const [min, max] = React.useMemo(() => {
-    const range = column.columnDef.meta?.range;
-    if (range) return range;
-
-    const values = column.getFacetedMinMaxValues();
-    if (!values) return [0, 100];
-
-    return [values[0], values[1]];
-  }, [column]);
-
-  const value = getRangeFilterValues(filter.value).map(getInputValue);
-
-  const onRangeValueChange = React.useCallback(
-    (value: string, isMin?: boolean) => {
-      const numValue = Number(value);
-      const currentValues = getRangeFilterValues(filter.value);
-      const otherValue = isMin
-        ? (currentValues[1] ?? '')
-        : (currentValues[0] ?? '');
-
-      if (
-        value === '' ||
-        (!Number.isNaN(numValue) &&
-          (isMin
-            ? numValue >= min && numValue <= (Number(otherValue) || max)
-            : numValue <= max && numValue >= (Number(otherValue) || min)))
-      ) {
-        onFilterUpdate(filter.filterId, {
-          value: isMin ? [value, otherValue] : [otherValue, value],
-        });
-      }
-    },
-    [filter.filterId, filter.value, min, max, onFilterUpdate],
+  const label = column.columnDef.meta?.label;
+  const [from = '', to = ''] = getRangeFilterValues(filter.value).map(
+    getInputValue,
   );
 
   return (
@@ -86,33 +56,27 @@ export function DataTableRangeFilter<TData extends RowData>({
       <Input
         id={`${inputId}-min`}
         type="number"
-        aria-label={`${meta?.label} minimum value`}
-        aria-valuemin={min}
-        aria-valuemax={max}
+        step="any"
+        aria-label={`${label} minimum value`}
         data-slot="data-table-range-filter-min"
-        inputMode="numeric"
-        placeholder={min.toString()}
-        min={min}
-        max={max}
         className="w-full min-w-24"
-        defaultValue={value[0]}
-        onChange={(event) => onRangeValueChange(event.target.value, true)}
+        value={from}
+        onChange={(event) =>
+          onFilterUpdate(filter.filterId, { value: [event.target.value, to] })
+        }
       />
       <span className="sr-only shrink-0 text-muted-foreground">to</span>
       <Input
         id={`${inputId}-max`}
         type="number"
-        aria-label={`${meta?.label} maximum value`}
-        aria-valuemin={min}
-        aria-valuemax={max}
+        step="any"
+        aria-label={`${label} maximum value`}
         data-slot="data-table-range-filter-max"
-        inputMode="numeric"
-        placeholder={max.toString()}
-        min={min}
-        max={max}
         className="w-full min-w-24"
-        defaultValue={value[1]}
-        onChange={(event) => onRangeValueChange(event.target.value)}
+        value={to}
+        onChange={(event) =>
+          onFilterUpdate(filter.filterId, { value: [from, event.target.value] })
+        }
       />
     </div>
   );
