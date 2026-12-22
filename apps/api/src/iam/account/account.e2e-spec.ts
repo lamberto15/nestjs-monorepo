@@ -15,9 +15,11 @@ import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AuditListeners } from '../audit/audit.listeners.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { AUTH_EVENTS } from '../auth/auth.events.js';
 import { sessions, users } from '../auth/auth.tables.js';
+import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
 import { passwordSha1 } from '../auth/password-sha1.js';
 import { TenantsModule } from '../tenants/tenants.module.js';
 import { AccountModule } from './account.module.js';
@@ -90,6 +92,22 @@ describe('account (e2e)', () => {
       { timeout: 15_000 },
     );
     return token!;
+  }
+
+  /** The subjects of the mails sent to `to`. */
+  const subjectsTo = (to: string) =>
+    mailbox.mails
+      .filter((mail) => mail.to.some((a) => a.address === to))
+      .map((mail) => mail.subject);
+
+  /** The account's audit entries, in no tenant. */
+  async function entriesOf(userId: string) {
+    await app.get(AuditListeners).settled();
+    return app
+      .get(Tenancy)
+      .run(null, () =>
+        db.select().from(auditLog).where(eq(auditLog.targetId, userId)),
+      );
   }
 
   async function signedIn() {
@@ -501,6 +519,69 @@ describe('account (e2e)', () => {
     expect(off.json()).toMatchObject({ code: 'reauthentication_required' });
   });
 
+  it('records wrong codes, one entry for a lockout however often it is tried, and a recovery code used', async () => {
+    const user = await signedIn();
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    const [recoveryCode] = (
+      await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) })
+    ).json<{ recoveryCodes: string[] }>().recoveryCodes;
+    const guessing = browser(app, '203.0.113.70');
+    const credentials = { email: user.email, password: user.password };
+    await guessing.post('/v1/auth/sign-in', credentials);
+    expect(
+      (await guessing.post('/v1/auth/mfa/verify', { recoveryCode })).statusCode,
+    ).toBe(200);
+
+    await guessing.post('/v1/auth/sign-in', credentials);
+    for (let i = 0; i < 8; i++) {
+      expect(
+        (await guessing.post('/v1/auth/mfa/verify', { code: '000000' }))
+          .statusCode,
+      ).toBe(401);
+    }
+    const entries = (await entriesOf(user.user.id)).filter(({ action }) =>
+      action.startsWith('auth.mfa-'),
+    );
+    expect(entries.map(({ action }) => action).sort()).toEqual([
+      'auth.mfa-enabled',
+      ...Array.from({ length: 4 }, () => 'auth.mfa-failed'),
+      'auth.mfa-locked',
+      'auth.mfa-recovery-code-used',
+    ]);
+    expect(
+      entries.find(({ action }) => action === 'auth.mfa-failed'),
+    ).toMatchObject({
+      actor: `user:${user.user.id}`,
+      details: { method: 'totp' },
+      ip: '203.0.113.70',
+    });
+  });
+
+  it('mails the owner about new recovery codes, five times in 15 minutes at most', async () => {
+    const user = await signedIn();
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) });
+    for (let i = 0; i < 5; i++) {
+      const made = await user.agent.post('/v1/auth/mfa/recovery-codes');
+      expect(made.statusCode, made.body).toBe(200);
+    }
+    const flood = await user.agent.post('/v1/auth/mfa/recovery-codes');
+    expect(flood.statusCode).toBe(429);
+    await vi.waitFor(
+      () =>
+        expect(
+          subjectsTo(user.email).filter(
+            (subject) => subject === 'New recovery codes for your account',
+          ),
+        ).toHaveLength(5),
+      { timeout: 15_000 },
+    );
+  });
+
   it('never turns on two-factor with a token whose sign-in a password change ended', async () => {
     const user = await signedIn();
     const { accessToken } = (
@@ -741,6 +822,40 @@ describe('account (e2e)', () => {
         })
       ).statusCode,
     ).toBe(401);
+  });
+
+  it('records a refresh token used twice and mails the owner, once per sign-in', async () => {
+    const user = await createUser(app);
+    const { refreshToken } = (
+      await browser(app).post('/v1/auth/token', {
+        email: user.email,
+        password: user.password,
+      })
+    ).json<{ refreshToken: string }>();
+    const refresh = () =>
+      browser(app).post('/v1/auth/token/refresh', { refreshToken });
+    expect((await refresh()).statusCode).toBe(200);
+    // As two requests at the same moment: each looks before the other ends the sign-in, so each reports it.
+    const looks = vi
+      .spyOn(app.get(DrizzleAuthenticationStore), 'isRefreshTokenFamilyRevoked')
+      .mockResolvedValue(false);
+    expect((await refresh()).statusCode).toBe(401);
+    expect((await refresh()).statusCode).toBe(401);
+    looks.mockRestore();
+    const reused = (await entriesOf(user.user.id)).filter(
+      ({ action }) => action === 'auth.refresh-token-reused',
+    );
+    expect(reused).toHaveLength(1);
+    expect(reused[0]).toMatchObject({ actor: `user:${user.user.id}` });
+    const told = () =>
+      subjectsTo(user.email).filter(
+        (subject) => subject === 'An app was signed out of your account',
+      );
+    await vi.waitFor(() => expect(told()).toHaveLength(1), { timeout: 15_000 });
+    // A second one would have come before a mail asked for only now.
+    await browser(app).post('/v1/auth/password/forgot', { email: user.email });
+    await tokenMailed(user.email, '/reset-password');
+    expect(told()).toHaveLength(1);
   });
 
   it('signs in by email link, in the browser that asked for it only', async () => {

@@ -20,6 +20,7 @@ const TYPES = {
   passwordBreached: 'security.password-breached',
   mfaEnabled: 'security.mfa-enabled',
   mfaDisabled: 'security.mfa-disabled',
+  recoveryCodesCreated: 'security.recovery-codes-created',
   passkeyAdded: 'security.passkey-added',
   passkeyRemoved: 'security.passkey-removed',
 } as const satisfies Record<SecurityAlertKind, string>;

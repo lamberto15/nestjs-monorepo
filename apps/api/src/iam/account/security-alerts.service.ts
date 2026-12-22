@@ -1,4 +1,11 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { AuthenticationEvents } from '@nestjs/authentication';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Events } from '../../core/outbox/events.js';
@@ -43,7 +50,8 @@ export interface PendingAlert {
 /**
  * Tells a person about changes to their account's security, by mail
  * (SecurityAlertMail, essential): a new sign-in, a password changed or
- * found in a breach, two-factor on or off, a passkey added or removed.
+ * found in a breach, two-factor on or off, new recovery codes, a passkey
+ * added or removed, a refresh token used twice.
  *
  * A change's audit entry is written in the change's transaction
  * (`credentialsChanged()`, inside it), and its mail is queued after the
@@ -56,22 +64,44 @@ export interface PendingAlert {
  * before, but not from this device (user agent without versions + IPv4
  * address or IPv6 /64, see `deviceOf`) in the last 30 days.
  *
- * Every alert is also published (`account.security-alerted`, in the
- * change's transaction) for the modules that keep a record of it (the
+ * A change or a sign-in is also published (`account.security-alerted`, in
+ * its transaction) for the modules that keep a record of it (the
  * in-app notice of modules/notifications); the mail is sent here only.
  * Without the outbox (a test that doesn't boot it), nothing is published.
  */
 @Injectable()
-export class SecurityAlerts {
+export class SecurityAlerts implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SecurityAlerts.name);
+  /** Mails being queued that no request waits for. */
+  private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
     private readonly audit: AuditService,
     private readonly accounts: AccountRepository,
     private readonly mail: MailQueue,
     private readonly work: AccountWork,
+    private readonly authentication: AuthenticationEvents,
     @Optional() private readonly events?: Events,
   ) {}
+
+  /** A refresh token used twice may be stolen: @nestjs/authentication ends its sign-in and reports it. */
+  onModuleInit() {
+    this.authentication.events$.subscribe((event) => {
+      if (event.type !== 'refresh-token-reused') {
+        return;
+      }
+      const told = this.tell(
+        { userId: event.userId, kind: 'refreshTokenReused', args: {} },
+        // Requests at the same moment each report it: one mail per sign-in.
+        `refresh-token-reused-${event.tokenFamilyId}`,
+      ).finally(() => this.inFlight.delete(told));
+      this.inFlight.add(told);
+    });
+  }
+
+  async onModuleDestroy() {
+    await Promise.all(this.inFlight);
+  }
 
   /**
    * In the change's transaction: its audit entry (account-level, in no
@@ -114,10 +144,12 @@ export class SecurityAlerts {
 
   /**
    * After the commit: queues the alert's mail. Its failure is logged, never
-   * the change's: the change is done and audited.
+   * the change's: the change is done and audited. `jobId`: for an alert that
+   * may come twice, so its mail goes once.
    */
   async tell(
     alert: (Omit<PendingAlert, 'kind'> & Pick<SecurityAlert, 'kind'>) | null,
+    jobId?: string,
   ) {
     if (!alert) {
       return;
@@ -127,11 +159,15 @@ export class SecurityAlerts {
       if (!user?.active) {
         return;
       }
-      await this.mail.send(SecurityAlertMail, {
-        to: { name: oneLine(user.name), address: user.email },
-        data: { kind: alert.kind, name: user.name, args: alert.args },
-        locale: user.locale ?? undefined,
-      });
+      await this.mail.send(
+        SecurityAlertMail,
+        {
+          to: { name: oneLine(user.name), address: user.email },
+          data: { kind: alert.kind, name: user.name, args: alert.args },
+          locale: user.locale ?? undefined,
+        },
+        { jobId },
+      );
     } catch (error) {
       this.logger.error(`A security alert was not sent: ${String(error)}`);
     }

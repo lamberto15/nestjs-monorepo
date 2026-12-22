@@ -71,6 +71,14 @@
         "subject": "Two-factor sign-in turned off",
         "body": "Two-factor sign-in was turned off for your account (from {ip}). If this wasn't you, change your password right away."
       },
+      "recoveryCodesCreated": {
+        "subject": "New recovery codes for your account",
+        "body": "New two-factor recovery codes were made for your account (from {ip}), and the old ones stopped working. If this wasn't you, change your password right away and make new codes."
+      },
+      "refreshTokenReused": {
+        "subject": "An app was signed out of your account",
+        "body": "An app signed in to your account used the same sign-in key twice, so we signed it out. The app may have made a mistake, or someone may have copied the key. Check where you're signed in: if you see an app or a browser you don't know, change your password and sign out everywhere."
+      },
       "passkeyAdded": {
         "subject": "A passkey was added to your account",
         "body": "A passkey named “{name}” was added to your account (from {ip}). If this wasn't you, remove it and change your password right away."

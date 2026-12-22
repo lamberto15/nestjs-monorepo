@@ -26,8 +26,10 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { minutes } from '@nestjs/throttler';
 import { t } from '@nestjs/i18n';
 import { z } from 'zod';
 import { AllowInMaintenance } from '../../core/http/maintenance.js';
@@ -35,6 +37,7 @@ import type { UserPrincipal } from '../auth/principal.js';
 import { RequiresSwitch } from '../auth/deployment-switch.js';
 import { RecentAuthentication } from '../auth/recent-authentication.js';
 import { SessionOnly, UserOnly } from '../auth/user-only.decorator.js';
+import { UserThrottle } from '../auth/user-throttle.guard.js';
 import { Captcha } from '../captcha/captcha.decorator.js';
 import { DuringMfaEnrollment } from '../auth/mfa-enrollment.guard.js';
 import { DuringOnboarding } from '../auth/onboarding.js';
@@ -150,16 +153,21 @@ export class MfaController {
     };
   }
 
+  // Each batch mails the owner: limited, so a stolen session can't bury them in mail.
   @Can.Anyone()
   @UserOnly({ mfa: true })
   @RecentAuthentication()
+  @UserThrottle({ limit: 5, ttl: minutes(15) })
   @Post('recovery-codes')
   @HttpCode(200)
   @ApiOperation({ summary: 'New recovery codes (the old ones stop working)' })
   @ApiOkResponse({ standardSchema: recoveryCodesSchema })
-  async recoveryCodes(@CurrentUser() user: UserPrincipal) {
+  @ApiTooManyRequestsResponse({
+    description: 'More than 5 times for this account in 15 minutes.',
+  })
+  async recoveryCodes(@CurrentUser() user: UserPrincipal, @Ip() ip: string) {
     notWhileImpersonating(user);
-    return { recoveryCodes: await this.account.newRecoveryCodes(user) };
+    return { recoveryCodes: await this.account.newRecoveryCodes(user, ip) };
   }
 
   @Can.Anyone()

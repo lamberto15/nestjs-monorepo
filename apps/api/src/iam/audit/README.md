@@ -31,6 +31,12 @@ and `member.sign-in-failed` in the account's first tenant, not waited
 for),
 `auth.client-ip-denied` (`client.ip-denied` in the client's tenant).
 
+What `@nestjs/authentication` reports itself (`AuthenticationEvents`), as
+account entries, not waited for: `auth.mfa-failed` (a wrong code),
+`auth.mfa-locked` (too many: one entry per 15 minutes, however often it is
+tried), `auth.mfa-recovery-code-used`, and `auth.refresh-token-reused` (one
+per sign-in).
+
 `AuditService.page(query, where)`: a page of the log; the routes are in iam/audit-log.
 
 Discovery decorator: `@ActorNameSource()` on one provider gives display

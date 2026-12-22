@@ -51,6 +51,11 @@
         "title": "Two-factor sign-in off",
         "body": "Two-factor sign-in was turned off for your account (from {ip})."
       },
+      "recovery-codes-created": {
+        "label": "New recovery codes for your account",
+        "title": "New recovery codes",
+        "body": "New two-factor recovery codes were made for your account (from {ip}), and the old ones stopped working."
+      },
       "passkey-added": {
         "label": "A passkey was added to your account",
         "title": "Passkey added",

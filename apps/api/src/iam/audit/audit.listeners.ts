@@ -1,5 +1,18 @@
-import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import {
+  type AuthenticationEvent,
+  AuthenticationEvents,
+} from '@nestjs/authentication';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import type { Redis } from 'ioredis';
+import { CLS_REQ, ClsService } from 'nestjs-cls';
+import { REDIS } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import {
   AUTH_EVENTS,
@@ -12,6 +25,9 @@ import { UsersRepository } from '../auth/users.repository.js';
 import { AuditService } from './audit.service.js';
 import { SIGN_IN_ACTIONS } from './sign-in-actions.js';
 
+/** How long one entry stands for its repeats: @nestjs/authentication's lockout after wrong codes. */
+const REPEATED_SECONDS = 15 * 60;
+
 /**
  * What auth announces, in the audit log. `suppressErrors: false`: an entry
  * that can't be written fails the request that announced it (a sign-in
@@ -19,18 +35,30 @@ import { SIGN_IN_ACTIONS } from './sign-in-actions.js';
  * (`auth.signed-in`, `auth.sign-in-failed`), in no tenant, which no
  * tenant's administrator reads; and the tenant's (`member.*`), in the
  * tenant the sign-in lands in, all that tenant ever reads of it.
+ *
+ * What @nestjs/authentication itself reports of a second factor or a
+ * refresh token is an account's entry too (`reported()`).
  */
 @Injectable()
-export class AuditListeners implements OnApplicationShutdown {
+export class AuditListeners implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(AuditListeners.name);
-  /** Tenants' entries of failed sign-ins being written (see signInFailed). */
-  private readonly inFlight = new Set<Promise<void>>();
+  /** Entries being written that no answer waits for. */
+  private readonly inFlight = new Set<Promise<unknown>>();
 
   constructor(
     private readonly audit: AuditService,
     private readonly tenancy: Tenancy,
     private readonly users: UsersRepository,
+    private readonly authentication: AuthenticationEvents,
+    private readonly cls: ClsService,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
+
+  onModuleInit() {
+    this.authentication.events$.subscribe((event) =>
+      this.later(event.type, this.reported(event)),
+    );
+  }
 
   @OnEvent(AUTH_EVENTS.signedIn, { suppressErrors: false })
   async signedIn(event: SignedInEvent) {
@@ -72,18 +100,16 @@ export class AuditListeners implements OnApplicationShutdown {
     if (!user) {
       return;
     }
-    const work = this.users
-      .defaultTenant(user.id)
-      .then((tenantId) =>
-        tenantId
-          ? this.memberEntry(user, SIGN_IN_ACTIONS.failed, tenantId, event)
-          : undefined,
-      )
-      .catch((error: unknown) =>
-        this.logger.warn(`A failed sign-in was not logged: ${String(error)}`),
-      )
-      .finally(() => this.inFlight.delete(work));
-    this.inFlight.add(work);
+    this.later(
+      SIGN_IN_ACTIONS.failed,
+      this.users
+        .defaultTenant(user.id)
+        .then((tenantId) =>
+          tenantId
+            ? this.memberEntry(user, SIGN_IN_ACTIONS.failed, tenantId, event)
+            : undefined,
+        ),
+    );
   }
 
   @OnEvent(AUTH_EVENTS.clientIpDenied, { suppressErrors: false })
@@ -99,7 +125,72 @@ export class AuditListeners implements OnApplicationShutdown {
     );
   }
 
-  /** The writes of failed sign-ins, once done (tests, shutdown). */
+  /**
+   * The account's entry of a wrong code, a lockout, a recovery code used or
+   * a refresh token used twice. The package goes on without waiting for it.
+   */
+  private async reported(event: AuthenticationEvent) {
+    switch (event.type) {
+      case 'mfa-failed':
+        // Each try during a lockout is reported again.
+        return event.locked
+          ? this.accountEntry('auth.mfa-locked', event, event.userId)
+          : this.accountEntry('auth.mfa-failed', event);
+      case 'mfa-verified':
+        return event.method === 'recovery-code'
+          ? this.accountEntry('auth.mfa-recovery-code-used', event)
+          : undefined;
+      case 'refresh-token-reused':
+        // Requests at the same moment each report it.
+        return this.accountEntry(
+          'auth.refresh-token-reused',
+          event,
+          event.tokenFamilyId,
+        );
+    }
+  }
+
+  /** `once`: what the entry is about, when its repeats must not fill the log. */
+  private async accountEntry(
+    action: string,
+    { userId, method }: { userId: string; method?: string },
+    once?: string,
+  ) {
+    if (
+      once &&
+      (await this.redis.set(
+        `audited:${action}:${once}`,
+        '1',
+        'EX',
+        REPEATED_SECONDS,
+        'NX',
+      )) !== 'OK'
+    ) {
+      return;
+    }
+    const user = await this.users.findActive(userId);
+    await this.tenancy.run(null, () =>
+      this.audit.record(user, {
+        action,
+        targetType: 'user',
+        targetId: userId,
+        ip: this.cls.get<{ ip?: string } | undefined>(CLS_REQ)?.ip,
+        ...(method && { details: { method } }),
+      }),
+    );
+  }
+
+  /** Work no answer waits for: its failure is logged only. */
+  private later(what: string, work: Promise<unknown>) {
+    const tracked = work
+      .catch((error: unknown) =>
+        this.logger.warn(`${what} was not logged: ${String(error)}`),
+      )
+      .finally(() => this.inFlight.delete(tracked));
+    this.inFlight.add(tracked);
+  }
+
+  /** The entries no answer waited for, once written (tests, shutdown). */
   async settled() {
     await Promise.allSettled(this.inFlight);
   }

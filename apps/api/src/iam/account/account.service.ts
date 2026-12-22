@@ -481,17 +481,19 @@ export class AccountService {
     await this.securityAlerts.tell(alert);
   }
 
-  /** New recovery codes (the old ones stop working), audited. */
-  async newRecoveryCodes(user: UserPrincipal) {
-    return this.work.run(async () => {
-      const codes = await this.mfa.generateRecoveryCodes(user.id);
-      await this.audit.record(user, {
+  /** New recovery codes (the old ones stop working), the audit entry and the owner's alert in one transaction. */
+  async newRecoveryCodes(user: UserPrincipal, ip: string) {
+    let recoveryCodes: string[] = [];
+    const alert = await this.work.run(async () => {
+      recoveryCodes = await this.mfa.generateRecoveryCodes(user.id);
+      return this.securityAlerts.credentialsChanged(user, user.id, {
         action: 'auth.mfa-recovery-codes',
-        targetType: 'user',
-        targetId: user.id,
+        ip,
+        alert: 'recoveryCodesCreated',
       });
-      return codes;
     });
+    await this.securityAlerts.tell(alert);
+    return recoveryCodes;
   }
 
   /**

@@ -104,12 +104,13 @@ export type SecurityAlertKind =
   | 'passwordBreached'
   | 'mfaEnabled'
   | 'mfaDisabled'
+  | 'recoveryCodesCreated'
   | 'passkeyAdded'
   | 'passkeyRemoved';
 
 export interface SecurityAlert {
-  /** A change, or a sign-up tried with the address (mailed only: no change, no notice). */
-  kind: SecurityAlertKind | 'signUpAttempt';
+  /** A change, or what is mailed only (no change, no notice): a sign-up tried with the address, a refresh token used twice. */
+  kind: SecurityAlertKind | 'signUpAttempt' | 'refreshTokenReused';
   name: string;
   /** The message's arguments: `ip`, `device`, the passkey's `name`. */
   args: Record<string, string>;
@@ -117,9 +118,8 @@ export interface SecurityAlert {
 
 /**
  * A change to the account's security, told to its owner (template
- * `account-security-alert`): a new sign-in, a password changed or found in
- * a breach, two-factor on or off, a passkey added or removed. Essential:
- * the owner must hear of a change they didn't make.
+ * `account-security-alert`): the kinds above. Essential: the owner must
+ * hear of a change they didn't make.
  */
 @EssentialMail()
 @Injectable()
