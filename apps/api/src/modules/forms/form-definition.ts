@@ -5,6 +5,7 @@ import {
 } from '../custom-fields/custom-field.pattern.js';
 import {
   CUSTOM_KEY_PATTERN,
+  isReservedKey,
   TEXT_LIMITS,
 } from '../custom-fields/custom-field.values.js';
 import {
@@ -511,7 +512,10 @@ export function definitionIssues(
         });
       }
       fieldKeys.add(field.key);
-      const fixed = keyTypes[field.key];
+      // Its own keys: `constructor` is on every object.
+      const fixed = Object.hasOwn(keyTypes, field.key)
+        ? keyTypes[field.key]
+        : undefined;
       if (fixed && fixed !== field.type) {
         issues.push({
           path: `${path}.type`,
@@ -669,6 +673,13 @@ function fieldIssues(
   valueIssues: (field: FormField, value: unknown) => string | null,
 ): SchemaIssue[] {
   const issues: SchemaIssue[] = [];
+  // Not in the schema, which also reads the forms stored before.
+  if (isReservedKey(field.key)) {
+    issues.push({
+      path: `${path}.key`,
+      message: 'This key is reserved: choose another.',
+    });
+  }
   const options = field.options ?? [];
   if (field.type === 'group') {
     // Its options: none; its default: groupIssues.

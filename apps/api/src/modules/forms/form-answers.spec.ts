@@ -92,6 +92,33 @@ describe('definitionIssues', () => {
   });
 });
 
+describe('reserved keys', () => {
+  it("refuses a key whose answer Nest drops from the body, in a group too, and still reads a stored form's", () => {
+    const definition = {
+      format: 3,
+      sections: [
+        {
+          key: 'main',
+          fields: [
+            field({ key: 'constructor', type: 'text' }),
+            {
+              key: 'people',
+              label: 'People',
+              type: 'group',
+              fields: [field({ key: 'prototype', type: 'text' })],
+            },
+          ],
+        },
+      ],
+    } as FormDefinition;
+    expect(definitionIssues(definition).map((issue) => issue.path)).toEqual([
+      'sections.0.fields.0.key',
+      'sections.0.fields.1.fields.0.key',
+    ]);
+    expect(formDefinitionSchema.safeParse(definition).success).toBe(true);
+  });
+});
+
 describe('conditions', () => {
   const topic = field({
     key: 'topic',

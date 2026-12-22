@@ -28,6 +28,10 @@ import type {
 /** A field's key: its JSON key and its list name (`custom.<key>`), so a strict slug. */
 export const CUSTOM_KEY_PATTERN = /^[a-z][a-z0-9_]{0,49}$/;
 
+/** Nest drops these keys (and `__proto__`) from every body: a value sent would be lost. */
+export const isReservedKey = (key: string) =>
+  key === 'constructor' || key === 'prototype';
+
 /** The longest value of each text type, whatever the field's own `maxLength`. */
 export const TEXT_LIMITS: Partial<Record<CustomFieldType, number>> = {
   text: 1_000,

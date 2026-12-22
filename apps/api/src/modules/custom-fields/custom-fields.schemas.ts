@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { patternProblem } from './custom-field.pattern.js';
 import { CUSTOM_FIELD_TYPES } from './custom-field.types.js';
-import { CUSTOM_KEY_PATTERN } from './custom-field.values.js';
+import { CUSTOM_KEY_PATTERN, isReservedKey } from './custom-field.values.js';
 
 /**
  * The definitions API's bodies and responses, and what a record's bodies
@@ -81,8 +81,7 @@ export const customFieldDefinitionSchema = z
         message:
           'A key starts with a lowercase letter, then lowercase letters, digits or _ (50 at most).',
       })
-      // Nest drops these keys (and `__proto__`) from every body: a value sent would be lost.
-      .refine((key) => key !== 'constructor' && key !== 'prototype', {
+      .refine((key) => !isReservedKey(key), {
         message: 'This key is reserved: choose another.',
       })
       .meta({ example: 'region' })
