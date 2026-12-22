@@ -68,7 +68,7 @@ A shipped module's tables are not dropped. Its `*.tables.ts`, with the files
 of its folder they import (the types of their JSON columns), move to
 `apps/api/src/removed/<name>/`, at the same depth, so their imports still
 resolve; drizzle-kit's glob (`src/**/*.tables.ts`) still finds them, so no
-migration is written and the tables stay in the database, empty. Nothing
+migration is written and the tables stay in the database, rows and all. Nothing
 imports them (knip.jsonc takes the folder as an entry; the module graph and
 its layers leave it out); the tenant wall still covers them, as their
 policies stay.

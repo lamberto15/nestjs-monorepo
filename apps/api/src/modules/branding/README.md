@@ -43,4 +43,4 @@ StorageModule (the disk), and the settings, images and access modules.
 
 ## Removing it
 
-Delete the folder and its line in `app.module.ts`.
+`pnpm module:remove branding` ([removing-a-module](../../../../../docs/removing-a-module.md)).

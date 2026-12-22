@@ -38,8 +38,8 @@ from the template (`pnpm create nestjs-monorepo`), not the template. There:
    Custom code only when nothing fits, with a comment saying why.
 2. **One module, one folder.** A module owns its routes, services, tables
    (`*.tables.ts`), environment variables (`*.config.ts`), texts, tests and
-   documentation. `app.module.ts` lists the modules; removing one is deleting
-   its folder and its line there.
+   documentation. `app.module.ts` lists the modules; `pnpm module:remove`
+   takes one out: its folder and its line there.
 3. **No central file a module must edit.** No shared environment schema, no
    schema barrel, no hand-written registry. Tables are found by glob
    (`drizzle.config.ts`), extension points by decorators.

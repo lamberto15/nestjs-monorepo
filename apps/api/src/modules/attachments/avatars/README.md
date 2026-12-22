@@ -24,4 +24,6 @@ everything under `accounts/<id>/` (modules/storage).
 
 Variable (`avatars.config.ts`): AVATAR_MAX_MB (2).
 
-Remove: delete this folder and its line in `app.module.ts`.
+Remove: it goes with `pnpm module:remove attachments`. No command takes it
+alone: delete this folder, its line in `app.module.ts` and its use in
+`modules/people`; `pnpm db:generate` then writes a drop of `user_avatars`.

@@ -107,6 +107,6 @@ AuditModule and what AccessModule needs.
 
 ## Removing it
 
-Delete the folder and its line in `app.module.ts`, and the
-`SettingsModule.forFeature()` of every module that declares settings (and
-`modules/mode`, which stands on it).
+`pnpm module:remove settings` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+It refuses while a module declares settings (`modules/mode` too): remove
+those first.

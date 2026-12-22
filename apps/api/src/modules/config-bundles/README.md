@@ -50,4 +50,4 @@ export class TemplatesBundle implements BundleSectionHandler<Template[]> {
 
 ## Removing it
 
-Delete the folder and its line in `app.module.ts`.
+`pnpm module:remove config-bundles` ([removing-a-module](../../../../../docs/removing-a-module.md)).

@@ -189,7 +189,9 @@ one made before the services marked theirs needs `pnpm db:mark-dev` first.
 
 Choose before the first start, since it decides the first tenant. Every
 tenant table keeps `tenant_id` and row-level security in both modes, so a
-later switch is this variable alone, with no data migration.
+later switch needs no data migration. To `multi`, also set
+`OPERATOR_TENANT=default`, or nobody is an operator. To `single` with several
+tenants, the oldest becomes the one and no more can be made.
 
 A customer of a shared deployment that needs a server of its own gets the
 same image there, usually with `TENANCY=single`, and its tenant moves with
@@ -197,7 +199,8 @@ three CLI commands: [moving a tenant](moving-a-tenant.md).
 
 ## 5. Trim what you don't need
 
-Do this early, before there is data: removing a module drops its tables.
+Do this early. A removed module's tables and their rows stay in the database
+(`--drop-tables` drops them).
 
 ```bash
 pnpm module:list
@@ -220,23 +223,13 @@ pnpm module:remove forms             # a dry run: nothing changes
 pnpm module:remove forms --apply     # does it
 ```
 
-The dry run lists the folder, the `app.module.ts` lines, the tables it drops,
-its variables, its routes, its web pages and texts, its blocks in shared web
-files, and the docs and `PORTING.md` lines that name it. `--apply` deletes
-them and regenerates what was derived from them: the migration
-(`drizzle/<timestamp>_remove-forms`), `env.example`, the typed client and the
-web route tree. It ends with:
+The dry run lists the folder, the `app.module.ts` lines, the tables it keeps
+(their files move to `apps/api/src/removed/`), its variables, routes, web
+pages and texts, and the docs and `PORTING.md` lines that name it. `--apply`
+removes them and regenerates what was derived from them: `env.example`, the
+typed client and the web route tree. No migration is written.
 
-```text
-!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-  apps/api/drizzle/…_remove-forms/migration.sql DROPS forms, form_versions, form_submissions, form_public_links.
-  Applied on the next deploy, it deletes those tables WITH THEIR DATA.
-  Export what must be kept first. Read the SQL before committing.
-!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-```
-
-In development the next start applies that migration. Review the
-`PORTING.md` lines it lists, run `pnpm build && pnpm lint && pnpm test &&
+Review the lines it lists, run `pnpm build && pnpm lint && pnpm test &&
 pnpm test:e2e`, and commit the removal with what was regenerated. What it
 refuses and why: [removing a module](removing-a-module.md).
 
@@ -328,7 +321,7 @@ around it is yours ([deployment](deployment.md)).
   template's: [upgrading](upgrading.md#your-own-version-tags)). Nothing
   deploys it ([ci](ci.md)).
 - **What a deployment needs.** PostgreSQL 18, Redis 7, the three database
-  URLs, `APP_URL`, `DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS`, mail and
+  URLs, `APP_URL`, `OPERATOR_TENANT`, `DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS`, mail and
   storage, `APP_ROLE` per process: [deployment](deployment.md#what-a-production-start-needs).
   Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the first start there too.
 - **Secrets as files.** Each variable marked `Secret` in `env.example` also

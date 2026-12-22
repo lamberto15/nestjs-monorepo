@@ -31,4 +31,4 @@ and for an API client. The module imports `StorageModule` and `AvatarsModule`.
 
 ## Removing it
 
-Delete the folder and its line in `app.module.ts`.
+`pnpm module:remove people` ([removing-a-module](../../../../../docs/removing-a-module.md)).

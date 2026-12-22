@@ -62,7 +62,8 @@ and these files:
   and how to remove it.
 
 `app.module.ts` lists the modules and is the only file that names them. Adding
-a module is one line there. Removing one is deleting its folder and that line.
+a module is one line there. `pnpm module:remove <name>` takes one out
+([removing-a-module](removing-a-module.md)).
 If a module seems to need a line in another module's file, it needs an event or
 a discovery decorator instead.
 
@@ -79,6 +80,7 @@ sibling) module implements it.
 | --------------------------------------- | --------------------------------------------------- | ---------------------------------------------------- |
 | `@ReadinessCheck(name)`                 | `core/health/readiness.ts`                          | A check of `GET /health`.                            |
 | `@ProcessRole(name)`                    | `core/queues/process-role.ts`                       | An APP_ROLE value of its own.                        |
+| `@TenantStore(name)`                    | `core/tenancy/tenant-stores.ts`                     | A tenant's rows outside its tables (a tenant move).  |
 | `@Feature(shape)`                       | `core/http/feature.ts`                              | A switch of `GET /v1/features`.                      |
 | `@EncryptedColumns()`                   | `core/encryption/encrypted-columns.ts`              | The encrypted columns it owns.                       |
 | `@SealedStore(where)`                   | `core/encryption/sealed-stores.ts`                  | What a package stores under the data keys.           |
@@ -93,6 +95,7 @@ sibling) module implements it.
 | `@BreakGlassGrantSource()`              | `iam/auth/break-glass-session.ts`                   | The grant a break-glass read uses.                   |
 | `@ReauthenticationMethods()`            | `iam/auth/recent-authentication.ts`                 | Other ways to re-authenticate.                       |
 | `@ImpersonationRules()`                 | `iam/auth/impersonation.ts`                         | Who may act as whom.                                 |
+| `@DelegatedPrincipals(declaration)`     | `iam/auth/delegated-principal.ts`                   | A principal type of its own.                         |
 | `@UnitDirectory()`                      | `iam/access/unit-directory.ts`                      | Organizational units for access rules.               |
 | `@ScimMembers()`                        | `iam/access/scim-members.ts`                        | Which members SCIM manages.                          |
 | `@MemberAvatars()`                      | `iam/access/member-avatars.ts`                      | The members' pictures.                               |
@@ -100,8 +103,10 @@ sibling) module implements it.
 | `@ScimUnits()`                          | `iam/organization/scim-units.ts`                    | Which units SCIM manages.                            |
 | `@AccessRecordFinder(subject)`          | `iam/access/access-record-finder.ts`                | The record behind an access explanation.             |
 | `@ActorNameSource()`                    | `iam/audit/actor-names.ts`                          | Names for audit actors.                              |
+| `@AuditHoldSource()`                    | `iam/audit/audit-holds.ts`                          | What the audit log's retention keeps.                |
 | `@DomainChangeGuard()`                  | `iam/tenants/domain-change-guard.ts`                | Whether a tenant's domains may change.               |
 | `@PersonalData(options)`                | `iam/personal-data/personal-data.ts`                | A section of the personal data export.               |
+| `@ExternalPersonalData(options)`        | `iam/personal-data/personal-data.ts`                | Erasure for people who are not accounts.             |
 | `@RecordExtension()`                    | `modules/records/record-extension.ts`               | Hooks into a record's writes, views and lists.       |
 | `@RecordPurge()`                        | `modules/retention/record-purge.ts`                 | Data to forget when records are deleted for good.    |
 | `@RealtimeRoom(kind)`                   | `modules/realtime/realtime-room.ts`                 | Who may join a kind of realtime room.                |
@@ -202,22 +207,25 @@ Order matters, so it is written down once, in `app.module.ts`.
    1. The rate limit (`ThrottlingModule`, per address, counted in Redis).
    2. Who is calling (`AuthModule`): `PrincipalGuard` authenticates (401 unless
       the route is `@Public()`) and enters the principal's tenant; then
-      `MfaEnrollmentGuard` and `OnboardingGuard`.
+      `UserThrottlerGuard` (the limit per signed-in caller, or the route's
+      `@UserThrottle()`), `MfaEnrollmentGuard` and `OnboardingGuard`.
    3. What they may do (`AccessModule`, `@nestjs/authorization`): a route that
       declares no `@Can()`, `@Can.Anyone()` or `@Public()` is refused.
    4. Bot protection (`CaptchaModule`, routes marked `@Captcha()`), then "SSO
       required" (`SsoModule`), then the deployment mode (`ModeModule`:
       read-only and maintenance).
 
-   Route-level guards (`@RecentAuthentication()`, `@OperatorOnly()`,
-   `@UserThrottle()`) run after the global ones.
+   Route-level guards (`@RecentAuthentication()`, `@OperatorOnly()`) run after
+   the global ones.
 
 3. **Global interceptors**: idempotency first (`SharedIdempotencyModule`, on
    routes marked `@IdempotentRoute()`: a replayed response is neither metered nor
    retried), then usage metering (`UsageModule`: an API client over its daily
    quota gets 429), and the retries of outbound calls innermost
    (`SharedHttpClientModule`). Only the language (`I18nModule`), the trace
-   (`NestrixInterceptor`) and the request context sit outside idempotency
+   (`NestrixInterceptor`), the request context and the response's schema
+   (`ResponseSchemaInterceptor`, `core/http`, which only shapes) sit outside
+   idempotency
    ([pitfalls](pitfalls.md#permissions-and-the-request-pipeline)).
 4. **Pipe and handler**: Zod validation (`StandardSchemaValidationPipe`, global),
    then the controller, which does HTTP only, the service, which holds the
@@ -237,6 +245,7 @@ tenants are kept apart. Today the isolation is row-level security: every tenant
 table is declared with `tenantTable()` and the database binds each query to the
 current tenant, so code never filters by tenant. `TENANCY=single|multi` chooses
 between one tenant and many. Every tenant table keeps `tenant_id` in every mode,
-so a single-tenant project becomes multi-tenant by a switch, not a data
-migration. Other isolation modes (schema or database per tenant) would sit
-behind the same seam. See [`core/tenancy`](../apps/api/src/core/tenancy/README.md).
+so a single-tenant project becomes multi-tenant by a switch (and
+`OPERATOR_TENANT=default`), not a data migration. Other isolation modes
+(schema or database per tenant) would sit behind
+the same seam. See [`core/tenancy`](../apps/api/src/core/tenancy/README.md).
