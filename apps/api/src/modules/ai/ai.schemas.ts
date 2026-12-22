@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { JSON_BODY_LIMIT } from '../../core/http/body-limit.js';
 import {
   AI_ACTION_STATUSES,
   AI_MESSAGE_ROLES,
@@ -79,6 +80,17 @@ const ALLOWED_FILE_MEDIA_TYPES = [
   'application/json',
 ] as const;
 
+/** What the files of one chat message may weigh in all; the web app reads it at GET /v1/ai/usage. */
+export const CHAT_FILES_MAX_BYTES = 4 * 1024 * 1024;
+
+/** A chat request's body: its files in base64 (4 characters for 3 bytes), and the usual room for the rest. */
+export const CHAT_BODY_LIMIT =
+  Math.ceil((CHAT_FILES_MAX_BYTES * 4) / 3) + JSON_BODY_LIMIT;
+
+/** The bytes a base64 data URL stands for. */
+const dataUrlBytes = (url: string) =>
+  Buffer.byteLength(url.slice(url.indexOf(',') + 1), 'base64');
+
 const aiStoredPartSchema = z
   .object({
     type: z.string().min(1).max(64),
@@ -95,8 +107,7 @@ const aiChatPartSchema = z
     text: z.string().max(20_000).optional(),
     mediaType: z.enum(ALLOWED_FILE_MEDIA_TYPES).optional(),
     filename: z.string().max(255).optional(),
-    // Base64 data URL capped at ~4.5 MB raw payload per file.
-    url: z.string().max(6_500_000).optional(),
+    url: z.string().optional(),
   })
   .loose()
   .refine(
@@ -125,6 +136,16 @@ const aiChatMessageSchema = z
   .refine(
     (msg) => (msg.parts?.filter((p) => p.type === 'file').length ?? 0) <= 3,
     { message: 'At most 3 file attachments per message.' },
+  )
+  .refine(
+    (msg) =>
+      (msg.parts ?? []).reduce(
+        (sum, p) => sum + (p.type === 'file' ? dataUrlBytes(p.url ?? '') : 0),
+        0,
+      ) <= CHAT_FILES_MAX_BYTES,
+    {
+      message: `At most ${CHAT_FILES_MAX_BYTES / 1024 / 1024} MB of file attachments per message, in all.`,
+    },
   );
 
 export const AI_MODEL_TIERS = ['default', 'cheap'] as const;
@@ -156,6 +177,9 @@ export const aiUsageSchema = z.object({
     default: z.string(),
     cheap: z.string(),
   }),
+  maxFileBytes: z
+    .int()
+    .describe('What the files of one chat message may weigh in all, in bytes.'),
   quota: z.object({
     key: z.string(),
     used: z.int(),

@@ -29,12 +29,14 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
+import { JsonBodyLimit } from '../../core/http/body-limit.js';
 import { extractCallerContext } from '../../core/http/internal-api-invoker.service.js';
 import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import {
@@ -57,6 +59,7 @@ import {
   type AiThreadUpdate,
   aiThreadUpdateSchema,
   aiUsageSchema,
+  CHAT_BODY_LIMIT,
 } from './ai.schemas.js';
 import { AiActionsService } from './ai-actions.service.js';
 import { AiService } from './ai.service.js';
@@ -133,7 +136,7 @@ export class AiController {
   @ApiOperation({
     summary: 'Current AI provider, model tiers, and daily token quota usage',
     description:
-      'Returns the configured provider name, model IDs for `default` and `cheap` tiers, and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.',
+      'Returns the configured provider name, model IDs for `default` and `cheap` tiers, what the files of a chat message may weigh (`maxFileBytes`), and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.',
   })
   @ApiOkResponse({ standardSchema: aiUsageSchema })
   usage() {
@@ -297,6 +300,7 @@ export class AiController {
 
   @Post('chat')
   @HttpCode(HttpStatus.OK)
+  @JsonBodyLimit(CHAT_BODY_LIMIT)
   @UserThrottle({ limit: 20, ttl: minutes(1) })
   @ApiOperation({
     summary: 'Stream a permission-aware AI assistant reply (SSE)',
@@ -311,6 +315,10 @@ export class AiController {
   })
   @ApiNotFoundResponse({
     description: 'The referenced `threadId` does not exist or is not yours.',
+  })
+  @ApiPayloadTooLargeResponse({
+    description:
+      'The request is larger than a message with `maxFileBytes` of files (GET /v1/ai/usage) can be (payload_too_large).',
   })
   @ApiTooManyRequestsResponse({
     description:

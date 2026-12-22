@@ -630,6 +630,55 @@ describe('AI assistant chat (e2e)', () => {
     ).toBe(keepId);
   });
 
+  it('takes the files of a message up to the size GET /v1/ai/usage names, in all, and refuses more', async () => {
+    // A tenant of its own: the chat route's per-user limit.
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    const usage = await app.inject({
+      method: 'GET',
+      url: '/v1/ai/usage',
+      headers: own.admin.headers,
+    });
+    const { maxFileBytes } = usage.json<{ maxFileBytes: number }>();
+    expect(maxFileBytes).toBe(4 * 1024 * 1024);
+    const send = (...sizes: number[]) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/ai/chat',
+        headers: own.admin.headers,
+        payload: {
+          messages: [
+            {
+              role: 'user',
+              parts: sizes.map((size) => ({
+                type: 'file',
+                mediaType: 'text/plain',
+                filename: 'notes.txt',
+                url: `data:text/plain;base64,${Buffer.alloc(size, 'a').toString('base64')}`,
+              })),
+            },
+          ],
+        },
+      });
+
+    const fits = await send(maxFileBytes - 1000, 1000);
+    expect(fits.statusCode, fits.body).toBe(200);
+    expect(fake.calls).toHaveLength(1);
+
+    const over = await send(maxFileBytes - 1000, 1001);
+    expect(over.statusCode).toBe(400);
+    expect(over.json().errors).toEqual([
+      {
+        path: 'messages.0',
+        message: 'At most 4 MB of file attachments per message, in all.',
+      },
+    ]);
+    const farOver = await send(2 * maxFileBytes);
+    expect(farOver.statusCode).toBe(413);
+    expect(farOver.json().code).toBe('payload_too_large');
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it('queues confirmed write proposals without mutating until approved, enforces ownership, and supports deny', async () => {
     await optIn(true);
 

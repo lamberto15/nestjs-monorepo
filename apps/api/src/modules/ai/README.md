@@ -29,16 +29,18 @@ The request names the record by its collection path (`source: 'notes'`).
   `errorCode`, `output` for an hour after the run finished, null after that);
   only its requester.
 - `GET /v1/ai/usage`: returns the configured provider, `default` / `cheap`
-  model IDs, and the active tenant's daily `ai.tokensPerDay` usage and reset
-  timestamp.
+  model IDs, what the files of a chat message may weigh (`maxFileBytes`), and
+  the active tenant's daily `ai.tokensPerDay` usage and reset timestamp.
 - `POST /v1/ai/chat { threadId?, model?, messages }`: 200 `text/event-stream`
   (AI SDK UI message stream) for the in-app assistant. Accepts `model`
   (`default` or `cheap`) and up to 3 validated `file` attachments per user turn
   (images, PDF, plain text, CSV, Markdown, JSON; raw base64 data URLs are
-  stripped on persistence). When `threadId` is set, the server loads the
-  thread's stored history from Postgres (`ai_threads`/`ai_messages`) and
-  atomically saves the user message and canonical assistant `UIMessage` parts
-  before closing the stream; omit `threadId` for a stateless call. Audited as
+  stripped on persistence). They may weigh 4 MB in all: more is a 400, or a 413
+  `payload_too_large` when the request passes the limit this route has for its
+  body. When `threadId` is set, the server loads the thread's stored history
+  from Postgres (`ai_threads`/`ai_messages`) and atomically saves the user
+  message and canonical assistant `UIMessage` parts before closing the stream;
+  omit `threadId` for a stateless call. Audited as
   `ai.chat` with token and tool counts only (no prompt or reply text in
   `audit_log`), and metered against `ai.tokensPerDay`. Every discovered
   `@AgentFunction()` runs as the caller inside their tenant (`@Can()` and RLS

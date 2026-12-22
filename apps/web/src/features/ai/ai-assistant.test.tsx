@@ -57,6 +57,7 @@ function mockAiSetting(enabled: boolean) {
       HttpResponse.json({
         provider: 'anthropic',
         models: { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' },
+        maxFileBytes: 2 * 1024 * 1024,
         quota: {
           key: 'ai.tokensPerDay',
           used: 50_000,
@@ -1026,6 +1027,33 @@ describe('AiAssistant', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(item.expected);
       unmount();
     }
+  });
+
+  it('refuses files that together weigh more than the server takes, and names that size', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    // The usage carries the limit.
+    await screen.findByRole('button', { name: 'AI usage & quota' });
+    const file = (name: string, megabytes: number) =>
+      new File([new Uint8Array(megabytes * 1024 * 1024)], name, {
+        type: 'text/plain',
+      });
+
+    await user.upload(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      [file('first.txt', 1.5), file('second.txt', 1)],
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'second.txt was not attached: the files of one message can be up to 2 MB in total.',
+    );
+    expect(screen.getByText('first.txt')).toBeInTheDocument();
+    expect(screen.queryByText('second.txt')).not.toBeInTheDocument();
   });
 
   it('cancels an in-flight stream when Stop is clicked', async () => {

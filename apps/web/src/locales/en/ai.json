@@ -76,7 +76,7 @@
       "add": "Attach files",
       "remove": "Remove {{name}}",
       "tooMany": "You can attach up to 3 files per message.",
-      "tooLarge": "{{name}} exceeds the 4 MB attachment limit.",
+      "tooLarge": "{{name}} was not attached: the files of one message can be up to {{max}} in total.",
       "unsupported": "{{name}} is not a supported file type."
     },
     "checkpoint": {

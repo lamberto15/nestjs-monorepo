@@ -111,6 +111,7 @@ import {
 import { isSafeUrl } from '@/components/markdown/safe-url';
 import { useOnSessionChange } from '@/hooks/use-on-session-change';
 import { i18n } from '@/i18n';
+import { formatSize } from '@/lib/format-size';
 import 'streamdown/styles.css';
 import {
   CheckpointMarker,
@@ -143,7 +144,6 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MAX_ATTACHMENTS = 3;
-const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -1133,14 +1133,24 @@ export default function AiAssistantDrawer(props: {
     if (!fileList || fileList.length === 0) return;
     setLocalError(null);
     const next: PendingAttachment[] = [...attachments];
+    // Not known yet: the server refuses what is too large.
+    const maxBytes = usageQuery.data?.maxFileBytes;
     for (const file of Array.from(fileList)) {
       if (next.length >= MAX_ATTACHMENTS) {
         setLocalError(new Error(t('assistant.attachments.tooMany')));
         break;
       }
-      if (file.size > MAX_ATTACHMENT_BYTES) {
+      if (
+        maxBytes !== undefined &&
+        next.reduce((sum, { size }) => sum + size, file.size) > maxBytes
+      ) {
         setLocalError(
-          new Error(t('assistant.attachments.tooLarge', { name: file.name })),
+          new Error(
+            t('assistant.attachments.tooLarge', {
+              name: file.name,
+              max: formatSize(maxBytes, i18n.language),
+            }),
+          ),
         );
         continue;
       }

@@ -52,18 +52,19 @@ import { AI_ASSISTANT_PROMPT } from './ai.assistant-prompt.js';
 import { aiFailed, aiReady } from './ai.events.js';
 import { aiEnabled } from './ai.models.js';
 import { AI_TOKENS } from './ai.quota.js';
-import type {
-  AiChatRequest,
-  AiMessageView,
-  AiRequest,
-  AiRunView,
-  AiThreadCreate,
-  AiThreadDetailView,
-  AiThreadListQuery,
-  AiThreadPageView,
-  AiThreadUpdate,
-  AiThreadView,
-  AiUsageView,
+import {
+  CHAT_FILES_MAX_BYTES,
+  type AiChatRequest,
+  type AiMessageView,
+  type AiRequest,
+  type AiRunView,
+  type AiThreadCreate,
+  type AiThreadDetailView,
+  type AiThreadListQuery,
+  type AiThreadPageView,
+  type AiThreadUpdate,
+  type AiThreadView,
+  type AiUsageView,
 } from './ai.schemas.js';
 import { AI_ENABLED } from './ai.settings.js';
 import { AiSources } from './ai.source.js';
@@ -245,7 +246,7 @@ export class AiService {
     return { id: row.id, status: 'queued' as const };
   }
 
-  /** Current provider, configured model tiers, and the active tenant's daily token quota. */
+  /** Current provider, configured model tiers, the chat's file limit, and the active tenant's daily token quota. */
   async usage(): Promise<AiUsageView> {
     const [used, limit] = await Promise.all([
       this.quotas.used(AI_TOKENS),
@@ -258,6 +259,7 @@ export class AiService {
         default: this.config.model,
         cheap: this.config.cheapModel,
       },
+      maxFileBytes: CHAT_FILES_MAX_BYTES,
       quota: {
         key: AI_TOKENS.key,
         used,
