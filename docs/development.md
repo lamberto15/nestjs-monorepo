@@ -147,9 +147,11 @@ to the tests' template database only, with a migrations table of its own
 Migrations are applied at start while `MIGRATE_ON_START` is on (the default
 outside production), and in a deployment once per deploy with
 `node dist/migrate` (`pnpm --filter api start:migrate`), as the owner role. Both
-run under an advisory lock, the pending migrations in one transaction, where
-a statement that waits more than 10 s for a lock fails the run (run it again
-once the long transaction in its way has ended).
+run under an advisory lock, the pending migrations in one transaction. A
+statement that waits half a second for a lock gives up all the locks and
+starts the transaction again, 30 times at most, so people who are using the
+app wait no longer than that. When it still fails, a long transaction is in
+its way (a backup, a report): run it again once that has ended.
 
 ### Indexes
 

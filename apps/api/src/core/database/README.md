@@ -40,7 +40,8 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
   default outside production), else once per deploy with `node dist/migrate`;
   under an advisory lock either way, then the roles and the tenant wall
   (`migrateAll()`, `migrations.ts`). The pending migrations run in one
-  transaction with a 10 s lock timeout; a migration whose one statement says
+  transaction, started again when a lock isn't free within half a second (30
+  times at most); a migration whose one statement says
   `CONCURRENTLY` (an index on a large table, docs/development.md) runs on
   its own, outside it.
 - **Tenancy:** the pool is core/tenancy's (`isolation.connect()`): every

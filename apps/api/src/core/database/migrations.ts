@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
 import {
@@ -14,6 +15,7 @@ import { bigint, pgSchema, serial, text } from 'drizzle-orm/pg-core';
 import { migrate } from 'drizzle-orm/pg-core/async/session';
 import { Client } from 'pg';
 import { isolation } from '../tenancy/tenant-isolation.js';
+import { databaseErrorKind } from './database-errors.js';
 import {
   type DatabaseReader,
   findDatabaseReaders,
@@ -60,6 +62,17 @@ const MIGRATION_LOCK = 7_300_421_019;
 /** A statement PostgreSQL refuses inside a transaction block (25001). */
 const CONCURRENTLY = /\bconcurrently\b/i;
 
+/**
+ * How long a statement of the migrations waits for a lock before their
+ * transaction lets go of all it has and starts again, up to LOCK_ATTEMPTS
+ * times: an ALTER TABLE queued behind a long transaction holds up every query
+ * of its table meanwhile. Under PostgreSQL's `deadlock_timeout` (1 s), so a
+ * request that waits for one table and has another is never the one aborted.
+ */
+const LOCK_TIMEOUT = '500ms';
+const LOCK_ATTEMPTS = 30;
+const LOCK_PAUSE_MS = 1_000;
+
 /** Drizzle's bookkeeping table (`drizzle.__drizzle_migrations` by default). */
 const migrationsTable = (config: MigrationConfig) =>
   pgSchema(config.migrationsSchema ?? 'drizzle').table(
@@ -79,8 +92,9 @@ const migrationsTable = (config: MigrationConfig) =>
  * runs under an advisory lock: several instances starting together (or a
  * deploy's `node dist/migrate` and an instance) don't race; the second
  * waits, then finds nothing left to apply. The pending migrations run in one
- * transaction, with a 10 s lock timeout and no statement timeout (a migration may
- * rewrite a large table), except one that says CONCURRENTLY (an index built
+ * transaction with no statement timeout (a migration may rewrite a large
+ * table), started again when it can't have a lock (LOCK_TIMEOUT), except one
+ * that says CONCURRENTLY (an index built
  * without blocking writes): PostgreSQL refuses it in a transaction, so it
  * runs on its own, between the others, and holds that one statement. Used
  * by migrate.ts, by MIGRATE_ON_START and by the e2e tests' template
@@ -100,15 +114,28 @@ export async function migrateDatabase(
   });
   await client.connect();
   const db = drizzle({ client });
-  const inTransaction = (migrations: MigrationMeta[]) =>
-    db.transaction(async (tx) => {
-      // A statement waiting longer for a lock fails the run (which can run
-      // again): an ALTER TABLE queued behind a long transaction would
-      // otherwise hold up every query of its table meanwhile.
-      await tx.execute(sql`set local lock_timeout = '10s'`);
-      // In the transaction: the migrator's own transaction becomes a savepoint.
-      await migrate(migrations, tx as unknown as NodePgDatabase, config);
-    });
+  const inTransaction = async (migrations: MigrationMeta[]) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await db.transaction(async (tx) => {
+          await tx.execute(
+            sql.raw(`set local lock_timeout = '${LOCK_TIMEOUT}'`),
+          );
+          // In the transaction: the migrator's own transaction becomes a savepoint.
+          await migrate(migrations, tx as unknown as NodePgDatabase, config);
+        });
+      } catch (error) {
+        const kind = databaseErrorKind(error);
+        if (
+          attempt === LOCK_ATTEMPTS ||
+          (kind !== 'lock_timeout' && kind !== 'deadlock')
+        ) {
+          throw error;
+        }
+        await setTimeout(LOCK_PAUSE_MS);
+      }
+    }
+  };
   try {
     // None has a query-builder form. Session-wide: a CONCURRENTLY migration
     // runs outside a transaction.

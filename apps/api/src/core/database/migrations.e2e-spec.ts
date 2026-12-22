@@ -12,6 +12,7 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { count, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { pgSchema, serial, text } from 'drizzle-orm/pg-core';
+import pg from 'pg';
 import { inject } from 'vitest';
 import { bootModules } from '../../../test/boot.js';
 import { FIXTURE_MIGRATIONS } from '../../../test/fixtures/test-items.tables.js';
@@ -88,17 +89,61 @@ describe('migrations (e2e)', () => {
     }
   });
 
-  describe('a CONCURRENTLY migration', () => {
-    /** A migrations folder of its own: `migration.sql` per name. */
-    function folder(migrations: Record<string, string>) {
-      const root = mkdtempSync(join(tmpdir(), 'migrations-'));
-      for (const [name, text] of Object.entries(migrations)) {
-        mkdirSync(join(root, name));
-        writeFileSync(join(root, name, 'migration.sql'), text);
-      }
-      return root;
+  /** A migrations folder of its own: `migration.sql` per name. */
+  function folder(migrations: Record<string, string>) {
+    const root = mkdtempSync(join(tmpdir(), 'migrations-'));
+    for (const [name, text] of Object.entries(migrations)) {
+      mkdirSync(join(root, name));
+      writeFileSync(join(root, name, 'migration.sql'), text);
     }
+    return root;
+  }
 
+  it('lets go of its locks when a transaction in progress has one it needs, and starts again', async () => {
+    const database = await empty();
+    const first = {
+      '20260101000000_probe': `CREATE TABLE "probe" ("id" integer);--> statement-breakpoint
+CREATE TABLE "probe_other" ("id" integer);`,
+    };
+    const both = {
+      ...first,
+      '20260101000001_columns': `ALTER TABLE "probe" ADD COLUMN "a" integer;--> statement-breakpoint
+ALTER TABLE "probe_other" ADD COLUMN "a" integer;`,
+    };
+    const roots = [folder(first), folder(both)];
+    const migrationsTable = '__probe_migrations';
+    const request = new pg.Client({ connectionString: database.ownerUrl });
+    const watcher = new pg.Client({ connectionString: database.ownerUrl });
+    try {
+      await migrateDatabase(database.ownerUrl, {
+        migrationsFolder: roots[0]!,
+        migrationsTable,
+      });
+      await Promise.all([request.connect(), watcher.connect()]);
+      await request.query('begin; select from "probe_other"');
+      const migrated = migrateDatabase(database.ownerUrl, {
+        migrationsFolder: roots[1]!,
+        migrationsTable,
+      });
+      await vi.waitFor(async () => {
+        const { rowCount } = await watcher.query(
+          `select from pg_locks where relation = 'probe_other'::regclass and not granted`,
+        );
+        expect(rowCount).toBe(1);
+      });
+      // The migration has this one and waits for the other: a deadlock, if it kept waiting.
+      await request.query('select from "probe"');
+      await request.query('commit');
+      await migrated;
+      expect(await applied(database.url, migrationsTable)).toBe(2);
+    } finally {
+      await Promise.all([request.end(), watcher.end()]);
+      for (const root of roots) rmSync(root, { recursive: true });
+      await database.drop();
+    }
+  });
+
+  describe('a CONCURRENTLY migration', () => {
     it('runs outside the transaction, in order, once; the others with a lock timeout', async () => {
       const database = await empty();
       const migrationsFolder = folder({
@@ -120,7 +165,7 @@ CREATE TABLE "probe_lock_timeout" AS SELECT current_setting('lock_timeout') AS "
           sql`select (select i.indisvalid from pg_index i where i.indexrelid = 'probe_title_idx'::regclass) as valid,
             (select value from probe_lock_timeout) as timeout`,
         );
-        expect(rows[0]).toEqual({ valid: true, timeout: '10s' });
+        expect(rows[0]).toEqual({ valid: true, timeout: '500ms' });
       } finally {
         await db.$client.end();
         rmSync(migrationsFolder, { recursive: true });
