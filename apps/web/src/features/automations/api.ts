@@ -103,27 +103,31 @@ export function useSaveRule() {
   });
 }
 
-/** Activate, disable or delete a rule. */
+/** Activate (the version shown, no later one), disable or delete a rule. */
 export function useRuleAction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({
-      id,
+      rule: { id, version },
       action,
     }: {
-      id: string;
+      rule: AutomationRule;
       action: 'activate' | 'disable' | 'delete';
     }) => {
-      const params = { params: { path: { id } } };
+      const params = { path: { id } };
       if (action === 'delete') {
-        return unwrap(api.DELETE('/v1/automation-rules/{id}', params));
+        return unwrap(api.DELETE('/v1/automation-rules/{id}', { params }));
       }
       return unwrap(
         action === 'activate'
-          ? api.POST('/v1/automation-rules/{id}/activate', params)
-          : api.POST('/v1/automation-rules/{id}/disable', params),
+          ? api.POST('/v1/automation-rules/{id}/activate', {
+              params,
+              body: { version },
+            })
+          : api.POST('/v1/automation-rules/{id}/disable', { params }),
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: rulesKey }),
+    // Refused too: the rule may have changed since it was listed.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: rulesKey }),
   });
 }

@@ -60,7 +60,7 @@ export function useAutomationsApi(options: {
   const calls = {
     created: [] as Record<string, unknown>[],
     simulated: [] as Record<string, unknown>[],
-    activated: [] as string[],
+    activated: [] as unknown[],
   };
   useSignedIn(options.can);
   server.use(
@@ -123,9 +123,11 @@ export function useAutomationsApi(options: {
       rules = [created, ...rules];
       return HttpResponse.json(created, { status: 201 });
     }),
-    http.post('/v1/automation-rules/:id/activate', ({ params }) => {
-      calls.activated.push(params.id as string);
-      const found = rules.find((r) => r.id === params.id);
+    http.post('/v1/automation-rules/:id/activate', async (sent) => {
+      const { id } = sent.params;
+      const { version } = (await sent.request.json()) as { version?: number };
+      calls.activated.push({ id, version });
+      const found = rules.find((r) => r.id === id);
       if (!found) return problem(404, 'not_found');
       const active = { ...found, status: 'active' as const, owner: 'user:ada' };
       rules = rules.map((r) => (r.id === active.id ? active : r));

@@ -77,6 +77,20 @@ export type UpdateAutomationRuleDto = z.infer<
   typeof updateAutomationRuleSchema
 >;
 
+/** Body of `POST /automation-rules/{id}/activate`. */
+export const activateAutomationRuleSchema = z.object({
+  version: z
+    .int()
+    .min(1)
+    .describe(
+      'The `version` you looked at: when the rule changed since, nothing is activated (409 `automation_changed`).',
+    )
+    .meta({ example: 1 }),
+});
+export type ActivateAutomationRuleDto = z.infer<
+  typeof activateAutomationRuleSchema
+>;
+
 /** Body of `POST /automation-rules/simulate`: a rule's definition, and which records. */
 export const simulateAutomationRuleSchema = z.object({
   ...definition,

@@ -48,11 +48,13 @@ export class AutomationsRepository {
     ]);
   }
 
-  async findById(id: string) {
-    const [rule] = await this.db
+  /** A rule, locked for the change when `lock`. */
+  async findById(id: string, { lock = false } = {}) {
+    const query = this.db
       .select()
       .from(automationRules)
       .where(eq(automationRules.id, id));
+    const [rule] = await (lock ? query.for('update') : query);
     return rule;
   }
 

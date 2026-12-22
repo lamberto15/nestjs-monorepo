@@ -36,6 +36,8 @@ import {
 } from './automations.lists.js';
 import { AutomationRulePolicy } from './automations.policy.js';
 import {
+  type ActivateAutomationRuleDto,
+  activateAutomationRuleSchema,
   automationRulePageSchema,
   automationRuleSchema,
   automationRunPageSchema,
@@ -180,18 +182,23 @@ export class AutomationsController {
   @ApiOperation({
     summary: 'Activate a rule',
     description:
-      'It runs from now on, as you, with your permissions as they are at each run (checked again now). At most 20 active rules. Audited (`automation-rule.activated`).',
+      'It runs from now on, as you, with your permissions as they are at each run (checked again now): send the `version` you looked at. At most 20 active rules. Audited (`automation-rule.activated`).',
   })
   @ApiOkResponse({ standardSchema: automationRuleSchema })
   @ApiBadRequestResponse({ description: VALIDATION })
-  @ApiConflictResponse({ description: 'Active already (automation_active).' })
+  @ApiConflictResponse({
+    description:
+      'Active already (automation_active), or changed since the version you looked at (automation_changed).',
+  })
   @ApiNotFoundResponse()
   activate(
     @CurrentUser() user: UserPrincipal,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: activateAutomationRuleSchema })
+    dto: ActivateAutomationRuleDto,
     @Ip() ip: string,
   ) {
-    return this.automations.activate(user, id, ip);
+    return this.automations.activate(user, id, dto, ip);
   }
 
   @Post(':id/disable')

@@ -16,7 +16,7 @@ activated it (`owner`), with their permissions as they are at each run.
 | `POST /v1/automation-rules`                        | a draft (201, audited `automation-rule.created`)                                 |
 | `GET`, `PATCH`, `DELETE /v1/automation-rules/{id}` | one rule; `automation-rule.updated`, `automation-rule.deleted` (its runs go too) |
 | `POST /v1/automation-rules/simulate`               | what a definition would do now, without doing it                                 |
-| `POST /v1/automation-rules/{id}/activate`          | it runs from now on, as you (`automation-rule.activated`; at most 20 active)     |
+| `POST /v1/automation-rules/{id}/activate`          | `{ version }` runs from now on, as you (`automation-rule.activated`; 20 at most) |
 | `POST /v1/automation-rules/{id}/disable`           | it stops at once (`automation-rule.disabled`, reason `manual`)                   |
 | `GET /v1/automation-rules/{id}/runs`               | the run log: what each run did, or why it failed (`?status=`, `?recordId=`)      |
 
@@ -24,6 +24,8 @@ Permissions: `AutomationRule.read` and `AutomationRule.configure` (everything
 that changes or simulates a rule); no seed role has them. Users only, and
 `configure` never while impersonating. A change of the trigger, condition or
 actions is a new `version`, and an active rule becomes a draft again.
+Activating a rule takes the `version` you looked at: when someone changed it
+since, the answer is a 409 `automation_changed` and nothing is activated.
 
 ```json
 {

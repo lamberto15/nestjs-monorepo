@@ -54,7 +54,7 @@ export function AutomationsPage() {
     action: 'activate' | 'disable' | 'delete',
   ) =>
     act.mutate(
-      { id: rule.id, action },
+      { rule, action },
       {
         onSuccess: () =>
           toast.success(t(`done.${action}`, { name: rule.name })),

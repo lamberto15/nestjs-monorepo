@@ -37,6 +37,7 @@ import {
 } from './automations.conditions.js';
 import { AutomationsRepository } from './automations.repository.js';
 import type {
+  ActivateAutomationRuleDto,
   AutomationSimulation,
   CreateAutomationRuleDto,
   SimulateAutomationRuleDto,
@@ -166,8 +167,8 @@ export class AutomationsService {
     return { ...page, items: page.items.map(view) };
   }
 
-  private async find(id: string) {
-    const rule = await this.repository.findById(id);
+  private async find(id: string, options?: { lock: boolean }) {
+    const rule = await this.repository.findById(id, options);
     if (!rule) {
       throw new NotFoundException(t('automations.notFound', { args: { id } }));
     }
@@ -224,7 +225,8 @@ export class AutomationsService {
     dto: UpdateAutomationRuleDto,
     ip?: string,
   ) {
-    const current = await this.find(id);
+    // Locked: no two changes share a version, and none ends up active unseen.
+    const current = await this.find(id, { lock: true });
     let definition: Definition = {
       subject: current.subject,
       trigger: dto.trigger ?? current.trigger,
@@ -279,12 +281,24 @@ export class AutomationsService {
   }
 
   /**
-   * The rule runs from now on, as `user` (its owner): checked again as
-   * them. At most MAX_ACTIVE_RULES active rules in the tenant.
+   * The rule runs from now on, as `user` (its owner): the version they
+   * looked at, checked again as them. At most MAX_ACTIVE_RULES active rules
+   * in the tenant.
    */
   @Transactional()
-  async activate(user: UserPrincipal, id: string, ip?: string) {
-    const current = await this.find(id);
+  async activate(
+    user: UserPrincipal,
+    id: string,
+    { version }: ActivateAutomationRuleDto,
+    ip?: string,
+  ) {
+    const current = await this.find(id, { lock: true });
+    if (current.version !== version) {
+      throw new ConflictException({
+        code: 'automation_changed',
+        message: t('automations.changed'),
+      });
+    }
     if (current.status === 'active') {
       throw new ConflictException({
         code: 'automation_active',

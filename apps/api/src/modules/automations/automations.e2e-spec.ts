@@ -5,7 +5,7 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { member } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
@@ -25,6 +25,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { rolePermissions, roles } from '../../iam/access/access.tables.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { notifications } from '../notifications/notifications.tables.js';
 import { PUSH_QUEUE } from '../notifications/notifications.push.js';
@@ -78,10 +79,47 @@ describe('automation rules (e2e)', () => {
     expect(created.statusCode).toBe(201);
     return created.json<Rule>();
   };
-  const activate = async (id: string) => {
-    const active = await call('POST', `/v1/automation-rules/${id}/activate`);
+  const activate = async (id: string, version = 1) => {
+    const active = await call('POST', `/v1/automation-rules/${id}/activate`, {
+      version,
+    });
     expect(active.statusCode).toBe(200);
     return active.json<Rule>();
+  };
+  /** `first` done and not committed until `second` waits for it; `second`'s answer. */
+  const race = async <T>(
+    first: (admin: UserPrincipal) => Promise<unknown>,
+    second: () => Promise<T>,
+  ) => {
+    const admin = (await app
+      .get(UsersRepository)
+      .inTenant(team.admin.id, team.tenantId))!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let done!: () => void;
+    const ready = new Promise<void>((resolve) => (done = resolve));
+    const committed = inTenant(() =>
+      app.get(TransactionHost).withTransaction(async () => {
+        await first(admin);
+        done();
+        await held;
+      }),
+    );
+    await Promise.race([ready, committed]);
+    const answer = second();
+    await vi
+      .waitFor(async () => {
+        const waiting = await db()
+          .select({ pid: sql`pid` })
+          .from(sql`pg_stat_activity`)
+          .where(
+            sql`datname = current_database() and wait_event_type = 'Lock'`,
+          );
+        expect(waiting).not.toEqual([]);
+      }, 5000)
+      .finally(release);
+    await committed;
+    return answer;
   };
   const runsOf = async (id: string, query = '') =>
     (await call('GET', `/v1/automation-rules/${id}/runs${query}`)).json<{
@@ -541,32 +579,54 @@ describe('automation rules (e2e)', () => {
     expect(left).not.toContainEqual(old);
   });
 
+  it('activates only the version the person looked at, also when a change of it races', async () => {
+    const actions = (value: string) => [
+      { type: 'setField', field: 'body', value },
+    ];
+    const { id } = await rule({ actions: actions('One') });
+    const url = `/v1/automation-rules/${id}`;
+    const activating = (version?: number) =>
+      call('POST', `${url}/activate`, { version });
+    const now = async () => (await call('GET', url)).json<Rule>();
+    const change = (value: string) => (admin: UserPrincipal) =>
+      app
+        .get(AutomationsService)
+        .update(admin, id, { actions: actions(value) });
+
+    expect((await activating()).statusCode).toBe(400);
+    // Changed while they activate what they saw: nothing is activated.
+    const late = await race(change('Two'), () => activating(1));
+    expect(late.statusCode).toBe(409);
+    expect(late.json()).toMatchObject({ code: 'automation_changed' });
+    expect(await now()).toMatchObject({ status: 'draft', version: 2 });
+    expect((await activating(1)).statusCode).toBe(409);
+
+    // Activated while someone changes it: the change is a draft, as ever.
+    const changed = await race(
+      (admin) =>
+        app.get(AutomationsService).activate(admin, id, { version: 2 }),
+      () => call('PATCH', url, { actions: actions('Three') }),
+    );
+    expect(changed.statusCode).toBe(200);
+    expect(await now()).toMatchObject({ status: 'draft', version: 3 });
+    expect(await activate(id, 3)).toMatchObject({ status: 'active' });
+  });
+
   it('keeps to MAX_ACTIVE_RULES when two activations race', async () => {
     const notify = { actions: [{ type: 'notify', userIds: [team.admin.id] }] };
     for (let i = 0; i < MAX_ACTIVE_RULES - 1; i++) {
       await activate((await rule(notify)).id);
     }
     const [first, second] = [await rule(notify), await rule(notify)];
-    const admin = (await app
-      .get(UsersRepository)
-      .inTenant(team.admin.id, team.tenantId))!;
-    // The first activation, done and not committed while the second one runs.
-    let release!: () => void;
-    let held!: () => void;
-    const holding = new Promise<void>((resolve) => (held = resolve));
-    const committed = inTenant(() =>
-      app.get(TransactionHost).withTransaction(async () => {
-        await app.get(AutomationsService).activate(admin, first.id);
-        held();
-        await new Promise<void>((resolve) => (release = resolve));
-      }),
+    const racing = await race(
+      (admin) =>
+        app.get(AutomationsService).activate(admin, first.id, { version: 1 }),
+      () =>
+        call('POST', `/v1/automation-rules/${second.id}/activate`, {
+          version: 1,
+        }),
     );
-    await holding;
-    const racing = call('POST', `/v1/automation-rules/${second.id}/activate`);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    release();
-    await committed;
-    expect((await racing).statusCode).toBe(400);
+    expect(racing.statusCode).toBe(400);
     const active = await inTenant(() =>
       db()
         .select({ id: automationRules.id })

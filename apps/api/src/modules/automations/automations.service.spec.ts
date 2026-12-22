@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { AutomationsRepository } from './automations.repository.js';
@@ -48,9 +48,9 @@ describe('AutomationsService', () => {
 
   it('refuses to activate an active rule', async () => {
     repository.findById.mockResolvedValue(rule);
-    await expect(service.activate(user, 'a1')).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(
+      service.activate(user, 'a1', { version: 3 }),
+    ).rejects.toMatchObject({ response: { code: 'automation_active' } });
     expect(repository.update).not.toHaveBeenCalled();
   });
 

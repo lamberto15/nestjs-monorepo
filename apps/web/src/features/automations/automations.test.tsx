@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 import { nav, visibleGroups } from '@/nav';
 import { renderApp } from '@/test/render-app';
+import { problem, server } from '@/test/server';
 import { findToast } from '@/test/toast';
 import { RULE_ID, rule, useAutomationsApi } from './test/automations-api';
 
@@ -42,7 +44,7 @@ describe('the rules', () => {
     expect(within(table).getByText('Draft')).toBeVisible();
     await user.click(within(table).getByRole('button', { name: 'Activate' }));
     await findToast('Tag urgent notes is active.');
-    expect(calls.activated).toEqual([RULE_ID]);
+    expect(calls.activated).toEqual([{ id: RULE_ID, version: 1 }]);
     expect(await within(table).findByText('Active')).toBeVisible();
 
     await user.click(
@@ -51,6 +53,25 @@ describe('the rules', () => {
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Failed')).toBeVisible();
     expect(within(dialog).getByText('notify: no_recipient')).toBeVisible();
+  });
+
+  it('shows a rule as it is now when it changed before they activated it', async () => {
+    useAutomationsApi({ can: ADMIN });
+    const user = userEvent.setup();
+    await renderApp('/automations');
+    expect(await screen.findByText('v1')).toBeVisible();
+    server.use(
+      http.get('/v1/automation-rules', () =>
+        HttpResponse.json({ items: [rule({ version: 2 })], nextCursor: null }),
+      ),
+      http.post('/v1/automation-rules/:id/activate', () =>
+        problem(409, 'automation_changed', { detail: 'The rule changed.' }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Activate' }));
+    await findToast('The rule changed.');
+    expect(await screen.findByText('v2')).toBeVisible();
+    expect(screen.getByText('Draft')).toBeVisible();
   });
 
   it('shows why a rule was disabled', async () => {

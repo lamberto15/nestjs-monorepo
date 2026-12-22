@@ -445,6 +445,7 @@ describe('tags (e2e)', () => {
           'POST',
           `/v1/automation-rules/${id}/activate`,
           team.admin.headers,
+          { version: 1 },
         )
       ).statusCode,
     ).toBe(200);

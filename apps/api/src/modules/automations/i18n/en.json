@@ -3,6 +3,7 @@
     "invalid": "The request is invalid.",
     "notFound": "Automation rule {id} not found.",
     "active": "The rule is active already.",
+    "changed": "The rule changed since you looked at it: look at it again, then activate it.",
     "tooManyActive": "At most {max} active automation rules: disable one first.",
     "noSubject": "No subject \"{subject}\" takes automation rules (GET /v1/automation-rules/subjects).",
     "fieldOnUpdated": "A field is watched only on `updated`.",
