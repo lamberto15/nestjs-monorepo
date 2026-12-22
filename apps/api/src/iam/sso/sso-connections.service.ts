@@ -20,6 +20,7 @@ import { withTenant } from '../../core/tenancy/tenant-job.js';
 import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal, UserPrincipal } from '../auth/principal.js';
+import { identityProviderOf } from './identity-provider.js';
 import { SsoAccounts } from './sso-accounts.service.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
 import { SsoPolicyService } from './sso-policy.service.js';
@@ -306,6 +307,11 @@ export class SsoConnectionsService {
         await this.policy.assertWayInRemains(actor, session);
       }
       await this.writeRoleSetup(id, changes);
+      // Another provider's subjects are other people: each is matched again at their next sign-in.
+      const identitiesRemoved =
+        identityProviderOf(updated) === identityProviderOf(before)
+          ? undefined
+          : await this.repository.deleteIdentities(id);
       await this.audit.record(actor, {
         action: 'sso.connection-updated',
         targetType: 'sso-connection',
@@ -319,6 +325,7 @@ export class SsoConnectionsService {
           ...(changes.enabled !== undefined && {
             enabled: { from: before.enabled, to: changes.enabled },
           }),
+          ...(identitiesRemoved !== undefined && { identitiesRemoved }),
           ...roleDetails(changes),
         },
         ip,
@@ -330,7 +337,7 @@ export class SsoConnectionsService {
     }
     // Turned off: the sessions it signed in end, once that is committed.
     if (before.enabled && changes.enabled === false) {
-      await this.accounts.endSessions(id, await this.accounts.usersOf(id));
+      await this.accounts.endSessions(id);
     }
     return this.get(row.id);
   }
@@ -341,10 +348,8 @@ export class SsoConnectionsService {
     id: string,
     ip?: string,
   ) {
-    const signedIn = await this.txHost.withTransaction(async () => {
+    await this.txHost.withTransaction(async () => {
       await this.repository.lockEnabled(this.tenancy.tenantId());
-      // Read before the delete takes the identities with it.
-      const userIds = await this.accounts.usersOf(id);
       const row = await this.repository.delete(id);
       if (!row) {
         throw notFound(id);
@@ -359,9 +364,8 @@ export class SsoConnectionsService {
         details: { name: row.name, protocol: row.protocol },
         ip,
       });
-      return userIds;
     });
-    await this.accounts.endSessions(id, signedIn);
+    await this.accounts.endSessions(id);
   }
 
   /**

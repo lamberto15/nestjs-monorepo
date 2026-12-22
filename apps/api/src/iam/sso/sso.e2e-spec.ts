@@ -63,7 +63,7 @@ import {
   ssoIdentities,
   ssoPolicies,
 } from './sso.tables.js';
-import { ssoProvider } from './sso-accounts.service.js';
+import { SsoAccounts, ssoProvider } from './sso-accounts.service.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -469,6 +469,110 @@ describe('enterprise SSO (e2e)', () => {
       expect((await refusals())[0]).toMatch(/^token_rejected:/);
       expect((await b.get('/probe/me')).statusCode).toBe(401);
     });
+  });
+
+  it('matches people again once a connection points at another provider', async () => {
+    const old = await oidcIdp('moved');
+    const next = await oidcIdp('moved');
+    try {
+      const { id, loginUrl } = (
+        await call('POST', '/v1/sso/connections', admin.headers, {
+          protocol: 'oidc',
+          name: 'moved',
+          issuer: old.issuer,
+          clientId: 'moved',
+          clientSecret: newSecret(),
+          jitProvisioning: true,
+          enabled: true,
+        })
+      ).json<{ id: string; loginUrl: string }>();
+      const discover = () =>
+        app
+          .get(SsoProcessor)
+          .run({ kind: 'oidc-discovery', connectionId: id, tenantId });
+      const change = async (changes: object) => {
+        const url = `/v1/sso/connections/${id}`;
+        const changed = await call('PATCH', url, admin.headers, changes);
+        expect(changed.statusCode, changed.body).toBe(200);
+        await discover();
+      };
+      const address = () => `${randomUUID().slice(0, 8)}@${DOMAIN}`;
+      const signInAt = async (idp: typeof old, sub: string, email: string) => {
+        const b = browser(app);
+        const login = await b.get(local(loginUrl));
+        const params = idp.issue(login.headers.location as string, {
+          sub,
+          email,
+          email_verified: true,
+        });
+        await b.get(
+          `/v1/auth/sso/${tenantId}/${id}/oidc/callback?${new URLSearchParams(params)}`,
+        );
+        const me = await b.get('/probe/me');
+        expect(me.statusCode, me.body).toBe(200);
+        return { b, userId: me.json<{ id: string }>().id };
+      };
+      const inTenant = <T>(work: () => Promise<T>) =>
+        app.get(Tenancy).run(tenantId, work);
+      await discover();
+      const email = address();
+      const { userId } = await signInAt(old, 'employee-1', email);
+      const away = await signInAt(old, 'employee-2', address());
+
+      // The same provider, a new secret: the link holds, whatever the address.
+      await change({ issuer: `${old.issuer}/`, clientSecret: newSecret() });
+      expect((await signInAt(old, 'employee-1', address())).userId).toBe(
+        userId,
+      );
+
+      const [before] = await inTenant(() =>
+        db().select().from(ssoConnections).where(eq(ssoConnections.id, id)),
+      );
+      await change({ issuer: next.issuer });
+
+      // Its employee-1 is someone else; the first one is known by address.
+      expect((await signInAt(next, 'employee-1', address())).userId).not.toBe(
+        userId,
+      );
+      expect((await signInAt(next, 'employee-7', email)).userId).toBe(userId);
+
+      const [entry] = await inTenant(() =>
+        db()
+          .select({ details: auditLog.details })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.action, 'sso.connection-updated'),
+              eq(auditLog.targetId, id),
+            ),
+          )
+          .orderBy(desc(auditLog.at))
+          .limit(1),
+      );
+      expect(entry!.details).toMatchObject({
+        changed: ['issuer'],
+        identitiesRemoved: 2,
+      });
+
+      // The old one's answer to a sign-in the change overtook links nobody.
+      await expect(
+        inTenant(() =>
+          app.get(SsoAccounts).resolve(before!, {
+            subject: 'employee-3',
+            email: address(),
+            emailVerified: true,
+          }),
+        ),
+      ).rejects.toThrow('provider_changed');
+
+      // Not back since, and still signed in: until the connection is off.
+      expect((await away.b.get('/probe/me')).statusCode).toBe(200);
+      await change({ enabled: false });
+      expect((await away.b.get('/probe/me')).statusCode).toBe(401);
+    } finally {
+      await old.close();
+      await next.close();
+    }
   });
 
   describe('roles from the IdP groups', () => {

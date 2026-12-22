@@ -4,14 +4,19 @@ import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { userRoles } from '../access/access.tables.js';
 import { liveGrant } from '../access/roles.service.js';
-import { ssoConnections, ssoRoleMappings } from './sso.tables.js';
+import {
+  ssoConnections,
+  ssoIdentities,
+  ssoRoleMappings,
+} from './sso.tables.js';
 
 type SsoConnection = typeof ssoConnections.$inferSelect;
 type ConnectionValues = typeof ssoConnections.$inferInsert;
 
 /**
- * The queries of SSO connections and their role mappings, in the
- * request's tenant and the ambient transaction (`@InjectTransaction()`).
+ * The queries of SSO connections, their role mappings and the identities
+ * linked to them, in the request's tenant and the ambient transaction
+ * (`@InjectTransaction()`).
  */
 @Injectable()
 export class SsoConnectionsRepository {
@@ -37,6 +42,16 @@ export class SsoConnectionsRepository {
       .select()
       .from(ssoConnections)
       .where(and(eq(ssoConnections.id, id), eq(ssoConnections.enabled, true)));
+    return row;
+  }
+
+  /** The connection as stored now: a change of it waits until the transaction ends. */
+  async lockShared(id: string): Promise<SsoConnection | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(ssoConnections)
+      .where(eq(ssoConnections.id, id))
+      .for('share');
     return row;
   }
 
@@ -110,6 +125,15 @@ export class SsoConnectionsRepository {
       .where(eq(ssoConnections.id, id))
       .returning();
     return row;
+  }
+
+  /** Unlinks everyone from the connection, their accounts kept; how many identities that was. */
+  async deleteIdentities(connectionId: string) {
+    const deleted = await this.db
+      .delete(ssoIdentities)
+      .where(eq(ssoIdentities.connectionId, connectionId))
+      .returning({ subject: ssoIdentities.subject });
+    return deleted.length;
   }
 
   /** Stores what discovery found, only while the issuer is still `issuer`. */

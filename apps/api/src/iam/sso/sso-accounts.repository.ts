@@ -1,9 +1,14 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, lte } from 'drizzle-orm';
+import { and, arrayContains, eq, inArray, lte, or } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { userRoles } from '../access/access.tables.js';
-import { memberships, refreshTokens, users } from '../auth/auth.tables.js';
+import {
+  memberships,
+  refreshTokens,
+  sessions,
+  users,
+} from '../auth/auth.tables.js';
 import { tokenSignInMethod } from '../auth/token-session.js';
 import { ssoIdentities, ssoRoleGrants } from './sso.tables.js';
 
@@ -41,15 +46,6 @@ export class SsoAccountsRepository {
     userId: string;
   }) {
     await this.db.insert(ssoIdentities).values(values);
-  }
-
-  /** Who signed in through the connection: its identities' accounts. */
-  async usersOf(connectionId: string) {
-    const rows = await this.db
-      .selectDistinct({ userId: ssoIdentities.userId })
-      .from(ssoIdentities)
-      .where(eq(ssoIdentities.connectionId, connectionId));
-    return rows.map((row) => row.userId);
   }
 
   async findUserByEmail(email: string) {
@@ -155,16 +151,31 @@ export class SsoAccountsRepository {
     return rows.map((row) => row.roleId);
   }
 
-  /** The live refresh families these users signed in to by `method`. */
-  liveFamilies(userIds: string[], method: string) {
+  /** The live refresh families signed in to by `method`. */
+  liveFamilies(method: string) {
     return this.db
       .selectDistinct({ familyId: refreshTokens.familyId })
       .from(refreshTokens)
       .where(
-        and(
-          inArray(refreshTokens.userId, userIds),
-          eq(refreshTokens.revoked, false),
-          eq(tokenSignInMethod, method),
+        and(eq(refreshTokens.revoked, false), eq(tokenSignInMethod, method)),
+      );
+  }
+
+  /**
+   * The browser sessions signed in through the connection, and the
+   * impersonations such a one started: stop() would restore it.
+   */
+  sessionsThrough(connectionId: string) {
+    const signIn = { method: 'sso', provider: connectionId };
+    return this.db
+      .select({ id: sessions.id, userId: sessions.userId })
+      .from(sessions)
+      .where(
+        or(
+          arrayContains(sessions.metadata, signIn),
+          arrayContains(sessions.metadata, {
+            impersonator: { authentication: signIn },
+          }),
         ),
       );
   }

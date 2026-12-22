@@ -142,7 +142,12 @@ by adding its `count`, whatever came back.
   sign-ins); a deactivated account or membership is refused. Every later
   sign-in asks again that the account's address is in a domain the tenant
   still verifies (one that changed hands signs nobody in), and a first
-  sign-in's address must be one mail can be sent to.
+  sign-in's address must be one mail can be sent to. A subject is the same
+  person only at one provider, so pointing the connection at another (its
+  issuer or entity ID; for OAuth 2.0, the host of the user info or the field
+  read as the subject) removes its identities: everyone's next sign-in is a
+  first one again. A new secret, certificate or address of the same provider
+  removes none.
 - **SSRF.** The issuer, its discovery document, keys and token endpoint,
   and an OAuth 2.0 connection's token and user-info endpoints, are
   fetched through `core/http/safe-fetch.ts`: https only, every resolved

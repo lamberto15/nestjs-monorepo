@@ -89,6 +89,7 @@
     "jitHint": "A person of a verified domain who is not a member yet joins with no roles.",
     "enabled": "On",
     "enabledHint": "Off, the connection signs nobody in.",
+    "anotherProvider": "This is another provider. Saving removes the links people have to the current one: at their next sign-in they are matched again by their email address.",
     "cancel": "Cancel",
     "save": "Save",
     "preset": "Provider preset",

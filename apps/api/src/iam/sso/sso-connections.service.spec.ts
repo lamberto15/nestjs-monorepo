@@ -32,11 +32,12 @@ describe('SsoConnectionsService', () => {
     roleMappingsOfAll: vi.fn(),
     deleteRoleMappings: vi.fn(),
     insertRoleMappings: vi.fn(),
+    deleteIdentities: vi.fn(),
   };
   const roles = { checkRoleGrant: vi.fn() };
   const audit = { record: vi.fn() };
   const queue = { add: vi.fn() };
-  const accounts = { usersOf: vi.fn(), endSessions: vi.fn() };
+  const accounts = { endSessions: vi.fn() };
   const policy = { assertWayInRemains: vi.fn() };
   const actor = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const oidc = {
@@ -55,6 +56,22 @@ describe('SsoConnectionsService', () => {
     idpCertificates: [],
     createdAt: new Date(0),
     updatedAt: new Date(0),
+  };
+  const saml = {
+    ...oidc,
+    protocol: 'saml',
+    issuer: null,
+    idpEntityId: 'urn:idp',
+    idpSsoUrl: 'https://idp.example.com/sso',
+  };
+  const mapping = { subject: 'id', email: 'mail', emailVerified: 'never' };
+  const oauth2 = {
+    ...oidc,
+    protocol: 'oauth2',
+    issuer: null,
+    userinfoEndpoint: 'https://idp.example.com/me',
+    scopes: ['profile'],
+    mapping,
   };
   let service: SsoConnectionsService;
 
@@ -195,12 +212,6 @@ describe('SsoConnectionsService', () => {
   });
 
   it('leaves out what is sent again as it is, and asks for no role', async () => {
-    const oauth2 = {
-      ...oidc,
-      protocol: 'oauth2',
-      scopes: ['profile'],
-      mapping: { subject: 'id', email: 'mail', emailVerified: 'never' },
-    };
     repository.findById.mockResolvedValue(oauth2);
     repository.update.mockResolvedValue(oauth2);
     await service.update(actor, undefined, 'c1', {
@@ -218,16 +229,41 @@ describe('SsoConnectionsService', () => {
     expect(roles.checkRoleGrant).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1, 'another issuer', oidc, { issuer: 'https://other.example.com' }],
+    [0, 'its issuer with a slash', oidc, { issuer: `${oidc.issuer}/` }],
+    [0, 'a new client', oidc, { clientId: 'new', clientSecret: 'new' }],
+    [1, 'another entity ID', saml, { idpEntityId: 'urn:other' }],
+    [0, 'a new address', saml, { idpSsoUrl: 'https://new.example.com/sso' }],
+    [0, 'a new certificate', saml, { idpCertificates: ['PEM'] }],
+    [1, 'another host', oauth2, { userinfoEndpoint: 'https://b.example/me' }],
+    [
+      0,
+      'a new path on its host',
+      oauth2,
+      { userinfoEndpoint: 'https://idp.example.com/v2/me' },
+    ],
+    [1, 'another subject', oauth2, { mapping: { ...mapping, subject: 'no' } }],
+    [0, 'another name', oauth2, { mapping: { ...mapping, name: 'nick' } }],
+  ])(
+    'unlinks people (%i) for %s: only another provider names other people',
+    async (times, _, before, changes) => {
+      repository.findById.mockResolvedValue(before);
+      repository.roleMappingsOf.mockResolvedValue([]);
+      repository.update.mockResolvedValue({ ...before, ...changes });
+      await service.update(actor, undefined, 'c1', changes as never);
+      expect(repository.deleteIdentities).toHaveBeenCalledTimes(times);
+    },
+  );
+
   it('ends the sessions a connection signed in once it is turned off', async () => {
     repository.findById.mockResolvedValue(oidc);
     repository.update.mockResolvedValue({ ...oidc, enabled: false });
-    accounts.usersOf.mockResolvedValue(['u1']);
     await service.update(actor, undefined, 'c1', { enabled: false } as never);
-    expect(accounts.endSessions).toHaveBeenCalledWith('c1', ['u1']);
+    expect(accounts.endSessions).toHaveBeenCalledWith('c1');
   });
 
   it('answers 404 for deleting a connection that is not there, and audits nothing', async () => {
-    accounts.usersOf.mockResolvedValue([]);
     repository.delete.mockResolvedValue(undefined);
     await expect(service.remove(actor, undefined, 'c9')).rejects.toBeInstanceOf(
       NotFoundException,

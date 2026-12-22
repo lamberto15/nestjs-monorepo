@@ -9,15 +9,12 @@ import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_EVENTS, type SignedInEvent } from '../auth/auth.events.js';
 import type { users } from '../auth/auth.tables.js';
-import {
-  authenticationOf,
-  methodMetadata,
-} from '../auth/authentication-method.js';
+import { methodMetadata } from '../auth/authentication-method.js';
 import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
-import { impersonationOf } from '../auth/impersonation.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { normalizeEmail, UsersRepository } from '../auth/users.repository.js';
 import { emailDomain } from './email-domain.js';
+import { identityProviderOf } from './identity-provider.js';
 import { SsoAccountsRepository } from './sso-accounts.repository.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
 import type { SsoConnection } from './sso-connections.service.js';
@@ -103,6 +100,14 @@ export class SsoAccounts {
   ) {
     const tenantId = connection.tenantId;
     return this.txHost.withTransaction(async () => {
+      // Pointed at another provider while this one answered: its subject is nobody's there.
+      const stored = await this.connections.lockShared(connection.id);
+      if (
+        !stored ||
+        identityProviderOf(stored) !== identityProviderOf(connection)
+      ) {
+        throw new SsoRefused('provider_changed');
+      }
       const known = await this.repository.findIdentity(
         connection.id,
         identity.subject,
@@ -392,42 +397,28 @@ export class SsoAccounts {
     }
   }
 
-  /** Who signed in through the connection: its identities' accounts. */
-  async usersOf(connectionId: string) {
-    return this.repository.usersOf(connectionId);
-  }
-
   /**
-   * Ends what `userIds` signed in to through the connection, when it is
-   * turned off or deleted: their browser sessions (`method: sso`,
-   * `provider: <connection id>`, through SessionService) and their token
-   * clients' refresh families (claim `method: sso:<connection id>`). The
-   * package's TokenService revokes one token or all of a user's, so the
-   * families are found in iam/auth's table and revoked through its store,
-   * as iam/account's sign-out of one app does. Other sign-ins stay.
+   * Ends what was signed in to through the connection, when it is turned
+   * off or deleted: the browser sessions (`method: sso`,
+   * `provider: <connection id>`, through SessionService) and the token
+   * clients' refresh families (claim `method: sso:<connection id>`), found
+   * by that, since a link may be gone by then. The package's TokenService
+   * revokes one token or all of a user's, so the families are found in
+   * iam/auth's table and revoked through its store, as iam/account's
+   * sign-out of one app does. Other sign-ins stay.
    */
-  async endSessions(connectionId: string, userIds: readonly string[]) {
-    if (userIds.length === 0) return;
+  async endSessions(connectionId: string) {
     const families = await this.repository.liveFamilies(
-      [...userIds],
       ssoProvider(connectionId),
     );
     // The store announces each family's end (`auth.token-session-ended`).
     for (const { familyId } of families) {
       await this.store.revokeRefreshTokenFamily(familyId);
     }
-    for (const userId of userIds) {
-      // Also the impersonations they run (stored under the member): stop() would restore their SSO sign-in.
-      for (const session of await this.sessions.list(userId)) {
-        const authentication =
-          impersonationOf(session)?.authentication ?? authenticationOf(session);
-        if (
-          authentication?.method === 'sso' &&
-          authentication.provider === connectionId
-        ) {
-          await this.sessions.revoke(session.id, { userId: session.userId });
-        }
-      }
+    for (const { id, userId } of await this.repository.sessionsThrough(
+      connectionId,
+    )) {
+      await this.sessions.revoke(id, { userId });
     }
   }
 

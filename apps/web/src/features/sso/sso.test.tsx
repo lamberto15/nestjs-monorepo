@@ -202,6 +202,52 @@ describe('connections', () => {
     });
   });
 
+  it.each([
+    {
+      connection: oidc(),
+      label: 'Issuer',
+      same: 'https://acme.okta.com/',
+      other: 'https://acme.example.com',
+    },
+    {
+      connection: saml(),
+      label: 'Provider entity ID',
+      same: 'https://sts.example.com/idp ',
+      other: 'https://sts.example.com/other',
+    },
+    {
+      connection: oauth2(),
+      label: 'User info URL',
+      same: 'https://open.larksuite.com/v2/user_info',
+      other: 'https://open.feishu.cn/open-apis/authen/v1/user_info',
+    },
+    {
+      connection: oauth2(),
+      label: 'Subject path',
+      same: 'open_id ',
+      other: 'union_id',
+    },
+  ])(
+    'says before saving that another provider unlinks people ($label)',
+    async ({ connection, label, same, other }) => {
+      useSsoApi({ can: ADMIN, connections: [connection] });
+      const user = userEvent.setup();
+      await renderApp('/sso');
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      const dialog = await screen.findByRole('dialog');
+      const fill = async (value: string) => {
+        const field = within(dialog).getByLabelText(label);
+        await user.clear(field);
+        await user.click(field);
+        await user.paste(value);
+      };
+      await fill(same);
+      expect(within(dialog).queryByText(/another provider/)).toBeNull();
+      await fill(other);
+      expect(within(dialog).getByText(/another provider/)).toBeVisible();
+    },
+  );
+
   it('adds the next SAML certificate beside the one in use', async () => {
     const { calls } = useSsoApi({ can: ADMIN });
     const user = userEvent.setup();

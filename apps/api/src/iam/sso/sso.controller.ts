@@ -123,6 +123,8 @@ export class SsoController {
   @ApiOperation({
     summary:
       'Change a connection: turn it on or off, rotate its secret or certificates',
+    description:
+      'Pointing it at another provider (another `issuer` or `idpEntityId`; for OAuth 2.0, another host of `userinfoEndpoint` or another field as the subject) removes the links people have to the old one: at their next sign-in they are matched again by their address, as at a first one. How many is in the audit log (`sso.connection-updated`).',
   })
   @ApiOkResponse({ standardSchema: connectionSchema })
   @ApiForbiddenResponse({

@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import {
   Dialog,
@@ -54,6 +55,25 @@ function isUrl(value: string) {
   } catch {
     return false;
   }
+}
+
+/** Whether these values name another provider: saving them unlinks people (apps/api/src/iam/sso/identity-provider.ts). */
+function isAnotherProvider(
+  { oidc, saml, oauth2 }: Connection,
+  values: OAuth2Values & { issuer: string; idpEntityId: string },
+) {
+  const part = (url: string, name: 'href' | 'host') =>
+    isUrl(url.trim()) ? new URL(url.trim())[name] : url;
+  const subject = (mapping: { root?: string; subject: string }) =>
+    [mapping.root, mapping.subject].filter(Boolean).join('.');
+  if (oidc) return part(values.issuer, 'href') !== part(oidc.issuer, 'href');
+  if (saml) return values.idpEntityId.trim() !== saml.idpEntityId;
+  return (
+    !!oauth2 &&
+    (part(values.userinfoEndpoint, 'host') !==
+      part(oauth2.userinfoEndpoint, 'host') ||
+      subject(mappingOf(values)) !== subject(oauth2.mapping))
+  );
 }
 
 /**
@@ -684,6 +704,23 @@ export function ConnectionDialog(props: {
 
             {switchField('jitProvisioning', t('form.jit'), t('form.jitHint'))}
             {switchField('enabled', t('form.enabled'), t('form.enabledHint'))}
+            {connection && (
+              <form.Subscribe
+                selector={(state) =>
+                  isAnotherProvider(connection, state.values)
+                }
+              >
+                {(another) =>
+                  another && (
+                    <Alert role="status">
+                      <AlertDescription>
+                        {t('form.anotherProvider')}
+                      </AlertDescription>
+                    </Alert>
+                  )
+                }
+              </form.Subscribe>
+            )}
           </FieldGroup>
           <DialogFooter className="mt-4">
             <Button

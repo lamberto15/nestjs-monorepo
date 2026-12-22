@@ -110,7 +110,7 @@ encrypted(ssoConnections.spPrivateKey);
 /**
  * Who a connection signed in: the IdP's subject, linked to the account at
  * the first sign-in. Keyed by connection, so two tenants' IdPs never share
- * a subject; goes with the connection.
+ * a subject; goes with the connection, or once it points at another IdP.
  */
 export const ssoIdentities = tenantTable(
   'sso_identities',
