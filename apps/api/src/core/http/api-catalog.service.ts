@@ -146,12 +146,14 @@ function asList<T>(value: T | readonly T[] | undefined): readonly T[] {
   return Array.isArray(value) ? (value as readonly T[]) : [value as T];
 }
 
+/** As the document writes it: an optional part (`{/:id}`) with its text, a wildcard (`*path`) as a parameter. */
 function joinOpenApiPath(...segments: string[]): string {
   const joined = segments
     .map((s) => s.replace(/^\/+|\/+$/g, ''))
     .filter((s) => s.length > 0)
     .join('/')
-    .replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+    .replace(/[{}]/g, '')
+    .replace(/[:*]([A-Za-z0-9_]+)/g, '{$1}');
   return joined ? `/${joined}` : '/';
 }
 

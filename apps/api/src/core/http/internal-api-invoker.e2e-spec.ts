@@ -61,6 +61,14 @@ class GatewayProbeController {
     return { secret: true };
   }
 
+  @Get(['optional{/:part}', 'wildcard/*path'])
+  @Can.Anyone()
+  @AgentExclude()
+  @ApiOperation({ summary: 'Excluded, with an optional part or a wildcard' })
+  getHiddenParts() {
+    return { secret: true };
+  }
+
   // The routes below share paths with the excluded ones: the router decides.
   @Get('undocumented')
   @ApiExcludeEndpoint()
@@ -73,6 +81,13 @@ class GatewayProbeController {
   @Can.Anyone()
   @ApiOperation({ summary: 'Probe route beside the excluded one' })
   getItem(@Param('item') item: string) {
+    return { item };
+  }
+
+  @Get(':item/a/b')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Probe route beside the excluded wildcard' })
+  getItemPart(@Param('item') item: string) {
     return { item };
   }
 
@@ -117,6 +132,7 @@ describe('InternalApiInvoker & ApiCatalogService (e2e)', () => {
     const probes = catalog.search({ tag: 'probe', limit: 20 });
     expect(probes.items.map((i) => `${i.method} ${i.path}`)).toEqual([
       'GET /v1/gateway-probe/{item}',
+      'GET /v1/gateway-probe/{item}/a/b',
       'GET /v1/gateway-probe/admin-only/{item}',
       'POST /v1/gateway-probe/echo',
       'GET /v1/gateway-probe/hidden/{item}',
@@ -217,6 +233,18 @@ describe('InternalApiInvoker & ApiCatalogService (e2e)', () => {
           path: `/v1/gateway-probe/${path}`,
         }),
       ).rejects.toMatchObject({ response: { code } });
+    },
+  );
+
+  it.each(['optional', 'wildcard/a/b'])(
+    'refuses an excluded route the catalog took for its open neighbour: %s',
+    async (path) => {
+      expect(
+        await invoker.invoke(extractCallerContext({ headers: readerHeaders }), {
+          method: 'GET',
+          path: `/v1/gateway-probe/${path}`,
+        }),
+      ).toMatchObject({ status: 403, data: { code: 'api_route_not_allowed' } });
     },
   );
 

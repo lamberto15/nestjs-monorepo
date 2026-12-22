@@ -6,13 +6,14 @@ import {
 } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import {
+  agentRouteRefused,
+  INTERNAL_AGENT_DEPTH_HEADER,
+} from './agent-exclude.decorator.js';
+import {
   ApiCatalogService,
   type ApiHttpMethod,
   normalizePath,
 } from './api-catalog.service.js';
-
-/** Header stamped on every in-process agent call to prevent nested recursion. */
-export const INTERNAL_AGENT_DEPTH_HEADER = 'x-internal-agent-depth';
 
 /** Maximum JSON/text response body returned to an LLM tool (32 KB). */
 const MAX_RESPONSE_CHARS = 32_000;
@@ -155,10 +156,7 @@ export class InternalApiInvoker {
   }: Pick<InternalApiCallInput, 'method' | 'path' | 'query'>): string {
     const { normalizedPath, url } = validateAndBuildUrl(path, query);
     if (!this.catalog.match(method, normalizedPath)) {
-      throw new ForbiddenException({
-        code: 'api_route_not_allowed',
-        message: `Endpoint ${method} ${normalizedPath} is not available for agent invocation.`,
-      });
+      throw agentRouteRefused(method, normalizedPath);
     }
     return url;
   }
