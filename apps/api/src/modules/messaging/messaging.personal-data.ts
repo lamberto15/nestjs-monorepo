@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { OnDomainEvent } from '../../core/outbox/events.js';
+import { accountDeletionRequested } from '../../iam/personal-data/personal-data.events.js';
 import {
   PersonalData,
   type PersonalDataSection,
@@ -37,6 +39,12 @@ export class MessagingPersonalData implements PersonalDataSection {
         optedOut: row.optedOutAt !== null,
       })),
     ];
+  }
+
+  /** The request signs every app out, as a password change does: no phone gets a push after it. */
+  @OnDomainEvent(accountDeletionRequested, { consumer: 'messaging.deletion' })
+  async deletionRequested({ userId, at }: { userId: string; at: string }) {
+    await this.repository.deleteDevicesOf(userId, new Date(at));
   }
 
   async erase({ userId }: PersonalDataSubject) {

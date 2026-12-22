@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import {
@@ -16,12 +17,14 @@ import {
 import { t } from '@nestjs/i18n';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
+import { Events } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { DeletionCancelLinks } from './deletion-cancel-links.js';
 import { personalDataConfig } from './personal-data.config.js';
+import { accountDeletionRequested } from './personal-data.events.js';
 import {
   AccountDeletionKeptMail,
   AccountDeletionMail,
@@ -56,6 +59,7 @@ export class AccountDeletionService {
     private readonly links: DeletionCancelLinks,
     @Inject(personalDataConfig.KEY)
     private readonly config: ConfigType<typeof personalDataConfig>,
+    @Optional() private readonly events?: Events,
   ) {}
 
   /** The account's pending deletion, or undefined. */
@@ -138,6 +142,11 @@ export class AccountDeletionService {
           details: { scheduledFor: scheduledFor.toISOString() },
           ip,
         });
+        await this.events?.publish(
+          accountDeletionRequested,
+          { userId: user.id, at: new Date().toISOString() },
+          { key: user.id },
+        );
         return { row: inserted, created: true };
       }),
     );

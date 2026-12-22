@@ -1,6 +1,19 @@
-import { MessagingRepository } from './messaging.repository.js';
+import { getDrizzleToken } from '@nestjs/drizzle';
+import type { NestNodeApplication } from '@nestjs/platform-node';
+import { eq, inArray } from 'drizzle-orm';
+import { accessModules, tenantWithAdmin } from '../../../test/access.js';
+import { signedInUser } from '../../../test/auth.js';
+import { bootModules } from '../../../test/boot.js';
+import type { Database } from '../../core/database/database.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
-import { inArray } from 'drizzle-orm';
+import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
+import { QueuesModule } from '../../core/queues/queues.module.js';
+import { SecretsModule } from '../../core/secrets/secrets.module.js';
+import { AccountModule } from '../../iam/account/account.module.js';
+import { PersonalDataModule } from '../../iam/personal-data/personal-data.module.js';
+import { MessagingModule } from './messaging.module.js';
+import { MessagingRepository } from './messaging.repository.js';
 import { MessagingPersonalData } from './messaging.personal-data.js';
 import { MessagingService } from './messaging.service.js';
 import { messagingDevices, phoneNumbers } from './messaging.tables.js';
@@ -13,6 +26,7 @@ vi.hoisted(() => {
     APP_ROLE: 'all',
     STORAGE_DRIVER: 'memory',
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
+    BLIND_INDEX_KEYS: 'YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk=',
     REDIS_PREFIX: `test-personal-messaging-${process.pid}-${Date.now()}`,
   });
 });
@@ -84,3 +98,46 @@ personalDataSection(
     },
   },
 );
+
+describe('a request to delete the account (e2e)', () => {
+  let app: NestNodeApplication;
+
+  beforeAll(async () => {
+    app = await bootModules(
+      ...accessModules(),
+      QueuesModule,
+      MetricsModule,
+      SecretsModule,
+      SharedOutboxModule,
+      AccountModule,
+      PersonalDataModule,
+      MessagingModule,
+    );
+  });
+  afterAll(() => app?.close());
+
+  it('forgets every phone: its app is signed out', async () => {
+    const { tenantId } = await tenantWithAdmin(app);
+    const { user, password, headers } = await signedInUser(app, { tenantId });
+    const call = (method: 'PUT' | 'POST', url: string, payload: object) =>
+      app.inject({ method, url, headers, payload });
+    const registered = await call('PUT', '/v1/messaging/devices', {
+      platform: 'ios',
+      name: 'iPhone',
+      token: 'ab12'.repeat(16),
+    });
+    expect(registered.statusCode, registered.body).toBe(200);
+
+    const asked = await call('POST', '/v1/account/deletion', { password });
+    expect(asked.statusCode, asked.body).toBe(200);
+    const phones = () =>
+      app
+        .get<Database>(getDrizzleToken())
+        .select()
+        .from(messagingDevices)
+        .where(eq(messagingDevices.userId, user.id));
+    await vi.waitFor(async () => expect(await phones()).toHaveLength(0), {
+      timeout: 15_000,
+    });
+  });
+});

@@ -24,7 +24,9 @@ their data, their account's deletion, and what they agreed to.
 
 Users only, never while impersonating. Audited: `account.deletion-requested`,
 `account.deletion-refused`, `account.deletion-cancelled`, `account.deleted`,
-`account.consented`, `account.consent-withdrawn` (in no tenant).
+`account.consented`, `account.consent-withdrawn` (in no tenant). The request
+is also a domain event (`accountDeletionRequested`), for a module with
+something of its own to sign out (the phones of modules/messaging).
 
 ## The deletion job
 
