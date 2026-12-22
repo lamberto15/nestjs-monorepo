@@ -1,6 +1,5 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { ConfigType } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
 import { I18nService } from '@nestjs/i18n';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
@@ -9,7 +8,6 @@ import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { NotificationCatalog } from './notifications.catalog.js';
-import { notificationsConfig } from './notifications.config.js';
 import { NotificationDigestMail } from './notifications.mails.js';
 import { NotificationsRepository } from './notifications.repository.js';
 import { UnsubscribeLinks } from './notifications.unsubscribe.js';
@@ -44,8 +42,6 @@ export class NotificationDigestJob {
     private readonly i18n: I18nService,
     private readonly tenancy: Tenancy,
     private readonly links: UnsubscribeLinks,
-    @Inject(notificationsConfig.KEY)
-    private readonly config: ConfigType<typeof notificationsConfig>,
   ) {}
 
   @Cron('5 * * * *', { name: JOB, timeZone: 'UTC' })
