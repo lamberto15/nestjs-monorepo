@@ -11,8 +11,9 @@ import {
   RotateCcwIcon,
   SlidersHorizontalIcon,
 } from 'lucide-react';
-import { Suspense, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LazyPart } from '@/components/lazy-part';
 import { Page, PageHeader } from '@/components/page-header';
 import { visible, useFeatures, useMe } from '@/lib/features';
 import { settingsQuery } from '@/features/settings/settings';
@@ -154,9 +155,9 @@ export function Dashboard() {
             key={card.id}
             className={card.wide ? 'min-w-0 lg:col-span-2' : 'min-w-0'}
           >
-            <Suspense fallback={<Spinner />}>
+            <LazyPart loading={<Spinner />}>
               <card.component />
-            </Suspense>
+            </LazyPart>
           </div>
         ))}
         <QuickActions />

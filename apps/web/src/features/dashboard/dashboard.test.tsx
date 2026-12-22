@@ -1,11 +1,12 @@
 import { screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw/http';
-import { describe, expect, it } from 'vitest';
+import { lazy } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { FilePlusIcon } from 'lucide-react';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
 import { useSignedIn } from '@/test/signed-in';
-import { mergeDashboard } from './registry';
+import { dashboard, mergeDashboard } from './registry';
 
 // capability:approvals begin
 const approval = {
@@ -163,6 +164,27 @@ describe('the dashboard', () => {
     ).toBeVisible();
     // capability:approvals end
     expect(await screen.findByText('You are all caught up.')).toBeVisible();
+  });
+
+  it('keeps the other cards when the file of one is gone', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    dashboard.cards.push({
+      id: 'gone',
+      label: 'dashboard:title',
+      order: 99,
+      component: lazy(() => Promise.reject(new TypeError('Failed to fetch'))),
+    });
+    try {
+      useSignedIn([]);
+      await renderApp('/');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This part of the page could not be loaded.',
+      );
+      expect(await screen.findByText('You are all caught up.')).toBeVisible();
+    } finally {
+      dashboard.cards.pop();
+      logged.mockRestore();
+    }
   });
 });
 

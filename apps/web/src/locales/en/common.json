@@ -312,7 +312,8 @@
     "description": "This page failed to load. The rest of the app still works.",
     "reportId": "Report ID: {{id}}",
     "build": "Build: {{sha}}",
-    "retry": "Try again"
+    "retry": "Try again",
+    "part": "This part of the page could not be loaded."
   },
   "preferences": {
     "open": "Preferences",

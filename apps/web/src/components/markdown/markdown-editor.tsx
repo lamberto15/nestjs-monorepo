@@ -1,6 +1,5 @@
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Input } from '@nestjs-monorepo/ui/components/input';
-import { Textarea } from '@nestjs-monorepo/ui/components/textarea';
 import {
   Popover,
   PopoverContent,
@@ -28,9 +27,10 @@ import {
   QuoteIcon,
   StrikethroughIcon,
 } from 'lucide-react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { markdownStyles } from './markdown-styles';
+import { PlainEditor, type MarkdownEditorProps } from './plain-editor';
 import { isSafeUrl } from './safe-url';
 
 // Tiptap (https://tiptap.dev) with its official Markdown extension: the
@@ -273,15 +273,7 @@ function Toolbar({ editor }: { editor: Editor }) {
  * after every edit, and not before one, so a body nobody touched is not
  * rewritten into the editor's own spelling.
  */
-function RichEditor(props: {
-  value: string;
-  onChange: (markdown: string) => void;
-  onBlur?: () => void;
-  id?: string;
-  labelledBy?: string;
-  describedBy?: string;
-  invalid?: boolean;
-}) {
+function RichEditor(props: MarkdownEditorProps) {
   const attributes = {
     ...(props.id && { id: props.id }),
     role: 'textbox',
@@ -375,37 +367,10 @@ export function keepsMarkdown(markdown: string) {
  * whole (see `keepsMarkdown`), the plain textarea with a notice: nothing is
  * lost by opening a note.
  */
-export function MarkdownEditor(props: {
-  value: string;
-  onChange: (markdown: string) => void;
-  onBlur?: () => void;
-  id?: string;
-  labelledBy?: string;
-  describedBy?: string;
-  invalid?: boolean;
-}) {
+export function MarkdownEditor(props: MarkdownEditorProps) {
   const { t } = useTranslation('markdown');
   // Decided once, with the text the form opened with.
   const [keeps] = useState(() => keepsMarkdown(props.value));
-  const noticeId = useId();
   if (keeps) return <RichEditor {...props} />;
-  return (
-    <>
-      <Textarea
-        id={props.id}
-        rows={8}
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-        onBlur={props.onBlur}
-        aria-labelledby={props.labelledBy}
-        aria-describedby={[noticeId, props.describedBy]
-          .filter(Boolean)
-          .join(' ')}
-        aria-invalid={props.invalid}
-      />
-      <p id={noticeId} role="status" className="text-xs text-muted-foreground">
-        {t('plainOnly')}
-      </p>
-    </>
-  );
+  return <PlainEditor {...props} notice={t('plainOnly')} />;
 }

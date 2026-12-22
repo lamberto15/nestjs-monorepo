@@ -81,7 +81,7 @@ describe('a chunk of the build this tab started with is gone', () => {
     expect(reloadForBuildUpdate).toHaveBeenCalledOnce();
   });
 
-  it('reloads at once when a part of the page shown was missing', async () => {
+  it('reloads at once when the page itself could not be shown', async () => {
     vi.advanceTimersByTime(10 * 60_000);
     const error = missingChunk().payload;
     expect(reloadForBuildUpdate).not.toHaveBeenCalled();

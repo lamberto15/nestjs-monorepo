@@ -1,8 +1,15 @@
 import { Button } from '@nestjs-monorepo/ui/components/button';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from '@nestjs-monorepo/ui/components/sheet';
 import { useQuery } from '@tanstack/react-query';
 import { SparklesIcon } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LazyPart, PartFailed } from '@/components/lazy-part';
 import { aiOffQuery } from '@/features/ai/api';
 import { useFeature } from '@/lib/features';
 
@@ -40,9 +47,21 @@ export function AiAssistant() {
         <SparklesIcon />
       </Button>
       {mounted && (
-        <Suspense fallback={null}>
+        <LazyPart
+          loading={null}
+          failed={
+            <Sheet open={open} onOpenChange={setOpen}>
+              <SheetContent>
+                <SheetHeader>
+                  <SheetTitle>{t('assistant.title')}</SheetTitle>
+                  <PartFailed />
+                </SheetHeader>
+              </SheetContent>
+            </Sheet>
+          }
+        >
           <AiAssistantDrawer open={open} onOpenChange={setOpen} />
-        </Suspense>
+        </LazyPart>
       )}
     </>
   );

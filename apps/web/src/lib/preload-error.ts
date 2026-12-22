@@ -9,9 +9,10 @@ import { reloadForBuildUpdate } from '@/lib/sw-update';
  * loaded as soon as the pointer is over its link (`defaultPreload`), and a
  * reload then would drop what the user typed. So the event only marks the
  * tab, which reloads where nothing is lost: once the user has gone to another
- * page, or when a missing part broke the page shown (RouteError). Once a
- * minute at most: a file still missing after the reload is a real failure,
- * and its error stays where it shows.
+ * page, or when that page itself could not be shown (RouteError); a part of
+ * the page shown only says it is missing (LazyPart). Once a minute at most: a
+ * file still missing after the reload is a real failure, and its error stays
+ * where it shows.
  *
  * The event is not prevented: Vite then resolves the import to nothing, and
  * the page would fail on that instead.
