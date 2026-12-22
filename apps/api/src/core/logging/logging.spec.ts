@@ -74,7 +74,12 @@ describe('the logger', () => {
       );
       logger.log(
         'Called with Bearer abc.def.ghi',
-        { orderId: 7, password: 'hunter2', nested: { a: 1 } },
+        {
+          orderId: 7,
+          password: 'hunter2',
+          error: 'No answer from redis://app:hunter3@cache:6379',
+          nested: { a: 1 },
+        },
         'Billing',
       );
       logger.error('Failed', 'Error: at Bearer abc.def.ghi', 'Billing');
@@ -87,7 +92,10 @@ describe('the logger', () => {
     expect(records[0]).toMatchObject({
       level: 'log',
       context: 'Billing',
-      attributes: { orderId: 7 },
+      attributes: {
+        orderId: 7,
+        error: 'No answer from redis://app:[REDACTED]@cache:6379',
+      },
     });
     expect(records[0].attributes).not.toHaveProperty('nested');
     expect(records[1]).toMatchObject({ level: 'error', message: 'Failed' });

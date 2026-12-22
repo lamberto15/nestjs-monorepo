@@ -7,7 +7,12 @@ import {
 } from '@nestjs/mail';
 import { createObserveModule } from '@nestjs/observe';
 import { describe, expect, it } from 'vitest';
-import { observeOtlpOptions, skipObserve } from './observe.js';
+import { declareSecrets } from '../logging/redaction.js';
+import {
+  observeOtlpOptions,
+  observeRedaction,
+  skipObserve,
+} from './observe.js';
 
 // Runs the classes through Observe's real instance decorator, the one Nest
 // applies to every provider when OBSERVE_APP_KEY is set (issue #392): a proxy
@@ -75,5 +80,16 @@ describe('observeOtlpOptions', () => {
     });
     expect(observeOtlpOptions(undefined)).toEqual({});
     expect(observeOtlpOptions(' ')).toEqual({});
+  });
+});
+
+it("masks the secrets a module declares, on top of the SDK's own rules", () => {
+  const pattern = /acme_[a-z0-9]{8}/g;
+  declareSecrets({ fields: ['acmePin'], patterns: [pattern] });
+  expect(observeRedaction()).toMatchObject({
+    enabled: true,
+    useDefaultPatterns: true,
+    keys: expect.arrayContaining(['password', 'acmePin']),
+    patterns: expect.arrayContaining([pattern]),
   });
 });

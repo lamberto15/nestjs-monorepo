@@ -71,6 +71,11 @@ class PingController {
     return 'ok';
   }
 
+  @Get('fail')
+  fail() {
+    throw new Error('No answer from redis://app:hunter2@cache:6379');
+  }
+
   @Get('health')
   health() {
     return 'ok';
@@ -131,6 +136,7 @@ describe('Nestrix against a collector', () => {
       const url = await app.getUrl();
       // An OIDC callback's query: the code and the state are secrets.
       await fetch(`${url}/ping?code=THE-CODE-1234&state=THE-STATE-5678&page=2`);
+      await fetch(`${url}/fail`);
       await fetch(`${url}/health`);
       const refused: number[] = [];
       const stop = onTelemetryRejected((target, status) => {
@@ -151,6 +157,10 @@ describe('Nestrix against a collector', () => {
       expect(exported).not.toContain('THE-CODE-1234');
       expect(exported).not.toContain('THE-STATE-5678');
       expect(exported).not.toContain('/health');
+      // An error says what failed, its message and stack without the password.
+      expect(exported).toContain('No answer from redis://app:');
+      expect(exported).toContain('nestrix.spec.ts');
+      expect(exported).not.toContain('hunter2');
       // The caller, by id, kind and tenant (TRACE_USERS, on by default); never their address.
       expect(exported).toContain('the-user-id');
       expect(exported).toContain('the-tenant-id');

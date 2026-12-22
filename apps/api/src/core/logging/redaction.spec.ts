@@ -108,6 +108,7 @@ describe.each([
     captured.logger.log(`fetch failed with Authorization: Bearer ${token}`);
     captured.logger.log(`proxy refused Basic ${basic}`);
     captured.logger.log(`could not connect to ${databaseUrl(token)}`);
+    captured.logger.log(`could not connect to redis://:${token}@cache:6379`);
     captured.logger.log(`refreshing with refreshToken=${token} for a user`);
     captured.logger.log(`cookie: __Host-sid=${token}; Path=/; HttpOnly`);
     captured.logger.log(`set to __Host-sid=${token}; Path=/; HttpOnly`);
@@ -209,6 +210,13 @@ describe('the registry', () => {
       logRedaction.redactText(`Request failed: Authorization: Bearer ${token}`),
     ).toBe(`Request failed: Authorization: Bearer ${REDACTED}`);
     expect(logRedaction.redactText('nothing here')).toBe('nothing here');
+  });
+
+  it('reads a text once, however long (a path is as long as its sender likes)', () => {
+    const text = ['a-', 'a.', 'eyJ-']
+      .map((run) => run.repeat(25_000))
+      .join(' ');
+    expect(logRedaction.redactText(text)).toBe(text);
   });
 
   it('is what Nest resolves as the application logger', () => {

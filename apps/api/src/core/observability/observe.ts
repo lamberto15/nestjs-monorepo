@@ -107,6 +107,18 @@ export const observeInstrument = (env: ObservabilityEnv = readEnv(schema)) =>
 export const observeOtlpOptions = (endpoint: string | undefined) =>
   endpoint?.trim() ? { openTelemetry: true, otlp: true } : {};
 
+/**
+ * Passwords, tokens and keys never leave the process, an error's text
+ * included: the SDK's own rules, plus the names and the patterns the app's
+ * registry (core/logging/redaction.ts) masks in the logs.
+ */
+export const observeRedaction = () => ({
+  enabled: true,
+  useDefaultPatterns: true,
+  keys: logRedaction.paths().filter((path) => !path.includes('.')),
+  patterns: logRedaction.patterns(),
+});
+
 /** The Observe module when it's configured, nothing otherwise. */
 export const observeModule = () =>
   ConditionalModule.registerWhen(
@@ -128,14 +140,7 @@ export const observeModule = () =>
             getUserId: traceUser as (request: unknown) => string,
           }),
         },
-        // Passwords, tokens and keys never leave the process: the SDK's own
-        // rules, plus the names the app's registry (core/logging/redaction.ts)
-        // masks in the logs.
-        redaction: {
-          enabled: true,
-          useDefaultPatterns: true,
-          keys: logRedaction.paths().filter((path) => !path.includes('.')),
-        },
+        redaction: observeRedaction(),
       }),
     }),
     (env) => observeConfigured(readEnv(schema, env)),

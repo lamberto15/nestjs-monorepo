@@ -108,7 +108,9 @@ const whole = (pattern: RegExp): TextRule => ({
  * The text rules, in the order they run. High precision over reach: a rule
  * that mangles ordinary lines gets switched off, and then protects nothing.
  * Objects go through the key redaction instead; these catch what was
- * interpolated into a string.
+ * interpolated into a string. Anyone may send a long text (a path), so a
+ * rule starts at a fixed word, never at a run of letters it reads to its end
+ * from each place in it.
  */
 function builtInRules(keys: string[]): TextRule[] {
   // Longest first, so `accessToken` wins over `token` where both would match.
@@ -126,10 +128,7 @@ function builtInRules(keys: string[]): TextRule[] {
   const byName: TextRule[] = names
     ? [
         {
-          pattern: new RegExp(
-            `\\b([\\w-]*?(?:${names}))${separator}${value}`,
-            'gi',
-          ),
+          pattern: new RegExp(`(${names})${separator}${value}`, 'gi'),
           replace: (_match, key: string, separator: string, found: string) => {
             if (found === REDACTED) {
               return `${key}${separator}${found}`;
@@ -164,10 +163,13 @@ function builtInRules(keys: string[]): TextRule[] {
       replace: (_match, scheme: string) => `${scheme} ${REDACTED}`,
     },
     // A JWT on its own (an access token in a message).
-    whole(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g),
-    // The password of a URL (a database or Redis URL in a connection error).
+    whole(
+      /(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+    ),
+    // The password of a URL (a database or Redis URL in a connection error),
+    // with a user name or, as Redis has it, without.
     {
-      pattern: /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s@/]+@/gi,
+      pattern: /(:\/\/[^\s/:@]*:)[^\s@/]+@/g,
       replace: (_match, prefix: string) => `${prefix}${REDACTED}@`,
     },
     // A declared name (also at the end of a longer one, as a reset token's),
@@ -225,6 +227,11 @@ export class LogRedaction {
   /** The key names and dotted paths, for Nest's `redact` option. */
   paths(): string[] {
     return [...this.names];
+  }
+
+  /** The patterns the modules declared, for a backend that redacts by itself (NestJS Observe). */
+  patterns(): RegExp[] {
+    return [...this.extraPatterns];
   }
 
   /**

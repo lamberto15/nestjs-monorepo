@@ -3,8 +3,10 @@ import {
   bullmqTelemetry,
   NestrixModule,
   nestrixInstrumentIf,
+  type RedactHook,
 } from '@nestrix-js/nestjs';
 import { readEnv } from '../config/env.js';
+import { logRedaction } from '../logging/redaction.js';
 import {
   type ObservabilityEnv,
   nestrixEnabled,
@@ -36,6 +38,20 @@ export const nestrixInstrument = (env: ObservabilityEnv = readEnv(schema)) =>
  */
 export const jobTelemetry = () => bullmqTelemetry();
 
+/** An error's text on a span (the event that records it, the status that repeats it), masked as in the logs. */
+const redactErrors: RedactHook = ({ events, status }) => {
+  for (const { attributes } of events) {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (typeof value === 'string') {
+        attributes[key] = logRedaction.redactText(value);
+      }
+    }
+  }
+  if (status.message) {
+    status.message = logRedaction.redactText(status.message);
+  }
+};
+
 /**
  * Nestrix reads the endpoint and the collector's credential itself
  * (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` or its
@@ -65,6 +81,7 @@ export const nestrixModule = () =>
         // tenant guide); the worker lists the same keys, as it builds this module.
         contextPropagation: { keys: ['tenant.id'] },
       }),
+      redact: redactErrors,
       // The log lines, also exported over OTLP (/v1/logs): logHooks.emit.
       logs: { export: true },
       // The id this API gives a request (core/http/request-id.ts) is in its

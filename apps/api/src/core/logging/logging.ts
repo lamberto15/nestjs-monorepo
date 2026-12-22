@@ -130,7 +130,7 @@ export class RedactingConsoleLogger extends ConsoleLogger {
       return;
     }
     try {
-      const attributes = plainValues(this.redact(params));
+      const attributes = this.plainValues(this.redact(params));
       for (const message of messages) {
         emit({
           level: logLevel,
@@ -155,18 +155,25 @@ export class RedactingConsoleLogger extends ConsoleLogger {
     }
     return value instanceof Error ? value.message : JSON.stringify(value);
   }
-}
 
-const plainValues = (params: unknown) => {
-  if (!params || typeof params !== 'object') {
-    return undefined;
+  /** The params with a plain value, a text (an error's, a URL) masked as the line's is. */
+  private plainValues(params: unknown) {
+    if (!params || typeof params !== 'object') {
+      return undefined;
+    }
+    const entries = Object.entries(params).flatMap(
+      ([key, value]): [string, string | number | boolean][] => {
+        if (typeof value === 'string') {
+          return [[key, this.redaction.redactText(value)]];
+        }
+        return typeof value === 'number' || typeof value === 'boolean'
+          ? [[key, value]]
+          : [];
+      },
+    );
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
   }
-  const entries = Object.entries(params).filter(
-    (entry): entry is [string, string | number | boolean] =>
-      ['string', 'number', 'boolean'].includes(typeof entry[1]),
-  );
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-};
+}
 
 /**
  * The application's logger: JSON, one object per line, in production; readable
