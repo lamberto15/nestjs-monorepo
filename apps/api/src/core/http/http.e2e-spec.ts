@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { get as httpGet } from 'node:http';
 import type { ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import {
   Body,
   ConflictException,
@@ -366,6 +367,19 @@ describe('HTTP conventions (e2e)', () => {
       );
       expect(overBulk.statusCode).toBe(413);
       expect(overBulk.json().code).toBe('payload_too_large');
+
+      // A few KB sent, megabytes to parse: not on these routes.
+      const compressed = await app.inject({
+        method: 'POST',
+        url: '/v1/things/bulk',
+        headers: {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+        },
+        payload: gzipSync(JSON.stringify({ payload: 'x'.repeat(200_000) })),
+      });
+      expect(compressed.statusCode).toBe(415);
+      expect(compressed.json().code).toBe('unsupported_media_type');
 
       const tinyOk = await json(
         'POST',

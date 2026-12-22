@@ -308,6 +308,8 @@ function mountRouteJsonBodyLimits(app: NestNodeApplication) {
       const parser = jsonBodyParser({
         type: JSON_TYPES,
         limit,
+        // A few KB of gzip would be megabytes to parse, before anyone is signed in.
+        inflate: false,
         verify: rawBodyVerifier,
       });
 

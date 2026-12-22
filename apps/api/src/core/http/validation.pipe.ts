@@ -10,26 +10,38 @@ export const NUL_REFUSED = 'must not contain a NUL character';
 const hasNul = (value: unknown) =>
   typeof value === 'string' && value.includes('\0');
 
+type Holder = Record<string | number, unknown>;
+
+/** An object or a list: what holds other values. */
+const isHolder = (value: unknown): value is Holder =>
+  typeof value === 'object' && value !== null;
+
 /**
  * The path to the first text or key of `value` (parsed JSON) that holds a
  * NUL character, which neither `text` nor `jsonb` can store; undefined when
  * none does.
  */
 export function nulPath(value: unknown): string[] | undefined {
-  type Step = { value: unknown; key?: string; up?: Step };
+  type Step = { holder: Holder; key?: string | number; up?: Step };
+  if (!isHolder(value)) return hasNul(value) ? [] : undefined;
   // A list that grows as it is read, and linked steps: a body may nest deeper than the call stack.
-  const steps: Step[] = [{ value }];
+  // Only what holds others is listed: a body of a few MB may be two million numbers.
+  const steps: Step[] = [{ holder: value }];
   for (const at of steps) {
-    if (hasNul(at.key) || hasNul(at.value)) {
-      const path: string[] = [];
-      for (let step: Step | undefined = at; step?.up; step = step.up) {
-        path.push(step.key!);
+    const { holder } = at;
+    const keys = Array.isArray(holder) ? undefined : Object.keys(holder);
+    const count = keys?.length ?? (holder.length as number);
+    for (let i = 0; i < count; i++) {
+      const key = keys?.[i] ?? i;
+      const item = holder[key];
+      if (hasNul(key) || hasNul(item)) {
+        const path = [String(key)];
+        for (let step = at; step.up; step = step.up) {
+          path.push(String(step.key));
+        }
+        return path.reverse();
       }
-      return path.reverse();
-    }
-    if (typeof at.value !== 'object' || at.value === null) continue;
-    for (const [key, item] of Object.entries(at.value)) {
-      steps.push({ value: item, key, up: at });
+      if (isHolder(item)) steps.push({ holder: item, key, up: at });
     }
   }
   return undefined;

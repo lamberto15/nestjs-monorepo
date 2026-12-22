@@ -23,8 +23,8 @@ export const JSON_BODY_LIMIT_METADATA = Symbol('http.jsonBodyLimit');
 /**
  * Overrides `JSON_BODY_LIMIT` (100 KB) for one controller or route handler —
  * higher for bulk endpoints (e.g. `@JsonBodyLimit('2mb')` or `2 * 1024 * 1024`)
- * or lower for tightly bounded ones. Discovered by `setupHttp()` before the
- * global JSON parser runs.
+ * or lower for tightly bounded ones. A compressed body is a 415 there.
+ * Discovered by `setupHttp()` before the global JSON parser runs.
  */
 export const JsonBodyLimit = (limit: number | string) =>
   SetMetadata(JSON_BODY_LIMIT_METADATA, limit);

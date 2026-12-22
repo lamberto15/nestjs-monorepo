@@ -85,8 +85,8 @@ names another schema for a route. Responses narrowed by `?fields=` or
 widened by `?include=` are built from declared names and not checked. A path parameter is `@Param('id', ParseUUIDPipe)` or
 `@Param('id', { schema })`. JSON bodies are limited to 100 KB (413
 `payload_too_large`), or what a controller or route declares with
-`@JsonBodyLimit()` (`core/http/body-limit.ts`), and a path parameter to 2048
-characters (414).
+`@JsonBodyLimit()` (`core/http/body-limit.ts`; a compressed body is a 415
+there), and a path parameter to 2048 characters (414).
 
 ## Lists
 
