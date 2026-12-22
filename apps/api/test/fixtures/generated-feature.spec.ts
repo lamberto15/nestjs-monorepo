@@ -1,6 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fieldList } from '../../src/modules/fields/fields.list.js';
+import type { RecordTable } from '../../src/modules/records/record.js';
 import { empty, runner } from '../schematic.js';
+import { GENERATED_ITEM_LIST } from './generated-feature/generated-item.list.js';
+import { GENERATED_ITEM } from './generated-feature/generated-item.record.js';
+import { generatedItems } from './generated-feature/generated-items.tables.js';
 
 /**
  * The feature schematic (schematics/feature) on a virtual tree: the files
@@ -138,8 +143,8 @@ describe('the feature schematic', () => {
     const tree = await runner.runSchematic(
       'feature',
       {
-        name: 'people',
-        singular: 'person',
+        name: 'children',
+        singular: 'child',
         fields: 'name:string',
         softDelete: false,
         clientAccess: true,
@@ -149,13 +154,13 @@ describe('the feature schematic', () => {
       },
       empty(),
     );
-    const record = tree.readContent('/src/features/people/person.record.ts');
+    const record = tree.readContent('/src/features/children/child.record.ts');
     expect(record).toContain('softDelete: false');
     expect(record).toContain("clientAccess: 'own'");
     expect(record).toContain("grants: 'none'");
     expect(record).toContain("idempotency: 'required'");
     expect(
-      tree.readContent('/src/features/people/people.e2e-spec.ts'),
+      tree.readContent('/src/features/children/children.e2e-spec.ts'),
     ).toContain('team.admin.headers');
   });
 
@@ -277,10 +282,40 @@ describe('the feature schematic', () => {
       { name: 'invoices', fields: 'title:string', addons: 'tagz' },
       'not an add-on',
     ],
+    // A route of the app, from its OpenAPI document; and what isn't in it.
+    [{ name: 'people', fields: 'name:string' }, 'route /v1/people'],
     [{ name: 'health', fields: 'title:string' }, 'taken'],
+    [{ name: 'invoices', fields: 'page:string!numbered' }, '"page"'],
   ])('refuses %o before writing anything', async (options, message) => {
     await expect(
       runner.runSchematic('feature', { skipImport: true, ...options }, empty()),
     ).rejects.toThrow(message);
+  });
+
+  // `?count=` pages every list: a field of that name would take its place.
+  it("refuses a field named like what a record's list takes besides its fields", async () => {
+    const own = fieldList(
+      GENERATED_ITEM.fields,
+      generatedItems as unknown as RecordTable,
+    );
+    const taken = new Set(
+      [
+        ...Object.keys(GENERATED_ITEM_LIST.shape),
+        ...Object.keys(GENERATED_ITEM_LIST.fields),
+      ]
+        .map((parameter) => parameter.split('.')[0]!)
+        .filter((name) => !(name in own)),
+    );
+    expect([...taken]).toEqual(expect.arrayContaining(['count', 'sort']));
+    for (const name of taken) {
+      await expect(
+        runner.runSchematic(
+          'feature',
+          { name: 'invoices', fields: `${name}:string`, skipImport: true },
+          empty(),
+        ),
+        name,
+      ).rejects.toThrow(`"${name}" is`);
+    }
   });
 });

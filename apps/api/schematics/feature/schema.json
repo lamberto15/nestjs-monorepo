@@ -37,7 +37,7 @@
     },
     "singular": {
       "type": "string",
-      "description": "The singular, when it cannot be derived (people: person)."
+      "description": "The singular, when it cannot be derived (children: child)."
     },
     "fields": {
       "type": "string",

@@ -3,7 +3,11 @@ import { ConfigModule } from '@nestjs/config';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { Test } from '@nestjs/testing';
 import { HttpConventionsModule } from '../src/core/http/http-conventions.module.js';
-import { createHttpAdapter, setupHttp } from '../src/core/http/http-setup.js';
+import {
+  APP_OPTIONS,
+  createHttpAdapter,
+  setupHttp,
+} from '../src/core/http/http-setup.js';
 
 /**
  * Boots the given modules, and what they import, as main.ts boots the app
@@ -26,7 +30,7 @@ export async function bootModules(
   const app = moduleRef.createNestApplication<NestNodeApplication>(
     createHttpAdapter(),
     {
-      rawBody: true,
+      ...APP_OPTIONS,
       logger: process.env.TEST_LOGS ? ['error', 'warn'] : false,
     },
   );

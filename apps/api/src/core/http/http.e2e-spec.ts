@@ -8,6 +8,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  Module,
   NotFoundException,
   Param,
   Patch,
@@ -25,6 +26,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { integer, pgSchema, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { bootModules } from '../../../test/boot.js';
 import { JsonBodyLimit } from './body-limit.js';
 import { openCursor, sealCursor, useCursorKeys } from './cursor-seal.js';
 import { Deprecated } from './deprecated.js';
@@ -736,5 +738,25 @@ describe('countPage (PostgreSQL)', () => {
         3,
       ),
     ).toEqual({ total: 3, totalCapped: true });
+  });
+});
+
+describe('two modules claiming one route (e2e)', () => {
+  @Controller('things')
+  class OtherThingsController {
+    @Get()
+    list() {
+      return { items: [] };
+    }
+  }
+  @Module({ controllers: [ThingsController] })
+  class ThingsModule {}
+  @Module({ controllers: [OtherThingsController] })
+  class OtherThingsModule {}
+
+  it('stop the app from starting, naming the route', async () => {
+    await expect(bootModules(ThingsModule, OtherThingsModule)).rejects.toThrow(
+      /GET .*\/v1\/things/,
+    );
   });
 });

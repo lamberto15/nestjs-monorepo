@@ -6,6 +6,7 @@ import { overrideModels } from '@nestjs/ai/testing';
 import type { LanguageModel } from 'ai';
 import { HttpConventionsModule } from '../../../src/core/http/http-conventions.module.js';
 import {
+  APP_OPTIONS,
   createHttpAdapter,
   setupHttp,
 } from '../../../src/core/http/http-setup.js';
@@ -31,7 +32,7 @@ export async function bootWithModels(
   ).compile();
   const app = moduleRef.createNestApplication<NestNodeApplication>(
     createHttpAdapter(),
-    { rawBody: true, logger: false },
+    { ...APP_OPTIONS, logger: false },
   );
   setupHttp(app);
   await app.init();

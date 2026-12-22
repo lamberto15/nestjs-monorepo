@@ -2,6 +2,9 @@
 // kebab-case (`invoice-lines`) for the module, table, service and
 // controller, singular for what is about one record.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /** `invoice-lines` → `invoice-line`; null when it doesn't look plural. */
@@ -29,50 +32,41 @@ const KEYWORDS = new Set(
   ),
 );
 
-/** Names the template's own routes and modules already take. */
-const RESERVED = new Set([
-  'access',
-  'account',
-  'ai',
-  'api',
-  'approvals',
-  'attachments',
-  'auth',
-  'bulk',
-  'choices',
-  'comments',
-  'custom-fields',
-  'data',
-  'data-quality',
-  'documents',
-  'favorites',
-  'features',
-  'health',
-  'lists',
-  'notifications',
-  'recents',
-  'record-schedules',
-  'retention',
-  'search',
-  'settings',
-  'shared',
-  'subscriptions',
-  'tags',
-  'templates',
-  'tenants',
-  'webhooks',
-]);
+/** Taken without a route in the document below: the docs' page, the probes, the comments add-on's class and table. */
+const RESERVED = new Set(['api', 'comments', 'health']);
+
+/** The app's routes, as `pnpm client:generate` writes them. */
+const OPENAPI = join(
+  import.meta.dirname,
+  '../../../../packages/api-client/openapi.json',
+);
+
+/** Refuses a feature's name the app has already, naming the route it would clash with. */
+export function assertFree(plural) {
+  let paths = {};
+  try {
+    ({ paths } = JSON.parse(readFileSync(OPENAPI, 'utf8')));
+  } catch {
+    // No client, or its conflict markers mid-merge (docs/upgrading.md): the
+    // app itself doesn't start with a route taken twice (http-setup.ts).
+  }
+  const route = Object.keys(paths).find(
+    (path) => path.split('/').find((s) => s && !/^v\d+$/.test(s)) === plural,
+  );
+  if (route || RESERVED.has(plural)) {
+    throw new Error(
+      route
+        ? `"${plural}" is taken by the app's route ${route}; choose another name (or, if that route is gone, run \`pnpm client:generate\` first).`
+        : `"${plural}" is taken by the app's own pages and modules; choose another name.`,
+    );
+  }
+}
 
 /** Every form of a feature's name; throws with what to do when it isn't plural kebab-case. */
 export function names(plural, singularOverride) {
   if (typeof plural !== 'string' || !KEBAB.test(plural)) {
     throw new Error(
       `"${plural}": a feature's name is plural, lowercase words joined by "-" (invoices, invoice-lines).`,
-    );
-  }
-  if (RESERVED.has(plural)) {
-    throw new Error(
-      `"${plural}" is taken by the template's own routes; choose another name.`,
     );
   }
   const singular = singularOverride || singularize(plural);

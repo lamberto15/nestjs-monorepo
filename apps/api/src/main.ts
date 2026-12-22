@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { AppModule } from './app.module.js';
 import {
+  APP_OPTIONS,
   appSetups,
   createHttpAdapter,
   setupHttp,
@@ -28,12 +29,11 @@ async function bootstrap() {
   const app = await NestFactory.create<NestNodeApplication>(
     AppModule,
     createHttpAdapter(),
-    // Held until the logger below is in place: it masks the secrets the
-    // modules' configs declared while the app was created.
-    // rawBody: signed webhooks are verified on the bytes that were signed.
     {
+      ...APP_OPTIONS,
+      // Held until the logger below is in place: it masks the secrets the
+      // modules' configs declared while the app was created.
       bufferLogs: true,
-      rawBody: true,
       instrument: observeInstrument() ?? nestrixInstrument(),
     },
   );

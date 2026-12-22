@@ -24,6 +24,29 @@ const RESERVED = new Set([
   'namingSeriesId',
 ]);
 
+/**
+ * What a record's list takes in its query besides its fields
+ * (core/http/list-query.ts, modules/records/record.list.ts, the tags
+ * add-on): a field of that name would take its place, or lose its own
+ * filter. generated-feature.spec.ts holds it to a real list.
+ */
+const LIST_PARAMETERS = new Set([
+  'limit',
+  'cursor',
+  'page',
+  'count',
+  'lang',
+  'filter',
+  'sort',
+  'deleted',
+  'fields',
+  'include',
+  'q',
+  'rank',
+  'bulkRun',
+  'tag',
+]);
+
 export const TYPES = [
   'string',
   'text',
@@ -54,6 +77,16 @@ export function parseField(spec) {
   const [, name, type, arg, optional, flag, within] = match;
   if (within !== undefined && flag !== 'unique')
     throw new Error(`--fields: "${spec}": only !unique takes (…).`);
+  if (!CAMEL.test(name))
+    throw new Error(`--fields: "${name}" is a camelCase name (dueOn).`);
+  if (RESERVED.has(name))
+    throw new Error(
+      `--fields: "${name}" is a name every record (or an add-on) has already.`,
+    );
+  if (LIST_PARAMETERS.has(name))
+    throw new Error(
+      `--fields: "${name}" is a name every record's list takes in its query already; name the field otherwise.`,
+    );
   const unique = flag === 'unique';
   if (flag === 'numbered') {
     if (type !== 'string' || optional)
@@ -63,12 +96,6 @@ export function parseField(spec) {
     // Left empty, a naming series fills it; a value typed in is kept.
     return { name, type, optional: true, unique: true, numbered: true };
   }
-  if (!CAMEL.test(name))
-    throw new Error(`--fields: "${name}" is a camelCase name (dueOn).`);
-  if (RESERVED.has(name))
-    throw new Error(
-      `--fields: "${name}" is a name every record (or an add-on) has already.`,
-    );
   if (!TYPES.includes(type))
     throw new Error(
       `--fields: "${type}" is not a type; one of ${TYPES.join(', ')}.`,

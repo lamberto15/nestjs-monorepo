@@ -12,7 +12,7 @@ import { ModuleDeclarator } from '@nestjs/schematics';
 import { format, resolveConfig } from 'prettier';
 import { ADDONS, parseAddons } from './addons.js';
 import { parseFields } from './fields.js';
-import { kebabOf, names } from './names.js';
+import { assertFree, kebabOf, names } from './names.js';
 import * as templates from './templates.js';
 import * as web from '../web-feature/templates.js';
 
@@ -21,6 +21,7 @@ const clean = (path) =>
 
 /** The generation's context, every option checked before anything is written. */
 export function context(options) {
+  assertFree(options.name);
   const t = names(options.name, options.singular);
   const fields = parseFields(options.fields);
   const parsed = parseAddons(options.addons);

@@ -1,5 +1,6 @@
 import {
   type INestApplication,
+  type NestApplicationOptions,
   RequestMethod,
   VERSION_NEUTRAL,
   VersioningType,
@@ -72,6 +73,15 @@ export function createHttpAdapter() {
       : mapException(error);
   return adapter;
 }
+
+/** The options main.ts and the e2e tests both create the app with. */
+export const APP_OPTIONS = {
+  // Signed webhooks are verified on the bytes that were signed.
+  rawBody: true,
+  // Of two routes with one method and path, Nest would keep the first and
+  // say nothing: the app does not start instead, and names them.
+  routeConflictPolicy: { duplicate: 'error' },
+} satisfies NestApplicationOptions;
 
 /**
  * Routes another website's page must be able to post to, which the CSRF
