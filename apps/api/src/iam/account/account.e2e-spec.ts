@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { SessionService } from '@nestjs/authentication';
+import { SessionService, TokenService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
@@ -19,6 +19,7 @@ import { AuditListeners } from '../audit/audit.listeners.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { AUTH_EVENTS } from '../auth/auth.events.js';
 import { sessions, users } from '../auth/auth.tables.js';
+import { tokenClaims } from '../auth/authentication-method.js';
 import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
 import { passwordSha1 } from '../auth/password-sha1.js';
 import { SignUpService } from '../tenants/sign-up.service.js';
@@ -716,6 +717,33 @@ describe('account (e2e)', () => {
       { authorization: `Bearer ${accessToken}` },
     );
     expect(stepUp.statusCode, stepUp.body).toBe(401);
+  });
+
+  it('keeps how an app signed in through SSO when it steps up with a password', async () => {
+    const user = await createUser(app);
+    const connection = randomUUID();
+    const method = `sso:${connection}`;
+    // As a native app's handoff issues them.
+    const { accessToken } = await app.get(TokenService).issue(user.user.id, {
+      method,
+      claims: tokenClaims([], new Date(), null, { method }),
+    });
+    const phone = browser(app);
+    const stepUp = await phone.post(
+      '/v1/auth/reauthenticate',
+      { password: user.password },
+      { authorization: `Bearer ${accessToken}` },
+    );
+    expect(stepUp.statusCode, stepUp.body).toBe(200);
+    const { tokens } = stepUp.json<{ tokens: { accessToken: string } }>();
+    const me = await phone.get('/v1/auth/me', {
+      authorization: `Bearer ${tokens.accessToken}`,
+    });
+    // What "SSO required" reads (iam/sso).
+    expect(me.json().authentication).toMatchObject({
+      method: 'sso',
+      provider: connection,
+    });
   });
 
   it('lets six accounts behind one address finish their sign-ins: the limits are per account', async () => {

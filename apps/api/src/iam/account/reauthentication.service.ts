@@ -28,6 +28,7 @@ import {
   isRecent,
   deviceOfClaims,
   signInOf,
+  ssoOfClaims,
   tokenClaims,
 } from '../auth/authentication-method.js';
 import {
@@ -300,13 +301,15 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
     let cookie: string | undefined;
     let tokens: TokenPair | undefined;
     if (authentication.via === 'token') {
+      const sso = ssoOfClaims(session);
       const claims = tokenClaims(
-        method === 'passkey' ? ['pop'] : method === 'password' ? ['pwd'] : [],
+        // `amr` wins over `method` (authenticationOf()): it would hide the SSO sign-in.
+        sso ? [] : { passkey: ['pop'], password: ['pwd'], totp: [] }[method],
         now,
         // The same tenant: a re-authentication doesn't switch.
         user.tenantId,
         // The same device: the family it replaces says which.
-        { device: deviceOfClaims(session) },
+        { method: sso, device: deviceOfClaims(session) },
       );
       // The second factor is checked by issue(), once (a code works once).
       try {

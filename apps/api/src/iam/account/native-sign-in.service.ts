@@ -30,6 +30,7 @@ import {
 import {
   authenticationOf,
   deviceOfClaims,
+  ssoOfClaims,
   tokenClaims,
 } from '../auth/authentication-method.js';
 import { JwtAuth } from '../auth/jwt-auth.provider.js';
@@ -429,7 +430,10 @@ export class NativeSignIn {
       [],
       handoff.authenticatedAt ? new Date(handoff.authenticatedAt) : new Date(),
       account!.tenantId,
-      { method: handoff.method, device: deviceOfClaims(session) },
+      {
+        method: ssoOfClaims(session) ?? handoff.method,
+        device: deviceOfClaims(session),
+      },
     );
     try {
       const tokens = await this.tokens.issue(user.id, {
