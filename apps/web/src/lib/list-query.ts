@@ -281,7 +281,6 @@ function dateCondition(
   type: ListField['type'],
 ): Filter | undefined {
   const first = startOfDay(Array.isArray(value) ? (value[0] ?? '') : value);
-  if (!first) return undefined;
   const last = startOfDay(Array.isArray(value) ? (value[1] ?? '') : '');
   const cond = (op: FilterCondition['op'], v: string | string[]): Filter => ({
     field,
@@ -289,10 +288,22 @@ function dateCondition(
     value: v,
   });
 
+  // A range with one end filled in filters by that end.
+  if (operator === 'isBetween' && !(first && last)) {
+    if (first) {
+      return cond('gte', type === 'date' ? ymd(first) : first.toISOString());
+    }
+    if (!last) return undefined;
+    return type === 'date'
+      ? cond('lte', ymd(last))
+      : cond('lt', shiftDay(last, 1).toISOString());
+  }
+  if (!first) return undefined;
+
   if (type === 'date') {
     // A calendar date, no time: compared as YYYY-MM-DD.
     if (operator === 'isBetween') {
-      return last ? cond('between', [ymd(first), ymd(last)]) : undefined;
+      return cond('between', [ymd(first), ymd(last!)]);
     }
     const direct = {
       eq: 'eq',
@@ -323,12 +334,10 @@ function dateCondition(
       return cond('gte', from);
     case 'isBetween':
       // `between` includes both ends: the last day ends 1 ms before the next.
-      return last
-        ? cond('between', [
-            from,
-            new Date(shiftDay(last, 1).getTime() - 1).toISOString(),
-          ])
-        : undefined;
+      return cond('between', [
+        from,
+        new Date(shiftDay(last!, 1).getTime() - 1).toISOString(),
+      ]);
     default:
       return undefined;
   }
@@ -368,6 +377,16 @@ export function toCondition(
 
   if (variant === 'number' || variant === 'range') {
     const numbers = list.map((v) => (v === '' ? Number.NaN : Number(v)));
+    if (op === 'between') {
+      const [min = Number.NaN, max = Number.NaN] = numbers;
+      // One end filled in filters by that end.
+      if (Number.isNaN(max) && !Number.isNaN(min)) {
+        return { field, op: 'gte', value: min };
+      }
+      if (Number.isNaN(min) && !Number.isNaN(max)) {
+        return { field, op: 'lte', value: max };
+      }
+    }
     if (numbers.some(Number.isNaN)) return undefined;
     return {
       field,

@@ -30,7 +30,7 @@ import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
 import {
   getDefaultFilter,
   getDateFilterLabel,
-  getFilterDates,
+  getFilterDateRange,
   getFilterOperators,
   coerceFilterValue,
   getIsEditableTarget,
@@ -985,7 +985,7 @@ function DateFilterValue<TData extends RowData>({
   const dir = useDirection();
   const listboxId = `${inputId}-listbox`;
   const label = column.columnDef.meta?.label;
-  const [startDate, endDate] = getFilterDates(filter.value);
+  const [startDate, endDate] = getFilterDateRange(filter.value);
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -998,14 +998,14 @@ function DateFilterValue<TData extends RowData>({
             variant="outline"
             className={cn(
               'w-full justify-start text-start',
-              !startDate && 'text-muted-foreground',
+              !(startDate || endDate) && 'text-muted-foreground',
             )}
           />
         }
       >
         <CalendarIcon />
         <span className="truncate">
-          {getDateFilterLabel(filter) ?? t('list.table.pickDate')}
+          {getDateFilterLabel(filter, t) ?? t('list.table.pickDate')}
         </span>
       </PopoverTrigger>
       <PopoverContent
@@ -1020,7 +1020,11 @@ function DateFilterValue<TData extends RowData>({
             autoFocus
             captionLayout="dropdown"
             mode="range"
-            selected={startDate ? { from: startDate, to: endDate } : undefined}
+            selected={
+              startDate || endDate
+                ? { from: startDate, to: endDate }
+                : undefined
+            }
             onSelect={(range) =>
               onFilterUpdate(filter.filterId, {
                 value: range
@@ -1038,7 +1042,7 @@ function DateFilterValue<TData extends RowData>({
             autoFocus
             captionLayout="dropdown"
             mode="single"
-            selected={startDate}
+            selected={startDate ?? endDate}
             onSelect={(date) => {
               onFilterUpdate(filter.filterId, {
                 value: getFilterDateValue(date),

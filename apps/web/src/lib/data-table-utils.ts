@@ -5,6 +5,7 @@ import type {
   SortingState,
   Table,
 } from '@tanstack/react-table';
+import type { TFunction } from 'i18next';
 
 import type { DataTableFeatures } from '@/lib/data-table-features';
 import type {
@@ -363,36 +364,32 @@ function getFilterValueStringifier(
     : stringifyFilterValue;
 }
 
-export function getFilterDates(value: ColumnFilterItem['value']) {
-  return (Array.isArray(value) ? value : [value]).flatMap((item) => {
-    const date = parseFilterDate(item);
-    return date ? [date] : [];
-  });
-}
-
 export function getFilterDateValue(date: Date | undefined) {
   return date ? formatFilterDate(date) : '';
 }
 
-export function getDateFilterLabel(filter: ColumnFilterItem) {
-  const [startDate, endDate] = getFilterDates(filter.value);
-  if (!startDate) return undefined;
+/** A range's start and end, each in its place: either may be left out. */
+export function getFilterDateRange(value: ColumnFilterItem['value']) {
+  const [from, to] = Array.isArray(value) ? value : [value];
+  return [parseFilterDate(from), parseFilterDate(to)] as const;
+}
+
+export function getDateFilterLabel(filter: ColumnFilterItem, t: TFunction) {
+  const [startDate, endDate] = getFilterDateRange(filter.value);
+  const only = startDate ?? endDate;
+  if (!only) return undefined;
 
   const label = (date: Date) =>
     formatDate(date, {
       month: 'short',
       ...(!isDayStart(date) && { hour: 'numeric', minute: '2-digit' }),
     });
-  const start = label(startDate);
-  if (
-    filter.operator !== 'isBetween' ||
-    !endDate ||
-    startDate.toDateString() === endDate.toDateString()
-  ) {
-    return start;
-  }
-
-  return `${start} - ${label(endDate)}`;
+  if (filter.operator !== 'isBetween') return label(only);
+  if (!endDate) return t('list.table.dateFrom', { date: label(only) });
+  if (!startDate) return t('list.table.dateUntil', { date: label(only) });
+  return startDate.toDateString() === endDate.toDateString()
+    ? label(startDate)
+    : `${label(startDate)} - ${label(endDate)}`;
 }
 
 export function stringifyFilterValue(value: unknown): string {

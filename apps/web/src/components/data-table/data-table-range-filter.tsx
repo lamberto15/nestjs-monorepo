@@ -61,6 +61,7 @@ export function DataTableRangeFilter<TData extends RowData>({
         type="number"
         step="any"
         aria-label={t('list.table.minimumAria', { label })}
+        placeholder={t('list.table.minimum')}
         data-slot="data-table-range-filter-min"
         className="w-full min-w-24"
         value={from}
@@ -74,6 +75,7 @@ export function DataTableRangeFilter<TData extends RowData>({
         type="number"
         step="any"
         aria-label={t('list.table.maximumAria', { label })}
+        placeholder={t('list.table.maximum')}
         data-slot="data-table-range-filter-max"
         className="w-full min-w-24"
         value={to}

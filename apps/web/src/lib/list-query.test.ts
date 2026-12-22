@@ -108,7 +108,7 @@ describe('listParams', () => {
     }
   });
 
-  it('converts numbers, and refuses a half-typed one', () => {
+  it('converts numbers, and a range with one end', () => {
     const num = { variant: 'number' as const };
     expect(toCondition(item({ ...num, operator: 'gte', value: '10' }))).toEqual(
       {
@@ -120,9 +120,37 @@ describe('listParams', () => {
     expect(
       toCondition(item({ ...num, operator: 'isBetween', value: ['1', '10'] })),
     ).toEqual({ field: 'title', op: 'between', value: [1, 10] });
-    expect(
-      toCondition(item({ ...num, operator: 'isBetween', value: ['1', ''] })),
-    ).toBeUndefined();
+    // A range with one end filled in filters by that end.
+    const between = (value: string[]) =>
+      toCondition(item({ ...num, operator: 'isBetween', value }));
+    expect(between(['1', ''])).toEqual({ field: 'title', op: 'gte', value: 1 });
+    expect(between(['', '10'])).toEqual({
+      field: 'title',
+      op: 'lte',
+      value: 10,
+    });
+    expect(between(['', ''])).toBeUndefined();
+  });
+
+  it('filters a range of days by the one end filled in', () => {
+    const between = (type: 'date' | 'datetime', value: string[]) =>
+      toCondition(
+        item({ id: 'd', variant: 'date', operator: 'isBetween', value }),
+        type,
+      );
+    const day = '2026-01-31';
+    expect(between('date', [day, ''])).toMatchObject({ op: 'gte', value: day });
+    expect(between('date', ['', day])).toMatchObject({ op: 'lte', value: day });
+    expect(between('datetime', [day, ''])).toMatchObject({
+      op: 'gte',
+      value: new Date(2026, 0, 31).toISOString(),
+    });
+    // The whole last day: before the next one starts.
+    expect(between('datetime', ['', day])).toMatchObject({
+      op: 'lt',
+      value: new Date(2026, 1, 1).toISOString(),
+    });
+    expect(between('date', ['', ''])).toBeUndefined();
   });
 
   it('converts booleans', () => {
