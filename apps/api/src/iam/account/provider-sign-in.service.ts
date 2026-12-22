@@ -2,14 +2,16 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   AUTHENTICATION_MODULE_OPTIONS,
   type AuthenticationModuleOptions,
-  type OidcRequest,
   OidcService,
+  type SessionRecord,
   SessionService,
 } from '@nestjs/authentication';
+import type { IncomingHttpHeaders } from 'node:http';
 import { sessionCookieOf } from '../../core/http/session-cookie.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_EVENTS, type SignedInEvent } from '../auth/auth.events.js';
+import { ssoOf } from '../auth/authentication-method.js';
 import { sessionTenant } from '../auth/impersonation.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { SignInContext } from '../auth/sign-in-context.js';
@@ -28,7 +30,7 @@ import { assertNotLastSignInMethod } from './sign-in-methods.js';
 export interface CallbackRequest {
   ip: string;
   userAgent: string | undefined;
-  headers: OidcRequest['headers'];
+  headers: IncomingHttpHeaders;
 }
 
 /**
@@ -67,7 +69,8 @@ export class ProviderSignIn {
    * ReauthenticationRefused (no sign-in happens; the route sends the
    * browser back with an error). Audited either way, as the user's
    * `auth.reauthenticated` or `auth.reauthentication-failed`
-   * (`method: oidc`).
+   * (`method: oidc`). A browser signed in through SSO stays so, until that
+   * sign-in would have ended, as after a password's step-up.
    *
    * The marker is read, and forgotten only once the callback was judged:
    * a request that fails the package's checks (another client with a state
@@ -87,12 +90,22 @@ export class ProviderSignIn {
       query.state,
     );
     const finish = async () => {
+      // Read first: finish() ends it.
+      const before = reauthenticating
+        ? await this.sessionOf(request.headers.cookie)
+        : null;
       const { result } = await this.flow.run({ reauthenticating }, () =>
         this.signInContext.run(`oidc:${provider}`, () =>
           this.oidc.finish(provider, query),
         ),
       );
-      await this.announce(result.cookies[0], provider, request);
+      const session = await this.sessionOf(result.cookies[0]);
+      if (session) {
+        if (before?.userId === session.userId && ssoOf(before)) {
+          await this.accounts.continueSession(session, before);
+        }
+        await this.announce(session, provider, request);
+      }
       return result;
     };
     if (!reauthenticating) {
@@ -135,19 +148,22 @@ export class ProviderSignIn {
     }
   }
 
+  /** The live session a `Cookie` header, or the `Set-Cookie` value `finish()` answers, names. */
+  private sessionOf(cookie: string | undefined) {
+    return this.sessions.validate(sessionCookieOf(this.options).read(cookie));
+  }
+
   /**
-   * `auth.signed-in` for the session `finish()` made (its cookie): the
-   * package signs in inside it, so the user is read back from the session.
+   * `auth.signed-in` for the session `finish()` made: the package signs in
+   * inside it, so the user is read back from the session.
    */
   private async announce(
-    cookie: string | undefined,
+    session: SessionRecord,
     provider: string,
     request: CallbackRequest,
   ) {
-    const token = sessionCookieOf(this.options).read(cookie);
-    const session = token ? await this.sessions.validate(token) : null;
-    const user = session && (await this.users.findActive(session.userId));
-    if (!session || !user) {
+    const user = await this.users.findActive(session.userId);
+    if (!user) {
       return;
     }
     await this.events.emitAsync(AUTH_EVENTS.signedIn, {

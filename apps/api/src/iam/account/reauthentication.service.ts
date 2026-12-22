@@ -28,7 +28,7 @@ import {
   isRecent,
   deviceOfClaims,
   signInOf,
-  ssoOfClaims,
+  ssoOf,
   tokenClaims,
 } from '../auth/authentication-method.js';
 import {
@@ -301,7 +301,7 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
     let cookie: string | undefined;
     let tokens: TokenPair | undefined;
     if (authentication.via === 'token') {
-      const sso = ssoOfClaims(session);
+      const sso = ssoOf(session);
       const claims = tokenClaims(
         // `amr` wins over `method` (authenticationOf()): it would hide the SSO sign-in.
         sso ? [] : { passkey: ['pop'], password: ['pwd'], totp: [] }[method],

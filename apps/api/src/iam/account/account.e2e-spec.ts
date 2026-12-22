@@ -27,7 +27,7 @@ import { TenantsModule } from '../tenants/tenants.module.js';
 import { AccountModule } from './account.module.js';
 import { BreachedPasswordsService } from './breached-passwords.service.js';
 import { SignInPasswordCheck } from './sign-in-password-check.js';
-import { mfaAuthenticators } from './account.tables.js';
+import { mfaAuthenticators, userIdentities } from './account.tables.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -112,6 +112,19 @@ describe('account (e2e)', () => {
         db.select().from(auditLog).where(eq(auditLog.targetId, userId)),
       );
   }
+
+  /** GitHub, standing in: its account `id`, with `email` as its verified address. */
+  const github = (email: string, id: string = randomUUID()) =>
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const { pathname } = new URL(input as string | URL);
+      return Response.json(
+        pathname.endsWith('/access_token')
+          ? { access_token: 'token', token_type: 'bearer' }
+          : pathname.endsWith('/emails')
+            ? [{ email, primary: true, verified: true }]
+            : { id, login: 'other' },
+      );
+    });
 
   async function signedIn() {
     const created = await createUser(app);
@@ -878,22 +891,11 @@ describe('account (e2e)', () => {
       expect(headers['cache-control']).toBe('no-store');
       return new URL(headers.location as string).searchParams;
     };
-    const github = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async (input) => {
-        const { pathname } = new URL(input as string | URL);
-        return Response.json(
-          pathname.endsWith('/access_token')
-            ? { access_token: 'token', token_type: 'bearer' }
-            : pathname.endsWith('/emails')
-              ? [{ email: other.email, primary: true, verified: true }]
-              : { id: randomUUID(), login: 'other' },
-        );
-      });
+    const provider = github(other.email);
     // Only in the browser that started it.
     expect((await landed(browser(app))).get('error')).toBe('sign_in_failed');
     const handoffCode = (await landed(phone)).get('code');
-    github.mockRestore();
+    provider.mockRestore();
 
     const exchanged = await browser(app).post('/v1/auth/token/exchange', {
       handoffCode,
@@ -910,6 +912,101 @@ describe('account (e2e)', () => {
     // The package's own sign-in left no session behind.
     expect(await app.get(SessionService).list(other.user.id)).toEqual([]);
   });
+
+  it.each(['off', 'on'])(
+    'keeps the SSO sign-in of a browser that steps up through a provider, and its end (two-factor %s)',
+    async (twoFactor) => {
+      const { agent, user, email } = await signedIn();
+      let recoveryCode: string | undefined;
+      if (twoFactor === 'on') {
+        const { secret } = (await agent.post('/v1/auth/mfa/enroll')).json<{
+          secret: string;
+        }>();
+        const confirmed = await agent.post('/v1/auth/mfa/confirm', {
+          code: totp(secret),
+        });
+        [recoveryCode] = confirmed.json<{
+          recoveryCodes: string[];
+        }>().recoveryCodes;
+      }
+      const subject = randomUUID();
+      await db
+        .insert(userIdentities)
+        .values({ provider: 'github', subject, userId: user.id, email });
+      // As iam/sso signs a browser in, an hour ago.
+      const mine = eq(sessions.userId, user.id);
+      const [signedInHere] = await db.select().from(sessions).where(mine);
+      const anHourAgo = (at: Date) => new Date(at.getTime() - 3_600_000);
+      const sso = {
+        createdAt: anHourAgo(signedInHere!.createdAt),
+        expiresAt: anHourAgo(signedInHere!.expiresAt),
+        metadata: {
+          ...signedInHere!.metadata,
+          method: 'sso',
+          provider: randomUUID(),
+          authenticatedAt: anHourAgo(signedInHere!.createdAt).toISOString(),
+        },
+      };
+      await db.update(sessions).set(sso).where(mine);
+
+      const started = await agent.get(
+        '/v1/auth/oidc/github/login?reauthenticate=true',
+      );
+      const state = new URL(
+        started.headers.location as string,
+      ).searchParams.get('state');
+      const provider = github(email, subject);
+      const landed = await agent.get(
+        `/v1/auth/oidc/github/callback?code=c&state=${state}`,
+      );
+      provider.mockRestore();
+      expect(landed.headers.location, landed.body).toBe(
+        'https://web.example.com/',
+      );
+      if (recoveryCode) {
+        const [pending] = await db.select().from(sessions).where(mine);
+        expect(pending!.mfa).toBe('pending');
+        // The minutes a code is waited for, not the sign-in's hours.
+        expect(pending!.expiresAt.getTime()).toBeLessThan(
+          sso.expiresAt.getTime(),
+        );
+        const verified = await agent.post('/v1/auth/mfa/verify', {
+          recoveryCode,
+        });
+        expect(verified.statusCode, verified.body).toBe(200);
+      }
+
+      expect((await agent.get('/v1/auth/me')).statusCode).toBe(200);
+      const [now] = await db.select().from(sessions).where(mine);
+      expect(now).toMatchObject({
+        createdAt: sso.createdAt,
+        expiresAt: sso.expiresAt,
+        metadata: { method: 'sso', provider: sso.metadata.provider },
+      });
+      expect(now!.metadata!.authenticatedAt).not.toBe(
+        sso.metadata.authenticatedAt,
+      );
+      // The log names the provider that was asked.
+      const logged = await app.get(Tenancy).run(null, () =>
+        db
+          .select({ action: auditLog.action, details: auditLog.details })
+          .from(auditLog)
+          .where(eq(auditLog.actor, `user:${user.id}`)),
+      );
+      expect(logged).toEqual(
+        expect.arrayContaining([
+          {
+            action: 'auth.signed-in',
+            details: expect.objectContaining({ method: 'oidc:github' }),
+          },
+          {
+            action: 'auth.reauthenticated',
+            details: { method: 'oidc', provider: 'github' },
+          },
+        ]),
+      );
+    },
+  );
 
   it('lists browsers and apps, and signs one out', async () => {
     const user = await signedIn();

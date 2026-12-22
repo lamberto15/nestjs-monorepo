@@ -31,7 +31,7 @@ import {
 import {
   authenticationOf,
   deviceOfClaims,
-  ssoOfClaims,
+  ssoOf,
   tokenClaims,
 } from '../auth/authentication-method.js';
 import { JwtAuth } from '../auth/jwt-auth.provider.js';
@@ -442,7 +442,7 @@ export class NativeSignIn {
       handoff.authenticatedAt ? new Date(handoff.authenticatedAt) : new Date(),
       account!.tenantId,
       {
-        method: ssoOfClaims(session) ?? handoff.method,
+        method: ssoOf(session) ?? handoff.method,
         device: deviceOfClaims(session),
       },
     );

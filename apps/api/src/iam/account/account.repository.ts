@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { InjectTransaction } from '@nestjs-cls/transactional';
+import type { SessionRecord } from '@nestjs/authentication';
 import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
@@ -357,6 +358,26 @@ export class AccountRepository {
         metadata: sql`coalesce(${sessions.metadata}, '{}'::jsonb) || ${JSON.stringify({ authenticatedAt: at.toISOString() })}::jsonb`,
       })
       .where(eq(sessions.id, sessionId));
+  }
+
+  /**
+   * The session a step-up made goes on from the one it replaced: signed in
+   * how and when that one was, so it ends no later than that one would have.
+   */
+  async continueSession(made: SessionRecord, replaced: SessionRecord) {
+    const { method, provider } = replaced.metadata ?? {};
+    await this.db
+      .update(sessions)
+      .set({
+        createdAt: replaced.createdAt,
+        // Sooner while a second factor is still asked for.
+        expiresAt:
+          made.expiresAt < replaced.expiresAt
+            ? made.expiresAt
+            : replaced.expiresAt,
+        metadata: { ...made.metadata, method, provider },
+      })
+      .where(eq(sessions.id, made.id));
   }
 
   /** The user's refresh tokens neither revoked nor past their family's end. */

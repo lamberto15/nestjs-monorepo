@@ -103,19 +103,17 @@ export function deviceOfClaims(session: unknown) {
 }
 
 /**
- * The SSO sign-in (`sso:<connection>`) in a token client's claims, if any: a
- * step-up keeps it, however the user proved who they are ("SSO required"
- * reads it), as a browser session's does.
+ * The SSO sign-in (`sso:<connection>`) of a browser session or a token
+ * client's claims, if any: a step-up keeps it, however the user proved who
+ * they are ("SSO required" reads it).
  *
  * shortcut: a step-up's tokens are a new family, whose 90 days start again,
  * until a tenant must send its apps back to the IdP: then carry when they
  * signed in there too.
  */
-export function ssoOfClaims(session: unknown) {
-  const method = (session as { method?: unknown } | undefined)?.method;
-  return typeof method === 'string' && methodMetadata(method).method === 'sso'
-    ? method
-    : undefined;
+export function ssoOf(session: unknown) {
+  const { method, provider } = authenticationOf(session) ?? {};
+  return method === 'sso' && provider ? `sso:${provider}` : undefined;
 }
 
 /** The metadata without its authentication keys, and those keys apart. */
