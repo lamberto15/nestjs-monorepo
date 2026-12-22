@@ -56,6 +56,8 @@
     "requested": "Your account will be deleted on {{date}}. We emailed {{email}} a link to cancel.",
     "scheduled": "Your account will be deleted on {{date}}.",
     "scheduledHint": "We emailed {{email}} a link to cancel it, which works without signing in. Or keep your account here.",
+    "due": "Your account was due to be deleted on {{date}}. It is not deleted yet.",
+    "dueHint": "It is deleted on the first night it can be. The last administrator of an organization has to make another member an administrator there first. Or keep your account here.",
     "keep": "Keep my account",
     "kept": "The deletion is cancelled: your account stays."
   }

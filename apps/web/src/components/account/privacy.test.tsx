@@ -15,7 +15,7 @@ import { allFeatures, problem, server, signedInUser } from '@/test/server';
 
 const deletion = {
   requestedAt: '2026-10-20T09:00:00.000Z',
-  scheduledFor: '2026-11-03T09:00:00.000Z',
+  scheduledFor: '2099-11-03T09:00:00.000Z',
 };
 
 /** An account export as `GET /v1/account/exports` lists it. */
@@ -869,6 +869,19 @@ describe('the privacy page', () => {
     );
     expect(queryClient.getQueryData(meQuery.queryKey)).toBeNull();
     expect(queryClient.getQueryData(['account'])).toBeUndefined();
+  });
+
+  it('says a deletion past its date is due, not that it will be on that day', async () => {
+    const api = useAccountApi();
+    api.deletion = { ...deletion, scheduledFor: '2020-01-01T09:00:00.000Z' };
+    await renderApp('/account/privacy');
+    expect(
+      await screen.findByText(/was due to be deleted on .* not deleted yet\.$/),
+    ).toBeVisible();
+    expect(screen.queryByText(/We emailed/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Keep my account' }),
+    ).toBeVisible();
   });
 
   it('offers nothing while impersonating', async () => {

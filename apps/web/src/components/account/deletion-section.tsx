@@ -90,6 +90,8 @@ export function DeletionSection(props: { email: string }) {
     return <Skeleton className="h-40 w-full" aria-busy />;
   }
   const deletion = state.data?.deletion;
+  // Past its date: the nightly run has yet to come, or it is kept (the README's reasons).
+  const due = !!deletion && new Date(deletion.scheduledFor) <= new Date();
 
   return (
     <Card className="border-destructive/50">
@@ -105,12 +107,14 @@ export function DeletionSection(props: { email: string }) {
             <Alert variant="destructive" role="status">
               <TriangleAlertIcon />
               <AlertTitle>
-                {t('deletion.scheduled', {
+                {t(due ? 'deletion.due' : 'deletion.scheduled', {
                   date: format(deletion.scheduledFor),
                 })}
               </AlertTitle>
               <AlertDescription>
-                {t('deletion.scheduledHint', { email: props.email })}
+                {due
+                  ? t('deletion.dueHint')
+                  : t('deletion.scheduledHint', { email: props.email })}
               </AlertDescription>
             </Alert>
             <Button
