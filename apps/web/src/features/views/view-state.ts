@@ -3,7 +3,7 @@ import type {
   FilterOperator,
   FilterVariant,
 } from '@/lib/data-table-types';
-import { formatFilterDate } from '@/lib/data-table-utils';
+import { filterDay, shiftDay } from '@/lib/data-table-utils';
 
 /**
  * A saved view's `params` (what the list route takes: GET /v1/views/{id}/apply)
@@ -151,17 +151,15 @@ const isCondition = (node: Tree): node is Condition => 'field' in node;
 const isGroup = (node: Tree): node is { and: Tree[] } | { or: Tree[] } =>
   'and' in node || 'or' in node;
 
-/** The local midnight an instant is, or undefined when it is not one. */
-function midnight(value: unknown): Date | undefined {
+/**
+ * The instant a day starts at, in the zone the view was saved in: every
+ * zone's midnight is on a quarter hour. Any other time is no day.
+ */
+function dayStart(value: unknown): Date | undefined {
   if (typeof value !== 'string') return undefined;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return undefined;
-  const local = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  return local.getTime() === date.getTime() ? date : undefined;
+  return date.getTime() % 900_000 === 0 ? date : undefined;
 }
-
-const nextDay = (d: Date) =>
-  new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
 
 function item(
   field: string,
@@ -217,9 +215,9 @@ function toItem(node: Tree, context: ViewContext, index: number) {
 function dateTime(node: Condition, column: FilterColumn, index: number) {
   const { field, op, value } = node;
   const day = (instant: unknown) => {
-    const date = midnight(instant);
+    const date = dayStart(instant);
     if (!date) throw new UnshowableView(`${field} ${op}`);
-    return formatFilterDate(date);
+    return filterDay(date);
   };
   switch (op) {
     case 'lt':
@@ -231,13 +229,13 @@ function dateTime(node: Condition, column: FilterColumn, index: number) {
       // The last day ends 1 ms before the next one.
       const next =
         typeof to === 'string'
-          ? midnight(new Date(Date.parse(to) + 1).toISOString())
+          ? dayStart(new Date(Date.parse(to) + 1).toISOString())
           : undefined;
       if (!next) throw new UnshowableView(`${field} ${op}`);
       return item(
         field,
         'isBetween',
-        [day(from), formatFilterDate(new Date(next.getTime() - 1))],
+        [day(from), filterDay(shiftDay(next, -1))],
         column,
         index,
       );
@@ -266,25 +264,38 @@ function dayPair(
     const gte = first.op === 'gte' ? first : second;
     const lt = first.op === 'lt' ? first : second;
     // eq: gte the day and lt the next; ne: lt the day or gte the next.
-    const [dayStart, dayEnd] =
+    const [start, end] =
       'and' in node ? [gte.value, lt.value] : [lt.value, gte.value];
-    const from = midnight(dayStart);
-    const to = midnight(dayEnd);
+    const from = dayStart(start);
+    const to = dayStart(end);
     if (
       column?.type === 'datetime' &&
       gte.op === 'gte' &&
       lt.op === 'lt' &&
       from &&
-      to &&
-      nextDay(from).getTime() === to.getTime()
+      to
     ) {
-      return item(
-        first.field,
-        'and' in node ? 'eq' : 'ne',
-        formatFilterDate(from),
-        column,
-        index,
-      );
+      if (shiftDay(from, 1).getTime() === to.getTime()) {
+        return item(
+          first.field,
+          'and' in node ? 'eq' : 'ne',
+          filterDay(from),
+          column,
+          index,
+        );
+      }
+      // A day of 23 or 25 hours where it was saved, and not here: the same
+      // moments as a range.
+      const hours = (to.getTime() - from.getTime()) / 3_600_000;
+      if ('and' in node && hours >= 23 && hours <= 25) {
+        return item(
+          first.field,
+          'isBetween',
+          [filterDay(from), filterDay(shiftDay(to, -1))],
+          column,
+          index,
+        );
+      }
     }
   }
   throw new UnshowableView('a nested filter');

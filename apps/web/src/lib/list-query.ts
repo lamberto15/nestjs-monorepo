@@ -36,7 +36,12 @@ import type {
   JoinOperator,
   OptionSearch,
 } from '@/lib/data-table-types';
-import { getActiveFilters, parseFilterDate } from '@/lib/data-table-utils';
+import {
+  getActiveFilters,
+  isFilterInstant,
+  parseFilterDate,
+  shiftDay,
+} from '@/lib/data-table-utils';
 import type { RefSources } from '@/lib/list-refs';
 import { recordKeys } from '@/lib/records';
 
@@ -258,12 +263,8 @@ export interface ListState {
 function startOfDay(value: string): Date | undefined {
   const date = parseFilterDate(value);
   if (!date) return undefined;
+  if (isFilterInstant(value)) return date;
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function nextDay(date: Date): Date {
-  // Calendar arithmetic, not +24h, so a DST change doesn't shift it.
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
 }
 
 function ymd(d: Date): string {
@@ -306,7 +307,7 @@ function dateCondition(
   }
 
   const from = first.toISOString();
-  const to = nextDay(first).toISOString();
+  const to = shiftDay(first, 1).toISOString();
   switch (operator) {
     case 'eq':
       return { and: [cond('gte', from), cond('lt', to)] };
@@ -325,7 +326,7 @@ function dateCondition(
       return last
         ? cond('between', [
             from,
-            new Date(nextDay(last).getTime() - 1).toISOString(),
+            new Date(shiftDay(last, 1).getTime() - 1).toISOString(),
           ])
         : undefined;
     default:

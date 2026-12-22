@@ -314,9 +314,40 @@ function getValidDate(date: Date) {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+// A filter's date is a day of this zone (`YYYY-MM-DD`), or the instant a day
+// of another zone starts at (a saved view from there), kept exact.
+const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
+
+export function isDayStart(date: Date) {
+  return (
+    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() ===
+    date.getTime()
+  );
+}
+
+/** Calendar days later (never +24 h), at the same time of day. */
+export function shiftDay(date: Date, days: number) {
+  if (isDayStart(date)) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  }
+  const shifted = new Date(date);
+  shifted.setDate(shifted.getDate() + days);
+  return shifted;
+}
+
+/** The filter's value for a day that starts at `date`. */
+export function filterDay(date: Date) {
+  return isDayStart(date) ? formatFilterDate(date) : date.toISOString();
+}
+
+export function isFilterInstant(value: unknown) {
+  return typeof value === 'string' && INSTANT_PATTERN.test(value);
+}
+
 function stringifyFilterDate(value: unknown) {
   const date = parseFilterDate(value);
-  return date ? formatFilterDate(date) : '';
+  if (!date) return '';
+  return isFilterInstant(value) ? filterDay(date) : formatFilterDate(date);
 }
 
 export function getIsDateVariant(variant: FilterVariant) {
@@ -347,7 +378,12 @@ export function getDateFilterLabel(filter: ColumnFilterItem) {
   const [startDate, endDate] = getFilterDates(filter.value);
   if (!startDate) return undefined;
 
-  const start = formatDate(startDate, { month: 'short' });
+  const label = (date: Date) =>
+    formatDate(date, {
+      month: 'short',
+      ...(!isDayStart(date) && { hour: 'numeric', minute: '2-digit' }),
+    });
+  const start = label(startDate);
   if (
     filter.operator !== 'isBetween' ||
     !endDate ||
@@ -356,7 +392,7 @@ export function getDateFilterLabel(filter: ColumnFilterItem) {
     return start;
   }
 
-  return `${start} - ${formatDate(endDate, { month: 'short' })}`;
+  return `${start} - ${label(endDate)}`;
 }
 
 export function stringifyFilterValue(value: unknown): string {

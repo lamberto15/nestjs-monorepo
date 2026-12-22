@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnFilterItem } from '@/lib/data-table-types';
+import { normalizeColumnFilter } from '@/lib/data-table-utils';
 import { listParams, type ListField } from '@/lib/list-query';
 import { UnshowableView, viewState, type ViewContext } from './view-state';
 
@@ -133,6 +134,77 @@ describe('viewState', () => {
     expect(state.joinOperator).toBe('and');
   });
 
+  // The days of the person who saved, as the moments they are.
+  it.each([
+    ['eq', '2026-10-17'],
+    ['ne', '2026-10-17'],
+    ['lt', '2026-10-17'],
+    ['gte', '2026-10-17'],
+    ['isBetween', ['2026-10-01', '2026-10-17']],
+  ] as const)(
+    'opens a date-time %s filter saved in another time zone',
+    (operator, value) => {
+      const zone = process.env.TZ;
+      const query = (filters: ColumnFilterItem[]) =>
+        listParams(
+          { page: 1, perPage: 20, sorting: [], filters, joinOperator: 'and' },
+          fields,
+        ).filter;
+      try {
+        process.env.TZ = 'Asia/Tokyo';
+        const saved = query([
+          item({
+            id: 'createdAt',
+            variant: 'date',
+            operator,
+            value: value as string,
+          }),
+        ])!;
+        process.env.TZ = 'America/New_York';
+        const state = viewState({ filter: saved }, context);
+        // As the table keeps it (hooks/use-data-table.ts normalizes).
+        const kept = state.filters.map((f) =>
+          normalizeColumnFilter(f, f.variant),
+        );
+        expect(query(kept)).toBe(saved);
+      } finally {
+        process.env.TZ = zone;
+      }
+    },
+  );
+
+  it('opens a 23-hour day of another zone as the same moments', () => {
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'Asia/Tokyo';
+      // New York's spring change.
+      const range = ['2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'];
+      const { filters } = viewState(
+        {
+          filter: JSON.stringify({
+            and: [
+              {
+                and: [
+                  { field: 'createdAt', op: 'gte', value: range[0] },
+                  { field: 'createdAt', op: 'lt', value: range[1] },
+                ],
+              },
+            ],
+          }),
+        },
+        context,
+      );
+      const { filter } = listParams(
+        { page: 1, perPage: 20, sorting: [], filters, joinOperator: 'and' },
+        fields,
+      );
+      expect(filter).toContain(range[0]);
+      expect(filter).toContain('2026-03-09T03:59:59.999Z');
+    } finally {
+      process.env.TZ = zone;
+    }
+  });
+
   it('keeps an OR group', () => {
     const params = listParams(
       {
@@ -179,7 +251,7 @@ describe('viewState', () => {
             {
               field: 'createdAt',
               op: 'gte',
-              value: '2026-10-17T10:30:00.000Z',
+              value: '2026-10-17T10:20:00.000Z',
             },
           ],
         }),
