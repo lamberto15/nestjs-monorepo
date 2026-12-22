@@ -38,6 +38,7 @@ import { tenantImported } from './tenant-move.events.js';
 import { TenantsModule } from '../../iam/tenants/tenants.module.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { WebhookEndpointsMove } from '../webhooks/webhooks.move.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { accountFileKey, tenantFileKey } from '../storage/storage.keys.js';
 import {
@@ -549,9 +550,31 @@ describe('tenant move (e2e)', () => {
       await db().delete(users).where(eq(users.id, clash.user.id));
     });
 
-    expect(await moves().import(actor(), archive, keyText)).toMatchObject({
-      alreadyHere: false,
-    });
+    // Stopped once the rows are in, then before the last file: run again it
+    // goes on, and the run that completes it tells the app, once.
+    const stopped = new Error('stopped');
+    vi.spyOn(app.get(WebhookEndpointsMove), 'restore').mockRejectedValueOnce(
+      stopped,
+    );
+    await expect(moves().import(actor(), archive, keyText)).rejects.toThrow(
+      'stopped',
+    );
+    expect(await app.get(WebhookEndpoints).get(hook.id)).toBeUndefined();
+    vi.spyOn(app.get(StorageDisk), 'put').mockRejectedValueOnce(stopped);
+    await expect(moves().import(actor(), archive, keyText)).rejects.toThrow(
+      'stopped',
+    );
+    await relay();
+    expect(app.get(ImportedListener).received).toEqual([]);
+    for (const copiedFiles of [2, 0]) {
+      expect(await moves().import(actor(), archive, keyText)).toMatchObject({
+        alreadyHere: true,
+        copiedFiles,
+      });
+      await relay();
+      expect(app.get(ImportedListener).received).toEqual([{ tenantId, slug }]);
+    }
+    expect(await app.get(WebhookEndpoints).get(hook.id)).toBeDefined();
     await signIn(app, admin.email);
     expect((await read(fileKey)).equals(big)).toBe(true);
   });
@@ -576,6 +599,7 @@ describe('tenant move (e2e)', () => {
       change: {
         table?: string;
         rows?: (rows: Rows) => Rows;
+        encrypted?: string[];
         files?: (files: Manifest['files']) => Manifest['files'];
       },
     ) => {
@@ -592,6 +616,7 @@ describe('tenant move (e2e)', () => {
         await rm(join(dir, entry.path));
         Object.assign(entry, {
           rows: changed.length,
+          encrypted: change.encrypted ?? entry.encrypted,
           ...(await writeEncrypted(
             dir,
             entry.path,
@@ -617,6 +642,15 @@ describe('tenant move (e2e)', () => {
             rows.map((row) => ({ ...row, createdAt: '2020-01-01T00:00:00Z' })),
         }),
         'user_avatars: the content here differs',
+      ],
+      // A value an older release copied as the source's keys sealed it.
+      [
+        await crafted('sealed-value', {
+          table: 'test_encrypted_notes',
+          rows: (rows) => rows.map((row) => ({ ...row, body: 'v1.sealed' })),
+          encrypted: [],
+        }),
+        'test_encrypted_notes.body holds values only the source can read',
       ],
       // A membership in a tenant here: its accounts would join it.
       [

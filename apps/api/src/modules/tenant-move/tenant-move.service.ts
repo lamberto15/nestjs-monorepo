@@ -43,6 +43,7 @@ import {
 } from '../../core/tenancy/tenant-stores.js';
 import { tenantTables } from '../../core/tenancy/tenant-tables.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { auditLog } from '../../iam/audit/audit.tables.js';
 import { accountRowTables } from '../../iam/auth/account-rows.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { normalizeEmail } from '../../iam/auth/users.repository.js';
@@ -597,8 +598,11 @@ export class TenantMoveService {
         );
       }
     }
-    if (!present && problems.length === 0) {
-      problems.push(...(await this.missingReferences(dir, key, resolved)));
+    if (problems.length === 0) {
+      problems.push(...(await this.sealedValues(dir, key, resolved)));
+      if (!present) {
+        problems.push(...(await this.missingReferences(dir, key, resolved)));
+      }
     }
     return { manifest, key, present, problems };
   }
@@ -642,6 +646,7 @@ export class TenantMoveService {
     const files = await this.placeFiles(dir, key, manifest);
     const differs = [
       ...(await this.countDifferences(manifest, resolved)),
+      ...(await this.storeDifferences(manifest)),
       ...files.differs,
     ];
     if (differs.length > 0) {
@@ -651,6 +656,19 @@ export class TenantMoveService {
     }
     await this.global(() =>
       this.txHost.withTransaction(async () => {
+        // The first run to complete tells the app, whichever inserted the rows.
+        const [told] = present
+          ? await this.db
+              .select({ id: auditLog.id })
+              .from(auditLog)
+              .where(
+                and(
+                  eq(auditLog.targetId, manifest.tenant.id),
+                  eq(auditLog.action, 'tenant.imported'),
+                ),
+              )
+              .limit(1)
+          : [];
         await this.audit.record(actor, {
           action: 'tenant.imported',
           targetType: 'tenant',
@@ -663,8 +681,7 @@ export class TenantMoveService {
             alreadyHere: present,
           },
         });
-        // Only the run that inserted the rows tells the app.
-        if (!present) {
+        if (!told) {
           await this.events.publish(
             tenantImported,
             { tenantId: manifest.tenant.id, slug: manifest.tenant.slug },
@@ -718,6 +735,26 @@ export class TenantMoveService {
       resolved.push({ ...entry, table, owns: ownership(entry, manifest, ids) });
     }
     return resolved;
+  }
+
+  /** Columns encrypted here whose values an older release did not open for the archive: only the source's keys do. */
+  private async sealedValues(dir: string, key: Buffer, resolved: Resolved[]) {
+    const problems = new Set<string>();
+    for (const entry of resolved) {
+      const unopened = this.encryptedOf(entry.table).filter(
+        (column) => !entry.encrypted.includes(column.key),
+      );
+      if (unopened.length === 0) continue;
+      for await (const row of readRows(dir, entry.path, key)) {
+        for (const { key: property } of unopened) {
+          if (row[property] === null || row[property] === undefined) continue;
+          problems.add(
+            `${entry.name}.${property} holds values only the source can read: upgrade the source to this release and export again.`,
+          );
+        }
+      }
+    }
+    return problems;
   }
 
   /** The rows a copied row points at outside the archive (a platform's quota plan) that this server lacks. */
@@ -851,9 +888,7 @@ export class TenantMoveService {
   private batcher(entry: Resolved) {
     const columns = Object.keys(getColumns(entry.table)).length;
     const size = Math.max(1, Math.floor(PARAMETERS / columns));
-    const encrypted = this.encryptedOf(entry.table).filter((column) =>
-      entry.encrypted.includes(column.key),
-    );
+    const encrypted = this.encryptedOf(entry.table);
     let rows: Record<string, unknown>[] = [];
     const flush = async () => {
       if (rows.length === 0) return;
@@ -904,6 +939,13 @@ export class TenantMoveService {
         );
       }
     }
+    return differs;
+  }
+
+  /** The same for the modules' rows outside their tables, once restoreStores() has run. */
+  private async storeDifferences(manifest: Manifest) {
+    const { id } = manifest.tenant;
+    const differs: string[] = [];
     for (const entry of manifest.tables.filter((t) => t.kind === 'store')) {
       const rows = await this.tenancy.run(id, () =>
         this.stores().get(entry.name)!.count(id),

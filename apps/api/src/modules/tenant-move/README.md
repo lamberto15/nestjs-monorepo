@@ -96,7 +96,8 @@ export refuses a tenant that is not frozen; the command freezes it first
   tenant with that id or slug, with `TENANCY=single` any other tenant, an
   address that already has an account here, a row it points at that is
   missing here (a quota plan), a table or encrypted column this server
-  lacks.
+  lacks, a value an older release copied still sealed with the source's
+  keys.
 - `import(actor, dir, key)`: the rows in one transaction, in the order of
   their keys (rows pointing at each other, parents first); then the
   modules' rows outside their tables (`@TenantStore()`); then the files,
