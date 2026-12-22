@@ -17,12 +17,17 @@ import {
 import { cookieOf, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
+import {
+  type MailDelivery,
+  MailDeliveryPolicy,
+} from '../../core/mail/mail-delivery.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { SecretsModule } from '../../core/secrets/secrets.module.js';
 import { UnsafeDestinationError } from '../../core/http/safe-fetch.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
 import { AccessRecordFinder } from '../../iam/access/access-record-finder.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
@@ -108,9 +113,22 @@ class WidgetFinder {
   }
 }
 
+/** Stands in for modules/deliverability: the tenants that switched their mail off. */
+const mailOff = new Set<string>();
+@MailDeliveryPolicy()
+@Injectable()
+class TenantMail implements MailDelivery {
+  async mode() {
+    return mailOff.has(currentTenantScope()?.tenantId ?? '') ? 'off' : 'all';
+  }
+  async consume() {
+    return true;
+  }
+}
+
 @Module({
   imports: [NotificationsModule, AccessModule.forFeature(WIDGET_PERMISSIONS)],
-  providers: [Sender, WidgetFinder],
+  providers: [Sender, WidgetFinder, TenantMail],
 })
 class SenderModule {}
 
@@ -468,6 +486,29 @@ describe('notifications (e2e)', () => {
     // Run again: nothing is left to send.
     await app.get(NotificationDigestJob).run(due);
     expect(subjects(alice.email)).toHaveLength(1);
+  });
+
+  it('leaves a tenant that switched its mail off out of the digest', async () => {
+    const bob = await person();
+    await call('PUT', '/v1/notifications/preferences', bob.headers, {
+      'notification.test': { email: 'daily' },
+    });
+    const id = await testNotification(bob);
+    expect((await delivered(id))?.digest).toBe('daily');
+    mailOff.add(tenantId);
+    try {
+      await app
+        .get(NotificationDigestJob)
+        .run(new Date(Date.now() + 2 * 86_400_000));
+    } finally {
+      mailOff.delete(tenantId);
+    }
+    // Not waiting to be sent later, and not marked as mailed.
+    const [row] = await inTenant(tenantId, () =>
+      db().select().from(notifications).where(eq(notifications.id, id)),
+    );
+    expect(row).toMatchObject({ digest: null, emailedAt: null });
+    expect(subjects(bob.email)).toEqual([]);
   });
 
   it("holds a push back during quiet hours, and the quiet hours are the person's to set", async () => {

@@ -28,8 +28,8 @@ const JOB = 'notification-digests';
  *
  * One mail per person, whatever the tenants: a digest is the person's, so
  * the job reads every tenant's due rows at once (`acrossTenants`), and lists
- * a row only when the person is still an active member of its tenant; the
- * others are unflagged, unsent.
+ * a row only when the person is still an active member of its tenant and
+ * that tenant's mail is on; the others are unflagged, unsent.
  */
 @Injectable()
 export class NotificationDigestJob {
@@ -62,18 +62,23 @@ export class NotificationDigestJob {
           : null;
         const flagged = await this.repository.digestItems(recipient, now);
         if (flagged.length === 0) continue;
-        // Only what the person may still see: the tenants they are still an active member of.
+        // Only what the person may still see: the tenants they are still an
+        // active member of. And nothing of a tenant that switched its mail off.
         const member = new Map<string, boolean>();
         for (const tenantId of new Set(flagged.map((row) => row.tenantId))) {
           member.set(
             tenantId,
-            user ? await this.users.isMember(user.id, tenantId) : false,
+            !!user &&
+              (await this.users.isMember(user.id, tenantId)) &&
+              !(await this.tenancy.run(tenantId, () =>
+                this.mailQueue.switchedOff(NotificationDigestMail),
+              )),
           );
         }
         const rows = flagged.filter((row) => member.get(row.tenantId));
         // The rows are unflagged before the mail is queued: a digest lost
         // rather than sent twice. Rows not listed (a person gone, a tenant
-        // left) are unflagged too, unsent.
+        // left, its mail off) are unflagged too, unsent.
         await this.txHost.withTransaction(async () => {
           await this.repository.updateMany(
             flagged.map((row) => row.id),

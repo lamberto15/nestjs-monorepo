@@ -187,6 +187,24 @@ export class MailQueue {
    * outage of the settings must not keep back a sign-in link.
    */
   private async withholdReason(mail: Type<unknown>, essential: boolean) {
+    if (await this.switchedOff(mail, essential)) return 'policy';
+    const policy = markedProvider<MailDelivery>(
+      this.discovery,
+      MailDeliveryPolicy,
+    );
+    try {
+      if ((await policy?.consume({ essential })) === false) return 'budget';
+    } catch (error) {
+      this.unreadable(mail, error);
+    }
+    return null;
+  }
+
+  /**
+   * Whether the delivery mode, in the current tenant, keeps this mail back.
+   * For a sender whose `send()` runs outside the tenant the mail is about.
+   */
+  async switchedOff(mail: Type<unknown>, essential = isEssentialMail(mail)) {
     const policy = markedProvider<MailDelivery>(
       this.discovery,
       MailDeliveryPolicy,
@@ -197,15 +215,7 @@ export class MailQueue {
     } catch (error) {
       this.unreadable(mail, error);
     }
-    if (mode === 'off' || (mode === 'essential' && !essential)) {
-      return 'policy';
-    }
-    try {
-      if ((await policy?.consume({ essential })) === false) return 'budget';
-    } catch (error) {
-      this.unreadable(mail, error);
-    }
-    return null;
+    return mode === 'off' || (mode === 'essential' && !essential);
   }
 
   private unreadable(mail: Type<unknown>, error: unknown) {

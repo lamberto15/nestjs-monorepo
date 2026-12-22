@@ -58,7 +58,7 @@ the tenant), their preferences, the texts in their language, then: **email**
 (queued under the notification's id with `onceJob()` (core/queues), so a
 retry sends once, even after the first job left the queue; `hourly`/`daily`
 flag the row for `NotificationDigestJob`, hourly at :05, daily at
-NOTIFICATIONS_DIGEST_HOUR in the user's zone); **push** (one job per
+NOTIFICATIONS_DIGEST_HOUR in the user's zone; the job lists nothing of a tenant whose `mail.delivery` is off or essential only, those rows are settled unsent); **push** (one job per
 registered browser on the `push` queue, held until the user's quiet hours end
 unless `urgent`; sent only while the browser is still the recipient's, not
 once someone else registered it; a browser the push service says is gone is
