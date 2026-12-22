@@ -7,7 +7,9 @@ import {
 import { t } from '@nestjs/i18n';
 import { MfaService } from '@nestjs/authentication';
 import { ModuleRef } from '@nestjs/core';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { TransactionHost } from '@nestjs-cls/transactional';
+import { afterCommit } from '../../core/database/after-commit.js';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -15,7 +17,8 @@ import {
   authenticationOf,
   type CredentialAuthentication,
 } from '../auth/authentication-method.js';
-import type { UserPrincipal } from '../auth/principal.js';
+import { AUTH_EVENTS, type PolicyChangedEvent } from '../auth/auth.events.js';
+import type { RequestPrincipal, UserPrincipal } from '../auth/principal.js';
 import {
   SignInGate,
   type SignInGateProvider,
@@ -44,10 +47,10 @@ export const ssoRequired = () =>
  *   a tenant that allows it: the last chosen if it does, else the next of
  *   the user's tenants; 403 `sso_required` when none does, or when the
  *   tenant asked for (tokens) doesn't. An exempted member's use is audited.
- * - **Every request** (SsoRequiredGuard): a session or token in such a
- *   tenant not signed in through one of its connections is refused, so
- *   turning the policy on restricts sessions already open, a magic link or
- *   Google sign-in included, and a switch into the tenant too.
+ * - **Every request** (SsoRequiredGuard) and realtime connection: a session
+ *   or token in such a tenant not signed in through one of its connections
+ *   is refused, so turning the policy on restricts sessions already open, a
+ *   magic link or Google sign-in included, and a switch into the tenant too.
  * - **Lockout.** Turning it on needs an enabled connection, and an
  *   administrator who is signed in through one or is exempted.
  *
@@ -67,6 +70,7 @@ export class SsoPolicyService implements SignInGateProvider {
     private readonly audit: AuditService,
     private readonly users: UsersRepository,
     private readonly moduleRef: ModuleRef,
+    private readonly events: EventEmitter2,
   ) {}
 
   // The tenant's administrators (current tenant)
@@ -129,6 +133,7 @@ export class SsoPolicyService implements SignInGateProvider {
         },
         ip,
       });
+      await this.changed();
       return {
         requireSso: row.requireSso,
         updatedAt: row.updatedAt,
@@ -217,7 +222,15 @@ export class SsoPolicyService implements SignInGateProvider {
         targetId: userId,
         ip,
       });
+      await this.changed();
     });
+  }
+
+  private changed() {
+    const event: PolicyChangedEvent = { tenantId: this.tenancy.tenantId() };
+    return afterCommit(() =>
+      this.events.emit(AUTH_EVENTS.policyChanged, event),
+    );
   }
 
   /** Whether the user has a confirmed authenticator; false without two-factor in the app. */
@@ -236,6 +249,28 @@ export class SsoPolicyService implements SignInGateProvider {
   }
 
   // Enforcement (any tenant)
+
+  /**
+   * Whether "SSO required" lets this session (or these token claims) in.
+   * Never held: API clients (a system, with its own key: SCIM's among them)
+   * and impersonations (the administrator signed in, not the user).
+   */
+  async admits(principal: RequestPrincipal, session: unknown) {
+    if (
+      principal.kind !== 'user' ||
+      principal.impersonator ||
+      !principal.tenantId
+    ) {
+      return true;
+    }
+    const way = await this.allows(
+      // Break-glass: the operator signed in to their own tenant, whose rule is theirs.
+      principal.breakGlass?.operatorTenantId ?? principal.tenantId,
+      principal.id,
+      authenticationOf(session),
+    );
+    return way !== false;
+  }
 
   /**
    * How the user may act in the tenant with this authentication: `free`

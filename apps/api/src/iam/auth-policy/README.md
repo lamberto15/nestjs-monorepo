@@ -13,7 +13,9 @@ deployment's environment, which stays the ceiling.
 | `sessionIdleMinutes`, `sessionMaxHours` | SessionLifetime: sessions and token families, under SESSION_IDLE_MINUTES / SESSION_MAX_HOURS (5 to 10080 minutes, 1 to 720 hours) |
 | `allowBreakGlass`                       | `AuthPolicy.allowsBreakGlass()`, for iam/break-glass                                                                              |
 
-A person in several tenants meets the strictest password rules.
+A person in several tenants meets the strictest password rules. Requests
+read the policy as it is; each change is also announced
+(`auth.policy-changed`), for the realtime sockets already open.
 
 ## Two-factor at three scopes
 

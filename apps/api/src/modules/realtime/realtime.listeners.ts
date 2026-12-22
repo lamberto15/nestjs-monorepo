@@ -6,6 +6,7 @@ import {
 } from '../../iam/access/access.events.js';
 import {
   AUTH_EVENTS,
+  type PolicyChangedEvent,
   type SessionEndedEvent,
   type TokenSessionEndedEvent,
 } from '../../iam/auth/auth.events.js';
@@ -73,6 +74,12 @@ export class RealtimeDisconnects {
     this.realtime.disconnect([
       principalRoom({ kind: 'user', id: userId }, tenantId),
     ]);
+  }
+
+  /** Two-factor or SSO is required now, or the session limits changed: only the sockets a request would be refused with end. */
+  @OnEvent(AUTH_EVENTS.policyChanged)
+  policyChanged({ tenantId }: PolicyChangedEvent) {
+    this.realtime.recheck(tenantId);
   }
 
   @OnEvent(EVENTS.clientRevoked)

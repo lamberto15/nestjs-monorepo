@@ -1,6 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { SsoPolicyService } from './sso-policy.service.js';
+import { SsoPolicyService } from './sso-policy.service.js';
 import { SsoRequiredGuard } from './sso-required.guard.js';
 
 vi.mock('@nestjs/i18n', async (original) => ({
@@ -30,9 +30,10 @@ function context(request: Record<string, unknown>) {
 
 describe('SsoRequiredGuard', () => {
   const allows = vi.fn();
-  const guard = new SsoRequiredGuard(new Reflector(), {
-    allows,
-  } as unknown as SsoPolicyService);
+  // The policy's own admits(), over a stubbed lookup.
+  const policy = Object.create(SsoPolicyService.prototype) as SsoPolicyService;
+  policy.allows = allows;
+  const guard = new SsoRequiredGuard(new Reflector(), policy);
 
   beforeEach(() => allows.mockReset());
 

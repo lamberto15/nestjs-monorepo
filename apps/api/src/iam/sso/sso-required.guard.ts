@@ -6,7 +6,6 @@ import {
 import { Reflector } from '@nestjs/core';
 import { t } from '@nestjs/i18n';
 import { WsException } from '@nestjs/websockets';
-import { authenticationOf } from '../auth/authentication-method.js';
 import type { RequestPrincipal } from '../auth/principal.js';
 import { WITHOUT_SSO } from '../auth/sign-in-gate.js';
 import {
@@ -25,9 +24,8 @@ import {
  * open, off frees them.
  *
  * A global guard (SsoModule's APP_GUARD, so after AuthModule's: the
- * principal and its tenant are known). Never restricted: API clients (a
- * system, with its own key: SCIM's among them), impersonations (the
- * administrator signed in, not the user), public routes (no principal:
+ * principal and its tenant are known). Never restricted: who
+ * SsoPolicyService.admits() leaves out, and public routes (no principal:
  * signing out works).
  *
  * Custom, as MfaEnrollmentGuard: the rule is the tenant's, read per
@@ -57,23 +55,12 @@ export class SsoRequiredGuard implements CanActivate {
             .getClient<{ user?: RequestPrincipal; session?: unknown }>();
     const principal = carrier.user;
     if (
-      principal?.kind !== 'user' ||
-      principal.impersonator ||
-      !principal.tenantId ||
+      !principal ||
       this.reflector.getAllAndOverride<boolean>(WITHOUT_SSO, [
         context.getHandler(),
         context.getClass(),
-      ])
-    ) {
-      return true;
-    }
-    if (
-      await this.policy.allows(
-        // Break-glass: the operator signed in to their own tenant, whose rule is theirs.
-        principal.breakGlass?.operatorTenantId ?? principal.tenantId,
-        principal.id,
-        authenticationOf(carrier.session),
-      )
+      ]) ||
+      (await this.policy.admits(principal, carrier.session))
     ) {
       return true;
     }

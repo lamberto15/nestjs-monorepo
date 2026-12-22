@@ -1,6 +1,7 @@
 import { Injectable, type OnModuleInit, SetMetadata } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { discoverOne } from './discover.js';
+import type { RequestPrincipal } from './principal.js';
 import { UsersRepository } from './users.repository.js';
 
 /** Who signs in, as the sign-in routes know them (no principal yet). */
@@ -33,6 +34,11 @@ export interface SignInGateProvider {
     method: string,
     ip?: string,
   ): Promise<void>;
+  /**
+   * Whether the tenant the principal acts in lets this session (or these
+   * token claims) in: asked on every request, and by a realtime connection.
+   */
+  admits(principal: RequestPrincipal, session: unknown): Promise<boolean>;
 }
 
 /** Marks the provider that implements SignInGateProvider (at most one). */
@@ -77,5 +83,10 @@ export class SignInGates implements OnModuleInit {
   /** A 403 from the gate when `tenantId` refuses a sign-in by `method`. */
   async assert(user: SigningIn, tenantId: string, method: string, ip?: string) {
     await this.gate?.assertSignInTenant(user, tenantId, method, ip);
+  }
+
+  /** Whether the principal's tenant lets its session or token in (no gate: yes). */
+  async admits(principal: RequestPrincipal, session: unknown) {
+    return (await this.gate?.admits(principal, session)) ?? true;
   }
 }

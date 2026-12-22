@@ -29,6 +29,13 @@ export const AUTH_EVENTS = {
    * only, never stored or logged.
    */
   passwordVerified: 'auth.password-verified',
+  /**
+   * A tenant changed who may act in it or for how long (two-factor or SSO
+   * required, an exemption ended, its session limits). Unlike the others:
+   * `emit()`, once the change committed. Requests ask the rules themselves;
+   * modules/realtime asks them again of the sockets already open.
+   */
+  policyChanged: 'auth.policy-changed',
 } as const;
 
 export interface SignedInEvent {
@@ -83,6 +90,11 @@ export interface TokenSessionReplacedEvent {
   /** The `sid` the client signed in under, and the one it has now. */
   from: string;
   to: string;
+}
+
+export interface PolicyChangedEvent {
+  /** The tenant whose rules changed, or null for every tenant's. */
+  tenantId: string | null;
 }
 
 export interface ClientIpDeniedEvent {

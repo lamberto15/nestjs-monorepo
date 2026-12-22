@@ -238,6 +238,31 @@ describe('the bell and realtime', () => {
     expect(connections[1]!.closed).toBe(false);
   });
 
+  it('tries a refused or ended socket again when `me` is read anew, never by itself', async () => {
+    api();
+    const { queryClient } = await renderApp('/account/profile');
+    await bellWith(2);
+    const socket = connections[0]!;
+    // As after setting two-factor up (components/account/mfa-section.tsx).
+    const readMe = () =>
+      act(() => queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }));
+
+    act(() => socket.emit('connect_error', new Error('unauthorized')));
+    expect(socket.connects).toBe(1);
+    await readMe();
+    await waitFor(() => expect(socket.connects).toBe(2));
+
+    act(() => socket.emit('connect'));
+    await readMe();
+    expect(socket.connects).toBe(2); // live: left alone
+
+    act(() => socket.emit('disconnect', 'io server disconnect'));
+    expect(socket.connects).toBe(2);
+    await readMe();
+    await waitFor(() => expect(socket.connects).toBe(3));
+    expect(connections).toHaveLength(1);
+  });
+
   it('ends on a socket of the new session after a switch', async () => {
     api();
     const { queryClient } = await renderApp('/');

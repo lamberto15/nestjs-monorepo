@@ -24,7 +24,9 @@ guard refuses it on a request.
   used again (an impersonation: the environment's limits or its own end),
   `SessionAuth.revalidate(session, host)` is the request's check, read
   only (the account, the membership, the tenant's limits, an
-  impersonation's rules).
+  impersonation's rules). What the global guards ask next:
+  `onboardingPending(user)`, `AuthPolicy.mfaEnrollmentRequired(user)`,
+  `SignInGates.admits(user, session)`.
 - **Tests:** `test/auth.ts`: `authModules()`, `createUser`, `signIn`,
   `signedInUser`, `accessTokenFor`, `apiClient`.
 
@@ -102,6 +104,10 @@ it; the prune job announces the sign-ins it ends, once per batch
 `auth.password-verified` (in process, the
 password's SHA-1, never the password): iam/account re-checks it against
 breaches.
+`auth.policy-changed` (`{ tenantId }`, null for every tenant; `emit()` once
+the change committed): the module that keeps a rule about who may act in a
+tenant, or for how long, says it changed; modules/realtime then judges the
+open sockets again.
 
 Discovery decorators (DiscoveryService, put on one provider of yours):
 
@@ -135,8 +141,10 @@ grantId, request)` checks a request naming a grant (`Break-Glass`
 - `@SignInGate()` (`sign-in-gate.ts`): a tenant's say in a password or
   passkey sign-in, `signInTenant(user, method)` and
   `assertSignInTenant(user, tenantId, method)` (iam/sso's "SSO required":
-  403 `sso_required`). Password sign-in here and account's token, passkey
-  and native sign-ins ask it through `SignInGates`. `@WithoutSso()` marks
+  403 `sso_required`), and `admits(principal, session)`, whether a session
+  already open may act. Password sign-in here and account's token, passkey
+  and native sign-ins ask it through `SignInGates`, as a realtime connection
+  does. `@WithoutSso()` marks
   the routes a session refused by "SSO required" still reaches (sign-out,
   the tenants list and switch, an invitation's acceptance, signing out
   everywhere); the module that enforces the rule reads it.

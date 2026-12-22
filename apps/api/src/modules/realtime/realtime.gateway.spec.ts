@@ -1,14 +1,23 @@
 import type { WsAuthenticator } from '@nestjs/authentication';
 import type { Namespace, Socket } from 'socket.io';
 import type { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
+import type { AuthPolicy } from '../../iam/auth/auth-policy.js';
 import { DelegatedPrincipalTypes } from '../../iam/auth/delegated-principal.js';
 import type { DrizzleAuthenticationStore } from '../../iam/auth/drizzle-authentication.store.js';
 import type { JwtAuth } from '../../iam/auth/jwt-auth.provider.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import type { SessionAuth } from '../../iam/auth/session-auth.provider.js';
 import { SessionLifetime } from '../../iam/auth/session-lifetime.js';
+import type { SignInGates } from '../../iam/auth/sign-in-gate.js';
 import { RealtimeGateway } from './realtime.gateway.js';
 import { principalRoom, tenantRoom, tokenRoom } from './realtime.rooms.js';
+
+/** A tenant's rules, asking nothing of its users unless told. */
+const rules = (mfaEnrollmentRequired = () => Promise.resolve(false)) =>
+  [
+    { mfaEnrollmentRequired } as unknown as AuthPolicy,
+    { admits: () => Promise.resolve(true) } as unknown as SignInGates,
+  ] as const;
 
 describe('RealtimeGateway and token families', () => {
   const principal = {
@@ -31,10 +40,12 @@ describe('RealtimeGateway and token families', () => {
       {} as SessionLifetime,
       {} as SessionAuth,
       {} as DelegatedPrincipalTypes,
+      ...rules(),
     );
     let middleware:
       ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
     gateway.afterInit({
+      on: vi.fn(),
       use: (fn: typeof middleware) => (middleware = fn),
     } as unknown as Namespace);
 
@@ -138,6 +149,9 @@ describe('RealtimeGateway and browser sessions', () => {
     }),
   });
 
+  /** What another instance's change of the tenant's rules calls on this one. */
+  let policyChanged: (tenantId: string | null) => void;
+
   /**
    * A gateway over a session store and the lifetime rule as the app has
    * them (the tenant's idle and maximum, from SessionLifetime's own code),
@@ -148,7 +162,12 @@ describe('RealtimeGateway and browser sessions', () => {
     {
       endsAt,
       revalidate = vi.fn().mockResolvedValue(principal),
-    }: { endsAt?: number; revalidate?: ReturnType<typeof vi.fn> } = {},
+      mfaEnrollmentRequired,
+    }: {
+      endsAt?: number;
+      revalidate?: ReturnType<typeof vi.fn>;
+      mfaEnrollmentRequired?: () => Promise<boolean>;
+    } = {},
   ) {
     const lifetime = new SessionLifetime(
       {
@@ -173,11 +192,14 @@ describe('RealtimeGateway and browser sessions', () => {
       lifetime,
       { revalidate } as unknown as SessionAuth,
       {} as DelegatedPrincipalTypes,
+      ...rules(mfaEnrollmentRequired),
     );
     let middleware:
       ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
     gateway.afterInit({
+      on: (_event: string, fn: typeof policyChanged) => (policyChanged = fn),
       use: (fn: typeof middleware) => (middleware = fn),
+      sockets: new Map(),
     } as unknown as Namespace);
     const disconnect = vi.fn();
     const socket = {
@@ -232,6 +254,25 @@ describe('RealtimeGateway and browser sessions', () => {
     });
     await vi.advanceTimersByTimeAsync(IDLE_MS);
     expect(revalidate).toHaveBeenCalledWith(session, 'app.example.com');
+    expect(disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('asks the rules again of a socket that was connecting when they changed', async () => {
+    let required = false;
+    const { disconnect } = await connected(
+      vi.fn().mockResolvedValue(stored(Date.now())),
+      {
+        mfaEnrollmentRequired: () => {
+          const answer = required;
+          if (!required) {
+            required = true;
+            policyChanged('t1'); // before the socket is among the open ones
+          }
+          return Promise.resolve(answer);
+        },
+      },
+    );
+    await vi.advanceTimersByTimeAsync(0);
     expect(disconnect).toHaveBeenCalledWith(true);
   });
 
@@ -309,10 +350,12 @@ describe('RealtimeGateway and delegated principals', () => {
       {} as SessionLifetime,
       {} as SessionAuth,
       types,
+      ...rules(),
     );
     let middleware:
       ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
     gateway.afterInit({
+      on: vi.fn(),
       use: (fn: typeof middleware) => (middleware = fn),
     } as unknown as Namespace);
     const join = vi.fn();

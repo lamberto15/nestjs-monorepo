@@ -1,6 +1,7 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { MfaService } from '@nestjs/authentication';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { ClsService } from 'nestjs-cls';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -18,11 +19,14 @@ describe('TenantAuthPolicies', () => {
     findTenantPolicy: vi.fn(),
     saveTenantPolicy: vi.fn(),
     findPlatformPolicy: vi.fn(),
+    savePlatformPolicy: vi.fn(),
+    insertUnitPolicy: vi.fn(),
     anyUnitRequiresMfa: vi.fn(),
   };
   const mfa = { isEnrolled: vi.fn() };
-  const organization = { unitsOf: vi.fn(), ancestry: vi.fn() };
+  const organization = { get: vi.fn(), unitsOf: vi.fn(), ancestry: vi.fn() };
   const audit = { record: vi.fn() };
+  const events = { emit: vi.fn() };
   const user = { kind: 'user', id: 'u1', tenantId: 't1' } as UserPrincipal;
   let policies: TenantAuthPolicies;
 
@@ -35,13 +39,17 @@ describe('TenantAuthPolicies', () => {
         { provide: MfaService, useValue: mfa },
         { provide: OrganizationService, useValue: organization },
         { provide: AuditService, useValue: audit },
+        { provide: EventEmitter2, useValue: events },
         {
           provide: ClsService,
           useValue: { isActive: () => false, get: () => undefined },
         },
         {
           provide: Tenancy,
-          useValue: { run: (_: string, work: () => unknown) => work() },
+          useValue: {
+            run: (_: string, work: () => unknown) => work(),
+            tenantId: () => 't1',
+          },
         },
         {
           provide: authConfig.KEY,
@@ -90,6 +98,19 @@ describe('TenantAuthPolicies', () => {
       user,
       expect.objectContaining({ action: 'auth-policy.updated' }),
     );
+  });
+
+  it('tells which tenant a change of the rules reaches (null: every one)', async () => {
+    mfa.isEnrolled.mockResolvedValue(true);
+    organization.ancestry.mockResolvedValue([]);
+    await policies.update(user, 't1', { requireMfa: true });
+    await policies.updateUnit(user, 'team', true);
+    await policies.updatePlatform(user, true);
+    expect(events.emit.mock.calls).toEqual([
+      ['auth.policy-changed', { tenantId: 't1' }],
+      ['auth.policy-changed', { tenantId: 't1' }],
+      ['auth.policy-changed', { tenantId: null }],
+    ]);
   });
 
   it('requires two-factor of a member of a unit under one that requires it', async () => {

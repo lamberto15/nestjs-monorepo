@@ -7,7 +7,11 @@ import {
 import { Reflector } from '@nestjs/core';
 import { t } from '@nestjs/i18n';
 import { WsException } from '@nestjs/websockets';
-import { DURING_ONBOARDING, ONBOARDING_REQUIRED } from './onboarding.js';
+import {
+  DURING_ONBOARDING,
+  ONBOARDING_REQUIRED,
+  onboardingPending,
+} from './onboarding.js';
 import type { RequestPrincipal } from './principal.js';
 
 /**
@@ -36,9 +40,7 @@ export class OnboardingGuard implements CanActivate {
         : context.switchToWs().getClient<{ user?: RequestPrincipal }>()
     ).user;
     if (
-      principal?.kind !== 'user' ||
-      principal.impersonator ||
-      !principal.onboarding ||
+      !onboardingPending(principal) ||
       this.reflector.getAllAndOverride<boolean>(DURING_ONBOARDING, [
         context.getHandler(),
         context.getClass(),

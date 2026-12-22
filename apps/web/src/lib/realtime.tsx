@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createRealtime,
   type Realtime,
@@ -15,7 +15,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { useFeature, useMe } from '@/lib/features';
+import { useFeature } from '@/lib/features';
+import { meQuery, type Me } from '@/lib/session';
 
 /** Refetched on every reconnect, besides the notifications and the panels. */
 const reconnectKeys = [
@@ -44,7 +45,7 @@ const RealtimeContext = createContext<Realtime | undefined>(undefined);
  * stop each change one of these (the session reset refetches `me`), so the
  * socket, which carries the old session's cookie, is closed and opened anew.
  */
-export function connectionKey(me: NonNullable<ReturnType<typeof useMe>>) {
+export function connectionKey(me: Me) {
   return [
     me.user.id,
     me.tenant?.id ?? '',
@@ -64,7 +65,7 @@ export function connectionKey(me: NonNullable<ReturnType<typeof useMe>>) {
 export function RealtimeProvider(props: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const enabled = useFeature('realtime');
-  const me = useMe();
+  const { data: me, dataUpdatedAt: meReadAt } = useQuery(meQuery);
   const key = me ? connectionKey(me) : undefined;
   const active = enabled && key !== undefined;
   // Made (not yet connected) per session identity; the effect connects it.
@@ -117,12 +118,20 @@ export function RealtimeProvider(props: { children: ReactNode }) {
       connectedOnce = true;
     };
     realtime.socket.on('connect', onConnect);
-    realtime.socket.connect();
     return () => {
       realtime.socket.off('connect', onConnect);
       realtime.close();
     };
   }, [realtime, queryClient]);
+
+  // socket.io never retries a socket the API refused or ended (`active`). A
+  // user who must do something first (set two-factor up) keeps the session,
+  // and has done it when `me` is read anew: one more try then, not a loop.
+  useEffect(() => {
+    if (realtime && !realtime.socket.active) {
+      realtime.socket.connect();
+    }
+  }, [realtime, meReadAt]);
 
   return (
     <RealtimeContext.Provider value={realtime}>

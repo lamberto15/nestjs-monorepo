@@ -9,7 +9,11 @@ included (it publishes through `@socket.io/redis-emitter`).
 - Browser: `io('/realtime', { withCredentials: true, transports: ['websocket'] })`
   (the session cookie). Token client: `auth: { token: '<access token>' }`.
   API client: `auth: { token: 'sk_…' }`. Anyone else: `connect_error`
-  `unauthorized` (not retried); a failure of ours: `unavailable`.
+  `unauthorized` (not retried), a user whose every request is refused for
+  now included (403 `onboarding_required`, `mfa_enrollment_required`,
+  `sso_required`): connect again once that is done. A failure of ours:
+  `unavailable`. The cookie counts only from the app's own origin and
+  CORS_ORIGINS, as for a request that writes.
 - Rooms, joined before the client hears it is connected: the tenant's
   (`tenant:<id>`; a delegated principal only if its declaration says
   `tenantRoom: true`, iam/auth), the principal's in its tenant, the user's account room
@@ -32,6 +36,11 @@ included (it publishes through `@socket.io/redis-emitter`).
   key that stops working at the next check (every 10 minutes). The server closes it
   (`io server disconnect`); connect again with a working credential. A
   handshake with the token of a revoked family is refused.
+- When a tenant changes its sign-in rules (`auth.policy-changed`), every
+  instance judges its users' open sockets again, as at the handshake: one a
+  request would now be refused with ends, the others stay, under the new
+  session limits. A rule that reaches a user some other way (moved into a
+  unit that requires two-factor) is asked at the session's next deadline.
 - A tenant switch issues a new session: reconnect after switching.
 
 ## Pushing
@@ -125,7 +134,9 @@ the change commits: `auth.session-ended` `{ sessionId }`,
 token families ended, so the first two close its sockets.
 `access.abilities-changed` (iam/access, on every instance) is the
 gateways' own: a re-check of this instance's impersonation sockets, and of
-the module rooms its sockets of that tenant are in.
+the module rooms its sockets of that tenant are in. `auth.policy-changed`
+`{ tenantId }` (iam/auth-policy, iam/sso; null: every tenant) reaches every
+instance through `Realtime.recheck()`.
 
 ## Wiring
 
@@ -134,7 +145,7 @@ the module rooms its sockets of that tenant are in.
 `listen()`; an e2e test calls it itself. No environment variables. Messages are not
 rate limited (the limit is HTTP's).
 
-Tests: `realtime.e2e-spec.ts` (connections, pushes, sockets that end),
+Tests: `realtime.e2e-spec.ts` (connections, pushes, sockets that end, on two instances),
 `realtime-rooms.e2e-spec.ts` (module rooms on two instances: a permission
 revoked mid-subscription, the same key in two tenants, a `@Can()` message).
 

@@ -16,6 +16,7 @@ import {
 } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, desc, eq } from 'drizzle-orm';
 import {
@@ -44,6 +45,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { userRoles } from '../access/access.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
+import { AUTH_EVENTS } from '../auth/auth.events.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
 import {
@@ -1008,6 +1010,29 @@ describe('enterprise SSO (e2e)', () => {
       expect((await setPolicy(false)).statusCode).toBe(200);
       expect((await call('GET', '/probe/me', viewer.headers)).statusCode).toBe(
         200,
+      );
+    });
+
+    it('tells what keeps connections open that the rule changed, or an exemption ended', async () => {
+      const { headers } = beta.admin;
+      const exempted = await member(app, beta.tenantId, ['viewer']);
+      enrolled.add(exempted.id);
+      const exemption = `/v1/sso/exemptions/${exempted.id}`;
+      const emit = vi.spyOn(app.get(EventEmitter2), 'emit');
+      for (const response of [
+        await call('PUT', exemption, headers, { reason: 'Break-glass' }), // only lets in: not told
+        await setPolicy(true),
+        await call('DELETE', exemption, headers),
+        await setPolicy(false),
+      ]) {
+        expect(response.statusCode, response.body).toBeLessThan(300);
+      }
+      const told = emit.mock.calls.filter(
+        ([name]) => name === AUTH_EVENTS.policyChanged,
+      );
+      emit.mockRestore();
+      expect(told.map(([, event]) => event as unknown)).toEqual(
+        Array(3).fill({ tenantId: beta.tenantId }),
       );
     });
 

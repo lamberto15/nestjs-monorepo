@@ -12,6 +12,7 @@ import {
   currentTenantScope,
   requireTenantId,
 } from '../../core/tenancy/tenant-scope.js';
+import { AUTH_EVENTS } from '../../iam/auth/auth.events.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { channelKey, REALTIME_NAMESPACE } from './realtime.adapter.js';
 import { payloadProblem, type RealtimeEvent } from './realtime.events.js';
@@ -105,6 +106,13 @@ export class Realtime implements BeforeApplicationShutdown {
   disconnect(rooms: string[]) {
     if (rooms.length > 0 && !this.closing) {
       this.emitter.in(rooms).disconnectSockets(true);
+    }
+  }
+
+  /** Has every instance judge the open sockets of a tenant's users again (null: of every tenant's). */
+  recheck(tenantId: string | null) {
+    if (!this.closing) {
+      this.emitter.serverSideEmit(AUTH_EVENTS.policyChanged, tenantId);
     }
   }
 

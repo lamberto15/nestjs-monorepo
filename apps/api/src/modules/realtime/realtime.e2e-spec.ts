@@ -4,6 +4,7 @@ import {
   AuthenticationProvider,
   AuthenticationRegistry,
   type AuthenticationResult,
+  MfaService,
 } from '@nestjs/authentication';
 import { ConfigModule } from '@nestjs/config';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -30,15 +31,27 @@ import { HttpConventionsModule } from '../../core/http/http-conventions.module.j
 import { createHttpAdapter, setupHttp } from '../../core/http/http-setup.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
+import { authenticationOf } from '../../iam/auth/authentication-method.js';
 import { authConfig } from '../../iam/auth/auth.config.js';
-import { AUTH_EVENTS } from '../../iam/auth/auth.events.js';
-import { sessions } from '../../iam/auth/auth.tables.js';
+import {
+  AUTH_EVENTS,
+  type PolicyChangedEvent,
+} from '../../iam/auth/auth.events.js';
+import { AuthPolicySource } from '../../iam/auth/auth-policy.js';
+import { sessions, users } from '../../iam/auth/auth.tables.js';
 import { DelegatedPrincipals } from '../../iam/auth/delegated-principal.js';
 import type { Impersonation } from '../../iam/auth/impersonation.js';
 import {
   delegatedPrincipal,
   type RequestPrincipal,
+  type UserPrincipal,
 } from '../../iam/auth/principal.js';
+import {
+  SignInGate,
+  type SignInGateProvider,
+  type SigningIn,
+} from '../../iam/auth/sign-in-gate.js';
+import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 // socket.io-client is a devDependency of apps/api (package.json).
 import { io, type Socket } from 'socket.io-client';
@@ -51,6 +64,7 @@ import { Realtime } from './realtime.service.js';
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
   process.env.IMPERSONATION = 'on';
+  process.env.CORS_ORIGINS = 'https://admin.example.com';
   process.env.REDIS_PREFIX = `test-realtime-${process.pid}-${Date.now()}`;
 });
 
@@ -114,6 +128,44 @@ class StubDelegatedAuth extends AuthenticationProvider<RequestPrincipal> {
 })
 class StubDelegatedModule {}
 
+/** The tenants that require two-factor, or SSO, of their members: iam/auth-policy's and iam/sso's answers. */
+const requires = {
+  mfa: new Set<string | null>(),
+  sso: new Set<string | null>(),
+};
+
+@Injectable()
+@AuthPolicySource()
+class StubPolicies implements AuthPolicySource {
+  requireMfa({ tenantId }: UserPrincipal) {
+    return Promise.resolve(requires.mfa.has(tenantId));
+  }
+}
+
+@Injectable()
+@SignInGate()
+class StubGate implements SignInGateProvider {
+  constructor(private readonly users: UsersRepository) {}
+
+  signInTenant({ id }: SigningIn) {
+    return this.users.defaultTenant(id);
+  }
+
+  assertSignInTenant() {
+    return Promise.resolve();
+  }
+
+  admits(principal: RequestPrincipal, session: unknown) {
+    return Promise.resolve(
+      !requires.sso.has(principal.tenantId) ||
+        authenticationOf(session)?.method !== 'password',
+    );
+  }
+}
+
+@Module({ providers: [StubPolicies, StubGate] })
+class StubRulesModule {}
+
 /** The server bound to a random port, with the socket.io adapter main.ts sets. */
 async function boot() {
   const moduleRef = await Test.createTestingModule({
@@ -123,6 +175,7 @@ async function boot() {
       ...accessModules(),
       ImpersonationModule,
       StubDelegatedModule,
+      StubRulesModule,
       RealtimeModule,
     ],
   }).compile();
@@ -146,10 +199,13 @@ const once = (socket: Socket, name: string) =>
 describe('realtime', () => {
   let app: NestNodeApplication;
   let url: string;
+  /** Another instance, on the same Redis and database. */
+  let second: Awaited<ReturnType<typeof boot>>;
   const sockets: Socket[] = [];
 
   beforeAll(async () => {
     ({ app, url } = await boot());
+    second = await boot();
   });
 
   afterEach(() => {
@@ -159,12 +215,13 @@ describe('realtime', () => {
   });
 
   afterAll(async () => {
+    await second.app.close();
     await app.close();
   });
 
   /** Connects and waits for the answer: the socket, or the handshake's error. */
-  async function connect(options: Parameters<typeof io>[1]) {
-    const socket = io(url, {
+  async function connect(options: Parameters<typeof io>[1], to = url) {
+    const socket = io(to, {
       transports: ['websocket'],
       reconnection: false,
       ...options,
@@ -196,6 +253,42 @@ describe('realtime', () => {
     const { error } = await connect({});
     expect(error?.message).toBe('unauthorized');
   });
+
+  it("takes a browser's cookie from the app's own pages and CORS_ORIGINS, not from another website's", async () => {
+    const { headers } = await signedInUser(app);
+    const from = (origin: string) =>
+      connect({ extraHeaders: { ...headers, origin } });
+    expect((await from(new URL(url).origin)).error).toBeUndefined();
+    expect((await from('https://admin.example.com')).error).toBeUndefined();
+    const { error } = await from('https://elsewhere.example.com');
+    expect(error?.message).toBe('unauthorized');
+  });
+
+  type Person = Awaited<ReturnType<typeof signedInUser>>;
+
+  it.each<[string, (person: Person) => unknown]>([
+    ['two-factor', ({ tenantId }) => requires.mfa.add(tenantId)],
+    ['an SSO sign-in', ({ tenantId }) => requires.sso.add(tenantId)],
+    [
+      'onboarding',
+      ({ user }) =>
+        app
+          .get<Database>(getDrizzleToken())
+          .update(users)
+          .set({ onboardingPassword: true })
+          .where(eq(users.id, user.id)),
+    ],
+  ])(
+    'refuses at the handshake a user whose requests are refused until %s, never an API client',
+    async (_first, require) => {
+      const person = await signedInUser(app);
+      const { key } = await apiClient(app, person.tenantId);
+      await require(person);
+      const { error } = await connect({ extraHeaders: person.headers });
+      expect(error?.message).toBe('unauthorized');
+      expect((await connect({ auth: { token: key } })).error).toBeUndefined();
+    },
+  );
 
   it("lets a browser in with its session cookie, in its tenant's and its own rooms", async () => {
     const { user, tenantId, headers } = await signedInUser(app);
@@ -495,6 +588,56 @@ describe('realtime', () => {
     const closed = disconnected(socket, 1500);
     await setRoles(admin, other.id, await roleIds(app, tenantId, 'viewer'));
     expect(await closed).toBe('still connected');
+  });
+
+  /** The rules changed, as their module says once the change committed. */
+  const policyChanged = (event: PolicyChangedEvent) =>
+    app.get(EventEmitter2).emit(AUTH_EVENTS.policyChanged, event);
+
+  it('ends the open sockets a new rule of their tenant refuses, on every instance, and only them', async () => {
+    const { tenantId, headers: impersonation } = await impersonating();
+    const plain = await signedInUser(app, { tenantId });
+    const enrolled = await signedInUser(app, { tenantId });
+    const outsider = await signedInUser(app);
+    const token = await accessTokenFor(app, plain.user.id, tenantId);
+    const { key } = await apiClient(app, tenantId);
+    const mfa = vi
+      .spyOn(second.app.get(MfaService), 'isEnrolled')
+      .mockImplementation((id) => Promise.resolve(id === enrolled.user.id));
+    const open = async (options: Parameters<typeof io>[1]) =>
+      (await connect(options, second.url)).socket;
+    // Asked in the order they connected: those that stay before those that go.
+    const stay = [
+      await open({ extraHeaders: impersonation }),
+      await open({ extraHeaders: enrolled.headers }),
+      await open({ extraHeaders: outsider.headers }),
+      await open({ auth: { token: key } }),
+    ];
+    const go = [
+      await open({ extraHeaders: plain.headers }),
+      await open({ auth: { token: token.accessToken } }),
+    ];
+    const ended = go.map((socket) => disconnected(socket, 10_000));
+
+    requires.mfa.add(tenantId);
+    policyChanged({ tenantId });
+    expect(await Promise.all(ended)).toEqual([
+      'io server disconnect',
+      'io server disconnect',
+    ]);
+    expect(stay.map((socket) => socket.connected)).toEqual(
+      stay.map(() => true),
+    );
+    mfa.mockRestore();
+  });
+
+  it("asks every tenant's open sockets when a rule changes for all", async () => {
+    const { tenantId, headers } = await signedInUser(app);
+    const { socket } = await connect({ extraHeaders: headers });
+    const ended = disconnected(socket, 10_000);
+    requires.sso.add(tenantId);
+    policyChanged({ tenantId: null });
+    expect(await ended).toBe('io server disconnect');
   });
 
   it('refuses an expired delegated token, disconnects a delegated socket at its exp, and disconnects one revoked between handshake and join', async () => {

@@ -7,13 +7,16 @@ import {
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { MfaService } from '@nestjs/authentication';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { t } from '@nestjs/i18n';
 import { ClsService } from 'nestjs-cls';
+import { afterCommit } from '../../core/database/after-commit.js';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { accountConfig } from '../account/account.config.js';
 import { AuditService } from '../audit/audit.service.js';
 import { authConfig } from '../auth/auth.config.js';
+import { AUTH_EVENTS, type PolicyChangedEvent } from '../auth/auth.events.js';
 import { AuthPolicySource } from '../auth/auth-policy.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { OrganizationService } from '../organization/organization.service.js';
@@ -57,6 +60,7 @@ export class TenantAuthPolicies implements AuthPolicySource {
     private readonly auth: ConfigType<typeof authConfig>,
     @Inject(accountConfig.KEY)
     private readonly account: ConfigType<typeof accountConfig>,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -145,8 +149,16 @@ export class TenantAuthPolicies implements AuthPolicySource {
         details: { changes },
         ip,
       });
+      await this.changed(tenantId);
       return next;
     });
+  }
+
+  private changed(tenantId: string | null) {
+    const event: PolicyChangedEvent = { tenantId };
+    return afterCommit(() =>
+      this.events.emit(AUTH_EVENTS.policyChanged, event),
+    );
   }
 
   /**
@@ -200,6 +212,7 @@ export class TenantAuthPolicies implements AuthPolicySource {
         details: { requireMfa },
         ip,
       });
+      await this.changed(this.tenancy.tenantId());
       return { requireMfa };
     });
   }
@@ -224,6 +237,7 @@ export class TenantAuthPolicies implements AuthPolicySource {
         details: { requireMfa },
         ip,
       });
+      await this.changed(null);
       return { requireMfa };
     });
   }
