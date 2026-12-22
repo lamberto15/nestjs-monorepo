@@ -91,6 +91,13 @@ interface Resolved extends TableEntry {
   owns: (row: Record<string, unknown>) => boolean;
 }
 
+/** By table, the summed hashes of the rows an import wrote, as PostgreSQL returned them. */
+type Stored = Map<string, bigint>;
+
+/** The hash of a row's line in the archive, to be summed. */
+const hashOf = (line: Buffer) =>
+  BigInt(`0x${createHash('sha256').update(line).digest('hex')}`);
+
 /** What a tenant's account rows are found by: the copied accounts' ids, or their keys. */
 const ownerValues = (form: 'id' | 'key', ids: readonly string[]) =>
   form === 'id' ? ids : ids.map((id) => `user:${id}`);
@@ -612,8 +619,8 @@ export class TenantMoveService {
    * one transaction (all or nothing; encrypted columns sealed and indexed
    * with this server's keys), then the files, each read back and checked
    * against its size and checksum, then every table's count. Before the
-   * rows are committed, each table's content is read back and compared with
-   * the archive's. Run again, it inserts nothing: a tenant already here is
+   * rows are committed, each is compared, as PostgreSQL stored it, with the
+   * archive's. Run again, it inserts nothing: a tenant already here is
    * verified against the archive, the files it lacks are copied, and a
    * difference is refused.
    */
@@ -800,7 +807,7 @@ export class TenantMoveService {
 
   /**
    * Every row, in the tenant's scope, in one transaction, each table after
-   * the ones it points at; kept only if it reads back as the archive holds it.
+   * the ones it points at; kept only if stored as the archive holds it.
    */
   private async insertAll(
     dir: string,
@@ -810,16 +817,20 @@ export class TenantMoveService {
   ) {
     await this.tenancy.run(manifest.tenant.id, () =>
       this.txHost.withTransaction(async () => {
+        const stored: Stored = new Map();
         for (const entry of insertOrder(resolved)) {
-          await this.insertTable(dir, key, entry).catch((error: unknown) => {
-            throw refusalOf(entry.name, error);
-          });
+          await this.insertTable(dir, key, entry, stored).catch(
+            (error: unknown) => {
+              throw refusalOf(entry.name, error);
+            },
+          );
         }
         const differs = await this.contentDifferences(
           dir,
           key,
           manifest,
           resolved,
+          stored,
         );
         if (differs.length > 0) {
           throw new MoveRefused(
@@ -830,7 +841,12 @@ export class TenantMoveService {
     );
   }
 
-  private async insertTable(dir: string, key: Buffer, entry: Resolved) {
+  private async insertTable(
+    dir: string,
+    key: Buffer,
+    entry: Resolved,
+    stored: Stored,
+  ) {
     if (entry.kind === 'tenant') {
       for await (const row of readRows(dir, entry.path, key)) {
         if (!entry.owns(row)) throw foreignRow(entry.name);
@@ -840,10 +856,10 @@ export class TenantMoveService {
     }
     const self = selfReference(entry.table);
     if (self) {
-      await this.insertTree(dir, key, entry, self);
+      await this.insertTree(dir, key, entry, self, stored);
       return;
     }
-    const batch = this.batcher(entry);
+    const batch = this.batcher(entry, stored);
     for await (const row of readRows(dir, entry.path, key)) {
       await batch.add(row);
     }
@@ -860,12 +876,13 @@ export class TenantMoveService {
     key: Buffer,
     entry: Resolved,
     { child, parent }: { child: string; parent: string },
+    stored: Stored,
   ) {
     const placed = new Set<unknown>();
     while (placed.size < entry.rows) {
       const before = placed.size;
       const level: unknown[] = [];
-      const batch = this.batcher(entry);
+      const batch = this.batcher(entry, stored);
       for await (const row of readRows(dir, entry.path, key)) {
         if (placed.has(row[parent])) continue;
         const up = row[child];
@@ -884,8 +901,8 @@ export class TenantMoveService {
     }
   }
 
-  /** Inserts a table's rows in statements of bounded size, sealing what is encrypted. */
-  private batcher(entry: Resolved) {
+  /** Inserts a table's rows in statements of bounded size, sealing what is encrypted, and sums up what was `stored`. */
+  private batcher(entry: Resolved, stored: Stored) {
     const columns = Object.keys(getColumns(entry.table)).length;
     const size = Math.max(1, Math.floor(PARAMETERS / columns));
     const encrypted = this.encryptedOf(entry.table);
@@ -894,7 +911,15 @@ export class TenantMoveService {
       if (rows.length === 0) return;
       const values = rows;
       rows = [];
-      await this.db.insert(entry.table).values(values);
+      const written = (await this.db
+        .insert(entry.table)
+        .values(values)
+        .returning()) as Record<string, unknown>[];
+      let sum = stored.get(entry.name) ?? 0n;
+      for (const row of written) {
+        sum += this.hashOf(entry.table, encrypted, row);
+      }
+      stored.set(entry.name, sum);
     };
     return {
       add: async (row: Record<string, unknown>) => {
@@ -963,17 +988,18 @@ export class TenantMoveService {
    * The tables whose rows here are not, byte for byte as the export writes
    * them, the archive's: a line per table. Summed hashes of the lines, so
    * two servers' collations may order them differently and nothing is held.
-   * In the tenant's scope.
+   * In the tenant's scope. An import passes the sums of what it `stored`:
+   * a table just filled has no statistics, and paging through it would sort
+   * all of it for each page.
    */
   private async contentDifferences(
     dir: string,
     key: Buffer,
     manifest: Manifest,
     resolved: Resolved[],
+    stored?: Stored,
   ) {
     const ids = manifest.accounts.map((account) => account.id);
-    const hashOf = (line: Buffer) =>
-      BigInt(`0x${createHash('sha256').update(line).digest('hex')}`);
     const differs: string[] = [];
     for (const entry of resolved) {
       const file = createHash('sha256');
@@ -986,14 +1012,19 @@ export class TenantMoveService {
           ({ frozenAt } = JSON.parse(line.toString('utf8')) as Tenant);
         }
       }
-      const encrypted = this.encryptedOf(entry.table);
-      for await (const batch of this.rowsHere(entry, manifest.tenant.id, ids)) {
-        for (const row of batch) {
-          // The one value the import changes: the tenant arrives thawed.
-          const here = entry.kind === 'tenant' ? { ...row, frozenAt } : row;
-          const line = this.line(entry.table, encrypted, here);
-          sum -= hashOf(Buffer.from(line.slice(0, -1)));
+      const written = stored?.get(entry.name);
+      if (written === undefined) {
+        const encrypted = this.encryptedOf(entry.table);
+        const { id } = manifest.tenant;
+        for await (const batch of this.rowsHere(entry, id, ids)) {
+          for (const row of batch) {
+            // The one value the import changes: the tenant arrives thawed.
+            const here = entry.kind === 'tenant' ? { ...row, frozenAt } : row;
+            sum -= this.hashOf(entry.table, encrypted, here);
+          }
         }
+      } else {
+        sum -= written;
       }
       if (sum !== 0n || file.digest('hex') !== entry.sha256) {
         differs.push(
@@ -1193,6 +1224,15 @@ export class TenantMoveService {
     row: Record<string, unknown>,
   ) {
     return encodeRow(this.reveal(encrypted, writable(table, row)));
+  }
+
+  /** The hash of a row here, as its line would be in the archive. */
+  private hashOf(
+    table: PgTable,
+    encrypted: EncryptedColumn[],
+    row: Record<string, unknown>,
+  ) {
+    return hashOf(Buffer.from(this.line(table, encrypted, row).slice(0, -1)));
   }
 
   /** A row with its encrypted columns opened (this server's keys) and its blind indexes left out. */

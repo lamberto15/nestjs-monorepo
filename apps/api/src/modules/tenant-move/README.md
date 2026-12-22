@@ -102,9 +102,9 @@ export refuses a tenant that is not frozen; the command freezes it first
   their keys (rows pointing at each other, parents first); then the
   modules' rows outside their tables (`@TenantStore()`); then the files,
   each read back and checked; then every table's count. Before the rows are
-  committed, each table is read back, encoded as the export encodes it and
-  compared with the archive by content (in any order: collations differ); a
-  difference writes nothing. The rows outside the tables are checked by count
+  committed, each table's, as PostgreSQL returned them from their insert and
+  encoded as the export encodes them, are compared with the archive's (in any
+  order: collations differ); a difference writes nothing. The rows outside the tables are checked by count
   only. Every completed import is audited `tenant.imported` in no tenant; the
   first also publishes the `tenant.imported` domain event
   (`tenantImported`, tenant-move.events.ts: `{ tenantId, slug }`),
