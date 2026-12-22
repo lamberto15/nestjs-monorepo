@@ -1034,13 +1034,16 @@ describe('enterprise SSO (e2e)', () => {
       });
       expect(required.statusCode, required.body).toBe(200);
       try {
-        const plain = await start();
-        expect(
-          failed(
-            await post(plain.b, samlResponse(idp, valid(plain.requestId))),
-          ),
-        ).toBe(true);
-        expect((await refusals())[0]).toBe('assertion_not_encrypted');
+        // One encrypted elsewhere in the answer doesn't stand in for it.
+        const elsewhere = {
+          attributes: { note: ['<saml:EncryptedAssertion/>'] },
+        };
+        for (const overrides of [{}, elsewhere]) {
+          const { b, requestId } = await start();
+          const plain = samlResponse(idp, valid(requestId, overrides));
+          expect(failed(await post(b, plain))).toBe(true);
+          expect((await refusals())[0]).toBe('assertion_not_encrypted');
+        }
         const encrypted = await start();
         expect(
           failed(

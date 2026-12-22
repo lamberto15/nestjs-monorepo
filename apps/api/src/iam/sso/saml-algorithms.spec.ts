@@ -1,8 +1,4 @@
-import {
-  checkXmlAlgorithms,
-  checkXmlSize,
-  hasEncryptedAssertion,
-} from './saml-algorithms.js';
+import { checkXmlAlgorithms, checkXmlSize } from './saml-algorithms.js';
 
 const signed = (signature: string, digest: string) =>
   `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_a">` +
@@ -80,12 +76,6 @@ describe('checkXmlAlgorithms (SAML allowlist)', () => {
         },
       ),
     ).toBe('encryption:http://www.w3.org/2001/04/xmlenc#rsa-1_5');
-    expect(
-      hasEncryptedAssertion(
-        `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">${encrypted('x')}</samlp:Response>`,
-      ),
-    ).toBe(true);
-    expect(hasEncryptedAssertion(signed(RSA_SHA256, SHA256))).toBe(false);
   });
 });
 

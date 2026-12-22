@@ -23,7 +23,6 @@ import {
   checkXmlAlgorithms,
   checkXmlSize,
   decryptAssertion,
-  hasEncryptedAssertion,
 } from './saml-algorithms.js';
 
 /** Clocks of the IdP and this app may differ this much (NotBefore, NotOnOrAfter). */
@@ -166,8 +165,9 @@ export class SamlSso {
       removeAsync: () => Promise.resolve(null),
     });
     let profile: Profile | null;
+    let encrypted: boolean;
     try {
-      ({ profile } = await this.validate(saml, samlResponse, xml));
+      ({ profile, encrypted } = await this.validate(saml, samlResponse, xml));
     } catch (error) {
       const message = (error as Error).message;
       // node-saml checks idpIssuer itself since 5.2; keep our reason for it.
@@ -188,10 +188,7 @@ export class SamlSso {
     if (weak) {
       throw new SsoRefused(`algorithm_refused:${weak.slice(0, 100)}`);
     }
-    if (
-      connection.requireEncryptedAssertions &&
-      !hasEncryptedAssertion(responseXml)
-    ) {
+    if (connection.requireEncryptedAssertions && !encrypted) {
       throw new SsoRefused('assertion_not_encrypted');
     }
     if (profile.issuer !== connection.idpEntityId) {
@@ -347,16 +344,20 @@ export class SamlSso {
   }
 
   /**
-   * node-saml's verdict on an answer. First without our key: it then checks
-   * the Response's signature and stops at an encrypted assertion, so that
-   * one is measured too before the second run reads it. Were its message to
-   * change, encrypted answers would be refused.
+   * node-saml's verdict on an answer, and whether the assertion it used was
+   * encrypted. First without our key: it then checks the Response's
+   * signature, takes a plain assertion and stops at an encrypted one, so
+   * that one is measured too before the second run reads it. Were its
+   * message to change, encrypted answers would be refused.
    */
   private async validate(saml: SAML, samlResponse: string, xml: string) {
     const { decryptionPvk, ...withoutKey } = saml.options;
     const answer = { SAMLResponse: samlResponse };
     try {
-      return await new SAML(withoutKey).validatePostResponseAsync(answer);
+      const plain = await new SAML(withoutKey).validatePostResponseAsync(
+        answer,
+      );
+      return { profile: plain.profile, encrypted: false };
     } catch (error) {
       const { message } = error as Error;
       if (message !== 'No decryption key for encrypted SAML response') {
@@ -369,7 +370,8 @@ export class SamlSso {
     if (unread) {
       throw new Error(unread);
     }
-    return saml.validatePostResponseAsync(answer);
+    const { profile } = await saml.validatePostResponseAsync(answer);
+    return { profile, encrypted: true };
   }
 
   private async saml(connection: SsoConnection, cacheProvider?: CacheProvider) {

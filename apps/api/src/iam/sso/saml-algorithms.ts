@@ -7,7 +7,6 @@ import { DOMParser, type Document, type Element } from '@xmldom/xmldom';
 
 const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
 const XMLENC = 'http://www.w3.org/2001/04/xmlenc#';
-const SAML_ASSERTION = 'urn:oasis:names:tc:SAML:2.0:assertion';
 const XHTML = 'http://www.w3.org/1999/xhtml';
 
 /** Signatures: RSA or ECDSA with SHA-2 (xml-crypto also takes RSA-SHA1, refused here). */
@@ -198,16 +197,4 @@ export function checkXmlAlgorithms(
     }
   }
   return undefined;
-}
-
-/** Whether the Response carries its assertion encrypted (`EncryptedAssertion`). */
-export function hasEncryptedAssertion(responseXml: string) {
-  try {
-    return (
-      elements(parse(responseXml), SAML_ASSERTION, 'EncryptedAssertion')
-        .length === 1
-    );
-  } catch {
-    return false;
-  }
 }
