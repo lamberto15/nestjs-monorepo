@@ -107,9 +107,9 @@ export function deviceOfClaims(session: unknown) {
  * client's claims, if any: a step-up keeps it, however the user proved who
  * they are ("SSO required" reads it).
  *
- * shortcut: a step-up's tokens are a new family, whose 90 days start again,
- * until a tenant must send its apps back to the IdP: then carry when they
- * signed in there too.
+ * shortcut: a step-up's tokens are a new family, whose 90 days (and the
+ * tenant's longest session) start again, until a tenant must send its apps
+ * back to the IdP: then carry when they signed in there too.
  */
 export function ssoOf(session: unknown) {
   const { method, provider } = authenticationOf(session) ?? {};
