@@ -68,8 +68,9 @@ function paramText(
 
 /**
  * A role's permissions as the editor's state. Permissions the catalog no
- * longer knows (a removed feature, `all.manage` of Administrator) come back
- * in `unknown`: the editor shows them, and saving drops them.
+ * longer knows (a removed feature, `all.manage` of Administrator), or with a
+ * condition it no longer knows, come back whole in `unknown`: the editor
+ * shows them, and saving drops them.
  */
 export function fromPermissions(
   catalog: Catalog,
@@ -85,13 +86,21 @@ export function fromPermissions(
       continue;
     }
     const conditions: Record<string, string> = {};
+    let lost = false;
     for (const condition of permission.conditions) {
       const declared = found.action.conditions.find(
         (c) => c.key === condition.key,
       );
       if (declared) {
         conditions[condition.key] = paramText(declared, condition.params);
+      } else {
+        lost = true;
       }
+    }
+    // Dropping the lost condition would grant the action on every record.
+    if (lost) {
+      unknown.push(permission);
+      continue;
     }
     const rule: Rule = {
       conditions,

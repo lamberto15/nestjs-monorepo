@@ -97,6 +97,20 @@ describe('the permission editor’s model', () => {
     ]);
   });
 
+  it('sets aside a permission with a condition the catalog lost, whole: never granted without it', () => {
+    const stored = [
+      {
+        subject: 'Expense',
+        action: 'approve',
+        conditions: [{ key: 'removedCondition' }],
+      },
+    ];
+    const { state, unknown } = fromPermissions(catalog, stored);
+    expect(unknown).toEqual(stored);
+    expect(state['Expense.approve']).toBeUndefined();
+    expect(toPermissions(catalog, state)).toEqual([]);
+  });
+
   it('wants a value for a condition that takes one, a whole number for cents', () => {
     const rule = (text: string): EditorState => ({
       'Expense.approve': [{ conditions: { upTo: text }, fields: null }],
