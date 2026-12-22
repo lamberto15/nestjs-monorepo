@@ -55,8 +55,8 @@ maxDecimals })`, the bounds as decimal strings and stated in the OpenAPI
   `searchableFields`.
 - **List** (`fields.list.ts`): `fieldList` gives the `listQuery` entries
   (filters by type, sorts by `sortable()`; a money field filters by currency).
-  `contains` stays on text fields without an index (no btree serves
-  `ILIKE '%x%'`): a list's `?q=` is the indexed search.
+  `contains` stays on text fields without an index: it reads the tenant's
+  rows, as `?q=` does (modules/records, "What a search costs").
 - `tableHolds(table, subject)` tells a `ref` field what its target holds; the
   record module calls it for the tables it makes. A table that is not a
   record's adds `{ title, anyoneReads }` (`tableHolds(businessCalendars,

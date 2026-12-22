@@ -1,4 +1,4 @@
-import { index, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { timestamps, uuidPk } from '../../core/database/columns.js';
 import {
   tenantReference,
@@ -38,7 +38,6 @@ export const attachmentTexts = tenantTable(
       t.tenantId,
       t.attachmentId,
     ),
-    index('attachment_texts_search_idx').using('gin', t.search),
     tenantReference(
       'attachment_texts_attachment_fk',
       [t.tenantId, t.attachmentId],

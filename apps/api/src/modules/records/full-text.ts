@@ -12,11 +12,12 @@ import { countPage } from '../../core/http/pagination.js';
 
 /**
  * Full-text search with PostgreSQL's own: a `tsvector` column generated
- * from a record's `.searchable()` fields, a GIN index, and
- * `websearch_to_tsquery` for what people type (`fast "dark mode" -legacy`).
- * The `simple` configuration: every language, no stemming (a template can't
- * know the language of its data). The record's table (record.ts), its list's
- * `?q=` (record.list.ts) and the global search (modules/search) use it.
+ * from a record's `.searchable()` fields, with no index (README.md, "What a
+ * search costs"), and `websearch_to_tsquery` for what people type
+ * (`fast "dark mode" -legacy`). The `simple` configuration: every language,
+ * no stemming (a template can't know the language of its data). The
+ * record's table (record.ts), its list's `?q=` (record.list.ts) and the
+ * global search (modules/search) use it.
  */
 
 /** The column type: a text search vector. */
@@ -54,8 +55,7 @@ export const headline = (text: AnyColumn | SQL, q: string) =>
 
 /**
  * A vector of `columns` made now, for a search that must not match the
- * stored vector's other fields (one the caller may not read): the same
- * text, without the index.
+ * stored vector's other fields (one the caller may not read).
  */
 export const vectorOf = (columns: readonly (AnyColumn | SQL)[]) =>
   sql`to_tsvector('simple'::regconfig, concat_ws(' ', ${sql.join(
@@ -95,8 +95,7 @@ export const searchFilters = (
 
 /**
  * The most matches a rank sort or the global search ranks: ranking reads
- * every row it ranks (a GIN index holds no rank), so past this the caller
- * narrows `q`.
+ * every row it ranks, so past this the caller narrows `q`.
  */
 export const RANK_CAP = 1_000;
 
@@ -104,8 +103,7 @@ type Reader = Pick<Database, 'select'>;
 
 /**
  * Which of `where`'s matches a search ranks: all of them (no further
- * condition) when at most `cap` match, else the newest `cap`. Counting
- * first lets the planner find a rare term's rows by the GIN index.
+ * condition) when at most `cap` match, else the newest `cap`.
  */
 export async function rankedMatches(
   db: Reader,

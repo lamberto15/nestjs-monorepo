@@ -44,9 +44,9 @@ export interface CustomValuesSource {
  * subquery on it:
  *
  * - `eq`, `in` and `isNull` are `id in (records whose values contain …)`,
- *   on its GIN index (`@>`, `?`);
+ *   one read of the subject's values (`@>`, `?`);
  * - `ne`, `notIn`, ranges, text operators and sorts read the record's
- *   value, typed, per row (a correlated subquery): no index serves them.
+ *   value, typed, per row (a correlated subquery).
  * - Filters only on fields marked filterable, sorts only on sortable ones;
  *   a multiSelect takes `in` (holds any of) and `isNull`; every active
  *   field can be picked with `fields=custom.<key>`.
@@ -78,7 +78,7 @@ export function customFilterFields(
       .select({ value: sql`${v.values} ->> ${key}` })
       .from(v)
       .where(and(ofSubject, eq(v.recordId, table.id)))})`;
-    // Equality as containment, on the GIN index: values are never JSON null, so it is `=`.
+    // Equality as containment: values are never JSON null, so it is `=`.
     const contains = (value: unknown) =>
       holding(
         sql`${v.values} @> ${JSON.stringify({ [field.key]: value })}::jsonb`,
@@ -159,7 +159,7 @@ export function customFilterFields(
           ops: ops(['in', 'isNull']),
           sortable: false, // an array has no useful order
           conditions: {
-            // Holds any of them: containment of a one-element array, on the GIN index.
+            // Holds any of them: containment of a one-element array.
             in: (items) =>
               or(...(items as string[]).map((item) => contains([item]))) as SQL,
             isNull,

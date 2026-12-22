@@ -86,7 +86,7 @@ describe('customFilterFields', () => {
     expect(amount.params).toContain('Invoice');
   });
 
-  it('compiles eq, in and isNull to containment and the key operator, which the GIN index serves', () => {
+  it('compiles eq, in and isNull to containment and the key operator', () => {
     const eq = render(fields['custom.region']!.conditions!.eq!('eu'));
     expect(eq.sql).toContain('"invoices"."id" in (select');
     expect(eq.sql).toContain('@> $');

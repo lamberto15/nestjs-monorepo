@@ -66,8 +66,7 @@ export const customFieldDefinitions = tenantTable(
  * by the field's key, never a JSON null (removing a value removes its
  * key). Kept here rather than in a column of each record's table, so a
  * record takes custom fields by importing the add-on, with no column and
- * no migration of its own; the GIN index serves the list's equality and
- * presence filters (`@>`, `?`). The record's purge removes its row.
+ * no migration of its own. The record's purge removes its row.
  */
 export const customFieldValues = tenantTable(
   'custom_field_values',
@@ -84,6 +83,5 @@ export const customFieldValues = tenantTable(
       t.subject,
       t.recordId,
     ),
-    index('custom_field_values_values_idx').using('gin', t.values),
   ],
 );

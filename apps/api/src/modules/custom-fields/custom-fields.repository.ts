@@ -130,7 +130,7 @@ export class CustomFieldsRepository {
     return row;
   }
 
-  /** Whether any record holds a value for `key` (or this value: a choice), on the GIN index. */
+  /** Whether any record holds a value for `key` (or this value: a choice). */
   async holdsValues(subject: string, key: string, value?: unknown) {
     const condition =
       value === undefined

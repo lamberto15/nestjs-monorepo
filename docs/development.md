@@ -158,8 +158,10 @@ stand in for real sizes:
 
 - `core/database/indexes.e2e-spec.ts` reads the migrated schema (the app's
   tables and the fixtures'): every foreign key has an index leading with its
-  columns (a tenant key `(tenant_id, x)` may lead with `x`), and no plain index
-  is the leading part of another. Index a foreign key in its table file. A
+  columns (a tenant key `(tenant_id, x)` may lead with `x`), no plain index
+  is the leading part of another, and no tenant table has one that row-level
+  security keeps every query from, as a GIN index is (modules/records, "What a
+  search costs"). Index a foreign key in its table file. A
   partial index covers a key that may be NULL (`MATCH SIMPLE`, the default)
   when every AND-term of its predicate is `<a key column> IS NOT NULL`: the
   rows it leaves out reference nothing. Any other term does not count.

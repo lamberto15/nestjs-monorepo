@@ -443,8 +443,8 @@ export class AttachmentsRepository {
     q: string,
     limit: number,
   ) {
-    // On attachment_texts alone, so the capped count and the ranking find the
-    // matches by the GIN index; the record's read filter decides per match.
+    // On attachment_texts alone, as rankedMatches() counts and caps one table;
+    // the record's read filter decides per match.
     const where = and(
       matches(attachmentTexts.search, q),
       exists(

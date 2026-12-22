@@ -36,7 +36,6 @@ export const comments = tenantTable(
   (t) => [
     index('comments_record_idx').on(t.subject, t.recordId, t.id),
     index('comments_author_idx').on(t.author),
-    index('comments_mentions_idx').using('gin', t.mentions),
     index('comments_parent_idx').on(t.parentId),
     tenantReference(
       'comments_parent_fk',

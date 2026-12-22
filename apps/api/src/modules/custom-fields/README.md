@@ -35,7 +35,8 @@ imports: [CustomFieldsModule.forRecord(INVOICE)],
   on fields marked `filterable` (text types: the text operators; number and
   date: the ordered ones; select: `eq`/`in`/`notIn`; multiSelect: `in`,
   holds any of; all `isNull`), sorts on `sortable` ones, `fields=` on all.
-  `eq`, `in` and `isNull` use the GIN index; the rest read each row's value.
+  `eq`, `in` and `isNull` read the subject's values once, the rest each row's
+  own; no index serves them (modules/records, "What a search costs").
   The records engine asks for them on each list query and list description
   (`RecordHooks.listFields`), so the record's own list route takes them.
 
@@ -90,7 +91,7 @@ what anything else built from the same definitions (dynamic forms) uses.
 ## Tables
 
 `custom_field_definitions` and `custom_field_values` (one row per record
-holding values, JSONB with a GIN index), both tenant tables. Values live
+holding values, JSONB), both tenant tables. Values live
 here rather than in a column of each record's table, so a record takes
 custom fields with one import and no migration of its own.
 

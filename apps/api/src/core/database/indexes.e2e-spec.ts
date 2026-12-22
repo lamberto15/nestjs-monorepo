@@ -130,4 +130,27 @@ describe('the indexes', () => {
       'Drop the redundant index from its table file, then pnpm db:generate',
     ).toEqual([]);
   });
+
+  it('hold none that the tenant wall keeps every search from', async () => {
+    // Under row-level security PostgreSQL seeks an index by leakproof
+    // operators only; a GIN index (`@@`, `@>`, `?`) has none, so it slows
+    // every write and serves no query of the app's role.
+    const { rows } = await client.query<{ unused: string }>(`
+      select i.indexrelid::regclass::text as unused
+      from pg_index i
+      join pg_class t on t.oid = i.indrelid
+      where t.relnamespace = 'public'::regnamespace and t.relrowsecurity
+        and not exists (
+          select 1 from unnest(i.indclass::oid[]) as k(opclass)
+          join pg_opclass c on c.oid = k.opclass
+          join pg_amop a on a.amopfamily = c.opcfamily
+          join pg_operator o on o.oid = a.amopopr
+          join pg_proc p on p.oid = o.oprcode
+          where p.proleakproof)
+      order by 1`);
+    expect(
+      rows.map((row) => row.unused),
+      'Drop the index from its table file, then pnpm db:generate',
+    ).toEqual([]);
+  });
 });

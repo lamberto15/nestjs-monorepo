@@ -249,9 +249,6 @@ export function recordTable<
         ...(declaration.softDelete
           ? [index(`${name}_deleted_at_idx`).on(t.deletedAt!)]
           : []),
-        ...(searched.length > 0
-          ? [index(`${name}_search_idx`).using('gin', t.search!)]
-          : []),
         ...fieldExtras(name, t, declaration.fields, declaration.softDelete),
         ...(declaration.unit
           ? [

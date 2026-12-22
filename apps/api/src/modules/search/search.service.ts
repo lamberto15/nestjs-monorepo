@@ -87,7 +87,7 @@ export class SearchService {
     const unmatchable = new Set([...denied, ...conditional]);
     const visible = searchable.filter((name) => !unmatchable.has(name));
     if (visible.length === 0) return [];
-    // A vector of the fields they may read, made now (without the index).
+    // A vector of the fields they may read, made now.
     const vector =
       visible.length === searchable.length
         ? table.search!

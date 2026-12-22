@@ -137,6 +137,15 @@ less the fields the caller may not read; `?include=can` adds
 is never in one, unless the response schema (`recordSchemas()`'s `response`)
 names it.
 
+## What a search costs
+
+A text search (`?q=`, `GET /v1/search`, the text of files) and a filter on a
+custom field read all the tenant's rows, never another tenant's (20 to 40 ms
+for 40,000 records). No index helps: under row-level security PostgreSQL seeks
+one only by operators that can't leak a hidden row's value ("leakproof"), and
+`@@`, `@>` and `?` are not. A GIN index would slow every write and serve no
+query of the app.
+
 ## Writing an add-on
 
 An add-on is a Nest module with a `forRecord(DECL)` dynamic module. The

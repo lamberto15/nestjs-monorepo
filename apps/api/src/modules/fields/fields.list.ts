@@ -7,9 +7,9 @@ import { type AnyField, type Fields, referencedSubject } from './field.js';
  * field filters by its currency; JSON fields don't filter. Apart from
  * fields.ts: list-query.ts reaches Nest, which the tables must not.
  * A sort is opt-in (`.sortable()`, with its index). `contains` stays on
- * text: no btree index serves `ILIKE '%x%'` (and pg_trgm isn't installed),
- * so it reads the rows the tenant wall and the access filter leave, as the
- * web's text filter; `?q=` (full text, a GIN index) is the indexed search.
+ * text, though no index serves `ILIKE '%x%'`: it reads the rows the tenant
+ * wall and the access filter leave, as `?q=` does (records README, "What a
+ * search costs").
  */
 const ENTRIES: Record<
   AnyField['kind'],
