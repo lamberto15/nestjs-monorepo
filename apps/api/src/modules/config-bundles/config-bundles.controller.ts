@@ -1,4 +1,12 @@
-import { Body, Controller, Get, HttpCode, Ip, Post } from '@nestjs/common';
+import {
+  applyDecorators,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Ip,
+  Post,
+} from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -9,10 +17,12 @@ import {
   ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { z } from 'zod';
+import { JsonBodyLimit } from '../../core/http/body-limit.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { RecentAuthentication } from '../../iam/auth/recent-authentication.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
@@ -25,6 +35,19 @@ import {
   previewSchema,
 } from './config-bundles.schemas.js';
 import { ConfigBundlesService } from './config-bundles.service.js';
+
+/**
+ * A route that takes a bundle. The 100 KB of every other route hold about
+ * fifteen full roles. A bundle's 200, of 100 permissions each, are some 2 MB:
+ * the rest is for the settings, and for a file sent as it was indented.
+ */
+const TakesBundle = () =>
+  applyDecorators(
+    JsonBodyLimit('4mb'),
+    ApiPayloadTooLargeResponse({
+      description: 'payload_too_large: the body is over 4 MB.',
+    }),
+  );
 
 /**
  * Promoting configuration: export this tenant's configuration as a
@@ -54,6 +77,7 @@ export class ConfigBundlesController {
   }
 
   @Post('preview')
+  @TakesBundle()
   @Can(ConfigBundlePolicy, 'apply')
   @HttpCode(200)
   @ApiOperation({
@@ -72,6 +96,7 @@ export class ConfigBundlesController {
   // It changes roles, whose own routes ask for one too.
   @RecentAuthentication()
   @Post('apply')
+  @TakesBundle()
   @Can(ConfigBundlePolicy, 'apply')
   @HttpCode(200)
   @ApiOperation({

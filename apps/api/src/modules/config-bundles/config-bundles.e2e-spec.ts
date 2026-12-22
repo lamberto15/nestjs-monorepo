@@ -8,10 +8,12 @@ import {
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { JSON_BODY_LIMIT } from '../../core/http/body-limit.js';
 import { tokenClaims } from '../../iam/auth/authentication-method.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { defineSettings, flag, setting } from '../settings/settings.types.js';
 import { ConfigBundlesModule } from './config-bundles.module.js';
+import { checksumOf } from './config-bundles.service.js';
 import {
   type BundleSectionHandler,
   BundleSection,
@@ -193,6 +195,54 @@ describe('config bundles (e2e)', () => {
         .json()
         .changes.every((c: { action: string }) => c.action === 'unchanged'),
     ).toBe(true);
+  });
+
+  it('takes what a tenant with many roles exports, and refuses a body over 4 MB (413)', async () => {
+    const source = await tenantWithAdmin(app);
+    const target = await tenantWithAdmin(app);
+    const send = (to: string, admin: { headers: Headers }, payload: object) =>
+      call('POST', `/v1/config-bundles/${to}`, admin.headers, payload);
+    /** Previews a bundle and applies it, as the page does. */
+    const promote = async (admin: { headers: Headers }, bundle: object) => {
+      const preview = await send('preview', admin, { bundle });
+      expect(preview.statusCode, preview.body.slice(0, 300)).toBe(200);
+      const { targetVersion } = preview.json<{ targetVersion: string }>();
+      return send('apply', admin, { bundle, targetVersion });
+    };
+    const roles = Array.from({ length: 180 }, (_, i) => ({
+      name: `Role ${String(i).padStart(3, '0')}`,
+      description: 'd'.repeat(500),
+      permissions: ['read', 'update'].map((action) => ({
+        subject: 'Setting',
+        action,
+        conditions: [],
+      })),
+    }));
+    const made = await promote(source.admin, {
+      format: 'config-bundle',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      checksum: checksumOf({ roles }),
+      contents: { roles },
+    });
+    expect(made.json()).toMatchObject({ created: 180 });
+
+    const exported = await call(
+      'GET',
+      '/v1/config-bundles/export',
+      source.admin.headers,
+    );
+    expect(exported.body.length).toBeGreaterThan(JSON_BODY_LIMIT);
+    const applied = await promote(target.admin, exported.json());
+    expect(applied.json()).toMatchObject({ created: 180 });
+
+    for (const route of ['preview', 'apply']) {
+      const refused = await send(route, target.admin, {
+        bundle: 'x'.repeat(4 * 1024 * 1024),
+      });
+      expect(refused.statusCode).toBe(413);
+      expect(refused.json()).toMatchObject({ code: 'payload_too_large' });
+    }
   });
 
   it('counts from the commit on, whatever was asked while it was applied', async () => {

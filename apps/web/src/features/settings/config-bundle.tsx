@@ -1,4 +1,5 @@
 import {
+  isApiError,
   unwrap,
   type GetResponse,
   type operations,
@@ -80,7 +81,11 @@ export function ConfigBundleCard() {
       );
       setBundle(parsed);
     } catch (failure) {
-      setError(errorMessage(failure));
+      setError(
+        isApiError(failure) && failure.code === 'payload_too_large'
+          ? t('bundle.tooLarge')
+          : errorMessage(failure),
+      );
     } finally {
       setBusy(false);
     }

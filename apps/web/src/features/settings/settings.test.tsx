@@ -11,7 +11,7 @@ import {
 import { peopleHandler, unitsHandler } from '@/test/people';
 import { renderComponent } from '@/test/render-component';
 import { renderApp } from '@/test/render-app';
-import { allFeatures, server, signedInUser } from '@/test/server';
+import { allFeatures, problem, server, signedInUser } from '@/test/server';
 import { findToast } from '@/test/toast';
 import {
   fromDraft,
@@ -1348,6 +1348,23 @@ describe('promoting configuration', () => {
     await renderApp('/settings');
     await screen.findByText('Rich text editor');
     expect(screen.queryByText('Promote configuration')).toBeNull();
+  });
+
+  it('says a file over the size the API takes is too large', async () => {
+    api({ ...admin, can: { ...admin.can, 'ConfigBundle.export': true } });
+    server.use(
+      http.post('/v1/config-bundles/preview', () =>
+        problem(413, 'payload_too_large', { detail: 'Payload Too Large' }),
+      ),
+    );
+    await renderApp('/settings');
+    const file = new File([JSON.stringify(bundle)], 'config-bundle.json', {
+      type: 'application/json',
+    });
+    await userEvent.upload(await screen.findByLabelText('Load a bundle'), file);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This file is too large: the API takes no bundle of this size.',
+    );
   });
 
   it('previews a loaded bundle, then applies it with the preview version', async () => {

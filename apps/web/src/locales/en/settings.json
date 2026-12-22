@@ -188,6 +188,7 @@
     "export": "Export bundle",
     "load": "Load a bundle",
     "notJson": "This file is not a configuration bundle (JSON).",
+    "tooLarge": "This file is too large: the API takes no bundle of this size.",
     "nothing": "Nothing to change: the target already matches.",
     "apply": "Apply",
     "applied": "Applied: {{created}} created, {{updated}} updated, {{unchanged}} unchanged.",
