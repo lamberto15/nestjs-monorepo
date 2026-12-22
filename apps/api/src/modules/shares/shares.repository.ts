@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import type { RecordRegistration } from '../records/records.service.js';
 import { recordShares } from './shares.tables.js';
 
@@ -149,6 +150,8 @@ export class SharesRepository {
 
   /** A person's working links revoked, and their name replaced by `by` on every link. */
   async anonymize(key: string, by: string) {
+    // A legal hold keeps who made a link, never a link that works.
+    const unheld = notHeld(recordShares.subject, recordShares.recordId);
     await this.db
       .update(recordShares)
       .set({ revokedAt: new Date(), revokedBy: by })
@@ -158,11 +161,11 @@ export class SharesRepository {
     await this.db
       .update(recordShares)
       .set({ createdBy: by })
-      .where(eq(recordShares.createdBy, key));
+      .where(and(eq(recordShares.createdBy, key), unheld));
     await this.db
       .update(recordShares)
       .set({ revokedBy: by })
-      .where(eq(recordShares.revokedBy, key));
+      .where(and(eq(recordShares.revokedBy, key), unheld));
   }
 
   private whereRecord(record: RecordRef) {

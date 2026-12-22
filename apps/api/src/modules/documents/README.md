@@ -51,7 +51,8 @@ one shows the survivor. Only one whose requester already waits for the
 survivor's stays, and fails. A record deleted for good takes its
 documents with it, and their attachments, whose files go once the purge
 commits (modules/storage's `StoredFiles`). A person's documents are in their data export (`documents`) and stay
-with their records, asked for by nobody, when their account is deleted.
+with their records, asked for by nobody, when their account is deleted (on a
+record under a legal hold, from the night after its release).
 `GET /v1/features` reports `documents` (whether GOTENBERG_URL is set).
 
 ## Variables (`documents.config.ts`)

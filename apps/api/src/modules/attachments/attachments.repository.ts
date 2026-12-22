@@ -26,6 +26,7 @@ import {
   pageOffset,
   pageOrder,
 } from '../../core/http/pagination.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import {
   headline,
   matches,
@@ -216,14 +217,26 @@ export class AttachmentsRepository {
 
   /** The uploader of current files and of earlier versions alike (a restored version brings its uploader back). */
   async renameUploader(from: string, to: string) {
+    const unheld = notHeld(attachments.subject, attachments.recordId);
     await this.db
       .update(attachments)
       .set({ uploadedBy: to })
-      .where(eq(attachments.uploadedBy, from));
+      .where(and(eq(attachments.uploadedBy, from), unheld));
     await this.db
       .update(attachmentVersions)
       .set({ uploadedBy: to })
-      .where(eq(attachmentVersions.uploadedBy, from));
+      .where(
+        and(
+          eq(attachmentVersions.uploadedBy, from),
+          inArray(
+            attachmentVersions.attachmentId,
+            this.db
+              .select({ id: attachments.id })
+              .from(attachments)
+              .where(unheld),
+          ),
+        ),
+      );
   }
 
   /** Which of these keys are attachments' files. */

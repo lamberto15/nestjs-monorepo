@@ -1,7 +1,12 @@
+import { eq } from 'drizzle-orm';
 import { RevisionsRepository } from './revisions.repository.js';
 import { RevisionsPersonalData } from './revisions.personal-data.js';
 import { revisions } from './revisions.tables.js';
-import { personalDataSection, uuid } from '../../../test/personal-data.js';
+import {
+  personalDataSection,
+  type SectionContext,
+  uuid,
+} from '../../../test/personal-data.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -14,16 +19,19 @@ vi.hoisted(() => {
   });
 });
 
+/** A change by A, then one by B. */
+const both = async (c: SectionContext, recordId: string) => {
+  const base = { subject: 'TestItem', recordId, snapshot: {} };
+  await c.db.insert(revisions).values([
+    { ...base, number: 1, changedBy: c.a.key },
+    { ...base, number: 2, changedBy: c.b.key },
+  ]);
+};
+
 /** The `revisions` section (revisions.personal-data.ts): what the person's export holds, and their deletion. */
 personalDataSection('revisions', [RevisionsPersonalData, RevisionsRepository], {
   seed: async (c) => {
-    const base = { subject: 'TestItem', recordId: uuid(), snapshot: {} };
-    await c.inTenant(() =>
-      c.db.insert(revisions).values([
-        { ...base, number: 1, changedBy: c.a.key },
-        { ...base, number: 2, changedBy: c.b.key },
-      ]),
-    );
+    await c.inTenant(() => both(c, uuid()));
   },
   // Revisions are the records' history: nothing in the export.,
   exported: async (c) => {
@@ -40,5 +48,17 @@ personalDataSection('revisions', [RevisionsPersonalData, RevisionsRepository], {
         String(x).localeCompare(String(y)),
       ),
     );
+  },
+  held: async (c, recordId) => {
+    await both(c, recordId);
+    return {
+      rows: () =>
+        c.db
+          .select({ by: revisions.changedBy })
+          .from(revisions)
+          .where(eq(revisions.recordId, recordId))
+          .orderBy(revisions.number),
+      erased: [{ by: 'anonymized' }, { by: c.b.key }],
+    };
   },
 });

@@ -27,6 +27,7 @@ import {
 } from '../../core/http/pagination.js';
 import { apiClients, users } from '../../iam/auth/auth.tables.js';
 import type { Principal } from '../../iam/auth/principal.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import type { RecordTable } from '../records/record.js';
 import { assignedTo, participates } from './approvals.list.js';
 import {
@@ -297,18 +298,33 @@ export class ApprovalsRepository {
 
   /** Replaces the requester's, the decider's and the actor's names copied onto the rows. */
   async renamePerson(key: string, userId: string, name: string) {
+    const unheld = notHeld(approvalRequests.subject, approvalRequests.recordId);
+    const requests = this.db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(unheld);
     await this.db
       .update(approvalRequests)
       .set({ requesterName: name })
-      .where(eq(approvalRequests.requester, key));
+      .where(and(eq(approvalRequests.requester, key), unheld));
     await this.db
       .update(approvalAssignments)
       .set({ decidedByName: name })
-      .where(eq(approvalAssignments.decidedBy, userId));
+      .where(
+        and(
+          eq(approvalAssignments.decidedBy, userId),
+          inArray(approvalAssignments.requestId, requests),
+        ),
+      );
     await this.db
       .update(approvalEvents)
       .set({ actorName: name })
-      .where(eq(approvalEvents.actor, key));
+      .where(
+        and(
+          eq(approvalEvents.actor, key),
+          inArray(approvalEvents.requestId, requests),
+        ),
+      );
   }
 
   /** Locks a record's row (a record table of another feature) for the transaction. */

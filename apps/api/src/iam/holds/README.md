@@ -30,10 +30,12 @@ held what and why. `legal_holds` is a tenant table.
   (modules/acknowledgments).
 - **The erasure of a deleted person from what hangs on it:** a module's
   `@PersonalData()` section puts `notHeld()` in its SQL as well, so the
-  comments and acknowledgments of a held record stay as they are. The active
-  holds note whose account was deleted (`erased_user_ids`); the night after
-  one is released, the deletion job (iam/personal-data) runs that person's
-  erasure again and takes what no other hold keeps.
+  comments and acknowledgments of a held record stay as they are, and so does
+  who changed it, uploaded its files, asked for its documents, shared it, and
+  asked for or decided its approvals. The active holds note whose account was
+  deleted (`erased_user_ids`); the night after one is released, the deletion
+  job (iam/personal-data) runs that person's erasure again and takes what no
+  other hold keeps.
 - **An account deletion:** a hold with subject `User` and the person's id.
   The deletion job (iam/personal-data) asks `heldAmong('User', [id])` and
   keeps the account while one is active.
@@ -42,6 +44,18 @@ held what and why. `legal_holds` is a tenant table.
 
 Deleting a whole tenant ignores holds: the tenant is the unit the owner
 removes.
+
+## What a hold does not keep
+
+- **The record as it was.** It can still be changed; its revisions
+  (modules/revisions), when the feature keeps them, all stay.
+- **Who a deleted person was.** What hangs on the record names them by id
+  (`user:<id>`), only approvals by name too, and the account behind the id is
+  anonymised. A case that needs to know them holds the person as well (`User`).
+- **Their name and address in the audit log:** the entries stay, under the id.
+- **What is only theirs:** that they watched the record, opened it or marked it
+  as a favorite, their notifications, their use of the AI on it.
+- **Their working share links** to the record: revoked at once.
 
 ## Tests
 

@@ -18,6 +18,7 @@ import {
   pageOffset,
   pageOrder,
 } from '../../core/http/pagination.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import { type DocumentStatus, documents } from './documents.tables.js';
 
 type NewDocument = typeof documents.$inferInsert;
@@ -213,6 +214,11 @@ export class DocumentsRepository {
     await this.db
       .update(documents)
       .set({ requestedBy: to })
-      .where(eq(documents.requestedBy, from));
+      .where(
+        and(
+          eq(documents.requestedBy, from),
+          notHeld(documents.subject, documents.recordId),
+        ),
+      );
   }
 }

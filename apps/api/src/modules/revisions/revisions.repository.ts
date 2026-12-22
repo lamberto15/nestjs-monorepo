@@ -22,7 +22,7 @@ import {
   pageOffset,
   pageOrder,
 } from '../../core/http/pagination.js';
-import { legalHolds } from '../../iam/holds/holds.tables.js';
+import { legalHolds, notHeld } from '../../iam/holds/holds.tables.js';
 import { REVISION_LIST } from './revisions.list.js';
 import { revisions } from './revisions.tables.js';
 
@@ -122,7 +122,12 @@ export class RevisionsRepository {
     await this.db
       .update(revisions)
       .set({ changedBy: to })
-      .where(eq(revisions.changedBy, from));
+      .where(
+        and(
+          eq(revisions.changedBy, from),
+          notHeld(revisions.subject, revisions.recordId),
+        ),
+      );
   }
 
   /**

@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { SharesRepository } from './shares.repository.js';
 import { SharesPersonalData } from './shares.personal-data.js';
 import { recordShares } from './shares.tables.js';
@@ -40,5 +41,42 @@ personalDataSection('shares', [SharesPersonalData, SharesRepository], {
     expect(mine.revokedAt).not.toBeNull();
     const theirs = rows.find((r) => r.createdBy === c.b.key)!;
     expect(theirs.revokedAt).toBeNull();
+  },
+  // The hold keeps who made and who revoked a link, never one that works.
+  held: async (c, recordId) => {
+    const base = {
+      subject: 'TestItem',
+      recordId,
+      fields: ['title'],
+      expiresAt: new Date(Date.now() + 86_400_000),
+    };
+    await c.db.insert(recordShares).values([
+      { ...base, tokenHash: uuid(), createdBy: c.a.key },
+      {
+        ...base,
+        tokenHash: uuid(),
+        createdBy: c.b.key,
+        revokedBy: c.a.key,
+        revokedAt: new Date(),
+      },
+    ]);
+    return {
+      rows: async () =>
+        (
+          await c.db
+            .select()
+            .from(recordShares)
+            .where(eq(recordShares.recordId, recordId))
+            .orderBy(recordShares.id)
+        ).map((r) => [r.createdBy, r.revokedBy, r.revokedAt !== null]),
+      kept: [
+        [c.a.key, 'anonymous', true],
+        [c.b.key, c.a.key, true],
+      ],
+      erased: [
+        ['anonymous', 'anonymous', true],
+        [c.b.key, 'anonymous', true],
+      ],
+    };
   },
 });

@@ -125,7 +125,8 @@ fields })` records the record fields the PDF shows (`fields`, null for a
 - **`presignedUploads`** in `GET /v1/features` (`@Feature`): true with STORAGE_DRIVER=s3.
 - **Personal data** (`attachments`): the rows of the files a person uploaded
   are in their export (not the files); with their account the files stay
-  with their records, uploaded by nobody.
+  with their records, uploaded by nobody (on a record under a legal hold,
+  from the night after its release).
 
 Variables (`attachments.config.ts`): ATTACHMENT_MAX_MB, ATTACHMENT_ALLOWED_TYPES,
 ATTACHMENT_MAX_AUDIO_SECONDS, MALWARE_SCANNER, CLAMAV_HOST, CLAMAV_PORT, CLAMAV_TIMEOUT_MS,

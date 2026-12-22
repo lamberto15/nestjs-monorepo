@@ -44,10 +44,10 @@ export interface SectionContext {
  * with iam/personal-data and the records' test items; `seed` writes rows of
  * A and of B, `exported` checks A's export holds A's rows only, `erased`
  * that A's deletion removed or anonymised A and left B. `held`, for rows on
- * a record: that a legal hold keeps them as they are until the nightly job
- * after its release. Set SCHEDULER=off,
- * IDEMPOTENCY=optional, APP_ROLE=all, STORAGE_DRIVER=memory and
- * DATA_ENCRYPTION_KEYS in `vi.hoisted`.
+ * a record: that a legal hold keeps them as they are (or as `kept`) until
+ * the nightly job after its release. Set SCHEDULER=off, IDEMPOTENCY=optional,
+ * APP_ROLE=all, STORAGE_DRIVER=memory and DATA_ENCRYPTION_KEYS in
+ * `vi.hoisted`.
  */
 export function personalDataSection(
   name: string,
@@ -60,7 +60,11 @@ export function personalDataSection(
     held?: (
       c: SectionContext,
       recordId: string,
-    ) => Promise<{ rows: () => Promise<unknown>; erased: unknown }>;
+    ) => Promise<{
+      rows: () => Promise<unknown>;
+      kept?: unknown;
+      erased: unknown;
+    }>;
   },
 ) {
   describe(`personal data, ${name}: export and erase (e2e)`, () => {
@@ -128,11 +132,11 @@ export function personalDataSection(
           })
           .returning(),
       );
-      const { rows, erased } = await c.inTenant(() => test.held!(c, recordId));
-      const read = () => c.inTenant(rows);
+      const held = await c.inTenant(() => test.held!(c, recordId));
+      const read = () => c.inTenant(held.rows);
       const before = await read();
       await erase();
-      expect(await read()).toEqual(before);
+      expect(await read()).toEqual(held.kept ?? before);
 
       const released = await c.app.inject({
         method: 'POST',
@@ -142,7 +146,7 @@ export function personalDataSection(
       });
       expect(released.statusCode, released.body).toBe(200);
       await c.app.get(AccountDeletionJob).deleteDue();
-      expect(await read()).toEqual(erased);
+      expect(await read()).toEqual(held.erased);
     });
   });
 }
