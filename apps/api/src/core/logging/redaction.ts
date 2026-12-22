@@ -43,7 +43,8 @@ export const SECRET_HEADERS = [
  * A dotted path masks the key only under that parent: `code` is a two-factor
  * code in a request body (`body.code`) and the OIDC authorization code in a
  * query string (`query.code`, with the `query.state` that binds it), but also
- * every error's `code`, which the logs need.
+ * every error's `code`, which the logs need. `cause.detail` is PostgreSQL's
+ * word on a refused row, under the query's error: it quotes the row's values.
  */
 export const SECRET_FIELDS = [
   'password',
@@ -78,6 +79,7 @@ export const SECRET_FIELDS = [
   'body.code',
   'query.code',
   'query.state',
+  'cause.detail',
 ] as const;
 
 /** What a module adds from its own folder. */

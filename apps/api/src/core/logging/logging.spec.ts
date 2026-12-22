@@ -30,6 +30,29 @@ describe('the logger', () => {
     });
   });
 
+  it.each([true, false])(
+    'keeps the values of a row PostgreSQL refused out of the line (JSON: %s)',
+    (json) => {
+      const lines = capture();
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+        lines.push(String(chunk));
+        return true;
+      });
+      const logger = createLogger({ level: 'log', json }, new LogRedaction());
+      const refused = new Error('Failed query: insert into "users" …', {
+        cause: Object.assign(new Error('null value in column "name"'), {
+          code: '23502',
+          detail: 'Failing row contains (ada@acme.dev, $scrypt$hash, null).',
+        }),
+      });
+      logger.error(refused);
+      logger.error('Sign-up failed', { error: refused });
+      const text = lines.join('');
+      expect(text).toContain('23502');
+      expect(text).not.toMatch(/ada@acme|scrypt/);
+    },
+  );
+
   it('writes readable text when JSON is off', () => {
     const lines = capture();
     createLogger({ level: 'log', json: false }, new LogRedaction()).log(
