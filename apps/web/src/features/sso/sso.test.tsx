@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 import { nav, visibleGroups } from '@/nav';
 import { renderApp } from '@/test/render-app';
-import { server } from '@/test/server';
+import { problem, server } from '@/test/server';
 import { findToast } from '@/test/toast';
 import {
   MEMBER_ID,
@@ -181,6 +181,38 @@ describe('connections', () => {
     });
   });
 
+  it('says why a metadata import failed, and keeps its URL when the protocol changes', async () => {
+    useSsoApi({ can: ADMIN, connections: [] });
+    server.use(
+      http.post('/v1/sso/saml/metadata', () =>
+        problem(422, 'saml_metadata_invalid', { detail: 'Not SAML metadata.' }),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderApp('/sso');
+    await user.click(
+      await screen.findByRole('button', { name: 'Add a connection' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const pick = async (protocol: string) => {
+      await user.click(
+        within(dialog).getByRole('combobox', { name: 'Protocol' }),
+      );
+      await user.click(await screen.findByRole('option', { name: protocol }));
+    };
+    const metadataUrl = () =>
+      within(dialog).getByLabelText('Provider metadata URL (optional)');
+    await pick('SAML 2.0');
+    await user.type(metadataUrl(), 'https://meta.example.com/metadata');
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Not SAML metadata.',
+    );
+    await pick('OpenID Connect');
+    await pick('SAML 2.0');
+    expect(metadataUrl()).toHaveValue('https://meta.example.com/metadata');
+  });
+
   it('edits one, keeping the secret unless a new one is typed', async () => {
     const { calls } = useSsoApi({ can: ADMIN });
     const user = userEvent.setup();
@@ -245,6 +277,21 @@ describe('connections', () => {
       expect(within(dialog).queryByText(/another provider/)).toBeNull();
       await fill(other);
       expect(within(dialog).getByText(/another provider/)).toBeVisible();
+    },
+  );
+
+  it.each([oidc(), oauth2()])(
+    'sends the new secret typed in an edit ($protocol)',
+    async (connection) => {
+      const { calls } = useSsoApi({ can: ADMIN, connections: [connection] });
+      const user = userEvent.setup();
+      await renderApp('/sso');
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Client secret'), 'n3w');
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(calls.patched).toHaveLength(1));
+      expect(calls.patched[0]!.body.clientSecret).toBe('n3w');
     },
   );
 
@@ -674,6 +721,35 @@ describe('OAuth 2.0 connections', () => {
         emailVerified: { path: 'email_verified' },
       },
     });
+  });
+
+  it('adds a public client without a secret, even one typed before', async () => {
+    const { calls } = useSsoApi({ can: ADMIN, connections: [] });
+    const user = userEvent.setup();
+    await renderApp('/sso');
+    const dialog = await openOAuth2Dialog(user);
+    for (const [label, value] of [
+      ['Name', 'Inhouse'],
+      ['Authorization URL', 'https://sso.acme.com/authorize'],
+      ['Token URL', 'https://sso.acme.com/token'],
+      ['User info URL', 'https://sso.acme.com/me'],
+      ['Client ID', 'web'],
+      ['Client secret', 'pw'],
+      ['Subject path', 'sub'],
+    ] as const) {
+      await user.type(within(dialog).getByLabelText(label), value);
+    }
+    await user.click(
+      within(dialog).getByRole('combobox', { name: 'Client authentication' }),
+    );
+    await user.click(
+      await screen.findByRole('option', { name: 'None (public client)' }),
+    );
+    expect(within(dialog).queryByLabelText('Client secret')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.created).toHaveLength(1));
+    expect(calls.created[0]).toMatchObject({ tokenEndpointAuthMethod: 'none' });
+    expect(calls.created[0]).not.toHaveProperty('clientSecret');
   });
 
   it('shows the API field errors on their fields', async () => {

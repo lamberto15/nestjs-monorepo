@@ -613,6 +613,13 @@ export const useAppForm =
   useAppFormImpl as unknown as typeof formHooks.useAppForm;
 
 /**
+ * A part of a big form as its own component, which is given the form (the
+ * "Form Composition" guide, "Breaking big forms into smaller pieces").
+ * `defaultValues` only types it: the values are the form's.
+ */
+export const { withForm } = formHooks;
+
+/**
  * The shared app form hook calls this before every submit. The non-form
  * composer calls it at its own submit boundary. `true` means the server-read
  * identity changed since the draft was opened: the first attempt sends
