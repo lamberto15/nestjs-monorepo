@@ -400,6 +400,7 @@ describe('personal data: consents, deletion, export (e2e)', () => {
 
   it('keeps the only administrator of a tenant: refused when asked, left open by the job, until the tenant is closed', async () => {
     const { tenantId, admin } = await tenantWithAdmin(app);
+    await member(app, tenantId, ['viewer']);
     const agent = browser(app, '10.1.0.1');
     await agent.post('/v1/auth/sign-in', {
       email: admin.email,
@@ -416,7 +417,8 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({
       code: 'conflict',
-      detail: 'At least one active administrator must remain.',
+      detail:
+        'At least one active administrator whose role has no end date must remain.',
     });
     expect(await pending()).toBeNull();
 
@@ -441,6 +443,24 @@ describe('personal data: consents, deletion, export (e2e)', () => {
       db.select().from(users).where(eq(users.id, admin.id)),
     );
     expect(account).toMatchObject({ name: 'Deleted user', active: false });
+  });
+
+  it('lets the only member of a tenant go: nobody is left without an administrator', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const left = await member(app, tenantId, ['viewer']);
+    await db
+      .update(memberships)
+      .set({ active: false })
+      .where(eq(memberships.userId, left.id));
+    const agent = browser(app, '10.1.0.2');
+    await agent.post('/v1/auth/sign-in', {
+      email: admin.email,
+      password: TEST_PASSWORD,
+    });
+    const asked = await agent.post('/v1/account/deletion', {
+      password: TEST_PASSWORD,
+    });
+    expect(asked.statusCode, asked.body).toBe(200);
   });
 
   it('cancels nothing once the job claimed the request', async () => {

@@ -9,9 +9,11 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   or,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { apiClients, memberships, users } from '../auth/auth.tables.js';
 import {
   apiClientRoles,
@@ -133,6 +135,24 @@ export class RolesRepository {
         ),
       );
     return rows.map((row) => row.id);
+  }
+
+  /** Whether the tenant has an active member besides the user. */
+  async hasOtherActiveMember(userId: string) {
+    const rows = await this.db
+      .select({ id: memberships.userId })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(memberships.tenantId, requireTenantId()),
+          ne(memberships.userId, userId),
+          eq(memberships.active, true),
+          eq(users.active, true),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 
   /** The permissions of these roles. */

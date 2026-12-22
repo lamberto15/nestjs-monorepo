@@ -60,9 +60,11 @@ const nameTaken = (error: unknown) => {
     : error;
 };
 
-/** 409: the tenant would be left with no active administrator. */
+/** 409: the tenant would be left with no lasting administrator. */
 export const lastAdministrator = () =>
-  new ConflictException('At least one active administrator must remain.');
+  new ConflictException(
+    'At least one active administrator whose role has no end date must remain.',
+  );
 
 /**
  * The tenant's roles, and the rules that keep access control safe:
@@ -413,14 +415,17 @@ export class RolesService {
   }
 
   /**
-   * Whether the user is the tenant's only active administrator: asked before
-   * their account is deleted (iam/personal-data). False for anyone who isn't
-   * an administrator, also in a tenant that has none.
+   * Whether the user is the only active administrator the tenant's other
+   * members have: asked before their account is deleted (iam/personal-data).
+   * False for anyone who isn't an administrator, also in a tenant that has
+   * none, and for a tenant's only member.
    */
   async isLastAdministrator(userId: string) {
     const administrators = await this.repository.activeAdministrators();
     return (
-      administrators.length > 0 && administrators.every((id) => id === userId)
+      administrators.length > 0 &&
+      administrators.every((id) => id === userId) &&
+      (await this.repository.hasOtherActiveMember(userId))
     );
   }
 

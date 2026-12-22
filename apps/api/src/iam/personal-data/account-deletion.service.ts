@@ -63,9 +63,9 @@ export class AccountDeletionService {
    * Schedules the deletion, once the password (when the account has one)
    * was given again; the route also wants a recent sign-in. The password
    * stays because a stolen session's thief could enrol their own second
-   * factor and re-authenticate with it. 409 to a tenant's only
-   * administrator. A pending request is returned as it is, with no new
-   * mail. Every other session and every token client is signed out; this
+   * factor and re-authenticate with it. 409 to the only administrator a
+   * tenant's other members have. A pending request is returned as it is,
+   * with no new mail. Every other session and every token client is signed out; this
    * session stays, to cancel.
    */
   async request(
@@ -153,7 +153,7 @@ export class AccountDeletionService {
   }
 
   /**
-   * Whether the deletion would leave a tenant with nobody to manage it. Only
+   * Whether the deletion would leave members with nobody to manage them. Only
    * active tenants are asked: in a closed one nobody could name another
    * administrator, so it would keep the account for good.
    */
