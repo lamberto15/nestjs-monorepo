@@ -54,8 +54,8 @@ export interface RecordDeclaration<F extends Fields = Fields> {
    * conditions). `true`: their creator's, when the creator is in exactly
    * one unit (an API client limited to a unit: that one). `'fromRequest'`:
    * the same unless the create's body names one (`unitId`), which must be
-   * the tenant's and one the caller may create in (the create permission's
-   * unit conditions), else a 422 `unit_not_found`.
+   * the tenant's. Named or not, the caller must be able to create there
+   * (the create permission's unit conditions), else a 422 `unit_not_found`.
    */
   unit: boolean | 'fromRequest';
   /**

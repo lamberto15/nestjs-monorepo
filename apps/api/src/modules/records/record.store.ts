@@ -1,6 +1,7 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -206,7 +207,8 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
    * row (`recordValues(INVOICE, dto)` and what the service derives); the owner
    * and, with units, the owner's unit (their only current one, else none;
    * with `unit: 'fromRequest'`, the body's `unitId` when it names one) are
-   * added. `by` acts, when not the owner (a system job).
+   * added. `by` acts, when not the owner (a system job); where a condition
+   * of their create permission doesn't hold on the record, it is refused.
    */
   async create(
     owner: Principal,
@@ -246,6 +248,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         })
         .returning()
         .catch((error: unknown) => this.taken(error))) as Row[];
+      if (!named) await this.assertCreatable(by, row!);
       for (const hooks of this.hooks) {
         await hooks.created?.({ row: row!, by, input: body });
       }
@@ -609,6 +612,32 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
         field: 'unitId',
       });
     }
+  }
+
+  /**
+   * A create that named no unit: `by`'s create permission holds on the row
+   * as stored (its owner's unit or none, the database's defaults). Someone
+   * with no create permission at all (a system job that declares none) was
+   * let in by the feature's own code.
+   */
+  private async assertCreatable(by: Principal, row: Row) {
+    const { subject, noun, unit } = this.declaration;
+    if (
+      (await this.access.can(by, 'create', subject, row)) ||
+      !(await this.access.can(by, 'create', subject))
+    ) {
+      return;
+    }
+    throw unit === 'fromRequest'
+      ? new UnprocessableEntityException({
+          code: 'unit_not_found',
+          message: `unitId: name an organizational unit you may create ${aNoun(this.declaration)} in.`,
+          field: 'unitId',
+        })
+      : new ForbiddenException({
+          code: 'forbidden',
+          message: `You may not create this ${noun}.`,
+        });
   }
 
   /**

@@ -99,7 +99,7 @@ export function recordSchemas<
             .uuid()
             .optional()
             .describe(
-              "Its organizational unit: one of the tenant's that you may create it in (else 422 `unit_not_found`). Left out: yours, when you are in exactly one.",
+              "Its organizational unit: one of the tenant's. Left out: yours, when you are in exactly one, else none. Where you may not create it: 422 `unit_not_found`, named or not.",
             ),
         })
       : fields.create

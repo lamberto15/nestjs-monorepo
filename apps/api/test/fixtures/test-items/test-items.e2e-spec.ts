@@ -520,6 +520,60 @@ describe('records: test items (e2e)', () => {
       );
     });
 
+    it("asks the create permission too when the create names no unit (422 unit_not_found where it doesn't hold)", async () => {
+      /** Someone who may create only where `key` holds, a plain member of `units` units. */
+      const creator = async (key: string, units: number) => {
+        const role = await call('POST', '/v1/access/roles', admin.headers, {
+          name: `silent-creator-${randomUUID().slice(0, 6)}`,
+          permissions: [
+            { subject: 'TestItem', action: 'create', conditions: [{ key }] },
+            { subject: 'TestItem', action: 'read', conditions: [] },
+          ],
+        });
+        expect(role.statusCode).toBe(201);
+        const person = await member(app, tenantId, [role.json().id]);
+        const ids: string[] = [];
+        for (let i = 0; i < units; i++) ids.push(await unitOf([person]));
+        return { person, ids };
+      };
+      const refused = async (headers: Headers) => {
+        const title = `Nowhere ${randomUUID()}`;
+        const response = await call('POST', '/v1/test-items', headers, {
+          title,
+        });
+        expect(response.statusCode, response.body).toBe(422);
+        expect(response.json()).toMatchObject({
+          code: 'unit_not_found',
+          field: 'unitId',
+        });
+        const kept = await inTenant(() =>
+          db().select().from(testItems).where(eq(testItems.title, title)),
+        );
+        expect(kept).toEqual([]);
+      };
+
+      // Their only unit is one they don't lead.
+      const plain = await creator('inUnitsILeadAndBelow', 1);
+      await refused(plain.person.headers);
+      // In two units or none, the record would be in none.
+      await refused((await creator('inMyUnits', 2)).person.headers);
+      await refused((await creator('inMyUnits', 0)).person.headers);
+
+      const one = await creator('inMyUnits', 1);
+      expect((await create(one.person.headers)).unitId).toBe(one.ids[0]);
+      // A system job that declares no `create` was let in by its own code.
+      const row = await inTenant(() =>
+        app
+          .get(RecordStore)
+          .create(
+            { kind: 'user', id: plain.person.id } as UserPrincipal,
+            { title: 'By a job' },
+            { by: systemPrincipal({ key: 'test-create', label: 'Create' }) },
+          ),
+      );
+      expect(row.unitId).toBe(plain.ids[0]);
+    });
+
     it('lets an API client in no unit name one', async () => {
       const unitId = await unitOf([]);
       const client = await apiClient(app, tenantId);

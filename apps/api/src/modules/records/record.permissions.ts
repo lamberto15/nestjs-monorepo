@@ -74,7 +74,7 @@ export function recordPermissions(
       [subject]: {
         actions: {
           read,
-          // Who may create where: only when the create names its unit.
+          // Who may create where: only when a create can name its unit.
           create: declaration.unit === 'fromRequest' ? UNIT_CONDITION_KEYS : [],
           update: ['mine'],
           delete: ['mine'],

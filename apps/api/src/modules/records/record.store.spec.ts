@@ -3,7 +3,18 @@ import type { RecordHooks } from './record-extension.js';
 import type { RecordFeature, Records } from './records.service.js';
 
 /** The store's hooks with nothing else: the write stops at the refusal, before any query. */
-function storeWith(...extensions: Partial<RecordHooks>[]) {
+const storeWith = (...extensions: Partial<RecordHooks>[]) =>
+  stubbedStore({ extensions });
+
+function stubbedStore({
+  extensions = [],
+  access = {},
+  tx = {},
+}: {
+  extensions?: Partial<RecordHooks>[];
+  access?: object;
+  tx?: object;
+}) {
   const feature = {
     declaration: { subject: 'Invoice', unit: false, fields: {} },
   } as unknown as RecordFeature;
@@ -13,13 +24,14 @@ function storeWith(...extensions: Partial<RecordHooks>[]) {
   const txHost = {
     withTransaction: (work: () => unknown) => work(),
     isTransactionActive: () => true,
+    tx,
   };
   const unused = {} as never;
   return new RecordStore(
     feature,
     txHost as never,
     records,
-    unused,
+    access as never,
     unused,
     unused,
     unused,
@@ -52,6 +64,27 @@ describe('RecordStore hooks', () => {
     await expect(store.update(owner, '1', {})).rejects.toThrow(
       /Numbering and Renumbering both set "number"/,
     );
+  });
+});
+
+describe('RecordStore.create', () => {
+  it("refuses a record its creator's own condition on `create` leaves out (403), whose body takes no unit", async () => {
+    const created = vi.fn();
+    const store = stubbedStore({
+      extensions: [{ created }],
+      // Some invoices, not this one.
+      access: { can: (...asked: unknown[]) => Promise.resolve(!asked[3]) },
+      tx: {
+        insert: () => ({
+          values: () => ({ returning: () => Promise.resolve([{ id: '1' }]) }),
+        }),
+      },
+    });
+    await expect(store.create(owner, { title: 'A' })).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'forbidden' },
+    });
+    expect(created).not.toHaveBeenCalled();
   });
 });
 

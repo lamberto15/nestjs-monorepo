@@ -21,7 +21,10 @@ by `test-items.e2e-spec.ts` and `two-apps.e2e-spec.ts`.
    which must be the tenant's and one the caller may create in: `create`
    then takes the unit conditions (`inMyUnits` on a role's create: only in
    one's own units). Else 422 `unit_not_found`, the same for a missing
-   unit, another tenant's and one refused.
+   unit, another tenant's and one refused, and for a create that names none
+   when the caller may not create in the unit it would get, or in none.
+   Without `'fromRequest'`, a condition the feature puts on `create` is
+   asked of the new record the same way (403 `forbidden`).
    Fields come from `field.*` (modules/fields): `.searchable()`, `.sortable()`
    (`?sort=` by it, with its index; nothing else sorts), `.unique()`,
    `.optional()`, `.readOnly()` (set by the service only; a body's value is
