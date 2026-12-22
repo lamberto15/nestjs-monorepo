@@ -164,12 +164,17 @@ const UNANSWERED_MAX = 100;
 /**
  * Whether an error is the API's answer to the call. Not a 5xx: a gateway's
  * says nothing of it, and the API stores none, so the same key runs it again.
- * Nor that the first try is still running.
+ * Nor a 401 or 429, refused before the API looks at the key, nor that the
+ * first try is still running: none says what became of it.
  */
 const isAnswer = (error: unknown) =>
   isApiError(error) &&
   error.status < 500 &&
+  ![401, 429].includes(error.status) &&
   error.code !== 'IDEMPOTENCY_KEY_IN_USE';
+
+/** What a path is of: `/v1/notes/{id}/documents` is of `/v1/notes`. */
+const resourceOf = (path: string) => path.split('/', 3).join('/');
 
 type Post = (
   path: string,
@@ -194,8 +199,25 @@ type Post = (
  * middleware sent. The API keeps keys apart by caller, so one left behind by
  * whoever was signed in before does nothing for the next.
  */
-function repeatablePost(post: Post, options: ApiClientOptions): Post {
-  let unanswered: { call: string; key: string; at: number }[] = [];
+function repeatablePost(
+  client: Pick<Client<paths>, 'POST' | 'use'>,
+  options: ApiClientOptions,
+): Post {
+  const post = client.POST as unknown as Post;
+  let unanswered: { path: string; call: string; key: string; at: number }[] =
+    [];
+  client.use({
+    onResponse({ request, response, schemaPath }) {
+      // A record was changed or deleted in between: the same call now asks for
+      // something new (its PDF again), not for the answer that was lost.
+      if (response.ok && ['PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+        unanswered = unanswered.filter(
+          ({ path }) => resourceOf(path) !== resourceOf(schemaPath),
+        );
+      }
+      return undefined;
+    },
+  });
   return async (path, init = {}) => {
     const { baseUrl, headers, params, body, bodySerializer } = init;
     if (
@@ -233,7 +255,7 @@ function repeatablePost(post: Post, options: ApiClientOptions): Post {
       });
     } catch (error) {
       if (!isAnswer(error)) {
-        unanswered = [...unanswered, { call, key, at: Date.now() }].slice(
+        unanswered = [...unanswered, { path, call, key, at: Date.now() }].slice(
           -UNANSWERED_MAX,
         );
       }
@@ -294,7 +316,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   return Object.assign(client, {
     pages,
     items,
-    POST: repeatablePost(client.POST as unknown as Post, options),
+    POST: repeatablePost(client, options),
   }) as unknown as ApiClient;
 }
 

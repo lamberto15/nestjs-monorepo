@@ -159,8 +159,9 @@ describe('createApiClient', () => {
 
     it.each([
       [400, 'validation_failed', 'a new key'],
-      [429, 'rate_limited', 'a new key'],
       // Nobody said what became of the first try.
+      [401, 'unauthorized', 'the same key'],
+      [429, 'rate_limited', 'the same key'],
       [409, 'IDEMPOTENCY_KEY_IN_USE', 'the same key'],
       [504, undefined, 'the same key'],
     ])('after a %i %s it takes %s', async (status, code, next) => {
@@ -183,6 +184,20 @@ describe('createApiClient', () => {
       expect(new Set([key(0), key(1), key(2)]).size).toBe(3);
       await Promise.all([post('a'), post('a')]);
       expect([key(3), key(4)]).toEqual([key(0), key(1)]);
+    });
+
+    it('is a new call once a record of the same kind was changed', async () => {
+      const { api, key } = clientOf(lost, created, lost, created, created);
+      const params = { path: { id: '1' } };
+      const post = () => api.POST('/v1/notes', { body: note });
+      await expect(post()).rejects.toThrow();
+      await api.DELETE('/v1/notes/{id}', { params });
+      await expect(post()).rejects.toThrow();
+      expect(key(2)).not.toBe(key(0));
+      // Another kind's change says nothing of it.
+      await api.DELETE('/v1/tags/{id}', { params });
+      await post();
+      expect(key(4)).toBe(key(2));
     });
 
     it('leaves a form and a key of the caller alone', async () => {
