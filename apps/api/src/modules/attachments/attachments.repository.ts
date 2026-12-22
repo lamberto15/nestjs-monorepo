@@ -456,8 +456,8 @@ export class AttachmentsRepository {
     q: string,
     limit: number,
   ) {
-    // On attachment_texts alone, as rankedMatches() counts and caps one table;
-    // the record's read filter decides per match.
+    // On attachment_texts alone, as rankedMatches() caps one table; the
+    // record's read filter decides per match.
     const where = and(
       matches(attachmentTexts.search, q),
       exists(
@@ -492,17 +492,7 @@ export class AttachmentsRepository {
       })
       .from(attachmentTexts)
       .innerJoin(attachments, eq(attachments.id, attachmentTexts.attachmentId))
-      .where(
-        and(
-          where,
-          await rankedMatches(
-            this.db,
-            attachmentTexts,
-            attachmentTexts.id,
-            where,
-          ),
-        ),
-      )
+      .where(rankedMatches(this.db, attachmentTexts, attachmentTexts.id, where))
       .orderBy(desc(score), desc(attachmentTexts.id))
       .limit(limit);
   }

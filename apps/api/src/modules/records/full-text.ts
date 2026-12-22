@@ -103,29 +103,20 @@ export const RANK_CAP = 1_000;
 type Reader = Pick<Database, 'select'>;
 
 /**
- * Which of `where`'s matches a search ranks: all of them (no further
- * condition) when at most `cap` match, else the newest `cap`.
+ * Which of `where`'s matches a search ranks: the newest `cap`. Found in one
+ * read of the tenant's rows (no index helps, README.md), then ranked by id.
  */
-export async function rankedMatches(
+export const rankedMatches = (
   db: Reader,
   table: PgTable,
   id: AnyPgColumn,
   where: SQL | undefined,
   cap = RANK_CAP,
-): Promise<SQL | undefined> {
-  const total = await countPage(
-    db,
-    table,
-    where,
-    { limit: cap, count: true },
-    cap,
-  );
-  if (!total?.totalCapped) return undefined;
-  return inArray(
+): SQL =>
+  inArray(
     id,
     db.select({ id }).from(table).where(where).orderBy(desc(id)).limit(cap),
   );
-}
 
 /**
  * A 400 `search_too_broad` when `?sort=` ranks a `q` that matches more

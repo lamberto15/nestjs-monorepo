@@ -60,7 +60,7 @@ export class SearchRepository {
         })
         .from(pg)
         // The best of the newest RANK_CAP matches: ranking reads every row it ranks.
-        .where(and(where, await rankedMatches(this.db, pg, table.id, where)))
+        .where(rankedMatches(this.db, pg, table.id, where))
         .orderBy(desc(score), desc(table.id))
         .limit(limit)) as Record<string, unknown>[]
     );
