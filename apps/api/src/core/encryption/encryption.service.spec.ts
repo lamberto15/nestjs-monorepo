@@ -257,4 +257,14 @@ describe('EncryptionService', () => {
       list: [{ ok: true }],
     });
   });
+
+  // Last: it closes the list for the whole file.
+  it("takes a table first loaded once the logger is built (a removed module's, by the migration)", () => {
+    logRedaction.freeze('createLogger()');
+    const kept = pgTable('spec_kept', {
+      id: uuid('id').primaryKey(),
+      phone: encryptedText('phone'),
+    });
+    expect(encrypted(kept.phone).name).toBe('spec_kept.phone');
+  });
 });

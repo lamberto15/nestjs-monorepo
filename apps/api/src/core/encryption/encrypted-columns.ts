@@ -1,7 +1,7 @@
 import { DiscoveryService } from '@nestjs/core';
 import { getColumnTable, getColumns, getTableName } from 'drizzle-orm';
 import { type PgColumn, type PgTable, text } from 'drizzle-orm/pg-core';
-import { declareSecrets } from '../logging/redaction.js';
+import { declareSecrets, logRedaction } from '../logging/redaction.js';
 import type { Normalizer } from './data-cipher.js';
 
 /**
@@ -151,7 +151,10 @@ export function encrypted(
     withoutKeys: options.withoutKeys,
   };
   declarations.set(column, entry);
-  declareSecrets({ fields: hiddenProperties(entry) });
+  // Closed already: a table only the migration loads (a removed module's, src/removed). Nothing that runs reads it.
+  if (!logRedaction.frozen) {
+    declareSecrets({ fields: hiddenProperties(entry) });
+  }
   return entry;
 }
 
