@@ -234,7 +234,14 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       }
       await this.assertReferences(by, all);
       const ownerId = principalKey(owner);
-      if (named) await this.assertUnit(by, { ...all, ownerId, unitId });
+      if (named) {
+        await this.assertUnit(by, {
+          ...this.defaults(),
+          ...all,
+          ownerId,
+          unitId,
+        });
+      }
       const [row] = (await this.db
         .insert(this.table as unknown as PgTable)
         .values({
@@ -259,23 +266,25 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
    * for what is created later (an import's dry run, a schedule).
    */
   async assertMayCreate(owner: Principal, body: Record<string, unknown>) {
-    const { fields, unit } = this.declaration;
     const { named, unitId } = await this.unitOf(owner, body);
-    // As stored: a field the body leaves out is its default, or null.
-    const unset = Object.fromEntries(
-      Object.entries(fields).map(([name, f]) => [
-        name,
-        (f as AnyField).options.defaultValue ?? null,
-      ]),
-    );
     const row = {
-      ...recordValues(this.declaration, { ...unset, ...body }),
+      ...this.defaults(),
+      ...recordValues(this.declaration, body),
       ownerId: principalKey(owner),
-      ...(unit && { unitId }),
+      ...(this.declaration.unit && { unitId }),
     } as unknown as Row;
     await (named
       ? this.assertUnit(owner, row)
       : this.assertCreatable(owner, row));
+  }
+
+  /** What the database stores of a field a create leaves out: its default, or null. */
+  private defaults() {
+    const unset = Object.entries(this.declaration.fields).map(([name, f]) => [
+      name,
+      (f as AnyField).options.defaultValue ?? null,
+    ]);
+    return recordValues(this.declaration, Object.fromEntries(unset));
   }
 
   /**

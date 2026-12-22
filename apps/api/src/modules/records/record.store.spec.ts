@@ -1,3 +1,4 @@
+import { field } from '../fields/field.js';
 import { RecordStore } from './record.store.js';
 import type { RecordHooks } from './record-extension.js';
 import type { RecordFeature, Records } from './records.service.js';
@@ -8,15 +9,17 @@ const storeWith = (...extensions: Partial<RecordHooks>[]) =>
 
 function stubbedStore({
   extensions = [],
+  declaration = { unit: false, fields: {} },
   access = {},
   tx = {},
 }: {
   extensions?: Partial<RecordHooks>[];
+  declaration?: object;
   access?: object;
   tx?: object;
 }) {
   const feature = {
-    declaration: { subject: 'Invoice', unit: false, fields: {} },
+    declaration: { subject: 'Invoice', ...declaration },
   } as unknown as RecordFeature;
   const records = {
     of: () => ({ extensions }),
@@ -85,6 +88,37 @@ describe('RecordStore.create', () => {
       response: { code: 'forbidden' },
     });
     expect(created).not.toHaveBeenCalled();
+  });
+
+  it('asks a condition on `create` with the defaults, where the body names a unit too', async () => {
+    const can = vi.fn().mockResolvedValue(true);
+    const store = stubbedStore({
+      declaration: {
+        unit: 'fromRequest',
+        fields: {
+          status: field.enum(['draft', 'sent']).default('draft'),
+          note: field.text().optional(),
+          title: field.string(),
+        },
+      },
+      access: { can },
+      tx: {
+        select: () => ({
+          from: () => ({ where: () => Promise.resolve([{ id: 'north' }]) }),
+        }),
+        insert: () => {
+          throw new Error('Asked before it is written.');
+        },
+      },
+    });
+    const input = { title: 'A', unitId: 'north' };
+    await expect(store.create(owner, input, { input })).rejects.toThrow(
+      'Asked before',
+    );
+    await store.assertMayCreate(owner, input);
+    const asked = can.mock.calls.map((call) => call[3] as object);
+    expect(asked[0]).toMatchObject({ ...input, status: 'draft', note: null });
+    expect(asked[1]).toEqual(asked[0]);
   });
 });
 
