@@ -9,6 +9,7 @@ import {
   TestItemsService,
 } from '../../../test/fixtures/test-items.js';
 import { testItems } from '../../../test/fixtures/test-items.tables.js';
+import { silenceable } from '../../../test/silenceable.js';
 import { databaseErrorKind } from './database-errors.js';
 import { DatabaseModule } from './database.module.js';
 import {
@@ -206,6 +207,31 @@ describe('the pool (e2e)', () => {
       return caught(db.select().from(testItems));
     });
     expect(databaseErrorKind(error)).toBe('pool_exhausted');
+  });
+});
+
+describe('a connection that went silent (e2e)', () => {
+  it('is dropped once its answer is overdue, and the next query opens another', async () => {
+    const server = await silenceable(process.env.DATABASE_URL!);
+    const at = (name: string) => server.through(process.env[name]!);
+    const app = await bootWith({
+      DATABASE_URL: at('DATABASE_URL'),
+      DATABASE_OWNER_URL: at('DATABASE_OWNER_URL'),
+      DATABASE_MAINTENANCE_URL: at('DATABASE_MAINTENANCE_URL'),
+      DATABASE_POOL_MAX: '1',
+      DATABASE_STATEMENT_TIMEOUT_MS: '300',
+    });
+    try {
+      const db = app.get<Database>(getDrizzleToken());
+      await db.select().from(testItems);
+      server.silence();
+      const error = await caught(db.select().from(testItems));
+      expect(databaseErrorKind(error)).toBe('statement_timeout');
+      await db.select().from(testItems);
+    } finally {
+      await app.close();
+      await server.close();
+    }
   });
 });
 

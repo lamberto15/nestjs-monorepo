@@ -31,6 +31,10 @@ export function redisOptions(settings: RedisSettings): RedisOptions {
       (url.password ? decodeURIComponent(url.password) : undefined),
     db: Number(url.pathname.slice(1) || 0),
     tls: url.protocol === 'rediss:' ? {} : undefined,
+    // A connection that died in silence (a failover, a firewall) gives no
+    // error for a quarter of an hour: one that leaves a command unanswered
+    // this long is replaced. Longer than BullMQ ever blocks (10 s).
+    socketTimeout: 15_000,
     // Commands wait for a reconnect instead of failing at once (BullMQ's
     // workers require it; BullMQ also forces it on every blocking
     // connection of a Worker or QueueEvents it creates from these options).

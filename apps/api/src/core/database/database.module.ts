@@ -22,6 +22,9 @@ import { migrateAll } from './migrations.js';
  * query is bound to the tenant scope of its context, so no module, and no
  * query outside a transaction, can reach past the tenant wall.
  */
+/** How much later than the server's own limit a statement's answer may arrive. */
+const ANSWER_MARGIN_MS = 5_000;
+
 @Module({
   imports: [
     DrizzleModule.forRootAsync({
@@ -49,6 +52,12 @@ import { migrateAll } from './migrations.js';
           // Server-side limits, so a slow query or a forgotten transaction
           // can't hold a connection for ever (0: none).
           statement_timeout: config.statementTimeoutMs || undefined,
+          // The server's answer to a statement comes by then. A connection
+          // that died in silence (a failover, a firewall) gives none, and no
+          // error for a quarter of an hour: it is dropped.
+          query_timeout: config.statementTimeoutMs
+            ? config.statementTimeoutMs + ANSWER_MARGIN_MS
+            : undefined,
           idle_in_transaction_session_timeout:
             config.idleTxTimeoutMs || undefined,
         };

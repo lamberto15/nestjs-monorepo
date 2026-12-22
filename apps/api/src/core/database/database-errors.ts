@@ -7,7 +7,7 @@
  *   23001 for an `ON DELETE RESTRICT` key).
  * - `pool_exhausted`: no free connection within DATABASE_POOL_TIMEOUT_MS.
  * - `statement_timeout`: PostgreSQL cancelled the statement after
- *   DATABASE_STATEMENT_TIMEOUT_MS (57014).
+ *   DATABASE_STATEMENT_TIMEOUT_MS (57014), or didn't answer at all by then.
  * - `read_only`: a write in a read-only transaction (25006): a frozen
  *   tenant's, or a break-glass read's (core/tenancy).
  * - `invalid_text`: a value PostgreSQL can't read as its column's type, or
@@ -66,12 +66,12 @@ export function databaseErrorKind(
     if (typeof code === 'string' && BY_SQLSTATE[code]) {
       return BY_SQLSTATE[code];
     }
-    // node-postgres' pool says so in its message only.
-    if (
-      typeof message === 'string' &&
-      message.includes('timeout exceeded when trying to connect')
-    ) {
-      return 'pool_exhausted';
+    // node-postgres says these in its message only.
+    if (typeof message === 'string') {
+      if (message.includes('timeout exceeded when trying to connect')) {
+        return 'pool_exhausted';
+      }
+      if (message === 'Query read timeout') return 'statement_timeout';
     }
     e = cause;
   }

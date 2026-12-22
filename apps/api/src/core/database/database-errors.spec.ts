@@ -28,6 +28,11 @@ describe('databaseErrorKind', () => {
     expect(databaseErrorKind(wrapped(error))).toBe('pool_exhausted');
   });
 
+  it('recognizes an answer that never came by its message', () => {
+    const error = new Error('Query read timeout');
+    expect(databaseErrorKind(wrapped(error))).toBe('statement_timeout');
+  });
+
   it('is undefined for any other error', () => {
     expect(databaseErrorKind(pgError('42P01'))).toBeUndefined();
     expect(databaseErrorKind(new Error('boom'))).toBeUndefined();
