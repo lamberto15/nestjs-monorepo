@@ -27,7 +27,7 @@ export interface RealtimeEventPayloads {
   'data.export-ready': components['schemas']['RealtimeDataExportReadyEvent'];
   /** An export or import failed for good; error says why, for people. The transfer reads failed at GET /v1/data/transfers/{id} by now. */
   'data.failed': components['schemas']['RealtimeDataFailedEvent'];
-  /** An import ended: how many rows were imported and how many refused. */
+  /** An import ended: how many rows were imported (created or updated) and how many refused; stopped when it ended before the end of the file, at the first row not imported. */
   'data.import-finished': components['schemas']['RealtimeDataImportFinishedEvent'];
   /** An export or import is running: processed rows so far (an import also imported and failed). Throttled; GET /v1/data/transfers/{id} has the same numbers. */
   'data.progress': components['schemas']['RealtimeDataProgressEvent'];

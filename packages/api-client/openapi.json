@@ -493,6 +493,9 @@
           },
           "400": {
             "description": "A language this API doesn't speak, or an unknown time zone."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -1096,7 +1099,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "Not allowed by your permissions."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "A role with this name exists."
@@ -1386,7 +1389,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "Not allowed by your permissions."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -1441,7 +1444,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "Not allowed by your permissions."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -2111,7 +2114,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -2350,7 +2353,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -5086,6 +5089,9 @@
                                 "items": {
                                   "type": "object",
                                   "properties": {
+                                    "pem": {
+                                      "type": "string"
+                                    },
                                     "subject": {
                                       "type": "string"
                                     },
@@ -5099,6 +5105,7 @@
                                     }
                                   },
                                   "required": [
+                                    "pem",
                                     "subject",
                                     "notAfter",
                                     "fingerprint256"
@@ -5959,6 +5966,9 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "pem": {
+                                "type": "string"
+                              },
                               "subject": {
                                 "type": "string"
                               },
@@ -5972,6 +5982,7 @@
                               }
                             },
                             "required": [
+                              "pem",
                               "subject",
                               "notAfter",
                               "fingerprint256"
@@ -6243,7 +6254,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "Not allowed by your permissions, or you can't grant every role the tenant's members hold: the provider can sign them in.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`sso_connection_name_taken`: on the `name` field."
@@ -6395,6 +6406,9 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "pem": {
+                                "type": "string"
+                              },
                               "subject": {
                                 "type": "string"
                               },
@@ -6408,6 +6422,7 @@
                               }
                             },
                             "required": [
+                              "pem",
                               "subject",
                               "notAfter",
                               "fingerprint256"
@@ -6758,6 +6773,7 @@
                     "description": "The IdP's single sign-on URL (HTTP-Redirect binding)."
                   },
                   "idpCertificates": {
+                    "description": "Replaces them all: to add the next one beside the one in use, send both (`saml.idpCertificates` holds the PEM of those stored).",
                     "minItems": 1,
                     "maxItems": 2,
                     "type": "array",
@@ -6765,8 +6781,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 16384
-                    },
-                    "description": "The IdP's signing certificates: one, or two while it rotates. Only signed assertions are accepted."
+                    }
                   },
                   "allowIdpInitiated": {
                     "type": "boolean"
@@ -7070,6 +7085,9 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "pem": {
+                                "type": "string"
+                              },
                               "subject": {
                                 "type": "string"
                               },
@@ -7083,6 +7101,7 @@
                               }
                             },
                             "required": [
+                              "pem",
                               "subject",
                               "notAfter",
                               "fingerprint256"
@@ -7354,10 +7373,13 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "Not allowed by your permissions, or, to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
+          },
+          "409": {
+            "description": "`sso_connection_name_taken`; `sso_lockout`: SSO is required, and turning this one off would leave none on, or you without the one you signed in through."
           }
         },
         "security": [
@@ -7393,10 +7415,13 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
+          },
+          "409": {
+            "description": "`sso_lockout`: SSO is required, and this is the last one on, or how you are signed in."
           }
         },
         "security": [
@@ -7475,7 +7500,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "422": {
             "description": ""
@@ -7782,7 +7807,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`sso_domain_exists`."
@@ -7883,10 +7908,13 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
+          },
+          "409": {
+            "description": "`sso_lockout`: SSO is required, and this is the domain of your own address (unless you are exempted)."
           }
         },
         "security": [
@@ -8000,7 +8028,7 @@
         ]
       },
       "put": {
-        "description": "Turning it on needs an enabled connection, and you signed in through one of them or exempted (else 409 `sso_lockout`: you would lock yourself out). It applies to sessions already open at their next request.",
+        "description": "Turning it on needs an enabled connection, and you exempted, or signed in through one of them with an address of a verified domain (else 409 `sso_lockout`: you would lock yourself out). It applies to sessions already open at their next request.",
         "operationId": "SsoController_setPolicy_v1",
         "parameters": [],
         "requestBody": {
@@ -8098,7 +8126,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`sso_connection_required`, `sso_lockout`."
@@ -8229,7 +8257,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "Not an active member."
@@ -8268,13 +8296,13 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "Not exempted."
           },
           "409": {
-            "description": "`sso_lockout`: your own, while it is how you are signed in."
+            "description": "`sso_lockout`: your own, while SSO is required and it is your way back in."
           }
         },
         "security": [
@@ -9794,7 +9822,7 @@
             "description": "`password_breached`: the new password is in known data breaches."
           },
           "403": {
-            "description": "Wrong current password, or an administrator acting as you.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "Wrong current password, or an administrator acting as you (`not_while_impersonating`).\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "422": {
             "description": "`password_reused`: the current password or one of the last ones (PASSWORD_HISTORY)."
@@ -9979,6 +10007,9 @@
           },
           "400": {
             "description": "`placeholder_email`: the address is a placeholder."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           },
           "409": {
             "description": "No email onboarding pending, or the address is taken."
@@ -10201,7 +10232,7 @@
     },
     "/v1/auth/sessions/{id}": {
       "delete": {
-        "description": "An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes).",
+        "description": "An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes), refused where a recent sign-in is wanted.",
         "operationId": "SessionsController_revoke_v1",
         "parameters": [
           {
@@ -10216,6 +10247,9 @@
         "responses": {
           "204": {
             "description": ""
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           },
           "404": {
             "description": ""
@@ -10242,6 +10276,9 @@
         "responses": {
           "204": {
             "description": ""
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -10608,6 +10645,7 @@
         ]
       },
       "delete": {
+        "description": "Every other session and every token client is signed out; this browser keeps its session.",
         "operationId": "MfaController_disable_v1",
         "parameters": [],
         "responses": {
@@ -10615,7 +10653,7 @@
             "description": ""
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -10663,7 +10701,7 @@
             }
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "feature_off: AUTH_MFA=off in this deployment."
@@ -10688,7 +10726,7 @@
     },
     "/v1/auth/mfa/confirm": {
       "post": {
-        "description": "Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.",
+        "description": "Returns the recovery codes, once. Every other session and every token client is signed out; this browser keeps its session, under a new id, and counts as verified.",
         "operationId": "MfaController_confirm_v1",
         "parameters": [],
         "requestBody": {
@@ -10733,6 +10771,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "`not_while_impersonating`.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "feature_off: AUTH_MFA=off in this deployment."
@@ -10781,7 +10822,7 @@
             }
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -11387,7 +11428,7 @@
             "description": "The password or the code is missing (validation_failed)."
           },
           "403": {
-            "description": "`reauthentication_failed`: a wrong password or code; or acting as another user."
+            "description": "`reauthentication_failed`: a wrong password or code. `not_while_impersonating`: acting as another user."
           },
           "409": {
             "description": "`reauthentication_unavailable`: no password and no two-factor: sign in again with one of `methods`."
@@ -11504,6 +11545,9 @@
         "responses": {
           "302": {
             "description": "To the provider; or, linking from a stale session, to the web app with `?error=reauthentication_required`."
+          },
+          "403": {
+            "description": "`not_while_impersonating`: `link` or `reauthenticate`, acting as another user."
           }
         },
         "summary": "Start signing in with a provider (navigate the browser here)",
@@ -11707,7 +11751,7 @@
             }
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -11886,7 +11930,7 @@
             "description": ""
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`last_sign_in_method`: it is your only way to sign in (no password, passkey or other provider): set a password or register a passkey first."
@@ -12191,7 +12235,7 @@
             "description": "`passkey_invalid` with `reason`: the challenge is unknown, used or expired (`challenge`), was made for another session or origin, the response is not for this site or ran in a frame of another origin (`cross-origin`), or the authenticator did not verify its user (`user-verification`)."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`passkey_registered`: this credential is registered already."
@@ -12361,7 +12405,7 @@
             }
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "Passkeys are off (PASSKEYS=off)."
@@ -12483,7 +12527,7 @@
             }
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -12521,7 +12565,7 @@
             "description": ""
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -13059,6 +13103,9 @@
               }
             }
           },
+          "403": {
+            "description": "`not_while_impersonating`."
+          },
           "404": {
             "description": "Passkeys are off (PASSKEYS=off)."
           }
@@ -13490,7 +13537,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "feature_off: API_CLIENTS=off in this deployment."
@@ -13908,7 +13955,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -14158,7 +14205,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -14478,7 +14525,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "No pending invitation of this id."
@@ -14601,7 +14648,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "No pending invitation of this id."
@@ -14685,7 +14732,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "No pending invitation of this id."
@@ -14772,6 +14819,9 @@
           },
           "400": {
             "description": "`invitation_invalid`, `password_required`, `password_breached`."
+          },
+          "403": {
+            "description": "`invitation_other_account`, `membership_inactive`, `not_while_impersonating`."
           }
         },
         "summary": "Accept an invitation to a tenant",
@@ -15806,7 +15856,7 @@
             "description": "`validation_failed` on `slug`: not this tenant's."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -16385,7 +16435,7 @@
             "description": "`invalid_hostname` on `hostname`."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "`feature_off`: CUSTOM_DOMAINS=off."
@@ -16424,7 +16474,7 @@
             "description": ""
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -16463,7 +16513,7 @@
             "description": ""
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -16499,7 +16549,7 @@
             "description": ""
           },
           "403": {
-            "description": "`administrator_not_impersonated`; `authority_required`: they hold permissions you don’t.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`administrator_not_impersonated`; `authority_required`: they hold permissions you don’t.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "Not a member of this tenant.\n\nfeature_off: IMPERSONATION=off in this deployment."
@@ -16641,7 +16691,7 @@
             }
           },
           "403": {
-            "description": "`break_glass_not_allowed`.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`break_glass_not_allowed`.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -18097,7 +18147,7 @@
             "description": "`setting_not_allowed`: over the deployment's ceiling."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`mfa_enroll_first`: requiring two-factor while you have none would lock you out; set yours up first."
@@ -18226,7 +18276,7 @@
             "description": "`setting_not_allowed`: AUTH_MFA is off."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -18339,7 +18389,7 @@
             "description": "`setting_not_allowed`: AUTH_MFA is off."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.\n\noperator_required: the caller does not act in the operators' tenant."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).\n\noperator_required: the caller does not act in the operators' tenant."
           },
           "409": {
             "description": "`mfa_enroll_first`."
@@ -18443,6 +18493,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -18519,7 +18572,10 @@
             "description": "Not signed in as a user."
           },
           "403": {
-            "description": "The password is wrong; or `reauthentication_required`; or acting as another user.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "The password is wrong; or `reauthentication_required`; or `not_while_impersonating`.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "409": {
+            "description": "You are the only administrator the other members of a tenant have: make someone else one first."
           },
           "429": {
             "description": "rate_limited: more than 5 requests in 15 minutes from this address."
@@ -18547,6 +18603,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           },
           "404": {
             "description": "No deletion is pending."
@@ -18626,6 +18685,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -18720,6 +18782,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -18794,6 +18859,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           },
           "404": {
             "description": "Not given, or withdrawn already."
@@ -22424,7 +22492,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -22479,7 +22547,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -22549,7 +22617,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -22656,7 +22724,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -22739,7 +22807,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -22868,7 +22936,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -22938,7 +23006,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -23035,7 +23103,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -23102,7 +23170,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           }
         },
         "security": [
@@ -23154,7 +23222,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           },
           "404": {
             "description": "In production the route does not exist."
@@ -23277,7 +23345,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           },
           "404": {
             "description": "Not yours, or gone."
@@ -23321,7 +23389,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Acting as another user, or not for API clients."
+            "description": "Acting as another user (`not_while_impersonating`), or not for API clients."
           },
           "404": {
             "description": "Not yours, or gone."
@@ -23511,7 +23579,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Only for people, and not while acting as another user."
+            "description": "Only for people, and not while acting as another user (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -23637,7 +23705,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Only for people, and not while acting as another user."
+            "description": "Only for people, and not while acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "Web push is off (feature_off)."
@@ -23716,7 +23784,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Only for people, and not while acting as another user."
+            "description": "Only for people, and not while acting as another user (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -23758,7 +23826,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Only for people, and not while acting as another user."
+            "description": "Only for people, and not while acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "Not yours, or gone."
@@ -24099,6 +24167,9 @@
           "401": {
             "description": "No valid API key or session."
           },
+          "403": {
+            "description": "`not_while_impersonating`."
+          },
           "404": {
             "description": "No such record, or you may not see it."
           }
@@ -24145,6 +24216,9 @@
           },
           "401": {
             "description": "No valid API key or session."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           },
           "404": {
             "description": "You were not watching it."
@@ -24301,6 +24375,9 @@
           },
           "401": {
             "description": "Missing or unknown API key."
+          },
+          "409": {
+            "description": "The client has 20 endpoints already (webhook_endpoint_limit)."
           }
         },
         "security": [
@@ -25927,10 +26004,13 @@
             "description": "No session (an API key is none)."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "feature_off: API_CLIENTS=off in this deployment.\n\nNo such client in your tenant, endpoint or delivery."
+          },
+          "409": {
+            "description": "The client has 20 endpoints already (webhook_endpoint_limit)."
           }
         },
         "security": [
@@ -26436,7 +26516,7 @@
             "description": "No session (an API key is none)."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "feature_off: API_CLIENTS=off in this deployment.\n\nNo such client in your tenant, endpoint or delivery."
@@ -27631,7 +27711,7 @@
             "description": "No session (an API key is none)."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": "feature_off: API_CLIENTS=off in this deployment.\n\nNo such client in your tenant, endpoint or delivery."
@@ -27735,7 +27815,7 @@
             "description": "No session (an API key is none)."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "The tenant has a sender of this name."
@@ -27965,7 +28045,7 @@
             "description": "No session (an API key is none)."
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -29535,7 +29615,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -29616,7 +29696,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -29654,7 +29734,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           },
           "404": {
             "description": "Not one of your devices."
@@ -29713,7 +29793,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -29794,7 +29874,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -29821,7 +29901,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           }
         },
         "security": [
@@ -29901,7 +29981,7 @@
             "description": "No valid session."
           },
           "403": {
-            "description": "An API client, or an administrator acting as the person."
+            "description": "An API client, or an administrator acting as the person (`not_while_impersonating`)."
           },
           "404": {
             "description": "No number set."
@@ -32001,7 +32081,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "The template sets a field your permissions hide (field_forbidden), or the session is impersonating a user."
+            "description": "The template sets a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating)."
           }
         },
         "security": [
@@ -32249,6 +32329,9 @@
           "401": {
             "description": "No valid API key or session."
           },
+          "403": {
+            "description": "The template sets a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating)."
+          },
           "404": {
             "description": ""
           },
@@ -32395,6 +32478,9 @@
           },
           "401": {
             "description": "No valid API key or session."
+          },
+          "403": {
+            "description": "Acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": ""
@@ -33910,7 +33996,7 @@
             "description": "Not signed in as a user."
           },
           "403": {
-            "description": "Acting as another user."
+            "description": "`not_while_impersonating`."
           },
           "413": {
             "description": "Larger than AVATAR_MAX_MB."
@@ -33944,7 +34030,7 @@
             "description": "Not signed in as a user."
           },
           "403": {
-            "description": "Acting as another user."
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -34865,7 +34951,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "Not allowed by your permissions."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "config_changed: the tenant changed since the preview."
@@ -41707,7 +41793,7 @@
     },
     "/v1/encryption/status": {
       "get": {
-        "description": "Counts every tenant's rows, so it reads each tenant in turn: not for a dashboard's polling.",
+        "description": "An old key may leave the environment only once `upToDate` is true. Counts every tenant's rows, so it reads each tenant in turn: not for a dashboard's polling.",
         "operationId": "EncryptionAdminController_status_v1",
         "parameters": [],
         "responses": {
@@ -41736,7 +41822,7 @@
             "user-session": []
           }
         ],
-        "summary": "The current key ids and the rows still on an older key, per encrypted column",
+        "summary": "The current key ids and the rows still on an older key, wherever encrypted values are kept",
         "tags": [
           "encryption"
         ]
@@ -41744,7 +41830,7 @@
     },
     "/v1/encryption/reencryption": {
       "post": {
-        "description": "The hourly schedule does the same: this is for not waiting. One job per tenant with stale rows; idempotent. Audited.",
+        "description": "The hourly schedule does the same: this is for not waiting. One job per tenant with rows to rewrite; idempotent. Audited.",
         "operationId": "EncryptionAdminController_reencrypt_v1",
         "parameters": [],
         "responses": {
@@ -47501,19 +47587,45 @@
                               "imported": {
                                 "type": "number"
                               },
+                              "created": {
+                                "description": "Of the imported rows, those that made a new record (in a dry run, would make).",
+                                "type": "number"
+                              },
+                              "updated": {
+                                "description": "Of the imported rows, those that changed the record their match key names (in a dry run, would change).",
+                                "type": "number"
+                              },
                               "childrenImported": {
                                 "type": "number"
                               },
                               "failed": {
+                                "description": "Rows refused, and the one it stopped at.",
                                 "type": "number"
                               },
                               "dryRun": {
                                 "type": "boolean"
                               },
                               "errorsUrl": {
-                                "description": "A CSV of the refused rows: row, field, message. Absent when `url` would be.",
+                                "description": "A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.",
                                 "type": "string",
                                 "format": "uri"
+                              },
+                              "stopped": {
+                                "description": "Set when the import ended before the end of its file, and why: this row and the ones after it are not imported.",
+                                "type": "object",
+                                "properties": {
+                                  "row": {
+                                    "type": "number"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "row",
+                                  "message"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -47692,19 +47804,45 @@
                         "imported": {
                           "type": "number"
                         },
+                        "created": {
+                          "description": "Of the imported rows, those that made a new record (in a dry run, would make).",
+                          "type": "number"
+                        },
+                        "updated": {
+                          "description": "Of the imported rows, those that changed the record their match key names (in a dry run, would change).",
+                          "type": "number"
+                        },
                         "childrenImported": {
                           "type": "number"
                         },
                         "failed": {
+                          "description": "Rows refused, and the one it stopped at.",
                           "type": "number"
                         },
                         "dryRun": {
                           "type": "boolean"
                         },
                         "errorsUrl": {
-                          "description": "A CSV of the refused rows: row, field, message. Absent when `url` would be.",
+                          "description": "A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.",
                           "type": "string",
                           "format": "uri"
+                        },
+                        "stopped": {
+                          "description": "Set when the import ended before the end of its file, and why: this row and the ones after it are not imported.",
+                          "type": "object",
+                          "properties": {
+                            "row": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "row",
+                            "message"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -48123,7 +48261,7 @@
             }
           },
           "403": {
-            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user."
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -48189,6 +48327,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -48354,6 +48495,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           }
         },
         "security": [
@@ -48486,6 +48630,9 @@
           },
           "401": {
             "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
           },
           "404": {
             "description": ""
@@ -49442,7 +49589,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "The filters use a field your permissions hide (field_forbidden)."
+            "description": "The filters use a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating)."
           }
         },
         "security": [
@@ -50060,7 +50207,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "The filters use a field your permissions hide (field_forbidden)."
+            "description": "The filters use a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": ""
@@ -50594,7 +50741,7 @@
             "description": "No valid session or user token."
           },
           "403": {
-            "description": "An API client, or a giving or ending while impersonating (approval_impersonation)."
+            "description": "An API client, or a giving or ending while impersonating (not_while_impersonating)."
           }
         },
         "security": [
@@ -50735,7 +50882,7 @@
             "description": "No valid session or user token."
           },
           "403": {
-            "description": "An API client, or a giving or ending while impersonating (approval_impersonation)."
+            "description": "An API client, or a giving or ending while impersonating (not_while_impersonating)."
           }
         },
         "security": [
@@ -50773,7 +50920,7 @@
             "description": "No valid session or user token."
           },
           "403": {
-            "description": "An API client, or a giving or ending while impersonating (approval_impersonation)."
+            "description": "An API client, or a giving or ending while impersonating (not_while_impersonating)."
           },
           "404": {
             "description": "Not a delegation you gave."
@@ -56218,7 +56365,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval)."
+            "description": "Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": "No such request that you may read."
@@ -56669,7 +56816,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval)."
+            "description": "Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": "No such request that you may read."
@@ -57120,7 +57267,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval)."
+            "description": "Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": "No such request that you may read."
@@ -57564,7 +57711,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Neither the requester nor allowed to cancel it."
+            "description": "Neither the requester nor allowed to cancel it, or acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": ""
@@ -58008,7 +58155,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Not allowed to abandon approvals, or impersonating."
+            "description": "Not allowed to abandon approvals, or acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": ""
@@ -58453,7 +58600,7 @@
             "description": "No valid API key or session."
           },
           "403": {
-            "description": "Not the requester."
+            "description": "Not the requester, or acting as another user (not_while_impersonating)."
           },
           "404": {
             "description": ""
@@ -64799,7 +64946,7 @@
         ]
       },
       "post": {
-        "description": "A new link (at most 5 working at once), its token and URL shown this once. Anyone holding it fills in the published version without an account, until `expiresAt` (30 days by default, 365 at most), its revocation or its `maxSubmissions` (1000 by default). Members only: an API client gets 403. Audited (`form.link-created`).",
+        "description": "A new link (at most 5 working at once), its token and URL shown this once. Anyone holding it fills in the published version without an account, until `expiresAt` (30 days by default, 365 at most), its revocation or its `maxSubmissions` (1000 by default). Members only: an API client gets 403, and so does an administrator acting as a member (`not_while_impersonating`). Audited (`form.link-created`).",
         "operationId": "FormPublicLinksController_create_v1",
         "parameters": [
           {
@@ -68215,15 +68362,29 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991,
                   "description": "Rows, in every tenant, whose value or index is not under the current key."
+                },
+                "clearRows": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Rows in the clear, from before there were keys: they need none, and the next re-encryption seals them."
+                },
+                "waitsFor": {
+                  "nullable": true,
+                  "description": "Where the re-encryption cannot rewrite the stale rows: what they wait for to go. Null where it can.",
+                  "type": "string"
                 }
               },
               "required": [
                 "column",
                 "blindIndex",
-                "staleRows"
+                "staleRows",
+                "clearRows",
+                "waitsFor"
               ],
               "additionalProperties": false
-            }
+            },
+            "description": "Everywhere values are kept under DATA_ENCRYPTION_KEYS: the encrypted columns, and what packages store (`nest_webhooks.endpoints.secrets`, `nest_workflows`)."
           }
         },
         "required": [
@@ -68242,7 +68403,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Jobs queued: one per tenant (or the tenantless tables) with stale rows."
+            "description": "Jobs queued: one per tenant (or for what belongs to none) with rows to rewrite."
           }
         },
         "required": [
@@ -70070,10 +70231,38 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "created": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "updated": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "failed": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "stopped": {
+            "type": "object",
+            "properties": {
+              "row": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "message"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -70081,6 +70270,8 @@
           "name",
           "rows",
           "imported",
+          "created",
+          "updated",
           "failed"
         ],
         "additionalProperties": false
@@ -70913,6 +71104,10 @@
                 "name": {
                   "type": "string"
                 },
+                "label": {
+                  "description": "The name people gave a value an add-on keeps (a custom field's label). The record's own fields have none.",
+                  "type": "string"
+                },
                 "survivor": {},
                 "duplicate": {},
                 "differs": {
@@ -70935,7 +71130,7 @@
               ],
               "additionalProperties": false
             },
-            "description": "The fields you may read on both and change on the survivor: the ones you may choose."
+            "description": "The fields you may read on both and change on the survivor: the ones you may choose. Custom fields too, as `custom.<key>`."
           },
           "result": {
             "type": "object",
@@ -71242,7 +71437,7 @@
       }
     },
     "data.import-finished": {
-      "description": "An import ended: how many rows were imported and how many refused.",
+      "description": "An import ended: how many rows were imported (created or updated) and how many refused; stopped when it ended before the end of the file, at the first row not imported.",
       "payload": {
         "$ref": "#/components/schemas/RealtimeDataImportFinishedEvent"
       }

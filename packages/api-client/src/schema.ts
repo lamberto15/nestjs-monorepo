@@ -610,7 +610,7 @@ export interface paths {
         get: operations["SsoController_getPolicy_v1"];
         /**
          * Require SSO (or stop): members sign in only through a connection
-         * @description Turning it on needs an enabled connection, and you signed in through one of them or exempted (else 409 `sso_lockout`: you would lock yourself out). It applies to sessions already open at their next request.
+         * @description Turning it on needs an enabled connection, and you exempted, or signed in through one of them with an address of a verified domain (else 409 `sso_lockout`: you would lock yourself out). It applies to sessions already open at their next request.
          */
         put: operations["SsoController_setPolicy_v1"];
         post?: never;
@@ -1051,7 +1051,7 @@ export interface paths {
         post?: never;
         /**
          * Sign one of your sessions or apps out
-         * @description An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes).
+         * @description An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes), refused where a recent sign-in is wanted.
          */
         delete: operations["SessionsController_revoke_v1"];
         options?: never;
@@ -1158,7 +1158,10 @@ export interface paths {
         get: operations["MfaController_status_v1"];
         put?: never;
         post?: never;
-        /** Turn two-factor off */
+        /**
+         * Turn two-factor off
+         * @description Every other session and every token client is signed out; this browser keeps its session.
+         */
         delete: operations["MfaController_disable_v1"];
         options?: never;
         head?: never;
@@ -1193,7 +1196,7 @@ export interface paths {
         put?: never;
         /**
          * Turn two-factor on with a first code from the app
-         * @description Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.
+         * @description Returns the recovery codes, once. Every other session and every token client is signed out; this browser keeps its session, under a new id, and counts as verified.
          */
         post: operations["MfaController_confirm_v1"];
         delete?: never;
@@ -5043,8 +5046,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The current key ids and the rows still on an older key, per encrypted column
-         * @description Counts every tenant's rows, so it reads each tenant in turn: not for a dashboard's polling.
+         * The current key ids and the rows still on an older key, wherever encrypted values are kept
+         * @description An old key may leave the environment only once `upToDate` is true. Counts every tenant's rows, so it reads each tenant in turn: not for a dashboard's polling.
          */
         get: operations["EncryptionAdminController_status_v1"];
         put?: never;
@@ -5066,7 +5069,7 @@ export interface paths {
         put?: never;
         /**
          * Queue the re-encryption of the rows on an old key now
-         * @description The hourly schedule does the same: this is for not waiting. One job per tenant with stale rows; idempotent. Audited.
+         * @description The hourly schedule does the same: this is for not waiting. One job per tenant with rows to rewrite; idempotent. Audited.
          */
         post: operations["EncryptionAdminController_reencrypt_v1"];
         delete?: never;
@@ -6760,7 +6763,7 @@ export interface paths {
         put?: never;
         /**
          * Publish a form to anyone holding a link
-         * @description A new link (at most 5 working at once), its token and URL shown this once. Anyone holding it fills in the published version without an account, until `expiresAt` (30 days by default, 365 at most), its revocation or its `maxSubmissions` (1000 by default). Members only: an API client gets 403. Audited (`form.link-created`).
+         * @description A new link (at most 5 working at once), its token and URL shown this once. Anyone holding it fills in the published version without an account, until `expiresAt` (30 days by default, 365 at most), its revocation or its `maxSubmissions` (1000 by default). Members only: an API client gets 403, and so does an administrator acting as a member (`not_while_impersonating`). Audited (`form.link-created`).
          */
         post: operations["FormPublicLinksController_create_v1"];
         delete?: never;
@@ -7544,16 +7547,21 @@ export interface components {
             indexKeyId: string | null;
             /** @description No row is on an old key: the old keys may leave the environment. */
             upToDate: boolean;
+            /** @description Everywhere values are kept under DATA_ENCRYPTION_KEYS: the encrypted columns, and what packages store (`nest_webhooks.endpoints.secrets`, `nest_workflows`). */
             columns: {
                 /** @example webhook_senders.secret */
                 column: string;
                 blindIndex: boolean;
                 /** @description Rows, in every tenant, whose value or index is not under the current key. */
                 staleRows: number;
+                /** @description Rows in the clear, from before there were keys: they need none, and the next re-encryption seals them. */
+                clearRows: number;
+                /** @description Where the re-encryption cannot rewrite the stale rows: what they wait for to go. Null where it can. */
+                waitsFor: string | null;
             }[];
         };
         ReencryptionQueued: {
-            /** @description Jobs queued: one per tenant (or the tenantless tables) with stale rows. */
+            /** @description Jobs queued: one per tenant (or for what belongs to none) with rows to rewrite. */
             queued: number;
         };
         TagPage: {
@@ -8071,7 +8079,13 @@ export interface components {
             name: string;
             rows: number;
             imported: number;
+            created: number;
+            updated: number;
             failed: number;
+            stopped?: {
+                row: number;
+                message: string;
+            };
         };
         RealtimeDataProgressEvent: {
             id: string;
@@ -8360,9 +8374,11 @@ export interface components {
             duplicate: {
                 [key: string]: unknown;
             };
-            /** @description The fields you may read on both and change on the survivor: the ones you may choose. */
+            /** @description The fields you may read on both and change on the survivor: the ones you may choose. Custom fields too, as `custom.<key>`. */
             fields: {
                 name: string;
+                /** @description The name people gave a value an add-on keeps (a custom field's label). The record's own fields have none. */
+                label?: string;
                 survivor: unknown;
                 duplicate: unknown;
                 differs: boolean;
@@ -8704,6 +8720,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     WhoAmIController_methods_v1: {
@@ -8945,7 +8968,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not allowed by your permissions. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9062,7 +9085,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not allowed by your permissions. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9141,7 +9164,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not allowed by your permissions. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9372,7 +9395,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9495,7 +9518,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10707,6 +10730,7 @@ export interface operations {
                                 idpEntityId: string;
                                 idpSsoUrl: string;
                                 idpCertificates: {
+                                    pem: string;
                                     subject: string;
                                     /** Format: date-time */
                                     notAfter: string;
@@ -10991,6 +11015,7 @@ export interface operations {
                             idpEntityId: string;
                             idpSsoUrl: string;
                             idpCertificates: {
+                                pem: string;
                                 subject: string;
                                 /** Format: date-time */
                                 notAfter: string;
@@ -11075,7 +11100,11 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /**
+             * @description Not allowed by your permissions, or you can't grant every role the tenant's members hold: the provider can sign them in.
+             *
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11138,6 +11167,7 @@ export interface operations {
                             idpEntityId: string;
                             idpSsoUrl: string;
                             idpCertificates: {
+                                pem: string;
                                 subject: string;
                                 /** Format: date-time */
                                 notAfter: string;
@@ -11261,7 +11291,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11269,6 +11299,13 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `sso_lockout`: SSO is required, and this is the last one on, or how you are signed in. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11306,7 +11343,7 @@ export interface operations {
                      * @description The IdP's single sign-on URL (HTTP-Redirect binding).
                      */
                     idpSsoUrl?: string;
-                    /** @description The IdP's signing certificates: one, or two while it rotates. Only signed assertions are accepted. */
+                    /** @description Replaces them all: to add the next one beside the one in use, send both (`saml.idpCertificates` holds the PEM of those stored). */
                     idpCertificates?: string[];
                     allowIdpInitiated?: boolean;
                     requireEncryptedAssertions?: boolean;
@@ -11407,6 +11444,7 @@ export interface operations {
                             idpEntityId: string;
                             idpSsoUrl: string;
                             idpCertificates: {
+                                pem: string;
                                 subject: string;
                                 /** Format: date-time */
                                 notAfter: string;
@@ -11491,7 +11529,11 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /**
+             * @description Not allowed by your permissions, or, to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.
+             *
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11499,6 +11541,13 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `sso_connection_name_taken`; `sso_lockout`: SSO is required, and turning this one off would leave none on, or you without the one you signed in through. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11545,7 +11594,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11713,7 +11762,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11797,7 +11846,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11805,6 +11854,13 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `sso_lockout`: SSO is required, and this is the domain of your own address (unless you are exempted). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11910,7 +11966,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11976,7 +12032,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12016,7 +12072,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12030,7 +12086,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `sso_lockout`: your own, while it is how you are signed in. */
+            /** @description `sso_lockout`: your own, while SSO is required and it is your way back in. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12960,9 +13016,9 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description Wrong current password, or an administrator acting as you.
+             * @description Wrong current password, or an administrator acting as you (`not_while_impersonating`).
              *
-             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
             403: {
                 headers: {
@@ -13069,6 +13125,13 @@ export interface operations {
             };
             /** @description `placeholder_email`: the address is a placeholder. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13196,6 +13259,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13214,6 +13284,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13438,7 +13515,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13469,7 +13546,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13518,6 +13595,17 @@ export interface operations {
                     };
                 };
             };
+            /**
+             * @description `not_while_impersonating`.
+             *
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description feature_off: AUTH_MFA=off in this deployment. */
             404: {
                 headers: {
@@ -13547,7 +13635,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13869,7 +13957,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_failed`: a wrong password or code; or acting as another user. */
+            /** @description `reauthentication_failed`: a wrong password or code. `not_while_impersonating`: acting as another user. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13920,6 +14008,13 @@ export interface operations {
         responses: {
             /** @description To the provider; or, linking from a stale session, to the web app with `?error=reauthentication_required`. */
             302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`: `link` or `reauthenticate`, acting as another user. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14016,7 +14111,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14100,7 +14195,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14227,7 +14322,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14294,7 +14389,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14327,7 +14422,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14392,7 +14487,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14670,6 +14765,13 @@ export interface operations {
                     };
                 };
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Passkeys are off (PASSKEYS=off). */
             404: {
                 headers: {
@@ -14862,7 +14964,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15096,7 +15198,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15196,7 +15298,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15415,7 +15517,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15472,7 +15574,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15529,7 +15631,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15580,6 +15682,13 @@ export interface operations {
             };
             /** @description `invitation_invalid`, `password_required`, `password_breached`. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invitation_other_account`, `membership_inactive`, `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16015,7 +16124,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -16329,7 +16438,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -16369,7 +16478,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -16408,7 +16517,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -16443,7 +16552,7 @@ export interface operations {
             /**
              * @description `administrator_not_impersonated`; `authority_required`: they hold permissions you don’t.
              *
-             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
             403: {
                 headers: {
@@ -16587,7 +16696,7 @@ export interface operations {
             /**
              * @description `break_glass_not_allowed`.
              *
-             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
             403: {
                 headers: {
@@ -17127,7 +17236,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -17209,7 +17318,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -17295,7 +17404,7 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.
+             * @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              *
              *     operator_required: the caller does not act in the operators' tenant.
              */
@@ -17368,6 +17477,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AccountController_requestDeletion_v1: {
@@ -17417,11 +17533,18 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description The password is wrong; or `reauthentication_required`; or acting as another user.
+             * @description The password is wrong; or `reauthentication_required`; or `not_while_impersonating`.
              *
-             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.
+             *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description You are the only administrator the other members of a tenant have: make someone else one first. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17453,6 +17576,13 @@ export interface operations {
             };
             /** @description Not signed in as a user. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17506,6 +17636,13 @@ export interface operations {
             };
             /** @description Not signed in as a user. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17571,6 +17708,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AccountController_withdraw_v1: {
@@ -17612,6 +17756,13 @@ export interface operations {
             };
             /** @description Not signed in as a user. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19165,7 +19316,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19202,7 +19353,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19247,7 +19398,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19298,7 +19449,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19347,7 +19498,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19416,7 +19567,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19456,7 +19607,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19512,7 +19663,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19552,7 +19703,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19591,7 +19742,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19657,7 +19808,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19697,7 +19848,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user, or not for API clients. */
+            /** @description Acting as another user (`not_while_impersonating`), or not for API clients. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19814,7 +19965,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only for people, and not while acting as another user. */
+            /** @description Only for people, and not while acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19857,7 +20008,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only for people, and not while acting as another user. */
+            /** @description Only for people, and not while acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19923,7 +20074,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only for people, and not while acting as another user. */
+            /** @description Only for people, and not while acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19963,7 +20114,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only for people, and not while acting as another user. */
+            /** @description Only for people, and not while acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -20082,6 +20233,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description No such record, or you may not see it. */
             404: {
                 headers: {
@@ -20111,6 +20269,13 @@ export interface operations {
             };
             /** @description No valid API key or session. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20228,6 +20393,13 @@ export interface operations {
             };
             /** @description Missing or unknown API key. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The client has 20 endpoints already (webhook_endpoint_limit). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20922,7 +21094,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -20935,6 +21107,13 @@ export interface operations {
              *     No such client in your tenant, endpoint or delivery.
              */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The client has 20 endpoints already (webhook_endpoint_limit). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21152,7 +21331,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -21686,7 +21865,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -21778,7 +21957,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -21960,7 +22139,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22707,7 +22886,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22768,7 +22947,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22801,7 +22980,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22847,7 +23026,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22903,7 +23082,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22934,7 +23113,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -22986,7 +23165,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or an administrator acting as the person. */
+            /** @description An API client, or an administrator acting as the person (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -24206,7 +24385,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The template sets a field your permissions hide (field_forbidden), or the session is impersonating a user. */
+            /** @description The template sets a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -24417,6 +24596,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The template sets a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -24501,6 +24687,13 @@ export interface operations {
             };
             /** @description No valid API key or session. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Acting as another user (not_while_impersonating). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -25367,7 +25560,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user. */
+            /** @description `not_while_impersonating`. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -25412,7 +25605,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Acting as another user. */
+            /** @description `not_while_impersonating`. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -25972,7 +26165,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not allowed by your permissions. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -31865,14 +32058,24 @@ export interface operations {
                                  */
                                 url?: string;
                                 imported?: number;
+                                /** @description Of the imported rows, those that made a new record (in a dry run, would make). */
+                                created?: number;
+                                /** @description Of the imported rows, those that changed the record their match key names (in a dry run, would change). */
+                                updated?: number;
                                 childrenImported?: number;
+                                /** @description Rows refused, and the one it stopped at. */
                                 failed?: number;
                                 dryRun?: boolean;
                                 /**
                                  * Format: uri
-                                 * @description A CSV of the refused rows: row, field, message. Absent when `url` would be.
+                                 * @description A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.
                                  */
                                 errorsUrl?: string;
+                                /** @description Set when the import ended before the end of its file, and why: this row and the ones after it are not imported. */
+                                stopped?: {
+                                    row: number;
+                                    message: string;
+                                };
                             };
                             error?: string;
                         }[];
@@ -31945,14 +32148,24 @@ export interface operations {
                              */
                             url?: string;
                             imported?: number;
+                            /** @description Of the imported rows, those that made a new record (in a dry run, would make). */
+                            created?: number;
+                            /** @description Of the imported rows, those that changed the record their match key names (in a dry run, would change). */
+                            updated?: number;
                             childrenImported?: number;
+                            /** @description Rows refused, and the one it stopped at. */
                             failed?: number;
                             dryRun?: boolean;
                             /**
                              * Format: uri
-                             * @description A CSV of the refused rows: row, field, message. Absent when `url` would be.
+                             * @description A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.
                              */
                             errorsUrl?: string;
+                            /** @description Set when the import ended before the end of its file, and why: this row and the ones after it are not imported. */
+                            stopped?: {
+                                row: number;
+                                message: string;
+                            };
                         };
                         error?: string;
                     };
@@ -32186,7 +32399,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user. */
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -32234,6 +32447,13 @@ export interface operations {
             };
             /** @description Not signed in as a user. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32304,6 +32524,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AccountExportsController_status_v1: {
@@ -32359,6 +32586,13 @@ export interface operations {
             };
             /** @description Not signed in as a user. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32668,7 +32902,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The filters use a field your permissions hide (field_forbidden). */
+            /** @description The filters use a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -32938,7 +33172,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The filters use a field your permissions hide (field_forbidden). */
+            /** @description The filters use a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -33259,7 +33493,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or a giving or ending while impersonating (approval_impersonation). */
+            /** @description An API client, or a giving or ending while impersonating (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -33332,7 +33566,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or a giving or ending while impersonating (approval_impersonation). */
+            /** @description An API client, or a giving or ending while impersonating (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -33365,7 +33599,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An API client, or a giving or ending while impersonating (approval_impersonation). */
+            /** @description An API client, or a giving or ending while impersonating (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -35007,7 +35241,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval). */
+            /** @description Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -35186,7 +35420,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval). */
+            /** @description Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -35365,7 +35599,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval). */
+            /** @description Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -35537,7 +35771,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Neither the requester nor allowed to cancel it. */
+            /** @description Neither the requester nor allowed to cancel it, or acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -35708,7 +35942,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not allowed to abandon approvals, or impersonating. */
+            /** @description Not allowed to abandon approvals, or acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -35879,7 +36113,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not the requester. */
+            /** @description Not the requester, or acting as another user (not_while_impersonating). */
             403: {
                 headers: {
                     [name: string]: unknown;
