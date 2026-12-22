@@ -252,7 +252,7 @@ export const statusSchema = z.object({
         .url()
         .optional()
         .describe(
-          'A CSV of the refused rows: row, field, message. Absent when `url` would be.',
+          'A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.',
         ),
       stopped: z
         .object({ row: z.number(), message: z.string() })

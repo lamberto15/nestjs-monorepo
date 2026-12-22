@@ -35,6 +35,7 @@ import {
   DATA_TRANSFERS,
   failureOf,
   publicReason,
+  ROW_NUMBERS,
   shownReason,
   TransferRefused,
   transferKey,
@@ -381,12 +382,15 @@ export class DataTransferProcessor extends TenantWorkerHost<
     // inviting a re-import.
     let stopped: ImportRowError | undefined;
     const refuse = (refused: ImportRowError[]) => errors.push(...refused);
+    const refusedRows = (upTo = Infinity) =>
+      new Set(errors.flatMap(({ row }) => (row <= upTo ? [row] : []))).size;
     const progress = (savingTo?: number) =>
       job.updateProgress({
         processed: rows,
         imported,
         failed: errors.length,
         savedTo,
+        refused: refusedRows(savedTo),
         savingTo,
       } satisfies ImportProgress);
     // Never what ends an import: its next commit needs Redis to answer anyway.
@@ -557,7 +561,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
           stopped = {
             row,
             path: '',
-            message: `The file has more than the ${limit}: this row and the ones after it were not read.`,
+            message: `The file has more than the ${limit}: this row and the ones after it were not read. ${ROW_NUMBERS}`,
           };
           break;
         }
@@ -877,7 +881,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       stopped = {
         row: savedTo + 1,
         path: '',
-        message: `${publicReason((marked(cause) as Error).message)} It got as far as row ${row}: the rows from row ${savedTo + 1} on are left to import.`,
+        message: `${publicReason((marked(cause) as Error).message)} It got as far as row ${row}: the rows from row ${savedTo + 1} on are left to import. ${ROW_NUMBERS}`,
       };
       this.logger.warn('An import stopped part-way', {
         id: job.id,
@@ -900,7 +904,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
         (write) => write(errors as unknown as Record<string, unknown>[]),
       );
     }
-    const failed = new Set(errors.map((error) => error.row)).size;
+    const failed = refusedRows();
     const ended = stopped && {
       stopped: { row: stopped.row, message: stopped.message },
     };

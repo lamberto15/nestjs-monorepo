@@ -91,6 +91,10 @@ export const publicReason = (reason: string | undefined) =>
     ? reason.replace(SHOWN_REASON, '')
     : 'The transfer failed. Check the file, or ask an administrator (the transfer id is in the logs).';
 
+/** How a text that tells people where to go on in their file counts its rows. */
+export const ROW_NUMBERS =
+  'Row 1 is the first under the header, blank rows are not counted.';
+
 /**
  * Why a transfer failed, for people, and what an import had saved by then:
  * those rows stay, so the whole file imported again would save them twice.
@@ -104,11 +108,12 @@ export function failureOf(
     const {
       imported,
       savedTo = 0,
+      refused,
       savingTo,
     } = progress as Partial<ImportProgress>;
     if (imported && savedTo) {
       parts.push(
-        `The rows of the file up to row ${savedTo} are done (${imported} ${data.matchOn ? 'updated' : 'created'}): import only the ones after it.`,
+        `The rows of the file up to row ${savedTo} are done: ${imported} ${data.matchOn ? 'updated' : 'created'}, ${refused} refused. Import only the ones after it.`,
       );
     }
     if (savingTo) {
@@ -116,6 +121,7 @@ export function failureOf(
         `Rows ${savedTo + 1} to ${savingTo} were being saved when it failed: check whether they are there before you import them.`,
       );
     }
+    if (parts.length > 1) parts.push(ROW_NUMBERS);
   }
   return parts.join(' ');
 }

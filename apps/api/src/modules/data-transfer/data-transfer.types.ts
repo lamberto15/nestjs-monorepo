@@ -133,6 +133,8 @@ export interface ImportProgress {
   failed: number;
   /** The row of the file up to which every row is saved or refused. */
   savedTo: number;
+  /** How many of those were refused. */
+  refused: number;
   /** While a transaction commits: the last row it saves. */
   savingTo?: number;
 }

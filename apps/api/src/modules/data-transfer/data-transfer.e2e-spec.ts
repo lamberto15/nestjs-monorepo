@@ -955,7 +955,9 @@ describe('data transfer (e2e)', () => {
         method: 'GET',
         url: local(broken.result!.errorsUrl!),
       });
-      expect(report.body).toMatch(/^201,,.*from row 201 on are left/m);
+      expect(report.body).toMatch(
+        /^201,,.*from row 201 on are left.*Row 1 is the first under the header/m,
+      );
     });
 
     it('says from which row to go on when its file cannot be read to the end', async () => {
@@ -1015,8 +1017,11 @@ describe('data transfer (e2e)', () => {
           : Promise.resolve(undefined),
       );
       const push = vi.spyOn(app.get(Realtime), 'toPrincipal');
-      const failed = await settled((await start('Gone', 2)).id);
-      const error = expect.stringContaining('up to row 2 are done (2 created)');
+      const started = await importOf('title,code\nGone 1,\n,X\nGone 3,\n');
+      const failed = await settled(started.json<{ id: string }>().id);
+      const error = expect.stringMatching(
+        /up to row 3 are done: 2 created, 1 refused\..*Row 1 is the first under the header/,
+      );
       expect(failed).toMatchObject({ status: 'failed', error });
       await vi.waitFor(() =>
         expect(push).toHaveBeenCalledWith(expect.anything(), dataFailed, {
@@ -1043,7 +1048,7 @@ describe('data transfer (e2e)', () => {
         defa: 'job stalled more than allowable limit',
       });
       await job.retry('completed');
-      const done = 'up to row 3 are done (3 created)';
+      const done = 'up to row 3 are done: 3 created, 0 refused.';
       expect(await settled(id)).toMatchObject({
         status: 'failed',
         error: expect.stringContaining(done),
