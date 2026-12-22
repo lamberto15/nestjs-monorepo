@@ -171,6 +171,37 @@ describe('mcp (e2e)', () => {
     ).toBe(401);
   });
 
+  it('takes one message a request: a batch is refused before any of its calls runs', async () => {
+    const title = `Batch ${randomUUID()}`;
+    const create = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'test-items_create', arguments: { title } },
+    };
+    const batch = (contentType: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/mcp',
+        headers: {
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-03-26',
+          ...team.editor.headers,
+          'content-type': contentType,
+        },
+        payload: JSON.stringify([create, create]),
+      });
+    const refused = await batch('application/json');
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().code).toBe('mcp_batch_refused');
+    // The app's JSON parser leaves this one unread, and the SDK would read it.
+    expect((await batch('application/json\u00a0')).statusCode).toBe(415);
+    const { value } = await call(team.editor, 'test-items_list', {
+      'title.contains': title,
+    });
+    expect(value.items).toEqual([]);
+  });
+
   it('runs the guards of every route: a break-glass header is refused', async () => {
     const { status, body } = await rpc(
       { ...team.editor.headers, 'break-glass': randomUUID() },

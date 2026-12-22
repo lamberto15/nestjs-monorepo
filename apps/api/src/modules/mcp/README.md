@@ -8,8 +8,9 @@ own the logic, found at startup; no list names them.
 ## The endpoint
 
 `POST /v1/mcp`, Streamable HTTP, stateless (no session; every message is a
-request of its own; GET and DELETE answer 405). Clients of the 2026-07-28
-and the 2025 protocol revisions are served.
+request of its own, a JSON-RPC batch is a 400 `mcp_batch_refused`; GET and
+DELETE answer 405). Clients of the 2026-07-28 and the 2025 protocol revisions
+are served.
 
 - **Credentials:** an API key or a user token as a bearer
   (`Authorization: Bearer …`). The session cookie is refused, alone or next
