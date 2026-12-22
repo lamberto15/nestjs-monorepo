@@ -30,11 +30,12 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { ListQuery } from '../../core/http/list-query.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { notificationsConfig } from './notifications.config.js';
 import { NOTIFICATION_LIST } from './notifications.lists.js';
 import { NotificationPreferencesService } from './notifications.preferences.service.js';
-import { notWhileImpersonating, person } from './notifications.principals.js';
+import { person } from './notifications.principals.js';
 import {
   notificationPageSchema,
   notificationSchema,
@@ -63,7 +64,8 @@ import { NotificationsService } from './notifications.service.js';
 @ApiCookieAuth('user-session')
 @ApiUnauthorizedResponse({ description: 'No valid API key or session.' })
 @ApiForbiddenResponse({
-  description: 'Acting as another user, or not for API clients.',
+  description:
+    'Acting as another user (`not_while_impersonating`), or not for API clients.',
 })
 @Controller('notifications')
 export class NotificationsController {

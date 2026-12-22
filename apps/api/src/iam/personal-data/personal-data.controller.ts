@@ -61,6 +61,7 @@ import {
 @ApiCookieAuth('user-session')
 @ApiBearerAuth('user-token')
 @ApiUnauthorizedResponse({ description: 'Not signed in as a user.' })
+@ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
 @UserOnly()
 @Can.Anyone()
 @Controller('account')
@@ -101,7 +102,7 @@ export class AccountController {
   })
   @ApiForbiddenResponse({
     description:
-      'The password is wrong; or `reauthentication_required`; or acting as another user.',
+      'The password is wrong; or `reauthentication_required`; or `not_while_impersonating`.',
   })
   requestDeletion(
     @CurrentUser() user: UserPrincipal,

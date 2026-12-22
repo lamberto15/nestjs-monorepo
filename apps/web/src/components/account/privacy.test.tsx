@@ -85,7 +85,7 @@ function useAccountApi(
     http.get('/v1/account', () => {
       state.accountReads++;
       return options.impersonating
-        ? problem(403, 'forbidden')
+        ? problem(403, 'not_while_impersonating')
         : HttpResponse.json({
             deletion: state.deletion,
             consents: state.consents,

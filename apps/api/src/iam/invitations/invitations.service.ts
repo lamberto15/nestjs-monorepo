@@ -23,6 +23,7 @@ import { regrant } from '../access/members.service.js';
 import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AuthPolicy } from '../auth/auth-policy.js';
+import { notWhileImpersonating } from '../auth/impersonation.js';
 import {
   actorOf,
   principalKey,
@@ -408,9 +409,7 @@ export class InvitationsService {
           message: t('invitations.otherAccount'),
         });
       }
-      if (caller.impersonator) {
-        throw new ForbiddenException(t('invitations.notWhileImpersonating'));
-      }
+      notWhileImpersonating(caller, 'invitations.notWhileImpersonating');
     }
     const user = await this.txHost.withTransaction(async () => {
       const row =

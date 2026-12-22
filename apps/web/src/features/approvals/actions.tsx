@@ -27,7 +27,7 @@ export const APPLY_GRACE_MS = 20 * 60 * 1000;
  *   state.
  *
  * Nothing while acting as someone else: the API refuses it (403
- * `approval_impersonation`).
+ * `not_while_impersonating`).
  */
 export function ApprovalActions(props: {
   approval: Pick<

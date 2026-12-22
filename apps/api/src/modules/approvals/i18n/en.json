@@ -16,7 +16,6 @@
       "delegationTooLong": "A delegation lasts {days} days at most.",
       "notStuck": "Only an approved request whose outcome wasn't applied can be abandoned.",
       "notOverseer": "Only someone who may abandon approvals can do this.",
-      "impersonating": "You can't do this while acting as someone else.",
       "policyChanged": "Someone saved this policy at the same time: read it again, then retry."
     }
   },

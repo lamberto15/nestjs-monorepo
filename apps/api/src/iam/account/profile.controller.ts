@@ -6,6 +6,7 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -65,6 +66,7 @@ export class ProfileController {
   @ApiBadRequestResponse({
     description: "A language this API doesn't speak, or an unknown time zone.",
   })
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   async update(
     @CurrentUser() user: UserPrincipal,
     @Body({ schema: profileSchema }) body: z.infer<typeof profileSchema>,

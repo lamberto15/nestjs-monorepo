@@ -47,6 +47,9 @@ import { RecurrenceService } from './recurrence.service.js';
 const VALIDATION =
   'A schedule target you may not use (`target`), a template it refuses (`template.<field>`), a bad rule, time zone or calendar, no occurrence to come, more than 20 active schedules (validation_failed).';
 
+const FORBIDDEN =
+  'The template sets a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating).';
+
 /**
  * Recurring record schedules: a record created for you at every occurrence
  * of a rule. Users and API clients each see and change only their own
@@ -105,10 +108,7 @@ export class RecurrenceController {
   })
   @ApiCreatedResponse({ standardSchema: recordScheduleSchema })
   @ApiBadRequestResponse({ description: VALIDATION })
-  @ApiForbiddenResponse({
-    description:
-      'The template sets a field your permissions hide (field_forbidden), or the session is impersonating a user.',
-  })
+  @ApiForbiddenResponse({ description: FORBIDDEN })
   create(
     @CurrentUser() user: RequestPrincipal,
     @Body({ schema: createRecordScheduleSchema }) dto: CreateRecordScheduleDto,
@@ -136,6 +136,7 @@ export class RecurrenceController {
   })
   @ApiOkResponse({ standardSchema: recordScheduleSchema })
   @ApiBadRequestResponse({ description: VALIDATION })
+  @ApiForbiddenResponse({ description: FORBIDDEN })
   @ApiConflictResponse({ description: 'The schedule has ended.' })
   @ApiNotFoundResponse()
   update(
@@ -173,6 +174,9 @@ export class RecurrenceController {
   })
   @ApiOkResponse({ standardSchema: recordScheduleSchema })
   @ApiBadRequestResponse({ description: 'More than 20 active schedules.' })
+  @ApiForbiddenResponse({
+    description: 'Acting as another user (not_while_impersonating).',
+  })
   @ApiConflictResponse({ description: 'The schedule has ended.' })
   @ApiNotFoundResponse()
   resume(

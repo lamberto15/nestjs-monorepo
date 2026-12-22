@@ -18,6 +18,7 @@ import { withTenant } from '../../core/tenancy/tenant-job.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import {
   principalKey,
   type RequestPrincipal,
@@ -149,7 +150,8 @@ export class RecurrenceService {
     dto: CreateRecordScheduleDto,
     ip?: string,
   ) {
-    this.notImpersonating(principal);
+    // It creates records as its owner later, unobserved (so for a change, and a resume).
+    notWhileImpersonating(principal);
     await this.check(principal, dto.target, dto.template);
     const calendar = await this.calendar(dto.calendarId);
     const timezone = this.zone(principal, dto.timezone);
@@ -201,7 +203,7 @@ export class RecurrenceService {
     dto: UpdateRecordScheduleDto,
     ip?: string,
   ) {
-    this.notImpersonating(principal);
+    notWhileImpersonating(principal);
     const before = await this.findOwn(principal, id);
     this.notEnded(before);
     const values = Object.fromEntries(
@@ -279,7 +281,7 @@ export class RecurrenceService {
 
   /** Picks up at the next occurrence after now. */
   async resume(principal: RequestPrincipal, id: string, ip?: string) {
-    this.notImpersonating(principal);
+    notWhileImpersonating(principal);
     const before = await this.findOwn(principal, id);
     this.notEnded(before);
     if (before.status === 'active') return view(before);
@@ -624,15 +626,6 @@ export class RecurrenceService {
         throw invalid([{ path: 'calendarId', message: 'No such calendar.' }]);
       }
       throw error;
-    }
-  }
-
-  /** A schedule creates records later, unobserved: never for an impersonated user. */
-  private notImpersonating(principal: RequestPrincipal) {
-    if (principal.kind === 'user' && principal.impersonator) {
-      throw new ForbiddenException(
-        'A session impersonating a user cannot set up recurring records.',
-      );
     }
   }
 

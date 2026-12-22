@@ -11,6 +11,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { AuthorizationService, Can } from '@nestjs/authorization';
 import {
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -19,6 +20,7 @@ import {
 import { z } from 'zod';
 import { publishSchemas } from '../../core/http/openapi.js';
 import { currentAuditRun } from '../../iam/audit/audit-run.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import type { RecordDeclaration, RecordRow } from '../records/record.js';
 import {
@@ -29,7 +31,6 @@ import {
   type RecordHooks,
 } from '../records/record-extension.js';
 import { Records } from '../records/records.service.js';
-import { notWhileImpersonating } from './notifications.principals.js';
 import { defineNotifications } from './notifications.types.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 
@@ -158,6 +159,7 @@ export class WatchingExtension implements RecordHooks {
 
 /** `POST|DELETE /<path>/{id}/watch`: whoever may read the record watches it, and stops. */
 export function watchRoutes(record: RecordDeclaration): Type {
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @RecordController(record, ':id/watch', 'Watch')
   class WatchRoutes {
     constructor(

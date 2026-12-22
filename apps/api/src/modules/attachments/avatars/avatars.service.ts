@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
-  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,7 +11,7 @@ import { StorageDisk, type StoredUpload } from '@nestjs/storage';
 import type { DatabaseTransactions } from '../../../core/database/database.js';
 import { requireTenantId } from '../../../core/tenancy/tenant-scope.js';
 import { AuditService } from '../../../iam/audit/audit.service.js';
-import type { Principal, UserPrincipal } from '../../../iam/auth/principal.js';
+import type { UserPrincipal } from '../../../iam/auth/principal.js';
 import {
   ImageProcessor,
   ImageRejectedError,
@@ -21,19 +20,6 @@ import {
 import { StoredFiles } from '../../storage/storage.release.js';
 import { accountFileKey } from '../../storage/storage.keys.js';
 import { AvatarsRepository } from './avatars.repository.js';
-
-/**
- * Refuses an administrator acting as the person (impersonation): the
- * picture is the account's own, not changed from outside. A 403.
- */
-export function notWhileImpersonating(principal: Principal) {
-  if (principal.kind === 'user' && principal.impersonator) {
-    throw new ForbiddenException({
-      code: 'impersonating',
-      message: 'Not while acting as another user.',
-    });
-  }
-}
 
 /** The key of a new picture: under the account, not a tenant (one account, many tenants). */
 export const avatarKey = (userId: string, extension: string) =>

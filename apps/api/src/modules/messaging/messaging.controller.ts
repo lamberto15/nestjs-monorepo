@@ -60,7 +60,8 @@ function personal(principal: Principal): UserPrincipal {
 @ApiCookieAuth('user-session')
 @ApiUnauthorizedResponse({ description: 'No valid session.' })
 @ApiForbiddenResponse({
-  description: 'An API client, or an administrator acting as the person.',
+  description:
+    'An API client, or an administrator acting as the person (`not_while_impersonating`).',
 })
 @Controller()
 export class MessagingController {

@@ -1,4 +1,3 @@
-import { HttpException, type HttpStatus } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
@@ -21,15 +20,6 @@ describe('ApprovalDelegationsService', () => {
     deleteGiven: vi.fn(),
   };
   const audit = { record: vi.fn() };
-  // The engine's own rule, on a stub that only makes its problem.
-  const engine = Object.assign(
-    Object.create(ApprovalEngine.prototype) as ApprovalEngine,
-    {
-      problem: (status: HttpStatus, code: string) =>
-        new HttpException({ code }, status),
-      text: (key: string) => key,
-    },
-  );
   const member = {
     kind: 'user',
     id: 'member-1',
@@ -46,7 +36,7 @@ describe('ApprovalDelegationsService', () => {
         { provide: ApprovalDelegationsRepository, useValue: repository },
         { provide: AuditService, useValue: audit },
         { provide: SettingsService, useValue: { get: async () => 90 } },
-        { provide: ApprovalEngine, useValue: engine },
+        { provide: ApprovalEngine, useValue: { text: (key: string) => key } },
       ],
     }).compile();
     service = moduleRef.get(ApprovalDelegationsService);
@@ -62,7 +52,7 @@ describe('ApprovalDelegationsService', () => {
       }),
     ).rejects.toMatchObject({
       status: 403,
-      response: { code: 'approval_impersonation' },
+      response: { code: 'not_while_impersonating' },
     });
     expect(repository.insert).not.toHaveBeenCalled();
   });

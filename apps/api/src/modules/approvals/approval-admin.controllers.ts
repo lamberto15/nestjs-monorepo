@@ -62,7 +62,7 @@ import {
 @ApiUnauthorizedResponse({ description: 'No valid session or user token.' })
 @ApiForbiddenResponse({
   description:
-    'An API client, or a giving or ending while impersonating (approval_impersonation).',
+    'An API client, or a giving or ending while impersonating (not_while_impersonating).',
 })
 @UserOnly()
 @Controller('approvals/delegations')

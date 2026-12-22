@@ -12,6 +12,7 @@ import { databaseErrorKind } from '../../core/database/database-errors.js';
 import { assertUnchanged, etagOf } from '../../core/http/etag.js';
 import { withTenant } from '../../core/tenancy/tenant-job.js';
 import { AccessService } from '../../iam/access/access.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import {
   type Principal,
   principalKey,
@@ -455,7 +456,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ): Promise<ApprovalDetail> {
-    this.engine.assertNotImpersonating(principal);
+    notWhileImpersonating(principal);
     const row = await this.engine.run(async (after) => {
       const locked = await this.locked(principal, id, ifMatch);
       if (locked.requester === principalKey(principal)) {
@@ -548,7 +549,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ) {
-    this.engine.assertNotImpersonating(principal);
+    notWhileImpersonating(principal);
     await this.engine.run(async (after) => {
       const locked = await this.locked(principal, id, ifMatch);
       if (
@@ -591,7 +592,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ) {
-    this.engine.assertNotImpersonating(principal);
+    notWhileImpersonating(principal);
     const current = await this.find(principal, id);
     if (current.requester !== principalKey(principal)) {
       throw new ForbiddenException({
@@ -686,7 +687,7 @@ export class ApprovalsService {
     ip?: string,
     ifMatch?: string,
   ) {
-    this.engine.assertNotImpersonating(principal);
+    notWhileImpersonating(principal);
     const row = await this.engine.run(async (after) => {
       const locked = await this.locked(principal, id, ifMatch);
       if (!(await this.access.can(principal, 'abandon', 'Approval', locked))) {

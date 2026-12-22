@@ -27,6 +27,7 @@ import {
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiFoundResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -95,6 +96,10 @@ export class OidcController {
   @ApiFoundResponse({
     description:
       'To the provider; or, linking from a stale session, to the web app with `?error=reauthentication_required`.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      '`not_while_impersonating`: `link` or `reauthenticate`, acting as another user.',
   })
   async login(
     @CurrentUser() user: UserPrincipal | null,

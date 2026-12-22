@@ -77,7 +77,6 @@ describe('ApprovalsService', () => {
       extra: object = {},
     ) => new HttpException({ code, ...extra }, status),
     text: (key: string) => key,
-    assertNotImpersonating: () => undefined,
     lock: vi.fn(),
     event: vi.fn(),
     record: vi.fn(),

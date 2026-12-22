@@ -178,6 +178,9 @@ export class SharesModule {
         description:
           'A field a link does not share, an expiry out of range, or too many links (validation_failed).',
       })
+      @ApiForbiddenResponse({
+        description: `You may not share the ${noun} or read a field (field_forbidden), an API client, or acting as another user (not_while_impersonating).`,
+      })
       create(
         @CurrentUser() user: RequestPrincipal,
         @Param('id', ParseUUIDPipe) id: string,

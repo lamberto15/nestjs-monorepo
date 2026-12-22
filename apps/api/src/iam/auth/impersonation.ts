@@ -5,10 +5,21 @@ import { t } from '@nestjs/i18n';
 import type { AuthenticationMetadata } from './authentication-method.js';
 import type { Principal, UserPrincipal } from './principal.js';
 
-/** What is the person's own (credentials, their account) can't be changed by an administrator acting as them. */
-export function notWhileImpersonating(user: Principal) {
+/**
+ * Refuses an administrator acting as the person (403
+ * `not_while_impersonating`) what is the person's own (their account, their
+ * decisions) and what goes on in their name once the impersonation is over
+ * (a schedule, a link). `text`: the key of a more precise message.
+ */
+export function notWhileImpersonating(
+  user: Principal,
+  text = 'auth.notWhileImpersonating',
+) {
   if (user.kind === 'user' && user.impersonator) {
-    throw new ForbiddenException(t('auth.notWhileImpersonating'));
+    throw new ForbiddenException({
+      code: 'not_while_impersonating',
+      message: t(text),
+    });
   }
 }
 

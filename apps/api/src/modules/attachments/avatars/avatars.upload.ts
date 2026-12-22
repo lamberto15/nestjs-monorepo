@@ -8,10 +8,11 @@ import {
 import type { ConfigType } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-node';
 import { StorageDisk, uploadToDisk } from '@nestjs/storage';
+import { notWhileImpersonating } from '../../../iam/auth/impersonation.js';
 import type { UserPrincipal } from '../../../iam/auth/principal.js';
 import { assertDeclaredType } from '../attachments.types.js';
 import { avatarsConfig } from './avatars.config.js';
-import { avatarKey, notWhileImpersonating } from './avatars.service.js';
+import { avatarKey } from './avatars.service.js';
 
 /**
  * The types a picture may be, recognized from the file's bytes (never the

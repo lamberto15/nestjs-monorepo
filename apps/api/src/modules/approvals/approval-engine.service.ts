@@ -132,17 +132,6 @@ export class ApprovalEngine {
     return this.i18n.translate(`approvals.errors.${key}`, { args });
   }
 
-  /** Nobody decides, withdraws, resubmits or delegates while acting as someone else. */
-  assertNotImpersonating(principal: Principal) {
-    if (principal.kind === 'user' && principal.impersonator) {
-      throw this.problem(
-        HttpStatus.FORBIDDEN,
-        'approval_impersonation',
-        'impersonating',
-      );
-    }
-  }
-
   /**
    * Who acts when no person does: `system:approvals` in the workflow's
    * steps. Never a fallback for a request: a request passes its principal.

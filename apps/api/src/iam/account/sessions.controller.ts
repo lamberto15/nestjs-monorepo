@@ -16,6 +16,7 @@ import { Can } from '@nestjs/authorization';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -115,6 +116,7 @@ export class SessionsController {
       'An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes).',
   })
   @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @ApiNotFoundResponse()
   async revoke(@CurrentUser() user: UserPrincipal, @Param('id') id: string) {
     notWhileImpersonating(user);
@@ -130,6 +132,7 @@ export class SessionsController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Sign out of every browser and every app' })
   @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   async signOutEverywhere(@CurrentUser() user: UserPrincipal) {
     notWhileImpersonating(user);
     await this.signInService.signOutEverywhere(user.id);

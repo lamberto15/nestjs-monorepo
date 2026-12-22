@@ -124,7 +124,8 @@ export class PasswordController {
       '`password_breached`: the new password is in known data breaches.',
   })
   @ApiForbiddenResponse({
-    description: 'Wrong current password, or an administrator acting as you.',
+    description:
+      'Wrong current password, or an administrator acting as you (`not_while_impersonating`).',
   })
   @ApiUnprocessableEntityResponse({
     description:

@@ -11,6 +11,7 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -121,6 +122,7 @@ export class EmailController {
   @ApiBadRequestResponse({
     description: '`placeholder_email`: the address is a placeholder.',
   })
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @ApiConflictResponse({
     description: 'No email onboarding pending, or the address is taken.',
   })

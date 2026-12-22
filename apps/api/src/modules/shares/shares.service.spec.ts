@@ -52,11 +52,15 @@ describe('SharesService', () => {
     service = moduleRef.get(SharesService);
   });
 
-  it('lets only a person make a link', async () => {
+  it('lets only a person make a link, never an administrator acting as them', async () => {
     const client = { kind: 'client', id: 'c1' } as RequestPrincipal;
     await expect(
       service.create(client, record, {} as never),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    const acting = { ...user, impersonator: { id: 'a1', email: 'a@b.c' } };
+    await expect(
+      service.create(acting, record, {} as never),
+    ).rejects.toMatchObject({ response: { code: 'not_while_impersonating' } });
   });
 
   it('answers 404 for a link the record does not have', async () => {

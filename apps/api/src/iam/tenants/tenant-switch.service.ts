@@ -1,6 +1,5 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
-  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -14,6 +13,7 @@ import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { authConfig } from '../auth/auth.config.js';
+import { notWhileImpersonating } from '../auth/impersonation.js';
 import { isOperatorSlug } from '../auth/operator-only.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { UsersRepository } from '../auth/users.repository.js';
@@ -79,12 +79,7 @@ export class TenantSwitchService {
     tenantId: string,
     ip?: string,
   ) {
-    if (user.impersonator) {
-      throw new ForbiddenException({
-        code: 'not_while_impersonating',
-        message: t('auth.notWhileImpersonating'),
-      });
-    }
+    notWhileImpersonating(user);
     if (!(await this.users.isMember(user.id, tenantId))) {
       throw new NotFoundException({
         code: 'tenant_not_found',

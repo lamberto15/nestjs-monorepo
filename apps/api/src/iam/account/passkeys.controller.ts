@@ -26,6 +26,7 @@ import {
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -395,6 +396,7 @@ export class PasskeysController {
       'Your passkeys, user verification required. Then POST the assertion as `passkey` to /auth/reauthenticate. The challenge is bound to this session.',
   })
   @ApiOkResponse({ standardSchema: requestOptionsSchema })
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @ApiNotFoundResponse({ description: 'Passkeys are off (PASSKEYS=off).' })
   reauthenticationOptions(
     @CurrentUser() user: UserPrincipal,

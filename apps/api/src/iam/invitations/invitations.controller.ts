@@ -211,6 +211,10 @@ export class AcceptInvitationController {
     description:
       '`invitation_invalid`, `password_required`, `password_breached`.',
   })
+  @ApiForbiddenResponse({
+    description:
+      '`invitation_other_account`, `membership_inactive`, `not_while_impersonating`.',
+  })
   async accept(
     @CurrentUser() user: UserPrincipal | null,
     @Body({ schema: acceptSchema }) body: z.infer<typeof acceptSchema>,

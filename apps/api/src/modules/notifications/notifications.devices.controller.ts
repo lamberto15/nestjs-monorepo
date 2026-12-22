@@ -49,7 +49,8 @@ import {
 @ApiCookieAuth('user-session')
 @ApiUnauthorizedResponse({ description: 'No valid API key or session.' })
 @ApiForbiddenResponse({
-  description: 'Only for people, and not while acting as another user.',
+  description:
+    'Only for people, and not while acting as another user (`not_while_impersonating`).',
 })
 @Controller('devices')
 export class DevicesController {

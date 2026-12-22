@@ -54,7 +54,7 @@ const DecisionErrors = () =>
   applyDecorators(
     ApiForbiddenResponse({
       description:
-        'Not an approver of the current stage, nor standing in for one (approval_not_assignee), or your own request (approval_self_approval).',
+        'Not an approver of the current stage, nor standing in for one (approval_not_assignee), your own request (approval_self_approval), or acting as another user (not_while_impersonating).',
     }),
     ApiNotFoundResponse({ description: 'No such request that you may read.' }),
     ApiConflictResponse({
@@ -193,7 +193,8 @@ export class ApprovalsController {
   @ApiHeader(ifMatchHeader())
   @ApiOkResponse({ standardSchema: approvalDetailSchema })
   @ApiForbiddenResponse({
-    description: 'Neither the requester nor allowed to cancel it.',
+    description:
+      'Neither the requester nor allowed to cancel it, or acting as another user (not_while_impersonating).',
   })
   @ApiNotFoundResponse()
   @ApiConflictResponse({ description: 'It has ended (approval_closed).' })
@@ -220,7 +221,8 @@ export class ApprovalsController {
   })
   @ApiOkResponse({ standardSchema: approvalDetailSchema })
   @ApiForbiddenResponse({
-    description: 'Not allowed to abandon approvals, or impersonating.',
+    description:
+      'Not allowed to abandon approvals, or acting as another user (not_while_impersonating).',
   })
   @ApiNotFoundResponse()
   @ApiHeader(ifMatchHeader())
@@ -250,7 +252,10 @@ export class ApprovalsController {
   })
   @ApiHeader(ifMatchHeader())
   @ApiOkResponse({ standardSchema: approvalDetailSchema })
-  @ApiForbiddenResponse({ description: 'Not the requester.' })
+  @ApiForbiddenResponse({
+    description:
+      'Not the requester, or acting as another user (not_while_impersonating).',
+  })
   @ApiNotFoundResponse()
   @ApiConflictResponse({
     description: 'Not sent back for changes (approval_not_changes_requested).',

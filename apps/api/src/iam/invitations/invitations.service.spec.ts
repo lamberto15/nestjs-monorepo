@@ -124,5 +124,16 @@ describe('InvitationsService', () => {
     await expect(service.accept(token, {}, actor, '')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+    const acting = {
+      kind: 'user',
+      id: 'bo',
+      impersonator: { id: 'admin', email: 'admin@example.com' },
+    } as UserPrincipal;
+    await expect(service.accept(token, {}, acting, '')).rejects.toMatchObject({
+      response: {
+        code: 'not_while_impersonating',
+        message: 'invitations.notWhileImpersonating',
+      },
+    });
   });
 });

@@ -20,6 +20,7 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
@@ -134,6 +135,7 @@ export class MfaController {
       'Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.',
   })
   @ApiOkResponse({ standardSchema: recoveryCodesSchema })
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   async confirm(
     @CurrentUser() user: UserPrincipal,
     @Body({ schema: codeSchema }) body: z.infer<typeof codeSchema>,

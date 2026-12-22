@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { ApprovalEngine } from './approval-engine.service.js';
@@ -56,7 +57,7 @@ export class ApprovalDelegationsService {
   @Transactional()
   async create(user: UserPrincipal, dto: CreateDelegationDto, ip?: string) {
     // An administrator acting as the approver would hand their decisions to themselves.
-    this.engine.assertNotImpersonating(user);
+    notWhileImpersonating(user);
     const days = await this.settings.get(APPROVAL_MAX_DELEGATION_DAYS);
     if (
       new Date(dto.endsAt).getTime() - new Date(dto.startsAt).getTime() >
@@ -94,7 +95,7 @@ export class ApprovalDelegationsService {
   /** Ends one of the caller's own delegations (given, not received). */
   @Transactional()
   async remove(user: UserPrincipal, id: string, ip?: string) {
-    this.engine.assertNotImpersonating(user);
+    notWhileImpersonating(user);
     const removed = await this.repository.deleteGiven(id, user.id);
     if (!removed) throw new NotFoundException();
     await this.audit.record(user, {

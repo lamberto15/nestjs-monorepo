@@ -33,6 +33,7 @@ import {
   AUTH_EVENTS,
   type TokenSessionReplacedEvent,
 } from '../auth/auth.events.js';
+import { notWhileImpersonating } from '../auth/impersonation.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import {
   type ReauthenticationMethodSource,
@@ -221,14 +222,10 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
       );
       return error;
     };
-    if (user.impersonator) {
-      throw await fail(
-        'impersonating',
-        new ForbiddenException({
-          code: 'not_while_impersonating',
-          message: t('auth.notWhileImpersonating'),
-        }),
-      );
+    try {
+      notWhileImpersonating(user);
+    } catch (error) {
+      throw await fail('impersonating', error as HttpException);
     }
     const authentication = authenticationOf(session);
     if (!authentication) {

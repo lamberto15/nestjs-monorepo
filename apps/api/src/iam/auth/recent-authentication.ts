@@ -16,6 +16,7 @@ import type { NodeRequest as Request } from '@nestjs/platform-node';
 import { ApiForbiddenResponse } from '@nestjs/swagger';
 import { authConfig } from './auth.config.js';
 import { authenticationOf, isRecent } from './authentication-method.js';
+import { notWhileImpersonating } from './impersonation.js';
 import type { Principal, UserPrincipal } from './principal.js';
 import { UsersRepository } from './users.repository.js';
 
@@ -59,7 +60,7 @@ export const RecentAuthentication = (
     UseGuards(RecentSignInGuard),
     ApiForbiddenResponse({
       description:
-        '`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user.',
+        '`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).',
     }),
   );
 
@@ -93,12 +94,7 @@ export class RecentAuthenticationCheck {
     if (user.kind !== 'user') {
       throw new ForbiddenException();
     }
-    if (user.impersonator) {
-      throw new ForbiddenException({
-        code: 'not_while_impersonating',
-        message: t('auth.notWhileImpersonating'),
-      });
-    }
+    notWhileImpersonating(user);
     const maxAgeMs = maxAgeMinutes * 60_000;
     const authentication = authenticationOf(session);
     const at = authentication?.authenticatedAt;

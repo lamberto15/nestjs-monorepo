@@ -22,6 +22,7 @@ import { REDIS } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import {
   type Principal,
   principalKey,
@@ -145,9 +146,7 @@ export class SharesService {
       throw new ForbiddenException('Only a person shares a record by link.');
     }
     // An impersonating administrator would hand out what the user sees.
-    if (principal.impersonator) {
-      throw new ForbiddenException(t('auth.notWhileImpersonating'));
-    }
+    notWhileImpersonating(principal);
     await this.assertCanShare(principal, record);
     const allowed = this.fieldsOf(record.subject);
     const fields = [...new Set(dto.fields)];

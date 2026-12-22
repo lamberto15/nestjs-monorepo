@@ -163,7 +163,7 @@ export class ReauthenticationController {
   })
   @ApiForbiddenResponse({
     description:
-      '`reauthentication_failed`: a wrong password or code; or acting as another user.',
+      '`reauthentication_failed`: a wrong password or code. `not_while_impersonating`: acting as another user.',
   })
   @ApiConflictResponse({
     description:

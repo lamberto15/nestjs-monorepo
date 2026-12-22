@@ -15,6 +15,7 @@ import {
   ApiAcceptedResponse,
   ApiBearerAuth,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -85,6 +86,7 @@ const pageSchema = z.object({
 @ApiCookieAuth('user-session')
 @ApiBearerAuth('user-token')
 @ApiUnauthorizedResponse({ description: 'Not signed in as a user.' })
+@ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
 @UserOnly()
 @Can.Anyone()
 @Controller('account')

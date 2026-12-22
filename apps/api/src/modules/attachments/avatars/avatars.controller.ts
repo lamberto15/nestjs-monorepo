@@ -37,10 +37,11 @@ import {
   ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import { z } from 'zod';
+import { notWhileImpersonating } from '../../../iam/auth/impersonation.js';
 import type { UserPrincipal } from '../../../iam/auth/principal.js';
 import { UserOnly } from '../../../iam/auth/user-only.decorator.js';
 import { AvatarUpload } from './avatars.upload.js';
-import { AvatarsService, notWhileImpersonating } from './avatars.service.js';
+import { AvatarsService } from './avatars.service.js';
 
 /** The result of setting a picture. */
 export const avatarResultSchema = z.object({
@@ -76,7 +77,7 @@ export class AvatarController {
   })
   @ApiOkResponse({ standardSchema: avatarResultSchema })
   @ApiBadRequestResponse({ description: 'No file (validation_failed).' })
-  @ApiForbiddenResponse({ description: 'Acting as another user.' })
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @ApiPayloadTooLargeResponse({ description: 'Larger than AVATAR_MAX_MB.' })
   @ApiUnsupportedMediaTypeResponse({
     description: 'Not a PNG, JPEG, WebP or GIF, or not the type declared.',
@@ -101,7 +102,7 @@ export class AvatarController {
       'The file goes too. Without a picture, nothing happens. Audited (account.avatar-removed). Never while acting as another user.',
   })
   @ApiNoContentResponse()
-  @ApiForbiddenResponse({ description: 'Acting as another user.' })
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   async remove(@CurrentUser() user: UserPrincipal, @Ip() ip: string) {
     notWhileImpersonating(user);
     await this.avatars.remove(user, ip);

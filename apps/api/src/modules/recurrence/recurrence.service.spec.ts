@@ -88,6 +88,21 @@ describe('RecurrenceService', () => {
     );
   });
 
+  it('sets up nothing while an administrator acts as its owner', async () => {
+    const acting = {
+      ...user,
+      impersonator: { id: 'a1', email: 'admin@example.com' },
+    } as RequestPrincipal;
+    const refused = { response: { code: 'not_while_impersonating' } };
+    await expect(service.create(acting, {} as never)).rejects.toMatchObject(
+      refused,
+    );
+    await expect(service.update(acting, 's1', {})).rejects.toMatchObject(
+      refused,
+    );
+    await expect(service.resume(acting, 's1')).rejects.toMatchObject(refused);
+  });
+
   it('does nothing with a schedule another worker holds', async () => {
     repository.lock.mockResolvedValue(undefined);
     await expect(service.runDue('s1', now, system)).resolves.toBe('idle');

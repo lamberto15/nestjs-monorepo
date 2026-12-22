@@ -11,10 +11,12 @@ import {
   roleIds,
   tenantWithAdmin,
 } from '../../../test/access.js';
-import { cookieOf, signIn } from '../../../test/auth.js';
+import { cookieOf, signIn, TEST_PASSWORD } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
+import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccountModule } from '../account/account.module.js';
 import { auditLog } from '../audit/audit.tables.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { ImpersonationModule } from './impersonation.module.js';
@@ -24,6 +26,8 @@ vi.hoisted(() => {
     SCHEDULER: 'off',
     REDIS_PREFIX: `test-impersonation-${process.pid}-${Date.now()}`,
     IMPERSONATION: 'on',
+    MAIL_TRANSPORT: 'memory',
+    DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
   });
 });
 
@@ -54,6 +58,8 @@ describe('impersonation (e2e)', () => {
   beforeAll(async () => {
     app = await bootModules(
       ...accessModules(),
+      QueuesModule,
+      AccountModule,
       ImpersonationModule,
       ProbeModule,
     );
@@ -71,8 +77,8 @@ describe('impersonation (e2e)', () => {
     app.inject({ method: 'POST', url, headers });
   const me = async (headers: Headers) =>
     (await app.inject({ method: 'GET', url: '/probe/me', headers })).json();
-  const entries = (action: string) =>
-    app.get(Tenancy).run(tenantId, () =>
+  const entries = (action: string, scope: string | null = tenantId) =>
+    app.get(Tenancy).run(scope, () =>
       app
         .get<Database>(getDrizzleToken())
         .select()
@@ -114,6 +120,28 @@ describe('impersonation (e2e)', () => {
     expect(await entries('user.impersonation-started')).toHaveLength(1);
     expect(await entries('user.impersonation-stopped')).toHaveLength(1);
     admin = back;
+  });
+
+  it('refuses what is the person’s own with one code', async () => {
+    const started = await post(
+      `/v1/access/users/${editor.id}/impersonate`,
+      (await signIn(app, adminEmail)).headers,
+    );
+    const as = { cookie: cookieOf(started.headers['set-cookie']) };
+    for (const [method, url, payload] of [
+      ['PATCH', '/v1/auth/me', { name: 'Someone else' }],
+      ['POST', '/v1/auth/reauthenticate', { password: TEST_PASSWORD }],
+    ] as const) {
+      const refused = await app.inject({ method, url, headers: as, payload });
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({
+        code: 'not_while_impersonating',
+        detail: 'Not while acting as another user.',
+      });
+    }
+    // An account's own entry: in no tenant.
+    const [failure] = await entries('auth.reauthentication-failed', null);
+    expect(failure!.details).toMatchObject({ reason: 'impersonating' });
   });
 
   it('ends with the administrator’s sessions, and stops once', async () => {

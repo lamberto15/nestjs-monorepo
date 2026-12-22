@@ -14,6 +14,7 @@ import { Can } from '@nestjs/authorization';
 import {
   ApiBearerAuth,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -22,8 +23,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { ListQuery } from '../../core/http/list-query.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import type { Principal } from '../../iam/auth/principal.js';
-import { notWhileImpersonating } from './notifications.principals.js';
 import { subscriptionPageSchema } from './notifications.schemas.js';
 import { SUBSCRIPTION_LIST } from './subscriptions.lists.js';
 import { SubscriptionsService } from './subscriptions.service.js';
@@ -67,6 +68,7 @@ export class SubscriptionsController {
       'Be told when it changes. Needs the permission to read it; a record you may not read, or that does not exist, is a 404. Watching again changes nothing.',
   })
   @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @ApiNotFoundResponse({
     description: 'No such record, or you may not see it.',
   })
@@ -84,6 +86,7 @@ export class SubscriptionsController {
   @Can.Anyone()
   @ApiOperation({ summary: 'Stop watching a record' })
   @ApiNoContentResponse()
+  @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   @ApiNotFoundResponse({ description: 'You were not watching it.' })
   async remove(
     @CurrentUser() user: Principal,
