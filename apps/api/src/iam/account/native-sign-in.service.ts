@@ -32,6 +32,7 @@ import {
   deviceOfClaims,
   tokenClaims,
 } from '../auth/authentication-method.js';
+import { JwtAuth } from '../auth/jwt-auth.provider.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { SignInContext } from '../auth/sign-in-context.js';
 import { SignInGates } from '../auth/sign-in-gate.js';
@@ -90,6 +91,7 @@ export class NativeSignIn {
     private readonly oidcAccounts: OidcAccounts,
     private readonly events: EventEmitter2,
     private readonly gates: SignInGates,
+    private readonly jwtAuth: JwtAuth,
     @Inject(accountConfig.KEY)
     private readonly config: ConfigType<typeof accountConfig>,
     @Inject(httpConfig.KEY)
@@ -383,8 +385,8 @@ export class NativeSignIn {
 
   /**
    * The code of a ticket's callback, with its verifier, for the signed-in
-   * app that asked for the ticket: the same user and token session, else
-   * 401 (the code is spent either way). A link answers its provider; a
+   * app that asked for the ticket: the same user and token session, not
+   * ended since, else 401 (the code is spent either way). A link answers its provider; a
    * step-up new tokens with `auth_time` now (the provider's, when it told),
    * in the same tenant and device, with two-factor as for the exchange
    * (without a code, 401 `mfa_required` and the code still works); the
@@ -408,7 +410,9 @@ export class NativeSignIn {
       !verifiesChallenge(input.codeVerifier, taken.handoff.codeChallenge) ||
       taken.handoff.userId !== user.id ||
       !sid ||
-      taken.handoff.account.sid !== sid
+      taken.handoff.account.sid !== sid ||
+      // The access token outlives a sign-in ended since the ticket.
+      (await this.jwtAuth.familyRevoked({ sub: user.id, sid }))
     ) {
       throw new UnauthorizedException(t('account.invalidCode'));
     }
