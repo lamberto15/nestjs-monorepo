@@ -29,12 +29,7 @@ import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
 import { AccountExports } from './account-exports.service.js';
 import { TRANSFER_FORMATS } from './data-transfer.types.js';
-import {
-  LINK_LASTS,
-  TRANSFER_KEPT_MS,
-  TRANSFER_LINK_TTL_MS,
-  TRANSFERS_KEPT,
-} from './transfer-retention.js';
+import { LINK_LASTS, TRANSFERS_KEPT } from './transfer-retention.js';
 
 const requestSchema = z.object({
   format: z.enum(TRANSFER_FORMATS).default('csv'),
