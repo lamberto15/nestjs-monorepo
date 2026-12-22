@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import type { JwtClaims } from '@nestjs/authentication';
 import type { ConfigType } from '@nestjs/config';
 import { DiscoveryService, Reflector } from '@nestjs/core';
 import { t } from '@nestjs/i18n';
@@ -17,6 +18,7 @@ import { ApiForbiddenResponse } from '@nestjs/swagger';
 import { authConfig } from './auth.config.js';
 import { authenticationOf, isRecent } from './authentication-method.js';
 import { notWhileImpersonating } from './impersonation.js';
+import { JwtAuth } from './jwt-auth.provider.js';
 import type { Principal, UserPrincipal } from './principal.js';
 import { UsersRepository } from './users.repository.js';
 
@@ -44,7 +46,8 @@ const RECENT_AUTHENTICATION = Symbol('recent-authentication');
  * A sensitive route: the user must have signed in (or re-authenticated)
  * within the last `maxAgeMinutes`, else 403 `reauthentication_required`,
  * which lists how they can. Never while impersonating (403). API clients
- * have no sign-in to repeat: not checked.
+ * have no sign-in to repeat: not checked. An access token whose sign-in was
+ * ended (a password change, signing out everywhere) gets 401.
  *
  * Custom: `@nestjs/authentication` has the second factor's step-up
  * (`@Authenticate({ mfa: true })`) but no authentication age. Runs after the
@@ -70,6 +73,7 @@ export class RecentAuthenticationCheck {
   constructor(
     private readonly users: UsersRepository,
     private readonly discovery: DiscoveryService,
+    private readonly jwtAuth: JwtAuth,
     @Inject(authConfig.KEY)
     private readonly config: ConfigType<typeof authConfig>,
   ) {}
@@ -78,7 +82,8 @@ export class RecentAuthenticationCheck {
    * Nothing, when the request's credential was authenticated within the
    * window; else a 403 `reauthentication_required` that says how to
    * re-authenticate, or a 403 while impersonating. Nobody signed in: 401.
-   * An API client: not checked. Anything else: 403.
+   * An access token of an ended sign-in: 401. An API client: not checked.
+   * Anything else: 403.
    */
   async assertRecent(
     user: Principal | null,
@@ -97,6 +102,13 @@ export class RecentAuthenticationCheck {
     notWhileImpersonating(user);
     const maxAgeMs = maxAgeMinutes * 60_000;
     const authentication = authenticationOf(session);
+    // An access token outlives its sign-in: once that was ended, it proves nobody.
+    if (
+      authentication?.via === 'token' &&
+      (await this.jwtAuth.familyRevoked(session as JwtClaims))
+    ) {
+      throw new UnauthorizedException();
+    }
     const at = authentication?.authenticatedAt;
     const recentUntil = at ? new Date(at.getTime() + maxAgeMs) : null;
     if (isRecent(authentication, recentUntil)) {

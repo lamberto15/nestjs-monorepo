@@ -1,10 +1,11 @@
 import { http, HttpResponse } from 'msw/http';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { unwrap } from '@nestjs-monorepo/api-client';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { initI18n } from '@/i18n';
 import { api } from '@/lib/api';
+import { settleReauthentication } from '@/lib/reauth';
 import { createSession } from '@/lib/session';
 import { renderApp } from '@/test/render-app';
 import { findToast } from '@/test/toast';
@@ -86,6 +87,61 @@ describe('the two-factor section', () => {
     expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeVisible();
     expect(screen.queryByText(unavailable)).toBeNull();
     expect(enrollments.count).toBe(1);
+  });
+});
+
+describe('confirming on a sign-in that is no longer recent', () => {
+  // The re-authenticate dialog's request is module state: never left open.
+  afterEach(() => act(() => settleReauthentication(false)));
+
+  it('asks who it is: given up, nothing is said; confirmed, the same code is sent again', async () => {
+    useMfaApi();
+    let recent = false;
+    const sent: unknown[] = [];
+    server.use(
+      http.post('/v1/auth/mfa/confirm', async ({ request }) => {
+        sent.push(await request.json());
+        return recent
+          ? HttpResponse.json({ recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] })
+          : problem(403, 'reauthentication_required', {
+              methods: ['password'],
+            });
+      }),
+      http.post('/v1/auth/reauthenticate', () => {
+        recent = true;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp('/account/security');
+    await user.click(
+      await screen.findByRole('button', { name: 'Set up two-factor' }),
+    );
+    // Six digits submit by themselves.
+    await user.type(
+      await screen.findByLabelText('Authentication code'),
+      '111111',
+    );
+    await screen.findByRole('dialog', { name: "Confirm it's you" });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByLabelText('Authentication code')).toHaveValue(''),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.type(screen.getByLabelText('Authentication code'), '222222');
+    const dialog = await screen.findByRole('dialog', {
+      name: "Confirm it's you",
+    });
+    await user.type(within(dialog).getByLabelText('Password'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('aaaa-bbbb')).toBeVisible();
+    expect(sent).toEqual([
+      { code: '111111' },
+      { code: '222222' },
+      { code: '222222' },
+    ]);
   });
 });
 

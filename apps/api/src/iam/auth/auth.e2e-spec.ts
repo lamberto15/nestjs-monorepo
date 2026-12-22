@@ -14,6 +14,7 @@ import {
   CurrentUser,
   PasswordHasher,
   Public,
+  TokenService,
 } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -624,6 +625,18 @@ describe('sign-in and the principal (e2e)', () => {
         maxAge: 600,
         methods: ['password'],
       });
+    });
+
+    it('@RecentAuthentication(): refuses an access token whose sign-in was ended', async () => {
+      const { user, tenantId } = await createUser(app);
+      const { headers } = await accessTokenFor(app, user.id, tenantId);
+      expect((await get('/probe/recent', headers)).statusCode).toBe(200);
+      // A password change, signing out everywhere: the token itself lives on.
+      await app.get(TokenService).revokeAll(user.id);
+      expect((await get('/probe/me', headers)).statusCode).toBe(200);
+      const ended = await get('/probe/recent', headers);
+      expect(ended.statusCode).toBe(401);
+      expect(ended.json()).toMatchObject({ code: 'unauthorized' });
     });
 
     it('@RecentAuthentication(): an API client is not asked', async () => {

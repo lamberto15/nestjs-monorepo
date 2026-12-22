@@ -400,6 +400,41 @@ describe('account (e2e)', () => {
     ).toBe(401);
   });
 
+  it('never turns on two-factor with a token whose sign-in a password change ended', async () => {
+    const user = await signedIn();
+    const { accessToken } = (
+      await browser(app).post('/v1/auth/token', {
+        email: user.email,
+        password: user.password,
+      })
+    ).json<{ accessToken: string }>();
+    const bearer = { authorization: `Bearer ${accessToken}` };
+    const enrollment = await browser(app).post(
+      '/v1/auth/mfa/enroll',
+      {},
+      bearer,
+    );
+    expect(enrollment.statusCode).toBe(200);
+    const password = newPassword();
+    const changed = await user.agent.post('/v1/auth/password/change', {
+      currentPassword: user.password,
+      newPassword: password,
+    });
+    expect(changed.statusCode).toBe(204);
+
+    const confirmed = await browser(app).post(
+      '/v1/auth/mfa/confirm',
+      { code: totp(enrollment.json<{ secret: string }>().secret) },
+      bearer,
+    );
+    expect(confirmed.statusCode).toBe(401);
+    const back = await browser(app).post('/v1/auth/sign-in', {
+      email: user.email,
+      password,
+    });
+    expect(back.json()).toEqual({ signedIn: true, mfaRequired: false });
+  });
+
   it('lets six accounts behind one address finish their sign-ins: the limits are per account', async () => {
     const office = '203.0.113.60';
     for (let i = 0; i < 6; i++) {

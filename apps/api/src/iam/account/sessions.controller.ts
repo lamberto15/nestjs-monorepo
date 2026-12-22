@@ -113,7 +113,7 @@ export class SessionsController {
   @ApiOperation({
     summary: 'Sign one of your sessions or apps out',
     description:
-      'An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes).',
+      'An app (its token family) is signed out at once: its refresh token stops working, its realtime connections end; an access token it holds lives until it expires (15 minutes), refused where a recent sign-in is wanted.',
   })
   @ApiNoContentResponse()
   @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })

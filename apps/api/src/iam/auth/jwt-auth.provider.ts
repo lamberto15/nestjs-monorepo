@@ -47,8 +47,9 @@ export class JwtAuth extends JwtBearerProvider<RequestPrincipal> {
 
   /**
    * Whether the refresh family these claims come from (their `sid`,
-   * tokenClaims()) was revoked. Not asked on requests: an access token
-   * lives until it expires. A realtime handshake asks: a socket outlives
+   * tokenClaims()) was revoked. Not asked on every request: an access token
+   * lives until it expires. A sensitive route asks
+   * (`@RecentAuthentication()`), and a realtime handshake: a socket outlives
    * its access token. A token without a `sid` is not known revoked.
    */
   async familyRevoked(claims: JwtClaims): Promise<boolean> {

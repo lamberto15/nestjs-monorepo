@@ -126,6 +126,7 @@ export class MfaController {
 
   @Can.Anyone()
   @UserOnly()
+  @RecentAuthentication()
   @Post('confirm')
   @RequiresSwitch('account.mfa', 'AUTH_MFA')
   @HttpCode(200)

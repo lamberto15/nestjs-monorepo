@@ -247,8 +247,7 @@ export class DrizzleAuthenticationStore
   /**
    * Whether the family whose access tokens carry this `sid` (tokenClaims())
    * was revoked. Not the package's: its access tokens live until they
-   * expire, and requests don't ask. A realtime handshake does, since a
-   * socket outlives the access token that opened it.
+   * expire. Who asks: `JwtAuth.familyRevoked()`.
    */
   async isTokenSessionRevoked(userId: string, sid: string): Promise<boolean> {
     const revoked = await this.db

@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { unwrap } from '@nestjs-monorepo/api-client';
+import { isApiError, unwrap } from '@nestjs-monorepo/api-client';
 import {
   Alert,
   AlertDescription,
@@ -228,7 +228,10 @@ function ConfirmEnrollment(props: {
         confirm.reset();
         await props.onConfirmed(result.recoveryCodes);
       } catch (caught) {
-        if (!applyFieldErrors(form, caught)) {
+        // The re-authenticate dialog given up: nothing more to say.
+        const gaveUp =
+          isApiError(caught) && caught.code === 'reauthentication_required';
+        if (!gaveUp && !applyFieldErrors(form, caught)) {
           setError(errorMessage(caught));
         }
         form.setFieldValue('code', '');
