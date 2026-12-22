@@ -9,7 +9,7 @@ import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import { WebhookEndpoints } from '@nestjs/webhooks';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { inject } from 'vitest';
 import { accessModules, tenantWithAdmin } from '../../../test/access.js';
 import { CheapPasswordsModule } from '../../../test/account.js';
@@ -577,6 +577,29 @@ describe('tenant move (e2e)', () => {
     expect(await app.get(WebhookEndpoints).get(hook.id)).toBeDefined();
     await signIn(app, admin.email);
     expect((await read(fileKey)).equals(big)).toBe(true);
+
+    // Erased and imported anew: a run stops, then two at once complete it
+    // (one inside the other). The app is told again, by one of them.
+    await moves().freeze(actor(), tenantId, true);
+    await moves().finish(actor(), tenantId);
+    await global(() =>
+      db()
+        .delete(users)
+        .where(inArray(users.id, [admin.id, shared.id])),
+    );
+    const restore = vi.spyOn(app.get(WebhookEndpointsMove), 'restore');
+    restore.mockRejectedValueOnce(stopped);
+    await expect(moves().import(actor(), archive, keyText)).rejects.toThrow(
+      'stopped',
+    );
+    restore.mockImplementationOnce(async () => {
+      await moves().import(actor(), archive, keyText);
+    });
+    await moves().import(actor(), archive, keyText);
+    await relay();
+    expect(app.get(ImportedListener).received).toEqual(
+      Array(2).fill({ tenantId, slug }),
+    );
   });
 
   it('refuses an archive whose rows or files name another tenant or account here, writing nothing', async () => {

@@ -10,6 +10,7 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
   getColumnTable,
   getColumns,
@@ -663,19 +664,19 @@ export class TenantMoveService {
     }
     await this.global(() =>
       this.txHost.withTransaction(async () => {
-        // The first run to complete tells the app, whichever inserted the rows.
-        const [told] = present
-          ? await this.db
-              .select({ id: auditLog.id })
-              .from(auditLog)
-              .where(
-                and(
-                  eq(auditLog.targetId, manifest.tenant.id),
-                  eq(auditLog.action, 'tenant.imported'),
-                ),
-              )
-              .limit(1)
-          : [];
+        // The first run to complete tells the app, whichever inserted the
+        // rows; again for a tenant erased since and imported anew.
+        const [last] = await this.db
+          .select({ action: auditLog.action })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.targetId, manifest.tenant.id),
+              inArray(auditLog.action, ['tenant.imported', 'tenant.purged']),
+            ),
+          )
+          .orderBy(desc(auditLog.id))
+          .limit(1);
         await this.audit.record(actor, {
           action: 'tenant.imported',
           targetType: 'tenant',
@@ -688,7 +689,7 @@ export class TenantMoveService {
             alreadyHere: present,
           },
         });
-        if (!told) {
+        if (last?.action !== 'tenant.imported') {
           await this.events.publish(
             tenantImported,
             { tenantId: manifest.tenant.id, slug: manifest.tenant.slug },
