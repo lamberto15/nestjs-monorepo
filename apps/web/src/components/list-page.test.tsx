@@ -1300,5 +1300,8 @@ describe('ListPage record views', () => {
     const table = within(await screen.findByRole('table'));
     expect(table.getByText('First item')).toBeInTheDocument();
     expect(table.queryByText('Backwards')).toBeNull();
+    // All-day dates are their own days, whatever the zone.
+    expect(table.getByText('Mar 2, 2026')).toBeInTheDocument();
+    expect(table.getByText('Mar 5, 2026')).toBeInTheDocument();
   });
 });

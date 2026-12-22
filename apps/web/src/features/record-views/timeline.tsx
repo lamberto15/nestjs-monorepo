@@ -129,14 +129,15 @@ export function Timeline(props: ViewProps & { start: string; end: string }) {
     const row = rowOf.get(item.id);
     return row ? titleOf(row) : item.id;
   };
-  const when = (ms: number | null, type: string) =>
+  // An all-day end is the next day's start: named by the instant before it.
+  const when = (ms: number | null, type: string, end = false) =>
     ms === null
       ? t('timeline.open')
       : new Intl.DateTimeFormat(i18n.language, {
           dateStyle: 'medium',
           ...(type !== 'date' && { timeStyle: 'short' }),
           ...(zone && { timeZone: zone }),
-        }).format(new Date(type === 'date' ? ms - 1 : ms));
+        }).format(new Date(type === 'date' && end ? ms - 1 : ms));
   const stepBy = (direction: 1 | -1) =>
     setAnchor(
       zoom === 'month'
@@ -251,7 +252,7 @@ export function Timeline(props: ViewProps & { start: string; end: string }) {
                         aria-label={t('timeline.bar', {
                           title: label(item),
                           start: when(a, start.type),
-                          end: when(b, end.type),
+                          end: when(b, end.type, true),
                         })}
                       >
                         {label(item)}
@@ -288,7 +289,7 @@ export function Timeline(props: ViewProps & { start: string; end: string }) {
                   </RowLink>
                 </th>
                 <td className="p-1">{when(a, start.type)}</td>
-                <td className="p-1">{when(b, end.type)}</td>
+                <td className="p-1">{when(b, end.type, true)}</td>
               </tr>
             ))}
           </tbody>
