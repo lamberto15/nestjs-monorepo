@@ -39,7 +39,7 @@ import type { RequestPrincipal } from '../../auth/principal.js';
 import { organizationalUnitMemberships } from '../../organization/organization.tables.js';
 import { SsoModule } from '../sso.module.js';
 import { SSO_TXT_RESOLVER, type TxtResolver } from '../sso.queue.js';
-import { scimDeprovisionedUsers } from '../sso.tables.js';
+import { scimDeprovisionedUsers, scimUsers } from '../sso.tables.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -158,6 +158,38 @@ describe('SCIM provisioning (e2e)', () => {
       meta: { location: string };
     }>();
   };
+
+  const newGroup = async (...members: string[]) => {
+    const created = await send('POST', '/Groups', scim, {
+      schemas: [GROUP],
+      displayName: `Group ${randomUUID().slice(0, 8)}`,
+      externalId: randomUUID(),
+      members: members.map((value) => ({ value })),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    return created.json<{ id: string }>();
+  };
+  const groupMembers = async (id: string) =>
+    (await send('GET', `/Groups/${id}`, scim))
+      .json<{ members: { value: string }[] }>()
+      .members.map((m) => m.value)
+      .sort();
+  /** PATCHes the group: its members then, by id. */
+  const patchGroup = async (id: string, ...Operations: object[]) => {
+    const patched = await send('PATCH', `/Groups/${id}`, scim, {
+      schemas: [PATCH],
+      Operations,
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    return groupMembers(id);
+  };
+  const unitMemberships = (unitId: string) =>
+    inTenant(tenantId, () =>
+      db()
+        .select()
+        .from(organizationalUnitMemberships)
+        .where(eq(organizationalUnitMemberships.unitId, unitId)),
+    );
 
   const account = async (id: string) =>
     (await db().select().from(users).where(eq(users.id, id)))[0];
@@ -461,6 +493,71 @@ describe('SCIM provisioning (e2e)', () => {
     expect((await send('GET', `/Groups/${group.id}`, scim)).statusCode).toBe(
       404,
     );
+  });
+
+  it('ends the group memberships of a user the directory deletes, who can be added again', async () => {
+    const [gone, other] = [await provision(), await provision()];
+    const group = await newGroup(gone.id);
+    expect((await send('DELETE', `/Users/${gone.id}`, scim)).statusCode).toBe(
+      204,
+    );
+    expect(await unitMemberships(group.id)).toEqual([
+      expect.objectContaining({ userId: gone.id, validTo: expect.any(Date) }),
+    ]);
+    // The group still changes, without them.
+    const add = (id: string) =>
+      patchGroup(group.id, {
+        op: 'add',
+        path: 'members',
+        value: [{ value: id }],
+      });
+    expect(await add(other.id)).toEqual([other.id]);
+
+    // Provisioned again: in no group until the directory adds them.
+    const back = await provision({
+      userName: gone.userName,
+      emails: [{ value: gone.userName, primary: true }],
+    });
+    expect(back.id).toBe(gone.id);
+    expect(await groupMembers(group.id)).toEqual([other.id]);
+    expect(await add(gone.id)).toEqual([gone.id, other.id].sort());
+    // The first membership stays as history, beside the new one.
+    const theirs = (await unitMemberships(group.id)).filter(
+      (row) => row.userId === gone.id,
+    );
+    expect(theirs).toHaveLength(2);
+    expect(theirs.filter((row) => row.validTo === null)).toHaveLength(1);
+  });
+
+  it('lets go of a deleted user an earlier version left in a group: at its next change, or theirs', async () => {
+    const [gone, other] = [await provision(), await provision()];
+    const [changed, untouched] = [
+      await newGroup(gone.id),
+      await newGroup(gone.id),
+    ];
+    // What a deletion did before: no longer the directory's, still a member.
+    await inTenant(tenantId, () =>
+      db().delete(scimUsers).where(eq(scimUsers.userId, gone.id)),
+    );
+    expect(await groupMembers(changed.id)).toEqual([]);
+    expect(
+      await patchGroup(changed.id, {
+        op: 'add',
+        path: 'members',
+        value: [{ value: other.id }],
+      }),
+    ).toEqual([other.id]);
+    await provision({
+      userName: gone.userName,
+      emails: [{ value: gone.userName, primary: true }],
+    });
+    expect(await groupMembers(untouched.id)).toEqual([]);
+    for (const { id } of [changed, untouched]) {
+      const left = (await unitMemberships(id)).find(
+        (row) => row.userId === gone.id,
+      );
+      expect(left?.validTo).toBeInstanceOf(Date);
+    }
   });
 
   it('applies PATCHes sent at once one after the other, never from a stale copy', async () => {

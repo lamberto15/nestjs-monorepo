@@ -24,6 +24,7 @@ describe('ScimUsersService', () => {
     findByExternalId: vi.fn(),
     insert: vi.fn(),
     delete: vi.fn(),
+    endGroupMemberships: vi.fn(),
     lockUserByEmail: vi.fn(),
     lockUser: vi.fn(),
     insertUser: vi.fn(),
@@ -163,6 +164,7 @@ describe('ScimUsersService', () => {
     repository.findById.mockResolvedValue(row);
     repository.hasActiveMembership.mockResolvedValue(false);
     repository.deactivateUser.mockResolvedValue({ id: ID });
+    repository.endGroupMemberships.mockResolvedValue(['unit-1']);
     await service.remove(actor, ID);
     expect(repository.setMembershipActive).toHaveBeenCalledWith(
       't1',
@@ -176,6 +178,13 @@ describe('ScimUsersService', () => {
     );
     expect(repository.markDeprovisioned).toHaveBeenCalledWith(ID);
     expect(repository.delete).toHaveBeenCalledWith(ID);
+    expect(audit.record).toHaveBeenCalledWith(
+      actor,
+      expect.objectContaining({
+        action: 'scim.user-deprovisioned',
+        details: expect.objectContaining({ groups: ['unit-1'] }),
+      }),
+    );
     expect(sessions.revokeAll).toHaveBeenCalledWith(ID);
     expect(tokens.revokeAll).toHaveBeenCalledWith(ID);
     expect(events.emit).toHaveBeenCalledWith(

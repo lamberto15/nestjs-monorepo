@@ -203,6 +203,9 @@ export class ScimUsersService implements ScimMembers {
         }
         if (!member) {
           await this.repository.insertMembership(tenantId, account.id);
+        } else {
+          // In no group until the IdP adds them: whatever was left open ends.
+          await this.repository.endGroupMemberships(account.id, new Date());
         }
         await this.repository.insert({
           userId: account.id,
@@ -363,8 +366,8 @@ export class ScimUsersService implements ScimMembers {
 
   /**
    * DELETE: deprovisioned (the membership deactivated, as `active: false`),
-   * and no longer the SCIM client's: a later POST of the same address
-   * provisions it again.
+   * out of the IdP's groups, whose members are its users only, and no longer
+   * the SCIM client's: a later POST of the same address provisions it again.
    */
   async remove(actor: ClientPrincipal, id: string, ip?: string) {
     const tenantId = this.tenancy.tenantId();
@@ -379,12 +382,13 @@ export class ScimUsersService implements ScimMembers {
         left = true;
       }
       deactivated = await this.settleAccount(actor, id, false, ip);
+      const groups = await this.repository.endGroupMemberships(id, new Date());
       await this.repository.delete(id);
       await this.audit.record(actor, {
         action: 'scim.user-deprovisioned',
         targetType: 'user',
         targetId: id,
-        details: { email: before.email, externalId: before.externalId },
+        details: { email: before.email, externalId: before.externalId, groups },
         ip,
       });
     });

@@ -70,7 +70,8 @@ DELETE deactivates the membership; with no other active membership left
 the account itself is deactivated (`scim_deprovisioned_users` remembers
 it was SCIM), and provisioning it again reactivates it. Never deleted.
 Groups are top-level units (type `team`) whose members are provisioned
-users; a removed member's unit membership is ended, kept as history.
+users; a removed member's unit membership is ended, kept as history, and so
+are all of a deleted user's.
 Filters: `eq` joined by `and` (scim2-parse-filter), PATCH by scim-patch.
 
 ## What is checked

@@ -13,7 +13,7 @@ import {
   organizationalUnits,
 } from '../../organization/organization.tables.js';
 import { UnitTree } from '../../organization/tree.js';
-import { scimGroups } from '../sso.tables.js';
+import { scimGroups, scimUsers } from '../sso.tables.js';
 import type { FilterAttribute } from './scim-filter.js';
 
 /** The attributes a Groups list filters on (`scimFilter()`). */
@@ -164,7 +164,10 @@ export class ScimGroupsRepository {
       .values(userIds.map((userId) => ({ unitId, userId, validFrom: now })));
   }
 
-  /** The current members of these units, with their address, by address. */
+  /**
+   * The current members of these units, with their address, by address: the
+   * users the IdP provisioned, so one it deleted is never in the way.
+   */
   membersOf(unitIds: string[]) {
     const member = organizationalUnitMemberships;
     return this.db
@@ -174,6 +177,7 @@ export class ScimGroupsRepository {
         email: users.email,
       })
       .from(member)
+      .innerJoin(scimUsers, eq(scimUsers.userId, member.userId))
       .innerJoin(users, eq(users.id, member.userId))
       .where(and(inArray(member.unitId, unitIds), currentMembership()))
       .orderBy(asc(users.email));

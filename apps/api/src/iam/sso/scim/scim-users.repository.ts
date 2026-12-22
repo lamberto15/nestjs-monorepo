@@ -3,7 +3,13 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '../../../core/database/database.js';
 import { memberships, users } from '../../auth/auth.tables.js';
-import { scimDeprovisionedUsers, scimUsers } from '../sso.tables.js';
+import { openMembership } from '../../organization/memberships.js';
+import { organizationalUnitMemberships } from '../../organization/organization.tables.js';
+import {
+  scimDeprovisionedUsers,
+  scimGroups,
+  scimUsers,
+} from '../sso.tables.js';
 import type { FilterAttribute } from './scim-filter.js';
 
 /** The attributes a Users list filters on (`scimFilter()`). */
@@ -133,6 +139,26 @@ export class ScimUsersRepository {
 
   async delete(userId: string) {
     await this.db.delete(scimUsers).where(eq(scimUsers.userId, userId));
+  }
+
+  /** Ends the user's open memberships in the IdP's groups (kept as history); the groups they were in. */
+  async endGroupMemberships(userId: string, now: Date) {
+    const member = organizationalUnitMemberships;
+    const rows = await this.db
+      .update(member)
+      .set({ validTo: now })
+      .where(
+        and(
+          eq(member.userId, userId),
+          openMembership(now),
+          inArray(
+            member.unitId,
+            this.db.select({ id: scimGroups.unitId }).from(scimGroups),
+          ),
+        ),
+      )
+      .returning({ unitId: member.unitId });
+    return rows.map((row) => row.unitId);
   }
 
   /** The account with this address, its row locked until the transaction ends. */
