@@ -84,6 +84,23 @@ describe('throttling (e2e)', () => {
     }
   });
 
+  it('answers as before the requests it still takes while it shuts down', async () => {
+    const draining = await bootModules(ProbeModule);
+    const answers: number[] = [];
+    // As the drain (core/health): after every onModuleDestroy, before the server closes.
+    Object.assign(draining.get(ProbeController), {
+      beforeApplicationShutdown: async () => {
+        const { statusCode } = await draining.inject({
+          method: 'POST',
+          url: '/probe/other',
+        });
+        answers.push(statusCode);
+      },
+    });
+    await draining.close();
+    expect(answers).toEqual([201]);
+  });
+
   it('answers 503 at once while Redis is unreachable, and closes its connection', async () => {
     const server = createServer().listen(0, '127.0.0.1');
     await once(server, 'listening');

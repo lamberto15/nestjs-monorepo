@@ -1,10 +1,16 @@
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
-import { Module } from '@nestjs/common';
+import { Module, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
-import { minutes, ThrottlerModule } from '@nestjs/throttler';
+import {
+  InjectThrottlerStorage,
+  minutes,
+  ThrottlerModule,
+  type ThrottlerStorage,
+} from '@nestjs/throttler';
+import { Redis } from 'ioredis';
 import { redisConfig } from '../redis/redis.config.js';
-import { producerRedisOptions } from '../redis/redis.js';
+import { closeRedis, producerRedisOptions } from '../redis/redis.js';
 import { ScaledThrottlerGuard } from './scaled-throttler.guard.js';
 import { throttlingConfig } from './throttling.config.js';
 
@@ -38,14 +44,17 @@ import { throttlingConfig } from './throttling.config.js';
         // Its own connection, which fails fast (no offline queue, a reply
         // within a second): on the shared one, which waits for Redis, every
         // request hung in this guard during an outage and ran when Redis came
-        // back. The storage closes it on shutdown.
+        // back. A client, not its options: a client the storage makes itself
+        // closes as the shutdown starts, and every request of the drain got 503.
         storage:
           config.store === 'redis'
-            ? new ThrottlerStorageRedisService({
-                ...producerRedisOptions(redis),
-                keyPrefix: `${redis.prefix}:`,
-                commandTimeout: 1000,
-              })
+            ? new ThrottlerStorageRedisService(
+                new Redis({
+                  ...producerRedisOptions(redis),
+                  keyPrefix: `${redis.prefix}:`,
+                  commandTimeout: 1000,
+                }),
+              )
             : undefined,
       }),
     }),
@@ -55,4 +64,15 @@ import { throttlingConfig } from './throttling.config.js';
     { provide: APP_GUARD, useExisting: ScaledThrottlerGuard },
   ],
 })
-export class ThrottlingModule {}
+export class ThrottlingModule implements OnApplicationShutdown {
+  constructor(
+    @InjectThrottlerStorage() private readonly storage: ThrottlerStorage,
+  ) {}
+
+  /** After the server closed: every request until then is counted. */
+  async onApplicationShutdown() {
+    if (this.storage instanceof ThrottlerStorageRedisService) {
+      await closeRedis(this.storage.redis as Redis);
+    }
+  }
+}
