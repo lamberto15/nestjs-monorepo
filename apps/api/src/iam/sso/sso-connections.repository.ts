@@ -1,6 +1,6 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { ssoConnections, ssoRoleMappings } from './sso.tables.js';
 
@@ -38,18 +38,20 @@ export class SsoConnectionsRepository {
     return row;
   }
 
-  /** How many enabled connections the tenant has. */
-  async countEnabled(tenantId: string) {
-    const [row] = await this.db
-      .select({ enabled: count() })
+  /** The ids of the tenant's enabled connections, locked until the transaction ends. */
+  async lockEnabled(tenantId: string) {
+    const rows = await this.db
+      .select({ id: ssoConnections.id })
       .from(ssoConnections)
       .where(
         and(
           eq(ssoConnections.tenantId, tenantId),
           eq(ssoConnections.enabled, true),
         ),
-      );
-    return row?.enabled ?? 0;
+      )
+      .orderBy(asc(ssoConnections.id))
+      .for('update');
+    return rows.map((row) => row.id);
   }
 
   /** Whether `id` is an enabled connection of the tenant. */

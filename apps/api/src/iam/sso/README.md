@@ -48,7 +48,10 @@ lookup that failed changes nothing.
 
 `PUT /v1/sso/policy { requireSso: true }` needs an enabled connection, and
 refuses (`sso_lockout`) unless the administrator asking is signed in
-through one of the tenant's connections or exempted. An exemption
+through one of the tenant's connections or exempted. While it is on, no
+connection is turned off or deleted that this needs (409 `sso_lockout`):
+the last one on, or the one the administrator asking, not exempted, is
+signed in through. An exemption
 (break-glass) needs a confirmed second factor (`sso_exemption_needs_mfa`;
 without two-factor in the app, nobody can be exempted: fail closed). Then
 every session or token of the tenant not signed in through its own

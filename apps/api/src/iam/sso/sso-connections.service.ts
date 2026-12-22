@@ -21,6 +21,7 @@ import { AuditService } from '../audit/audit.service.js';
 import type { Principal, UserPrincipal } from '../auth/principal.js';
 import { SsoAccounts } from './sso-accounts.service.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
+import { SsoPolicyService } from './sso-policy.service.js';
 import { ssoConfig } from './sso.config.js';
 import type { CreateConnection, UpdateConnection } from './sso.schemas.js';
 import { endpointProblem, presetDefaults } from './oauth2-mapping.js';
@@ -91,6 +92,7 @@ export class SsoConnectionsService {
     private readonly http: ConfigType<typeof httpConfig>,
     @InjectQueue(SSO_QUEUE) private readonly queue: Queue<SsoJob>,
     private readonly accounts: SsoAccounts,
+    private readonly policy: SsoPolicyService,
   ) {}
 
   async list() {
@@ -168,6 +170,7 @@ export class SsoConnectionsService {
 
   async update(
     actor: UserPrincipal,
+    session: unknown,
     id: string,
     changes: UpdateConnection,
     ip?: string,
@@ -214,6 +217,11 @@ export class SsoConnectionsService {
     const issuerChanged =
       changes.issuer !== undefined && changes.issuer !== before.issuer;
     const row = await this.txHost.withTransaction(async () => {
+      const turnedOff =
+        changes.enabled === false &&
+        (await this.repository.lockEnabled(this.tenancy.tenantId())).includes(
+          id,
+        );
       const updated = await this.repository
         .update(id, {
           // Never an empty SET (Drizzle throws): a change of only the role mappings changes the connection too.
@@ -284,6 +292,9 @@ export class SsoConnectionsService {
         .catch((error: unknown) => {
           throw isUniqueViolation(error) ? nameTaken(changes.name!) : error;
         });
+      if (turnedOff) {
+        await this.policy.assertWayInRemains(actor, session);
+      }
       await this.writeRoleSetup(id, changes);
       await this.audit.record(actor, {
         action: 'sso.connection-updated',
@@ -314,13 +325,22 @@ export class SsoConnectionsService {
     return this.get(row.id);
   }
 
-  async remove(actor: UserPrincipal, id: string, ip?: string) {
+  async remove(
+    actor: UserPrincipal,
+    session: unknown,
+    id: string,
+    ip?: string,
+  ) {
     const signedIn = await this.txHost.withTransaction(async () => {
+      await this.repository.lockEnabled(this.tenancy.tenantId());
       // Read before the delete takes the identities with it.
       const userIds = await this.accounts.usersOf(id);
       const row = await this.repository.delete(id);
       if (!row) {
         throw notFound(id);
+      }
+      if (row.enabled) {
+        await this.policy.assertWayInRemains(actor, session);
       }
       await this.audit.record(actor, {
         action: 'sso.connection-deleted',

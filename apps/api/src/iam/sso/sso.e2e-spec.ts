@@ -1050,6 +1050,79 @@ describe('enterprise SSO (e2e)', () => {
       );
     });
 
+    it('keeps the last connection, and the one the administrator is signed in through', async () => {
+      const url = (id: string) => `/v1/sso/connections/${id}`;
+      const turnOff = (id: string) =>
+        call('PATCH', url(id), beta.admin.headers, { enabled: false });
+      expect((await setPolicy(true)).statusCode).toBe(200);
+
+      // The only one that is on: neither off nor deleted.
+      for (const refused of [
+        await turnOff(connection.id),
+        await call('DELETE', url(connection.id), beta.admin.headers),
+      ]) {
+        expect(refused.statusCode, refused.body).toBe(409);
+        expect(refused.json().code).toBe('sso_lockout');
+      }
+      expect(
+        (await call('GET', url(connection.id), beta.admin.headers)).json()
+          .enabled,
+      ).toBe(true);
+
+      // Five that are on, turned off at the same time: one stays.
+      const ids = [connection.id];
+      for (const name of ['beta-2', 'beta-3', 'beta-4', 'beta-5']) {
+        const created = await call(
+          'POST',
+          '/v1/sso/connections',
+          beta.admin.headers,
+          {
+            protocol: 'oidc',
+            name,
+            issuer: idp.issuer,
+            clientId: 'beta-app',
+            clientSecret: newSecret(),
+            enabled: true,
+          },
+        );
+        ids.push(created.json().id);
+      }
+      const off = await Promise.all(ids.map(turnOff));
+      expect(
+        off.map((response) => response.statusCode).sort((a, b) => a - b),
+      ).toEqual([200, 200, 200, 200, 409]);
+      for (const id of ids) {
+        await call('PATCH', url(id), beta.admin.headers, { enabled: true });
+      }
+
+      // Others are on, but this one is how they are signed in.
+      const b = browser(app);
+      const login = await b.get(local(connection.loginUrl));
+      const params = idp.issue(login.headers.location as string, {
+        sub: randomUUID(),
+        email: `${randomUUID().slice(0, 8)}@${BETA}`,
+        email_verified: true,
+      });
+      await b.get(
+        `/v1/auth/sso/${beta.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
+      );
+      const { id: userId } = (await b.get('/probe/me')).json<{ id: string }>();
+      const [administrator] = await roleIds(
+        app,
+        beta.tenantId,
+        'administrator',
+      );
+      await app
+        .get(Tenancy)
+        .run(beta.tenantId, () =>
+          db().insert(userRoles).values({ userId, roleId: administrator! }),
+        );
+      const own = await b.send({ method: 'DELETE', url: url(connection.id) });
+      expect(own.statusCode, own.body).toBe(409);
+      expect(own.json().code).toBe('sso_lockout');
+      expect((await setPolicy(false)).statusCode).toBe(200);
+    });
+
     it('stops counting a connection once it is off, and ends the sessions it signed in', async () => {
       const ssoSession = async () => {
         const b = browser(app);
@@ -1085,7 +1158,7 @@ describe('enterprise SSO (e2e)', () => {
       expect(stale.statusCode).toBe(403);
       expect(stale.json().code).toBe('sso_required');
 
-      // Turned off by an administrator: its sessions end.
+      // Turned off by an administrator (others are on): its sessions end.
       await setEnabled(true);
       const second = await ssoSession();
       // A token client of the same person through the connection (a native

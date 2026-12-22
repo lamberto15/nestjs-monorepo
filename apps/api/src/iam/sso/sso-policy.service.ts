@@ -52,7 +52,8 @@ export const ssoRequired = () =>
  *   is refused, so turning the policy on restricts sessions already open, a
  *   magic link or Google sign-in included, and a switch into the tenant too.
  * - **Lockout.** Turning it on needs an enabled connection, and an
- *   administrator who is signed in through one or is exempted.
+ *   administrator who is signed in through one or is exempted; while it is
+ *   on, no connection goes that this needs.
  *
  * Custom: a tenant's rule about how its members authenticate; nothing in
  * @nestjs/authentication decides per tenant. iam/auth's password sign-in
@@ -96,32 +97,23 @@ export class SsoPolicyService implements SignInGateProvider {
     requireSso: boolean,
     ip?: string,
   ) {
-    if (requireSso) {
-      const enabled = await this.connections.countEnabled(
-        this.tenancy.tenantId(),
-      );
-      if (!enabled) {
-        throw new ConflictException({
-          code: 'sso_connection_required',
-          message: 'Turn a connection on before requiring SSO.',
-        });
-      }
-      const way = await this.tenancy.run(this.tenancy.tenantId(), () =>
-        this.wayIn(
-          this.tenancy.tenantId(),
-          actor.id,
-          authenticationOf(session),
-        ),
-      );
-      if (!way) {
-        throw new ConflictException({
-          code: 'sso_lockout',
-          message:
-            'Sign in through one of the connections first, or exempt yourself: else you would lock yourself out.',
-        });
-      }
-    }
     return this.txHost.withTransaction(async () => {
+      if (requireSso) {
+        const lacking = await this.lacking(actor, session);
+        if (lacking === 'connection') {
+          throw new ConflictException({
+            code: 'sso_connection_required',
+            message: 'Turn a connection on before requiring SSO.',
+          });
+        }
+        if (lacking) {
+          throw new ConflictException({
+            code: 'sso_lockout',
+            message:
+              'Sign in through one of the connections first, or exempt yourself: else you would lock yourself out.',
+          });
+        }
+      }
       const before = await this.repository.findPolicy(this.tenancy.tenantId());
       const row = await this.repository.upsertPolicy(requireSso);
       await this.audit.record(actor, {
@@ -140,6 +132,33 @@ export class SsoPolicyService implements SignInGateProvider {
         exemptions: await this.exemptions(),
       };
     });
+  }
+
+  /**
+   * In the caller's transaction, after it turned a connection off or deleted
+   * it: while SSO is required, turning it on would still be allowed (409
+   * `sso_lockout` otherwise). The caller locked the enabled connections
+   * first (`lockEnabled()`), so two at once can't both see one left.
+   */
+  async assertWayInRemains(actor: UserPrincipal, session: unknown) {
+    const policy = await this.repository.findPolicy(this.tenancy.tenantId());
+    if (policy?.requireSso && (await this.lacking(actor, session))) {
+      throw new ConflictException({
+        code: 'sso_lockout',
+        message: t('sso.lockout'),
+      });
+    }
+  }
+
+  /** What requiring SSO lacks: a connection that is on (and stays so for this transaction), or the actor's own way in. */
+  private async lacking(actor: UserPrincipal, session: unknown) {
+    const tenantId = this.tenancy.tenantId();
+    if ((await this.connections.lockEnabled(tenantId)).length === 0) {
+      return 'connection';
+    }
+    return (await this.wayIn(tenantId, actor.id, authenticationOf(session)))
+      ? undefined
+      : 'way-in';
   }
 
   /**

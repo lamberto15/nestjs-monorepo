@@ -1,6 +1,7 @@
 {
   "sso": {
-    "required": "Your organization requires signing in through its identity provider (single sign-on)"
+    "required": "Your organization requires signing in through its identity provider (single sign-on)",
+    "lockout": "Single sign-on is required, and this connection is the last one on, or the one you signed in through. Sign in through another one first, or stop requiring single sign-on."
   },
   "permissions": {
     "access": {

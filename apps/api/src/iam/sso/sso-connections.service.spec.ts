@@ -8,12 +8,14 @@ import { Test } from '@nestjs/testing';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { httpConfig } from '../../core/http/http.config.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { SsoAccounts } from './sso-accounts.service.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
 import { SsoConnectionsService } from './sso-connections.service.js';
+import { SsoPolicyService } from './sso-policy.service.js';
 import { ssoConfig } from './sso.config.js';
 import { SSO_QUEUE } from './sso.queue.js';
 
@@ -21,6 +23,7 @@ import { SSO_QUEUE } from './sso.queue.js';
 describe('SsoConnectionsService', () => {
   const repository = {
     findById: vi.fn(),
+    lockEnabled: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -33,6 +36,7 @@ describe('SsoConnectionsService', () => {
   const audit = { record: vi.fn() };
   const queue = { add: vi.fn() };
   const accounts = { usersOf: vi.fn(), endSessions: vi.fn() };
+  const policy = { assertWayInRemains: vi.fn() };
   const actor = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const oidc = {
     id: 'c1',
@@ -56,6 +60,7 @@ describe('SsoConnectionsService', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     repository.roleMappingsOfAll.mockResolvedValue([]);
+    repository.lockEnabled.mockResolvedValue(['c1']);
     const moduleRef = await Test.createTestingModule({
       providers: [
         SsoConnectionsService,
@@ -63,6 +68,8 @@ describe('SsoConnectionsService', () => {
         { provide: RolesService, useValue: roles },
         { provide: AuditService, useValue: audit },
         { provide: SsoAccounts, useValue: accounts },
+        { provide: SsoPolicyService, useValue: policy },
+        { provide: Tenancy, useValue: { tenantId: () => 't1' } },
         { provide: getQueueToken(SSO_QUEUE), useValue: queue },
         {
           provide: EncryptionService,
@@ -157,7 +164,9 @@ describe('SsoConnectionsService', () => {
   it("refuses a change naming another protocol's field, and writes nothing", async () => {
     repository.findById.mockResolvedValue(oidc);
     await expect(
-      service.update(actor, 'c1', { idpSsoUrl: 'https://x' } as never),
+      service.update(actor, undefined, 'c1', {
+        idpSsoUrl: 'https://x',
+      } as never),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(repository.update).not.toHaveBeenCalled();
   });
@@ -169,7 +178,7 @@ describe('SsoConnectionsService', () => {
     ]);
     roles.checkRoleGrant.mockRejectedValue(new BadRequestException());
     await expect(
-      service.update(actor, 'c1', { clientId: 'other' } as never),
+      service.update(actor, undefined, 'c1', { clientId: 'other' } as never),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(roles.checkRoleGrant).toHaveBeenCalledWith(actor, ['r1']);
     expect(repository.update).not.toHaveBeenCalled();
@@ -179,14 +188,14 @@ describe('SsoConnectionsService', () => {
     repository.findById.mockResolvedValue(oidc);
     repository.update.mockResolvedValue({ ...oidc, enabled: false });
     accounts.usersOf.mockResolvedValue(['u1']);
-    await service.update(actor, 'c1', { enabled: false } as never);
+    await service.update(actor, undefined, 'c1', { enabled: false } as never);
     expect(accounts.endSessions).toHaveBeenCalledWith('c1', ['u1']);
   });
 
   it('answers 404 for deleting a connection that is not there, and audits nothing', async () => {
     accounts.usersOf.mockResolvedValue([]);
     repository.delete.mockResolvedValue(undefined);
-    await expect(service.remove(actor, 'c9')).rejects.toBeInstanceOf(
+    await expect(service.remove(actor, undefined, 'c9')).rejects.toBeInstanceOf(
       NotFoundException,
     );
     expect(audit.record).not.toHaveBeenCalled();

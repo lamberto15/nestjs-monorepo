@@ -121,15 +121,20 @@ export class SsoController {
       'Change a connection: turn it on or off, rotate its secret or certificates',
   })
   @ApiOkResponse({ standardSchema: connectionSchema })
+  @ApiConflictResponse({
+    description:
+      '`sso_connection_name_taken`; `sso_lockout`: SSO is required, and turning this one off would leave none on, or you without the one you signed in through.',
+  })
   @ApiNotFoundResponse()
   updateConnection(
     @CurrentUser() user: UserPrincipal,
+    @CurrentSession() session: unknown,
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: updateConnectionSchema })
     body: z.infer<typeof updateConnectionSchema>,
     @Ip() ip: string,
   ) {
-    return this.connections.update(user, id, body, ip);
+    return this.connections.update(user, session, id, body, ip);
   }
 
   @Delete('connections/:id')
@@ -140,13 +145,18 @@ export class SsoController {
     summary: 'Delete a connection (the identities it linked stay)',
   })
   @ApiNoContentResponse()
+  @ApiConflictResponse({
+    description:
+      '`sso_lockout`: SSO is required, and this is the last one on, or how you are signed in.',
+  })
   @ApiNotFoundResponse()
   async removeConnection(
     @CurrentUser() user: UserPrincipal,
+    @CurrentSession() session: unknown,
     @Param('id', ParseUUIDPipe) id: string,
     @Ip() ip: string,
   ) {
-    await this.connections.remove(user, id, ip);
+    await this.connections.remove(user, session, id, ip);
   }
 
   @Post('saml/metadata')
