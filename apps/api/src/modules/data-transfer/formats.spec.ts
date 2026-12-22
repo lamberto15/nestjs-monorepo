@@ -340,6 +340,36 @@ describe('the columns of a file', () => {
   );
 });
 
+describe('the rows of a file', () => {
+  it.each(['csv', 'xlsx'] as const)(
+    'of a %s with nothing in them are left out, and not counted',
+    async (format) => {
+      const lines = [
+        ['', ''],
+        ['title', 'day'],
+        ['One', ''],
+        ['', ''],
+        [' ', ''],
+        ['', 'Two'],
+      ];
+      const workbook = new Workbook();
+      workbook.addWorksheet('Sheet1').addRows(lines);
+      const file =
+        format === 'csv'
+          ? lines.map((cells) => cells.join(',')).join('\n')
+          : Buffer.from(writeXlsx(workbook));
+      const rows = [];
+      for await (const row of readRecords(format, Readable.from([file]))) {
+        rows.push(row);
+      }
+      expect(rows).toEqual([
+        { row: 1, record: { title: 'One', day: '' } },
+        { row: 2, record: { title: '', day: 'Two' } },
+      ]);
+    },
+  );
+});
+
 describe('streaming spreadsheet imports (#618)', () => {
   const read = async (file: Buffer) => {
     const records = [];

@@ -18,6 +18,7 @@ import {
   ZipLimitError,
 } from 'turbosheet';
 import { CsvError, csvRows, formatCsvRow } from 'turbosheet/csv';
+import { isBlankCell } from './child-grouping.js';
 import type {
   ImportColumn,
   TransferColumn,
@@ -380,7 +381,8 @@ export class FormatError extends Error {}
  * ignores a column). Zoned headers (`createdAt (Asia/Dubai)`) are read as
  * their column, their local times as ISO 8601 UTC; the quote an export puts
  * before formula-like text is removed, as Excel removes a typed one. So an
- * exported file imports back to what was exported.
+ * exported file imports back to what was exported. A row with nothing in it
+ * is left out, and not counted (some programs save one as `,,`).
  */
 export async function* readRecords(
   format: TransferFormat,
@@ -442,6 +444,7 @@ async function* csvRecords(
     for await (const cells of csvRows(input as AsyncIterable<Uint8Array>, {
       encoding: 'auto',
     })) {
+      if (cells.every(isBlankCell)) continue;
       if (!headers) {
         headers = readHeaders(cells, mapping, repeatablePrefixes);
         continue;
@@ -487,6 +490,7 @@ async function* xlsxRecords(
   try {
     for await (const line of firstSheet(rows)) {
       const cells = line.cells;
+      if (cells.every(isBlankCell)) continue;
       if (!headers) {
         headers = readHeaders(cells, mapping, repeatablePrefixes);
         continue;
