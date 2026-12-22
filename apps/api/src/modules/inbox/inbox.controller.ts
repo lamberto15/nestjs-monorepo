@@ -45,7 +45,7 @@ export class InboxController {
   @ApiOperation({
     summary: 'Your work inbox',
     description:
-      'What waits on you in the current tenant, newest first, cursor pages, from every source modules provide (approvals to decide, unread mentions…): each item names its `source` and `kind`. Each item is read from its source now, so it is gone once the work is done, and only what you may see is listed. `?source=` narrows to one source.',
+      'What waits on you in the current tenant, newest first, cursor pages, from every source modules provide (`approval`: approvals to decide): each item names its `source` and `kind`. Each item is read from its source now, so it is gone once the work is done, and only what you may see is listed. `?source=` narrows to one source.',
   })
   @ApiOkResponse({ standardSchema: inboxPageSchema })
   @ApiBadRequestResponse({ description: 'A bad cursor (validation_failed).' })
@@ -62,7 +62,7 @@ export class InboxController {
   @ApiOperation({
     summary: 'Dismiss an item',
     description:
-      'Only for items with `canDismiss` (a mention is marked read). Work that is done at its source, such as deciding an approval, is not dismissed here.',
+      'Only for items with `canDismiss` (their source decides what dismissing does). Work that is done at its source, such as deciding an approval, is not dismissed here.',
   })
   @ApiNoContentResponse()
   @ApiBadRequestResponse({ description: 'The item is done at its source.' })

@@ -12,7 +12,7 @@ const listInboxInput = z.object({
     .string()
     .max(100)
     .optional()
-    .describe('Optional inbox source filter (e.g. approvals, mentions).'),
+    .describe('Optional inbox source filter (e.g. approval).'),
   limit: z.number().int().min(1).max(50).default(20),
 });
 
@@ -24,7 +24,7 @@ export class InboxAgentTools {
   @AgentFunction({
     name: 'list_inbox',
     description:
-      'Lists items currently waiting in your work inbox (approvals to decide, unread mentions, etc.; same as GET /v1/inbox).',
+      'Lists items currently waiting in your work inbox (such as approvals to decide; same as GET /v1/inbox).',
     inputSchema: listInboxInput,
   })
   @Can.Anyone() // Each inbox source returns only items belonging to the caller.

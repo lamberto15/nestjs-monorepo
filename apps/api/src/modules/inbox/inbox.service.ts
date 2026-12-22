@@ -32,7 +32,7 @@ function decode(cursor: string | undefined): Positions {
 
 /**
  * The personal work inbox: what is waiting on the caller, from every
- * registered source (approvals, mentions…), newest first (the sources' ids are UUIDv7: one order for all), in one list. It
+ * registered source (approvals…), newest first (the sources' ids are UUIDv7: one order for all), in one list. It
  * keeps nothing of its own: each source reads its authoritative state for
  * this caller, so an item is there exactly while its source says the work is
  * open, and only what the caller may see. A page asks every source for its

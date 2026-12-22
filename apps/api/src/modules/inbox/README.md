@@ -5,7 +5,8 @@ newest first, cursor pages (`?source=` narrows to one). It keeps nothing: each
 source reads its own state now and returns only what the caller may see.
 `POST /v1/inbox/dismiss { key }` dismisses an item whose source allows it.
 
-A module provides a source, nothing to register:
+One source ships: `approval` (modules/approvals). A module provides another,
+nothing to register, for example one for mentions:
 
 ```ts
 @InboxSourceOf('mention')

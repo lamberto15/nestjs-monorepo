@@ -23,7 +23,7 @@ export interface InboxEntry {
 
 /**
  * Something that gives people work to do (approvals waiting on them,
- * mentions…), shown in their inbox (`GET /v1/inbox`). A source reads the
+ * say), shown in their inbox (`GET /v1/inbox`). A source reads the
  * authoritative state (it keeps no copy), returns only what this principal
  * may see and still has to do, and says how an item is dismissed, if it can
  * be.
@@ -39,7 +39,7 @@ export interface InboxSource {
 }
 
 /**
- * Marks a provider as an inbox source, named `approval` or `mention` (part of
+ * Marks a provider as an inbox source, named like `approval` (part of
  * every item's key, so no `:`):
  *
  * ```ts

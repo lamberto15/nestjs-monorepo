@@ -12,7 +12,7 @@ export const inboxQuerySchema = z.object({
     .string()
     .max(50)
     .optional()
-    .describe('Only this source: `approval`, `mention`.'),
+    .describe('Only this source, such as `approval`.'),
 });
 export type InboxQuery = z.infer<typeof inboxQuerySchema>;
 
@@ -24,9 +24,7 @@ export const inboxItemSchema = z.object({
   source: z.string().meta({ example: 'approval' }),
   kind: z
     .string()
-    .describe(
-      'What the work is: `approval.decide`, `approval.revise`, `mention`.',
-    )
+    .describe('What the work is: `approval.decide`, `approval.revise`.')
     .meta({ example: 'approval.decide' }),
   at: z.iso
     .datetime()
