@@ -249,13 +249,18 @@ export class SsoController {
     summary: 'Remove a domain: its addresses no longer sign in or provision',
   })
   @ApiNoContentResponse()
+  @ApiConflictResponse({
+    description:
+      '`sso_lockout`: SSO is required, and this is the domain of your own address (unless you are exempted).',
+  })
   @ApiNotFoundResponse()
   async removeDomain(
     @CurrentUser() user: UserPrincipal,
+    @CurrentSession() session: unknown,
     @Param('id', ParseUUIDPipe) id: string,
     @Ip() ip: string,
   ) {
-    await this.domains.remove(user, id, ip);
+    await this.domains.remove(user, session, id, ip);
   }
 
   @Get('policy')
@@ -274,7 +279,7 @@ export class SsoController {
   @ApiOperation({
     summary: 'Require SSO (or stop): members sign in only through a connection',
     description:
-      'Turning it on needs an enabled connection, and you signed in through one of them or exempted (else 409 `sso_lockout`: you would lock yourself out). It applies to sessions already open at their next request.',
+      'Turning it on needs an enabled connection, and you exempted, or signed in through one of them with an address of a verified domain (else 409 `sso_lockout`: you would lock yourself out). It applies to sessions already open at their next request.',
   })
   @ApiOkResponse({ standardSchema: policyViewSchema })
   @ApiConflictResponse({
@@ -318,7 +323,8 @@ export class SsoController {
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Not exempted.' })
   @ApiConflictResponse({
-    description: '`sso_lockout`: your own, while it is how you are signed in.',
+    description:
+      '`sso_lockout`: your own, while SSO is required and it is your way back in.',
   })
   async removeExemption(
     @CurrentUser() user: UserPrincipal,

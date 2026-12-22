@@ -11,6 +11,7 @@ import type { Queue } from 'bullmq';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
 import { withTenant } from '../../core/tenancy/tenant-job.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal, UserPrincipal } from '../auth/principal.js';
 import {
@@ -19,7 +20,9 @@ import {
   type SsoJob,
   type TxtResolver,
 } from './sso.queue.js';
+import { SsoConnectionsRepository } from './sso-connections.repository.js';
 import { SsoDomainsRepository } from './sso-domains.repository.js';
+import { SsoPolicyService } from './sso-policy.service.js';
 import type { ssoDomains } from './sso.tables.js';
 
 /** Where the TXT record goes, under the domain. */
@@ -30,12 +33,6 @@ const GONE = new Set(['ENOTFOUND', 'ENODATA']);
 const VALUE_PREFIX = 'sso-verification=';
 
 type Domain = typeof ssoDomains.$inferSelect;
-
-/** The domain part of an address, lower case; undefined for anything that isn't one. */
-export function emailDomain(email: string | undefined | null) {
-  const at = email?.lastIndexOf('@') ?? -1;
-  return at > 0 ? email!.slice(at + 1).toLowerCase() : undefined;
-}
 
 /**
  * The email domains a tenant proved it controls (README.md, "Verified
@@ -48,6 +45,9 @@ export function emailDomain(email: string | undefined | null) {
 export class SsoDomainsService {
   constructor(
     private readonly repository: SsoDomainsRepository,
+    private readonly connections: SsoConnectionsRepository,
+    private readonly policy: SsoPolicyService,
+    private readonly tenancy: Tenancy,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly audit: AuditService,
     @Inject(SSO_TXT_RESOLVER) private readonly dns: TxtResolver,
@@ -88,11 +88,21 @@ export class SsoDomainsService {
     return view(row);
   }
 
-  async remove(actor: UserPrincipal, id: string, ip?: string) {
+  async remove(
+    actor: UserPrincipal,
+    session: unknown,
+    id: string,
+    ip?: string,
+  ) {
     await this.txHost.withTransaction(async () => {
+      // First, as whoever takes a connection away does: two at once would deadlock.
+      await this.connections.lockEnabled(this.tenancy.tenantId());
       const row = await this.repository.delete(id);
       if (!row) {
         throw notFound(id);
+      }
+      if (row.verifiedAt) {
+        await this.policy.assertWayInRemains(actor, session);
       }
       // Global: filtered by the tenant here (no row-level security).
       await this.repository.deleteRoute(row);

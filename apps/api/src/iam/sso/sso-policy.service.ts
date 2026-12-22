@@ -25,7 +25,9 @@ import {
   type SigningIn,
 } from '../auth/sign-in-gate.js';
 import { UsersRepository } from '../auth/users.repository.js';
+import { emailDomain } from './email-domain.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
+import { SsoDomainsRepository } from './sso-domains.repository.js';
 import { SsoPolicyRepository } from './sso-policy.repository.js';
 
 /** The refusal's code (the problem's `code`). */
@@ -52,8 +54,8 @@ export const ssoRequired = () =>
  *   is refused, so turning the policy on restricts sessions already open, a
  *   magic link or Google sign-in included, and a switch into the tenant too.
  * - **Lockout.** Turning it on needs an enabled connection, and an
- *   administrator who is signed in through one or is exempted; while it is
- *   on, no connection goes that this needs.
+ *   administrator who is exempted, or signed in through one with an address
+ *   of a verified domain; while it is on, nothing goes that this needs.
  *
  * Custom: a tenant's rule about how its members authenticate; nothing in
  * @nestjs/authentication decides per tenant. iam/auth's password sign-in
@@ -66,6 +68,7 @@ export class SsoPolicyService implements SignInGateProvider {
   constructor(
     private readonly repository: SsoPolicyRepository,
     private readonly connections: SsoConnectionsRepository,
+    private readonly domains: SsoDomainsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly tenancy: Tenancy,
     private readonly audit: AuditService,
@@ -88,8 +91,7 @@ export class SsoPolicyService implements SignInGateProvider {
 
   /**
    * Turns "SSO required" on or off. On needs an enabled connection, and the
-   * actor's own way back in: signed in through one of the tenant's
-   * connections now, or exempted (409 `sso_lockout`).
+   * actor's own way back in (409 `sso_lockout`): see `lacking()`.
    */
   async setRequired(
     actor: UserPrincipal,
@@ -110,7 +112,7 @@ export class SsoPolicyService implements SignInGateProvider {
           throw new ConflictException({
             code: 'sso_lockout',
             message:
-              'Sign in through one of the connections first, or exempt yourself: else you would lock yourself out.',
+              'Sign in through one of the connections first, with an address of a verified domain, or exempt yourself: else you would lock yourself out.',
           });
         }
       }
@@ -135,10 +137,11 @@ export class SsoPolicyService implements SignInGateProvider {
   }
 
   /**
-   * In the caller's transaction, after it turned a connection off or deleted
-   * it: while SSO is required, turning it on would still be allowed (409
-   * `sso_lockout` otherwise). The caller locked the enabled connections
-   * first (`lockEnabled()`), so two at once can't both see one left.
+   * In the caller's transaction, after it took a connection, a verified
+   * domain or the actor's exemption away: while SSO is required, turning it
+   * on would still be allowed (409 `sso_lockout` otherwise). Who takes a
+   * connection or a domain locked the enabled connections first
+   * (`lockEnabled()`), so two at once can't both see one left.
    */
   async assertWayInRemains(actor: UserPrincipal, session: unknown) {
     const policy = await this.repository.findPolicy(this.tenancy.tenantId());
@@ -150,13 +153,25 @@ export class SsoPolicyService implements SignInGateProvider {
     }
   }
 
-  /** What requiring SSO lacks: a connection that is on (and stays so for this transaction), or the actor's own way in. */
+  /**
+   * What requiring SSO lacks: a connection that is on, or the actor's own
+   * way back in. That is an exemption, or the connection they signed in
+   * through and the verified domain of their address: the next sign-in asks
+   * for both. Connections and domain stay so for this transaction.
+   */
   private async lacking(actor: UserPrincipal, session: unknown) {
     const tenantId = this.tenancy.tenantId();
     if ((await this.connections.lockEnabled(tenantId)).length === 0) {
       return 'connection';
     }
-    return (await this.wayIn(tenantId, actor.id, authenticationOf(session)))
+    if (await this.repository.findExemption(tenantId, actor.id)) {
+      return undefined;
+    }
+    return (await this.wayIn(tenantId, actor.id, authenticationOf(session))) &&
+      (await this.domains.lockVerified(
+        tenantId,
+        emailDomain(actor.email) ?? '',
+      ))
       ? undefined
       : 'way-in';
   }
@@ -203,8 +218,7 @@ export class SsoPolicyService implements SignInGateProvider {
   }
 
   /**
-   * Ends an exemption. Not one's own while SSO is required and one's
-   * session isn't an SSO one: that would be one's way back in (409
+   * Ends an exemption. Not one's own while it is one's way back in (409
    * `sso_lockout`).
    */
   async removeExemption(
@@ -213,20 +227,6 @@ export class SsoPolicyService implements SignInGateProvider {
     userId: string,
     ip?: string,
   ) {
-    if (
-      userId === actor.id &&
-      (await this.allows(
-        this.tenancy.tenantId(),
-        actor.id,
-        authenticationOf(session),
-      )) === 'exempt'
-    ) {
-      throw new ConflictException({
-        code: 'sso_lockout',
-        message:
-          'Sign in through one of the connections first: this exemption is how you are signed in.',
-      });
-    }
     await this.txHost.withTransaction(async () => {
       const removed = await this.repository.deleteExemption(
         this.tenancy.tenantId(),
@@ -234,6 +234,9 @@ export class SsoPolicyService implements SignInGateProvider {
       );
       if (!removed) {
         throw new NotFoundException(`User ${userId} is not exempted.`);
+      }
+      if (userId === actor.id) {
+        await this.assertWayInRemains(actor, session);
       }
       await this.audit.record(actor, {
         action: 'sso.exemption-removed',

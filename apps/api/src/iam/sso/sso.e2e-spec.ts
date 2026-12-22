@@ -992,6 +992,38 @@ describe('enterprise SSO (e2e)', () => {
 
     const setPolicy = (requireSso: boolean) =>
       call('PUT', '/v1/sso/policy', beta.admin.headers, { requireSso });
+    /** A browser signed in through the connection. */
+    const ssoSession = async () => {
+      const b = browser(app);
+      const login = await b.get(local(connection.loginUrl));
+      const params = idp.issue(login.headers.location as string, {
+        sub: randomUUID(),
+        email: `${randomUUID().slice(0, 8)}@${BETA}`,
+        email_verified: true,
+      });
+      const landed = await b.get(
+        `/v1/auth/sso/${beta.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
+      );
+      expect(failed(landed.headers.location as string)).toBe(false);
+      expect((await b.get('/probe/me')).statusCode).toBe(200);
+      return b;
+    };
+    /** The same, as an administrator. */
+    const ssoAdministrator = async () => {
+      const b = await ssoSession();
+      const { id: userId } = (await b.get('/probe/me')).json<{ id: string }>();
+      const [administrator] = await roleIds(
+        app,
+        beta.tenantId,
+        'administrator',
+      );
+      await app
+        .get(Tenancy)
+        .run(beta.tenantId, () =>
+          db().insert(userRoles).values({ userId, roleId: administrator! }),
+        );
+      return { b, userId };
+    };
 
     it('is refused while it would lock everyone out', async () => {
       expect((await setPolicy(true)).json().code).toBe(
@@ -1171,49 +1203,75 @@ describe('enterprise SSO (e2e)', () => {
       }
 
       // Others are on, but this one is how they are signed in.
-      const b = browser(app);
-      const login = await b.get(local(connection.loginUrl));
-      const params = idp.issue(login.headers.location as string, {
-        sub: randomUUID(),
-        email: `${randomUUID().slice(0, 8)}@${BETA}`,
-        email_verified: true,
-      });
-      await b.get(
-        `/v1/auth/sso/${beta.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
-      );
-      const { id: userId } = (await b.get('/probe/me')).json<{ id: string }>();
-      const [administrator] = await roleIds(
-        app,
-        beta.tenantId,
-        'administrator',
-      );
-      await app
-        .get(Tenancy)
-        .run(beta.tenantId, () =>
-          db().insert(userRoles).values({ userId, roleId: administrator! }),
-        );
+      const { b } = await ssoAdministrator();
       const own = await b.send({ method: 'DELETE', url: url(connection.id) });
       expect(own.statusCode, own.body).toBe(409);
       expect(own.json().code).toBe('sso_lockout');
       expect((await setPolicy(false)).statusCode).toBe(200);
     });
 
-    it('stops counting a connection once it is off, and ends the sessions it signed in', async () => {
-      const ssoSession = async () => {
-        const b = browser(app);
-        const login = await b.get(local(connection.loginUrl));
-        const params = idp.issue(login.headers.location as string, {
-          sub: randomUUID(),
-          email: `${randomUUID().slice(0, 8)}@${BETA}`,
-          email_verified: true,
+    it("keeps the domain of the administrator's address", async () => {
+      const { b, userId } = await ssoAdministrator();
+      const requireSso = (on: boolean) =>
+        b.send({
+          method: 'PUT',
+          url: '/v1/sso/policy',
+          payload: { requireSso: on },
         });
-        const landed = await b.get(
-          `/v1/auth/sso/${beta.tenantId}/${connection.id}/oidc/callback?${new URLSearchParams(params)}`,
-        );
-        expect(failed(landed.headers.location as string)).toBe(false);
-        expect((await b.get('/probe/me')).statusCode).toBe(200);
-        return b;
+      const domains = async () =>
+        (await b.get('/v1/sso/domains')).json<{ items: { id: string }[] }>()
+          .items;
+      const remove = async () => {
+        const [domain] = await domains();
+        return b.send({
+          method: 'DELETE',
+          url: `/v1/sso/domains/${domain!.id}`,
+        });
       };
+      const verify = () =>
+        verifyDomain(app, dns, beta.admin.headers, beta.tenantId, BETA);
+      const exemption = `/v1/sso/exemptions/${userId}`;
+      const endExemption = () => b.send({ method: 'DELETE', url: exemption });
+      const lockedOut = (response: Awaited<ReturnType<typeof remove>>) => {
+        expect(response.statusCode, response.body).toBe(409);
+        expect(response.json().code).toBe('sso_lockout');
+      };
+
+      expect((await requireSso(true)).statusCode).toBe(200);
+      lockedOut(await remove());
+      expect(await domains()).toHaveLength(1);
+
+      // Exempted, they need no domain; then the exemption is what stays.
+      enrolled.add(userId);
+      const exempted = await b.send({
+        method: 'PUT',
+        url: exemption,
+        payload: { reason: 'Break-glass' },
+      });
+      expect(exempted.statusCode, exempted.body).toBe(200);
+      expect((await remove()).statusCode).toBe(204);
+      lockedOut(await endExemption());
+
+      // With neither, SSO can't be required.
+      expect((await requireSso(false)).statusCode).toBe(200);
+      expect((await endExemption()).statusCode).toBe(204);
+      lockedOut(await requireSso(true));
+
+      // Not required, a verified one is removed.
+      await verify();
+      expect((await remove()).statusCode).toBe(204);
+
+      // Both at the same time: one is refused.
+      await verify();
+      const both = await Promise.all([requireSso(true), remove()]);
+      expect(both.map((response) => response.statusCode)).toContain(409);
+      expect((await requireSso(false)).statusCode).toBe(200);
+      if ((await domains()).length === 0) {
+        await verify();
+      }
+    });
+
+    it('stops counting a connection once it is off, and ends the sessions it signed in', async () => {
       const setEnabled = (enabled: boolean) =>
         app
           .get(Tenancy)

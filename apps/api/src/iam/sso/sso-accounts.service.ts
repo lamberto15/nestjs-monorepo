@@ -17,10 +17,11 @@ import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store
 import { impersonationOf } from '../auth/impersonation.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { normalizeEmail, UsersRepository } from '../auth/users.repository.js';
+import { emailDomain } from './email-domain.js';
 import { SsoAccountsRepository } from './sso-accounts.repository.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
 import type { SsoConnection } from './sso-connections.service.js';
-import { emailDomain, SsoDomainsService } from './sso-domains.service.js';
+import { SsoDomainsService } from './sso-domains.service.js';
 import { SsoRefused } from './sso-refused.js';
 
 /** Who the IdP says signed in: from a verified ID token, a verified assertion, or an OAuth 2.0 provider's user-info answer. */

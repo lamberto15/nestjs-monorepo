@@ -79,6 +79,22 @@ export class SsoDomainsRepository {
     return row;
   }
 
+  /** The domain if the tenant verified it, its row locked until the transaction ends. */
+  async lockVerified(tenantId: string, domain: string) {
+    const [row] = await this.db
+      .select({ id: ssoDomains.id })
+      .from(ssoDomains)
+      .where(
+        and(
+          eq(ssoDomains.tenantId, tenantId),
+          eq(ssoDomains.domain, domain),
+          isNotNull(ssoDomains.verifiedAt),
+        ),
+      )
+      .for('update');
+    return row;
+  }
+
   async insertRoute(route: { domain: string; tenantId: string }) {
     await this.db.insert(ssoDomainRoutes).values(route).onConflictDoNothing();
   }

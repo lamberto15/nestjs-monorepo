@@ -26,7 +26,8 @@ import { RolesService } from '../../access/roles.service.js';
 import { AuditService } from '../../audit/audit.service.js';
 import type { ClientPrincipal } from '../../auth/principal.js';
 import { normalizeEmail } from '../../auth/users.repository.js';
-import { emailDomain, SsoDomainsService } from '../sso-domains.service.js';
+import { emailDomain } from '../email-domain.js';
+import { SsoDomainsService } from '../sso-domains.service.js';
 import { SCIM_SCHEMA, ScimException } from './scim-error.filter.js';
 import { isParsable, scimFilter, scimPage } from './scim-filter.js';
 import {

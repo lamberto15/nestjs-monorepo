@@ -48,13 +48,15 @@ lookup that failed changes nothing.
 ## SSO required
 
 `PUT /v1/sso/policy { requireSso: true }` needs an enabled connection, and
-refuses (`sso_lockout`) unless the administrator asking is signed in
-through one of the tenant's connections or exempted. While it is on, no
-connection is turned off or deleted that this needs (409 `sso_lockout`):
-the last one on, or the one the administrator asking, not exempted, is
-signed in through. An exemption
-(break-glass) needs a confirmed second factor (`sso_exemption_needs_mfa`;
-without two-factor in the app, nobody can be exempted: fail closed). Then
+refuses (`sso_lockout`) unless the administrator asking is exempted, or
+signed in through one of the tenant's connections with an address of a
+verified domain (their next sign-in asks for both). While it is on, nothing
+goes that this needs (409 `sso_lockout`): the last connection on, and what
+lets the administrator asking back in, their exemption or, without one, the
+connection they are signed in through and the domain of their address. An
+exemption (break-glass) needs a confirmed second factor
+(`sso_exemption_needs_mfa`; without two-factor in the app, nobody can be
+exempted: fail closed). Then
 every session or token of the tenant not signed in through its own
 connection (an enabled one: turned off, it no longer counts) gets 403
 `sso_required` on every route save those marked
@@ -63,6 +65,13 @@ invitation's acceptance, signing out everywhere); public routes are
 untouched. A password or passkey sign-in asks first (see "How it plugs in").
 A break-glass read (iam/break-glass) is judged by the operators' own
 tenant's policy, not the tenant it reads.
+
+The nightly check asks nobody: a domain whose record is gone loses its trust
+even then, and none of its addresses signs in. An administrator still signed
+in, or exempted, publishes the record again and has it checked
+(`POST /v1/sso/domains/:id/verify`), or stops requiring SSO. So keep one
+exempted: with nobody in, only the server's operator can turn it off, in the
+database (`sso_policies`).
 
 ## SCIM
 

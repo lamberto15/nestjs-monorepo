@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { emailDomain } from './email-domain.js';
 import { SsoConnectionsRepository } from './sso-connections.repository.js';
 import { SsoConnectionsService } from './sso-connections.service.js';
 import { SsoDomainsRepository } from './sso-domains.repository.js';
-import { emailDomain } from './sso-domains.service.js';
 
 /** At most this many tenants are looked at for one domain (a domain is rarely shared). */
 const MAX_TENANTS = 10;
