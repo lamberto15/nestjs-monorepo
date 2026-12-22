@@ -54,6 +54,14 @@ export interface RealtimeRoom {
 
 export type RealtimeSocket = Socket<RealtimeEvents, RealtimeRequests>;
 
+/**
+ * How long an answer is waited for: a message the API refuses for now (past
+ * the caller's limit, in maintenance) gets none. Over a minute, because that
+ * limit counts by the minute, refused messages too: asking for a room again
+ * sooner could keep the caller past it.
+ */
+const ANSWER_MS = 65_000;
+
 export interface RealtimeOptions {
   /** The API's origin (`https://api.example.com`); the namespace `/realtime` is added. */
   url: string;
@@ -80,13 +88,16 @@ export interface Realtime {
   ): void;
   /** Resolves once connected; rejects when the API refuses the connection. */
   connected(): Promise<void>;
+  /** Rejects after about a minute without an answer: no connection, or the API refused the message (`exception` says why). */
   whoami(): Promise<{ kind: 'user' | 'client'; id: string; rooms: string[] }>;
   /**
    * Hears a module's room from now on, if its check lets this connection
-   * in (false when not); asked again on every reconnection, until `leave()`.
-   * The API may take it out later, when the permission goes.
+   * in (false when not); asked again on every reconnection, and about every
+   * minute while the API gives no answer, until `leave()`. The API may take
+   * it out later, when the permission goes.
    */
   join(room: RealtimeRoom): Promise<boolean>;
+  /** The room is asked for no more, whether or not the API answers. */
   leave(room: RealtimeRoom): Promise<void>;
   close(): void;
 }
@@ -131,14 +142,28 @@ export function createRealtime(options: RealtimeOptions): Realtime {
   );
   /** The rooms join() was asked for, by `kind:key`. */
   const rooms = new Map<string, RealtimeRoom>();
+  /** Those with no answer yet: ask() goes on by itself, over a new connection too. */
+  const asking = new Set<string>();
   const ask = async (room: RealtimeRoom) => {
-    const { joined } = await socket.emitWithAck('join', room);
-    if (!joined) rooms.delete(`${room.kind}:${room.key}`);
-    return joined;
+    const id = `${room.kind}:${room.key}`;
+    let answer: { joined: boolean } | undefined;
+    asking.add(id);
+    while (!answer && rooms.has(id)) {
+      answer = await new Promise((resolve) => {
+        socket
+          .timeout(ANSWER_MS)
+          .emit('join', room, (_error, given) => resolve(given));
+      });
+    }
+    asking.delete(id);
+    if (!answer?.joined) rooms.delete(id);
+    return answer?.joined ?? false;
   };
   // A new connection is in no module's room: they are asked for again.
   socket.on('connect', () => {
-    for (const room of rooms.values()) void ask(room).catch(() => undefined);
+    for (const [id, room] of rooms) {
+      if (!asking.has(id)) void ask(room).catch(() => undefined);
+    }
   });
 
   return {
@@ -168,7 +193,7 @@ export function createRealtime(options: RealtimeOptions): Realtime {
       });
     },
     whoami() {
-      return socket.emitWithAck('whoami');
+      return socket.timeout(ANSWER_MS).emitWithAck('whoami');
     },
     join(room) {
       rooms.set(`${room.kind}:${room.key}`, room);
@@ -176,9 +201,13 @@ export function createRealtime(options: RealtimeOptions): Realtime {
     },
     async leave(room) {
       rooms.delete(`${room.kind}:${room.key}`);
-      await socket.emitWithAck('leave', room);
+      await socket
+        .timeout(ANSWER_MS)
+        .emitWithAck('leave', room)
+        .catch(() => undefined);
     },
     close() {
+      rooms.clear();
       socket.close();
     },
   };

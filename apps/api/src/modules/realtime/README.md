@@ -107,7 +107,8 @@ this.realtime.toRoom('invoice', invoice.id, invoiceChanged, { id: invoice.id });
   `{ joined }` (false for a check that says no, an unknown kind, a malformed
   request); `'leave'` the same way. The typed client's `realtime.join(room)`
   asks again after each reconnection (a new connection is in no module's
-  room).
+  room), and about every minute while it gets no answer (a refused message:
+  "Messages", below).
 - **The check** runs in the principal's tenant before the join, again right
   after it (an access change in between found the socket outside the room),
   when a time-bounded grant or unit membership (`validTo` / `expiresAt`)
@@ -132,8 +133,10 @@ messages of one name a minute, over all its sockets, as requests to one route
 connected). A message past it, or refused by a guard, does not run and gets no
 acknowledgment: the client hears `exception` with `statusCode`, `errorCode`
 and `message`, here 429 `rate_limited` with `retryAfter`, or 503
-`rate_limit_unavailable` while Redis is unreachable. A page that would join a
-room for each of hundreds of rows joins one for its list instead.
+`rate_limit_unavailable` while Redis is unreachable. So whoever waits for an
+answer sets a timeout (`socket.timeout(ms)`), as the typed client does. A page
+that would join a room for each of hundreds of rows joins one for its list
+instead.
 
 ## Events that end sockets
 
