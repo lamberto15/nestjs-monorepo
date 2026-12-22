@@ -126,6 +126,7 @@ export class AccessController {
 
   @Post('roles')
   @Can(AccessPolicy, 'manageRoles')
+  @RecentAuthentication()
   @ApiOperation({ summary: 'Create a role' })
   @ApiCreatedResponse({
     description: 'The new role id.',
@@ -142,6 +143,7 @@ export class AccessController {
 
   @Patch('roles/:id')
   @Can(AccessPolicy, 'manageRoles')
+  @RecentAuthentication()
   @HttpCode(204)
   @ApiOperation({
     summary: 'Replace a role: name, description and permissions',
@@ -171,6 +173,7 @@ export class AccessController {
 
   @Delete('roles/:id')
   @Can(AccessPolicy, 'manageRoles')
+  @RecentAuthentication()
   @HttpCode(204)
   @ApiOperation({ summary: 'Delete a role: its members lose its permissions' })
   @ApiHeader(ifMatchHeader())

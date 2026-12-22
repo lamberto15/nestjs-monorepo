@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
+import { TokenService } from '@nestjs/authentication';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -13,6 +14,7 @@ import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
+import { tokenClaims } from '../auth/authentication-method.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { AccessService } from './access.service.js';
 import { rolePermissions } from './access.tables.js';
@@ -175,6 +177,38 @@ describe('access control (e2e)', () => {
         })
       ).statusCode,
     ).toBe(204);
+  });
+
+  it('asks for a recent sign-in to create, change or delete a role', async () => {
+    const role = {
+      name: `old-${randomUUID().slice(0, 8)}`,
+      permissions: [
+        { subject: 'Access', action: 'manageUsers', conditions: [] },
+      ],
+    };
+    const created = await call('POST', '/v1/access/roles', admin.headers, role);
+    const url = `/v1/access/roles/${created.json().id}`;
+    // The administrator's sign-in, 11 minutes ago (the window is 10).
+    const old = await app.get(TokenService).issue(admin.id, {
+      method: 'password',
+      claims: tokenClaims(
+        ['pwd'],
+        new Date(Date.now() - 11 * 60_000),
+        admin.tenantId,
+      ),
+    });
+    const stale = { authorization: `Bearer ${old.accessToken}` };
+    const refused = [
+      await call('POST', '/v1/access/roles', stale, { ...role, name: 'other' }),
+      await call('PATCH', url, stale, role),
+      await call('DELETE', url, stale),
+    ];
+    for (const response of refused) {
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({
+        code: 'reauthentication_required',
+      });
+    }
   });
 
   describe('safeguards', () => {
