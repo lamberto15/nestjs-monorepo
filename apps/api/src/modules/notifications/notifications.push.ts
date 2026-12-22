@@ -1,10 +1,9 @@
-import { Agent } from 'node:https';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import * as webPush from 'web-push';
 import {
-  destinationProblem,
-  guardedLookup,
+  ResponseTooLargeError,
+  safeFetch,
   UnsafeDestinationError,
 } from '../../core/http/safe-fetch.js';
 import { Secrets } from '../../core/secrets/secrets.service.js';
@@ -36,36 +35,52 @@ export const PUSH_BODY_MAX = 500;
 
 /**
  * The push service call, apart so a test can stand in for it. The endpoint
- * is the browser's, so whoever registers a device names it: safeFetch's
- * address rules (core/http) guard it. An IP literal is checked here, a host
- * name at connect time by the agent's `lookup` (web-push's documented
- * `agent` option), so a name that resolves to a private address is refused
- * however DNS answers later. web-push makes one `https.request` and follows
- * no redirect.
+ * is the browser's, so whoever registers a device names it: web-push builds
+ * the request and safeFetch (core/http) sends it, with its address rules and
+ * its limits on time and answer size (web-push's own sending has only an idle
+ * timeout and reads an answer of any length).
  */
 @Injectable()
 export class WebPushTransport {
-  private readonly agent = new Agent({
-    keepAlive: true,
-    lookup: guardedLookup(),
-  });
+  private readonly fetch = safeFetch({ timeoutMs: 10_000, maxBytes: 16_384 });
 
-  send(
+  async send(
     subscription: webPush.PushSubscription,
     payload: string,
     vapidDetails: webPush.VapidDetails,
     urgent: boolean,
   ) {
-    const problem = destinationProblem(new URL(subscription.endpoint));
-    if (problem) {
-      return Promise.reject(new UnsafeDestinationError(problem));
+    const { endpoint, method, headers, body } = webPush.generateRequestDetails(
+      subscription,
+      payload,
+      { vapidDetails, urgency: urgent ? 'high' : 'normal' },
+    );
+    delete headers['Content-Length']; // fetch sets it
+    let status: number;
+    try {
+      ({ status } = await this.fetch(endpoint, {
+        method,
+        headers: headers as Record<string, string>,
+        body,
+      }));
+    } catch (error) {
+      // The status arrived, only the answer's body was too long: a 2xx is a delivered push.
+      if (!(error instanceof ResponseTooLargeError) || !error.status) {
+        const { cause } = error as Error;
+        throw cause instanceof UnsafeDestinationError ? cause : error;
+      }
+      status = error.status;
     }
-    return webPush.sendNotification(subscription, payload, {
-      vapidDetails,
-      urgency: urgent ? 'high' : 'normal',
-      timeout: 10_000,
-      agent: this.agent,
-    });
+    if (status < 200 || status > 299) {
+      throw new webPush.WebPushError(
+        'Received unexpected response code',
+        status,
+        {},
+        '',
+        endpoint,
+      );
+    }
+    return { statusCode: status };
   }
 }
 

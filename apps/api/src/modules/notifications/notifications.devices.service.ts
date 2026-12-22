@@ -24,6 +24,9 @@ import { pushDevices } from './notifications.tables.js';
 
 type Row = typeof pushDevices.$inferSelect;
 
+/** The browsers one person keeps: each is a push per notification. */
+const MAX_DEVICES = 20;
+
 const view = (row: Row) => ({
   id: row.id,
   name: row.name,
@@ -111,6 +114,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       sessionId: sessionId ?? null,
     };
     const row = await this.repository.saveDevice(endpoint, values);
+    await this.repository.deleteDevicesBeyond(user.id, MAX_DEVICES);
     await this.audit.record(user, {
       action: 'device.registered',
       targetType: 'device',

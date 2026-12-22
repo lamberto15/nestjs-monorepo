@@ -1,7 +1,5 @@
 // web-push 4 ships no types: only what notifications.push.ts uses.
 declare module 'web-push' {
-  import type { Agent } from 'node:https';
-
   export interface PushSubscription {
     endpoint: string;
     keys: { p256dh: string; auth: string };
@@ -25,16 +23,18 @@ declare module 'web-push' {
     publicKey: string;
     privateKey: string;
   };
-  export function sendNotification(
+  /** The request `sendNotification()` would make: the app sends it itself. */
+  export function generateRequestDetails(
     subscription: PushSubscription,
-    payload?: string,
-    options?: {
-      vapidDetails?: VapidDetails;
-      TTL?: number;
-      urgency?: 'very-low' | 'low' | 'normal' | 'high';
-      timeout?: number;
-      /** Used for the request (ignored when `proxy` is set). */
-      agent?: Agent;
+    payload: string,
+    options: {
+      vapidDetails: VapidDetails;
+      urgency: 'very-low' | 'low' | 'normal' | 'high';
     },
-  ): Promise<{ statusCode: number }>;
+  ): {
+    endpoint: string;
+    method: string;
+    headers: Record<string, string | number>;
+    body: Uint8Array<ArrayBuffer>;
+  };
 }

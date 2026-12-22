@@ -438,6 +438,17 @@ export class NotificationsRepository {
     return row!;
   }
 
+  /** Deletes a user's devices but the `kept` seen last. */
+  async deleteDevicesBeyond(userId: string, kept: number) {
+    const past = this.db
+      .select({ id: pushDevices.id })
+      .from(pushDevices)
+      .where(eq(pushDevices.userId, userId))
+      .orderBy(desc(pushDevices.lastSeenAt), desc(pushDevices.id))
+      .offset(kept);
+    await this.db.delete(pushDevices).where(inArray(pushDevices.id, past));
+  }
+
   /** A user's devices, the oldest first. */
   devicesOf(userId: string) {
     return this.db

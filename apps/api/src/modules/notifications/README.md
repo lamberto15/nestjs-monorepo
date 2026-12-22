@@ -66,8 +66,9 @@ forgotten, and so is a browser whose sign-in ends: signed out, revoked from
 another device, found expired or pruned once expired, its tenant
 deactivated; rotations keep it. Every browser of a person
 who signs out everywhere or resets their password goes too, those registered
-with an access token included). A browser's endpoint is a URL its owner names, so it takes
-safeFetch's rules (core/http): `PUT /devices` refuses one that is not https,
+with an access token included). A person keeps the 20 browsers seen last: registering
+another forgets the rest. A browser's endpoint is a URL its owner names, so it takes
+safeFetch's rules (core/http; 10 seconds for the whole exchange, 16 KiB of answer): `PUT /devices` refuses one that is not https,
 has credentials or is a private, loopback or metadata IP (400), and the
 sending refuses, at connect time, a host that resolves to one (the job fails
 without retries);

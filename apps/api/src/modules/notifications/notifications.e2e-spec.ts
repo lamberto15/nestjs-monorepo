@@ -740,6 +740,29 @@ describe('notifications (e2e)', () => {
     expect(await app.get(DevicesService).forSending(bob.id)).toHaveLength(1);
   });
 
+  it('keeps the 20 browsers a person’s app saw last', async () => {
+    const alice = await person();
+    const register = (n: number) =>
+      call('PUT', '/v1/devices', alice.headers, {
+        name: `Browser ${n}`,
+        subscription: {
+          endpoint: `https://push.example.com/send/${n}-${alice.id}`,
+          keys: { p256dh: 'BPublicKey', auth: 's' },
+        },
+      });
+    for (let n = 0; n < 20; n++) await register(n);
+    // Seen again: the second is now the one unseen the longest.
+    await register(0);
+    await register(20);
+    const names = (await call('GET', '/v1/devices', alice.headers))
+      .json()
+      .items.map((device: { name: string }) => device.name);
+    expect(names).toHaveLength(20);
+    expect(names).toContain('Browser 0');
+    expect(names).toContain('Browser 20');
+    expect(names).not.toContain('Browser 1');
+  });
+
   describe('a browser sign-in that ends', () => {
     /** Alice signed in on two browsers, each registered for push under its own session. */
     async function twoBrowsers(tenant = tenantId) {

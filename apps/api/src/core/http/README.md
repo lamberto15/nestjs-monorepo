@@ -33,11 +33,10 @@ says how a route uses them.
   cursor and page pagination (`pagination.ts`; sorted cursors sealed by
   `cursor-seal.ts`), `@ApiListQuery()`.
 - `@Etag()` and `assertUnchanged()`, `@Deprecated()`, `redirectPath`,
-  `routeKey`, `safeFetch()` (an SSRF-guarded fetch). Its rules, for a client
-  that is not `fetch`: `destinationProblem(url)` (https, no credentials, an
-  IP literal's address; also a schema's check) and `guardedLookup()` (a
-  socket's `lookup` that refuses private, loopback, link-local and metadata
-  addresses at connect time). Web push uses both (modules/notifications).
+  `routeKey`, `safeFetch()` (an SSRF-guarded fetch that bounds time and answer
+  size; web push sends with it, modules/notifications) and
+  `destinationProblem(url)` (its rules for a schema: https, no credentials,
+  an IP literal's address).
 - `@AllowInMaintenance()` (`maintenance.ts`): a route that keeps answering
   while modules/mode has the deployment read only or in maintenance.
 - `@Feature({ name: schema })` (`feature.ts`) on a provider implementing

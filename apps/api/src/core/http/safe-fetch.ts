@@ -46,7 +46,11 @@ export class UnsafeDestinationError extends Error {
 }
 
 export class ResponseTooLargeError extends Error {
-  constructor(limit: number) {
+  constructor(
+    limit: number,
+    /** The status of the response whose body it was. */
+    readonly status?: number,
+  ) {
     super(`The response is larger than ${limit} bytes.`);
     this.name = 'ResponseTooLargeError';
   }
@@ -126,9 +130,8 @@ export function addressAllowed(
  * The socket's lookup: every address of the host is resolved and checked,
  * and the socket connects to one of those (never asks DNS again). A socket
  * skips its lookup for an IP literal: `destinationProblem()` checks those.
- * Exported for a client that is not `fetch` (web push's `https.Agent`).
  */
-export function guardedLookup(allowPrivateNetworks = false): LookupFunction {
+function guardedLookup(allowPrivateNetworks = false): LookupFunction {
   return (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
       if (error) {
@@ -219,6 +222,7 @@ export function safeFetch(options: SafeFetchOptions): typeof fetch {
     const body = await readAtMost(
       response.body as ReadableStream<Uint8Array> | null,
       options.maxBytes,
+      response.status,
     );
     return new Response(body as Uint8Array<ArrayBuffer> | null, {
       status: response.status,
@@ -232,6 +236,7 @@ export function safeFetch(options: SafeFetchOptions): typeof fetch {
 async function readAtMost(
   body: ReadableStream<Uint8Array> | null,
   limit: number,
+  status: number,
 ): Promise<Uint8Array | null> {
   if (!body) {
     return null;
@@ -247,7 +252,7 @@ async function readAtMost(
     size += value.byteLength;
     if (size > limit) {
       await reader.cancel().catch(() => undefined);
-      throw new ResponseTooLargeError(limit);
+      throw new ResponseTooLargeError(limit, status);
     }
     chunks.push(value);
   }
