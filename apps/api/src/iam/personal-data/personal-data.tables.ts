@@ -25,6 +25,8 @@ export const accountDeletions = pgTable(
     startedAt: at('started_at'),
     /** The account was anonymised. */
     completedAt: at('completed_at'),
+    /** The person was mailed that it waits for another administrator of a tenant: once. */
+    keptMailedAt: at('kept_mailed_at'),
     ...timestamps(),
   },
   (t) => [

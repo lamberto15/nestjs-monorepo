@@ -65,7 +65,7 @@ const administered = (grants: { expiresAt: Date | null }[]) =>
   grants.some((grant) => !grant.expiresAt) ? 2 : grants.length > 0 ? 1 : 0;
 
 /** 409: the tenant would be left with no lasting administrator. */
-export const lastAdministrator = () =>
+const lastAdministrator = () =>
   new ConflictException(
     'At least one active administrator whose role has no end date must remain.',
   );

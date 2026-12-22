@@ -95,6 +95,13 @@ export class AccountDeletionRepository {
       .where(eq(accountDeletions.id, id));
   }
 
+  async markKeptMailed(id: string) {
+    await this.db
+      .update(accountDeletions)
+      .set({ keptMailedAt: new Date() })
+      .where(eq(accountDeletions.id, id));
+  }
+
   /** The account's row, locked until the transaction ends (nothing for an id that isn't one). */
   async lockAccount(userId: string) {
     if (!UUID.test(userId)) {
@@ -112,6 +119,8 @@ export class AccountDeletionRepository {
       .select({
         id: users.id,
         email: users.email,
+        name: users.name,
+        locale: users.locale,
         passwordHash: users.passwordHash,
       })
       .from(users)

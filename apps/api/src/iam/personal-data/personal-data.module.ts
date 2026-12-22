@@ -19,7 +19,10 @@ import {
   AccountDeletionLinkController,
   ConsentKindsController,
 } from './personal-data.controller.js';
-import { AccountDeletionMail } from './personal-data.mails.js';
+import {
+  AccountDeletionKeptMail,
+  AccountDeletionMail,
+} from './personal-data.mails.js';
 import { PERSONAL_DATA_PERMISSIONS } from './personal-data.permissions.js';
 import {
   AccountSection,
@@ -60,6 +63,7 @@ import { PersonalDataService } from './personal-data.service.js';
     AccountDeletionRepository,
     AccountDeletionJob,
     AccountDeletionMail,
+    AccountDeletionKeptMail,
     DeletionCancelLinks,
     ConsentKinds,
     ConsentsService,

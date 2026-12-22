@@ -106,7 +106,7 @@ export class AccountController {
   })
   @ApiConflictResponse({
     description:
-      'You are the only administrator the other members of a tenant have: make someone else one first.',
+      '`last_administrator`: you are the only administrator the other members of a tenant have. `detail` names those tenants: make someone else one first, with no end date.',
   })
   requestDeletion(
     @CurrentUser() user: UserPrincipal,

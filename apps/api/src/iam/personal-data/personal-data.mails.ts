@@ -58,3 +58,46 @@ export class AccountDeletionMail implements Mailable<AccountDeletionMailData> {
     };
   }
 }
+
+export interface AccountDeletionKeptMailData {
+  name: string;
+  /** The tenants that need another administrator first, by name. */
+  tenants: string[];
+}
+
+/**
+ * "Your account isn't deleted yet": its deletion is due, and waits until
+ * tenants whose last administrator the person is have another one. With a
+ * link to where they can cancel it. Essential, as the mail above.
+ */
+@EssentialMail()
+@Injectable()
+export class AccountDeletionKeptMail implements Mailable<AccountDeletionKeptMailData> {
+  constructor(
+    private readonly i18n: I18nService,
+    @Inject(httpConfig.KEY)
+    private readonly http: ConfigType<typeof httpConfig>,
+  ) {}
+
+  render(
+    { name, tenants }: AccountDeletionKeptMailData,
+    { locale }: MailRenderContext,
+  ) {
+    const text = (key: string, args: Record<string, unknown> = {}) =>
+      this.i18n.translate(`personalData.mail.accountDeletionKept.${key}`, {
+        locale,
+        args,
+      });
+    return {
+      subject: text('subject'),
+      template: 'account-deletion',
+      context: {
+        greeting: text('greeting', { name }),
+        body: text('body', { tenants: tenants.join(', ') }),
+        action: text('action'),
+        cancelUrl: `${this.http.webUrl}/account/privacy`,
+        note: text('note'),
+      },
+    };
+  }
+}

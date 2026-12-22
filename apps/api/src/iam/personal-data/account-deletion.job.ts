@@ -25,10 +25,10 @@ export const DELETED_USER_NAME = 'Deleted user';
  *
  * A legal hold on the person (subject `User`) in any of their tenants
  * keeps the account whole, and so does being the only administrator left
- * in an active one: the request stays open, still cancellable, and the
- * next night looks again. Otherwise the request is claimed under the
- * account's row lock (no cancel from then on), every section
- * (`@PersonalData()`) erases what it holds in each tenant, one
+ * in an active one (they are told, once): the request stays open, still
+ * cancellable, and the next night looks again. Otherwise the request is
+ * claimed under the account's row lock (no cancel from then on), every
+ * section (`@PersonalData()`) erases what it holds in each tenant, one
  * transaction per tenant in that tenant's scope, then the account's own
  * sections run and the account is anonymised (name, address, password,
  * memberships with their roles and units) in a last transaction in no
@@ -135,10 +135,12 @@ export class AccountDeletionJob {
       return false;
     }
     // shortcut: an administrator who steps down after this check is not seen, lock the tenants' Administrator role until the memberships are deleted if it happens
-    if (await this.deletions.isLastAdministrator(userId)) {
+    const tenants = await this.deletions.lastAdministratorOf(userId);
+    if (tenants.length > 0) {
       this.logger.warn(
         `Account ${userId}: deletion kept, the only administrator of a tenant`,
       );
+      await this.deletions.tellKept(request, tenants);
       return false;
     }
     if (!(await this.claim(request.id, userId))) {

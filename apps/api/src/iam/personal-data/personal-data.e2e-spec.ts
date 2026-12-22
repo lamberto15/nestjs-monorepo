@@ -15,7 +15,7 @@ import { browser, CheapPasswordsModule } from '../../../test/account.js';
 import { createUser, TEST_PASSWORD } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
-import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
+import { MAIL_QUEUE, MailQueue } from '../../core/mail/mail.queue.js';
 import {
   defineEvent,
   Events,
@@ -398,14 +398,21 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     expect(state.deletion).not.toBeNull();
   });
 
-  it('keeps the only administrator of a tenant: refused when asked, left open by the job, until the tenant is closed', async () => {
+  it('keeps the only administrator of a tenant: refused when asked, left open by the job, which tells them once, until the tenant is closed', async () => {
     const { tenantId, admin } = await tenantWithAdmin(app);
+    const name = `Acme ${randomUUID().slice(0, 8)}`;
+    await db.update(tenants).set({ name }).where(eq(tenants.id, tenantId));
     await member(app, tenantId, ['viewer']);
     const agent = browser(app, '10.1.0.1');
     await agent.post('/v1/auth/sign-in', {
       email: admin.email,
       password: TEST_PASSWORD,
     });
+    // In another tenant they are no administrator: it isn't named.
+    const other = await tenantWithAdmin(app);
+    await db
+      .insert(memberships)
+      .values({ tenantId: other.tenantId, userId: admin.id });
     const ask = () =>
       agent.post('/v1/account/deletion', { password: TEST_PASSWORD });
     const pending = async () =>
@@ -416,9 +423,8 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     const refused = await ask();
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({
-      code: 'conflict',
-      detail:
-        'At least one active administrator whose role has no end date must remain.',
+      code: 'last_administrator',
+      detail: `You are the last administrator of ${name}. Make another member an administrator there first, with no end date.`,
     });
     expect(await pending()).toBeNull();
 
@@ -430,8 +436,20 @@ describe('personal data: consents, deletion, export (e2e)', () => {
       .run(tenantId, () =>
         db.delete(userRoles).where(eq(userRoles.userId, second.id)),
       );
+    const send = vi.spyOn(app.get(MailQueue), 'send');
     await nightAfter();
     expect(await pending()).toBeTruthy();
+    expect(send).toHaveBeenCalledOnce();
+    await vi.waitFor(
+      () => {
+        const mail = mailbox.mails.find((m) => m.html?.includes(name));
+        expect(mail?.to).toMatchObject([{ address: admin.email }]);
+        expect(mail?.html).toContain('https://web.example.com/account/privacy');
+      },
+      { timeout: 15_000 },
+    );
+    await nightAfter();
+    expect(send).toHaveBeenCalledOnce();
 
     // Nobody can name another in a closed tenant: it holds no one back.
     await db

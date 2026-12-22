@@ -1,6 +1,7 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -16,12 +17,15 @@ import { t } from '@nestjs/i18n';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
-import { lastAdministrator, RolesService } from '../access/roles.service.js';
+import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { DeletionCancelLinks } from './deletion-cancel-links.js';
 import { personalDataConfig } from './personal-data.config.js';
-import { AccountDeletionMail } from './personal-data.mails.js';
+import {
+  AccountDeletionKeptMail,
+  AccountDeletionMail,
+} from './personal-data.mails.js';
 import { ACCOUNT_DELETION_JOB } from './personal-data.permissions.js';
 import { PersonalDataService } from './personal-data.service.js';
 import {
@@ -63,10 +67,10 @@ export class AccountDeletionService {
    * Schedules the deletion, once the password (when the account has one)
    * was given again; the route also wants a recent sign-in. The password
    * stays because a stolen session's thief could enrol their own second
-   * factor and re-authenticate with it. 409 to the only administrator a
-   * tenant's other members have. A pending request is returned as it is,
-   * with no new mail. Every other session and every token client is signed out; this
-   * session stays, to cancel.
+   * factor and re-authenticate with it. 409 `last_administrator` to the
+   * only administrator a tenant's other members have. A pending request is
+   * returned as it is, with no new mail. Every other session and every
+   * token client is signed out; this session stays, to cancel.
    */
   async request(
     user: UserPrincipal,
@@ -103,8 +107,14 @@ export class AccountDeletionService {
         throw new ForbiddenException(t('personalData.wrongPassword'));
       }
     }
-    if (await this.isLastAdministrator(user.id)) {
-      throw lastAdministrator();
+    const tenants = await this.lastAdministratorOf(user.id);
+    if (tenants.length > 0) {
+      throw new ConflictException({
+        code: 'last_administrator',
+        message: t('personalData.lastAdministrator', {
+          args: { tenants: tenants.join(', ') },
+        }),
+      });
     }
     const scheduledFor = new Date(
       Date.now() + this.config.deletionGraceDays * 86_400_000,
@@ -153,17 +163,39 @@ export class AccountDeletionService {
   }
 
   /**
-   * Whether the deletion would leave members with nobody to manage them. Only
-   * active tenants are asked: in a closed one nobody could name another
-   * administrator, so it would keep the account for good.
+   * The tenants, by name, whose members the deletion would leave with nobody
+   * to manage them. Only active ones are asked: in a closed one nobody could
+   * name another administrator, so it would keep the account for good.
    */
-  async isLastAdministrator(userId: string) {
-    const last = await this.tenancy.forEachTenant(
+  async lastAdministratorOf(userId: string) {
+    const names: string[] = [];
+    await this.tenancy.forEachTenant(
       ACCOUNT_DELETION_JOB.key,
-      () => this.roles.isLastAdministrator(userId),
+      async (tenant) => {
+        if (await this.roles.isLastAdministrator(userId)) {
+          names.push(tenant.name);
+        }
+      },
       { tenantIds: await this.personalData.tenantsOf(userId) },
     );
-    return [...last.values()].includes(true);
+    return names;
+  }
+
+  /**
+   * Mails the person, once per request, that their due deletion waits for
+   * another administrator of these tenants: only they can change that.
+   */
+  async tellKept(request: Deletion, tenants: string[]) {
+    if (request.keptMailedAt) return;
+    await this.accountLevel(async () => {
+      const account = (await this.repository.findAccount(request.userId))!;
+      await this.mail.send(AccountDeletionKeptMail, {
+        to: { name: oneLine(account.name), address: account.email },
+        data: { name: account.name, tenants },
+        locale: account.locale ?? undefined,
+      });
+      await this.repository.markKeptMailed(request.id);
+    });
   }
 
   /** Cancels the pending deletion; 404 when there is none (or the job started on it). */
