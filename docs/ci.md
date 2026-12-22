@@ -84,7 +84,8 @@ to run it, its three commands and what it needs:
   commit (the `publish-main` group), and the head is checked again inside
   it, so a slower, older run never moves `main` back;
 - from a tag `v1.2.3` (pushed by hand: `git tag v1.2.3 && git push origin
-v1.2.3`): nothing is built. The `sha-<commit>` image of the tagged commit,
+v1.2.3`; a project made from the template tags `app-v1.2.3`,
+  [upgrading](upgrading.md#your-own-version-tags)): nothing is built. The `sha-<commit>` image of the tagged commit,
   the one CI passed on `main`, gets `1.2.3` and `1.2` by digest
   (`docker buildx imagetools create`). A commit with no such image (not on
   `main`, its CI failed, or its image is still being published) is refused:
@@ -97,7 +98,8 @@ pulls it with a token that may read packages.
 
 ## Releasing the template
 
-A `v1.2.3` tag whose version is `template.json`'s runs `release.yml`: the
+In the template's repository only, a `v1.2.3` tag whose version is
+`template.json`'s runs `release.yml`: the
 create package's tests, `create-nestjs-monorepo@1.2.3` published to npm, and
 the GitHub release with notes generated from the commits since the last tag
 ([upgrading](upgrading.md), "For the template's maintainer"). It publishes

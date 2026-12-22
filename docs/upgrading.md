@@ -31,6 +31,16 @@ it small, and say in its commit why. When it is missing an extension point,
 an issue on the template's repository brings one in a later release, and the
 edit goes away.
 
+## Your own version tags
+
+The template's `v*` tags come with the clone and with `git fetch template
+--tags`, so `v0.10.0` is taken already, and yours would clash with a later
+release's. Tag your versions `app-v1.2.3`: `publish.yml` gives the image
+`1.2.3` and `1.2` for it as for a `v*` tag, and `release.yml` runs only in
+the template's repository. Push a tag by its name
+(`git push origin app-v1.2.3`): `git push --tags` would send the template's
+tags too.
+
 ## See what you changed
 
 ```bash

@@ -22,6 +22,8 @@ concurrency:
 
 jobs:
   release:
+    # The template's own release: a copy of it tags its own versions.
+    if: github.repository == 'lamberto15/nestjs-monorepo'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

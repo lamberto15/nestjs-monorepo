@@ -323,9 +323,10 @@ around it is yours ([deployment](deployment.md)).
   default), `node dist/worker` (queues and scheduled jobs) and
   `node dist/migrate` (once per deploy, before the new release starts).
 - **Publishing.** Once CI passes on a push to `main`, `publish.yml` pushes
-  `ghcr.io/<owner>/<repo>:sha-<commit>` and points `main` at it; a tag
-  `v1.2.3` gives that image `1.2.3` and `1.2`. Nothing deploys it
-  ([ci](ci.md)).
+  `ghcr.io/<owner>/<repo>:sha-<commit>` and points `main` at it; your tag
+  `app-v1.2.3` gives that image `1.2.3` and `1.2` (the `v*` tags are the
+  template's: [upgrading](upgrading.md#your-own-version-tags)). Nothing
+  deploys it ([ci](ci.md)).
 - **What a deployment needs.** PostgreSQL 18, Redis 7, the three database
   URLs, `APP_URL`, `DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS`, mail and
   storage, `APP_ROLE` per process: [deployment](deployment.md#what-a-production-start-needs).
