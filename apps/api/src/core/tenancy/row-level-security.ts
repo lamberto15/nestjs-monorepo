@@ -160,6 +160,11 @@ const textOf = (config: unknown) => {
 const ONE_STATEMENT = /^[^;]*;?\s*$/;
 
 type QueryArgs = [config: unknown, values?: unknown, callback?: unknown];
+type Connected = (
+  error: Error | undefined,
+  client: pg.PoolClient | undefined,
+  release: pg.PoolClient['release'],
+) => void;
 
 function fail(error: Error, values: unknown, callback: unknown) {
   const done = [values, callback].find((arg) => typeof arg === 'function');
@@ -233,6 +238,41 @@ function bindTransactions(client: pg.PoolClient, failUnscoped: boolean) {
   };
 }
 
+/**
+ * One use of a pooled connection, its holder's alone: once given back it
+ * refuses every query. The pool gives each holder the same object, so work
+ * that nobody waited for would run in the connection's next use, another
+ * request's transaction and tenant.
+ */
+function checkout(client: pg.PoolClient): pg.PoolClient {
+  // The pool makes one for each use.
+  const release = client.release.bind(client);
+  let released = false;
+  const use = Object.create(client) as pg.PoolClient;
+  (use as { query: unknown }).query = (...args: QueryArgs) =>
+    released
+      ? fail(
+          new Error(
+            'This work was not waited for: its connection was already given back, so the query is refused. Await it inside its transaction, or start it once that has committed (afterCommit()).',
+          ),
+          args[1],
+          args[2],
+        )
+      : (client.query as (...a: QueryArgs) => unknown)(...args);
+  use.release = (error) => {
+    released = true;
+    release(error);
+  };
+  // Everything else is the connection's own, called on it (an event emitter keeps its listeners on `this`).
+  return new Proxy(use, {
+    get(own, key) {
+      if (Object.hasOwn(own, key)) return Reflect.get(own, key);
+      const value: unknown = Reflect.get(client, key);
+      return typeof value === 'function' ? value.bind(client) : value;
+    },
+  });
+}
+
 const insideTransaction = (client: pg.PoolClient) => {
   const status = client.getTransactionStatus();
   return status === 'T' || status === 'E';
@@ -252,7 +292,8 @@ const insideTransaction = (client: pg.PoolClient) => {
  *   straight through, unbound: a tenant table shows no row and takes no write.
  *   A read-only scope always gets one, so a global table's write is refused too.
  * - **A connection given back inside a transaction is closed**, never
- *   reused: its binding would carry over into the next use.
+ *   reused: its binding would carry over into the next use. Whoever still
+ *   holds one that was given back is refused (checkout()).
  * - **Cross-tenant scope goes to the maintenance role's pool** (BYPASSRLS),
  *   and is refused without one: no setting of the app role opens every tenant.
  */
@@ -277,9 +318,18 @@ class TenantPool extends pg.Pool {
     const pool = currentTenantScope()?.acrossTenants
       ? this.maintenance()
       : undefined;
-    return pool
-      ? (pool.connect as (...a: unknown[]) => never)(...args)
-      : (super.connect as (...a: unknown[]) => never)(...args);
+    const connect = (
+      pool ? pool.connect.bind(pool) : super.connect.bind(this)
+    ) as (done?: Connected) => Promise<pg.PoolClient>;
+    const done = args[0] as Connected | undefined;
+    return (
+      done
+        ? connect((error, client, release) => {
+            const use = client && checkout(client);
+            done(error, use, use ? (broken) => use.release(broken) : release);
+          })
+        : connect().then(checkout)
+    ) as never;
   }
 
   override query(...args: unknown[]): never {

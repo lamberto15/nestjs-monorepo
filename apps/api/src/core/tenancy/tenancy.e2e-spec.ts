@@ -327,6 +327,54 @@ describe('tenancy (e2e)', () => {
       expect(after!.tenant).toBe('');
     });
 
+    it('refuses work that outlives its transaction, never running it in the next one', async () => {
+      await itemInEach();
+      const txHost = app.get(TransactionHost);
+      let goOn!: () => void;
+      const later = new Promise<void>((resolve) => (goOn = resolve));
+      let forgotten!: Promise<unknown>;
+      await tenancy.run(a, () =>
+        txHost.withTransaction(async () => {
+          // Not waited for, in a context of its own, which keeps the transaction.
+          forgotten = tenancy
+            .run(a, async () => {
+              await later;
+              return items.names();
+            })
+            .catch((error: Error) => error.cause);
+        }),
+      );
+      const names = await tenancy.run(b, () =>
+        txHost.withTransaction(async () => {
+          await items.names();
+          // The only connection is tenant B's now.
+          goOn();
+          expect(await forgotten).toMatchObject({
+            message: expect.stringContaining('was not waited for'),
+          });
+          return items.names();
+        }),
+      );
+      expect(names).toEqual(['b1']);
+
+      // Whoever holds it: a connection taken from the pool too, in either form.
+      const pool = (db as unknown as { $client: Pool }).$client;
+      const client = await pool.connect();
+      client.release();
+      await expect(client.query('select 1')).rejects.toThrow(
+        /was not waited for/,
+      );
+      const inCallback = await new Promise<Error>((resolve) =>
+        client.query('select 1', (error) => resolve(error)),
+      );
+      expect(inCallback.message).toMatch(/was not waited for/);
+      // Given back once: a second time can't take it from its next holder.
+      const next = await pool.connect();
+      expect(() => client.release()).toThrow(/already been released/);
+      expect((await next.query('select 1 as one')).rows).toEqual([{ one: 1 }]);
+      next.release();
+    });
+
     it('enters a request’s tenant once, and only one', async () => {
       const cls = app.get(ClsService);
       await cls.run(async () => {

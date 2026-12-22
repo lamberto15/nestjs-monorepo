@@ -58,6 +58,10 @@ true)`; a query outside a transaction in a tenant's scope gets a
   no row. A connection given back inside a transaction is
   closed. The scope lives in nestjs-cls (AsyncLocalStorage); every request
   has a context of its own (the CLS middleware).
+- Work started in a transaction and not awaited fails once the transaction
+  is over ("This work was not waited for"): its connection is another
+  request's by then. Await it, or start it with `afterCommit()`
+  (core/database).
 - Roles (core/database/README.md, "Roles"): the app's role is no superuser
   and has no BYPASSRLS (checked at every start and every migration), and
   owns nothing and belongs to no role (checked at every migration); the
