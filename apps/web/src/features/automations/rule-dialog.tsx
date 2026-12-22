@@ -242,6 +242,9 @@ export function RuleDialog(props: {
 
   const typeOf = (name: string) =>
     chosen?.variables.find((v) => v.name === name)?.type;
+  /** The fields "set a field" takes: the API refuses the subject's others. */
+  const settable =
+    chosen?.actions.find((action) => action.type === 'setField')?.fields ?? [];
 
   const body = (): RuleBody => ({
     name: name.trim(),
@@ -371,7 +374,7 @@ export function RuleDialog(props: {
                       <Choice
                         label={t('builder.setField')}
                         value={action.field}
-                        options={(chosen?.fields ?? []).map((f) => ({
+                        options={settable.map((f) => ({
                           value: f,
                           label: f,
                         }))}

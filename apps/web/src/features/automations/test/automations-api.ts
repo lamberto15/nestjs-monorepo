@@ -73,14 +73,21 @@ export function useAutomationsApi(options: {
           {
             subject: 'Note',
             path: 'notes',
-            fields: ['title', 'body', 'status', 'priority', 'urgent'],
+            fields: ['title', 'body', 'priority', 'urgent', 'words'],
             variables: [
               { name: 'title', type: 'string' },
-              { name: 'status', type: 'string' },
               { name: 'priority', type: 'int' },
               { name: 'urgent', type: 'bool' },
+              { name: 'words', type: 'int' },
             ],
-            actions: [{ type: 'setField' }, { type: 'notify' }],
+            actions: [
+              // `words` is counted by the server: a rule may watch it, not set it.
+              {
+                type: 'setField',
+                fields: ['title', 'body', 'priority', 'urgent'],
+              },
+              { type: 'notify' },
+            ],
           },
         ],
       }),

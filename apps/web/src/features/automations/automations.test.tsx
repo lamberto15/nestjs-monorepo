@@ -134,6 +134,19 @@ describe('the builder', () => {
     ]);
   });
 
+  it('offers only the fields a rule may set', async () => {
+    useAutomationsApi({ can: ADMIN, rules: [] });
+    const user = userEvent.setup();
+    await renderApp('/automations');
+    await user.click(await screen.findByRole('button', { name: 'New rule' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Field' }));
+    expect(await screen.findByRole('option', { name: 'title' })).toBeVisible();
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent),
+    ).toEqual(['title', 'body', 'priority', 'urgent']);
+  });
+
   it('sets a number and a yes/no field as what they are', async () => {
     const { calls } = useAutomationsApi({ can: ADMIN, rules: [] });
     const user = userEvent.setup();

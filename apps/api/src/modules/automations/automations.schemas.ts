@@ -221,9 +221,17 @@ export const automationSubjectSchema = z.object({
     .array(z.object({ name: z.string(), type: z.string() }))
     .describe('What a condition may read, with its type.'),
   actions: z
-    .array(z.object({ type: z.string() }).catchall(z.unknown()))
-    .describe(
-      'The actions it takes, with what each says of the subject (`setField`: its `fields`).',
-    ),
+    .array(
+      z
+        .object({
+          type: z.string(),
+          fields: z
+            .array(z.string())
+            .optional()
+            .describe('`setField`: the fields it may set.'),
+        })
+        .catchall(z.unknown()),
+    )
+    .describe('The actions it takes, with what each says of the subject.'),
 });
 export const automationSubjectListSchema = listSchema(automationSubjectSchema);

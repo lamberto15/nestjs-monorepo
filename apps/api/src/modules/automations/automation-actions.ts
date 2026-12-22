@@ -52,7 +52,10 @@ export interface AutomationActionHandler<P extends object = object> {
     params: P,
   ): Promise<ActionProblem[]> | ActionProblem[];
   /** What GET /automation-rules/subjects says of it for the subject (`fields` it may set). */
-  describe?(record: RecordRegistration): Record<string, unknown>;
+  describe?(record: RecordRegistration): {
+    fields?: string[];
+    [key: string]: unknown;
+  };
   plan(context: ActionContext<P>): Promise<PlannedAction>;
 }
 
