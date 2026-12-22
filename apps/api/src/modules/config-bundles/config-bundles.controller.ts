@@ -14,6 +14,7 @@ import {
 } from '@nestjs/swagger';
 import type { z } from 'zod';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
+import { RecentAuthentication } from '../../iam/auth/recent-authentication.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
 import { ConfigBundlePolicy } from './config-bundles.policy.js';
 import {
@@ -68,6 +69,8 @@ export class ConfigBundlesController {
     return this.bundles.preview(body.bundle);
   }
 
+  // It changes roles, whose own routes ask for one too.
+  @RecentAuthentication()
   @Post('apply')
   @Can(ConfigBundlePolicy, 'apply')
   @HttpCode(200)

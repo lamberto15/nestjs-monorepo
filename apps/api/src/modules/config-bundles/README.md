@@ -17,7 +17,8 @@ contents }`; `contents` has one section per module, by stable references
   checks, locks and audit entries), in one transaction, plus one
   `config-bundle.applied` entry. 409 `config_changed` when the target moved
   since the preview, 400 `validation_failed` when the bundle is invalid here.
-  Additive: what the bundle lacks stays.
+  Additive: what the bundle lacks stays. It asks for a recent sign-in, as
+  changing a role does.
 
 A newer format, a damaged checksum, a section this deployment doesn't have or
 an item its module refuses stops the whole bundle.

@@ -1,3 +1,4 @@
+import { TokenService } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { z } from 'zod';
@@ -7,6 +8,7 @@ import {
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { tokenClaims } from '../../iam/auth/authentication-method.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { defineSettings, flag, setting } from '../settings/settings.types.js';
 import { ConfigBundlesModule } from './config-bundles.module.js';
@@ -169,6 +171,34 @@ describe('config bundles (e2e)', () => {
         .json()
         .changes.every((c: { action: string }) => c.action === 'unchanged'),
     ).toBe(true);
+  });
+
+  it('asks for a recent sign-in to apply one: it changes roles', async () => {
+    const source = await configuredTenant();
+    const bundle = (
+      await call('GET', '/v1/config-bundles/export', source.admin.headers)
+    ).json();
+    const target = await tenantWithAdmin(app);
+    // The administrator's sign-in, 11 minutes ago (the window is 10).
+    const old = await app.get(TokenService).issue(target.admin.id, {
+      method: 'password',
+      claims: tokenClaims(
+        ['pwd'],
+        new Date(Date.now() - 11 * 60_000),
+        target.tenantId,
+      ),
+    });
+    const stale = { authorization: `Bearer ${old.accessToken}` };
+    const preview = await call('POST', '/v1/config-bundles/preview', stale, {
+      bundle,
+    });
+    expect(preview.statusCode).toBe(200);
+    const applied = await call('POST', '/v1/config-bundles/apply', stale, {
+      bundle,
+      targetVersion: preview.json().targetVersion,
+    });
+    expect(applied.statusCode, applied.body).toBe(403);
+    expect(applied.json()).toMatchObject({ code: 'reauthentication_required' });
   });
 
   it('refuses a damaged bundle, an unknown section and a value the target refuses, applying nothing', async () => {
