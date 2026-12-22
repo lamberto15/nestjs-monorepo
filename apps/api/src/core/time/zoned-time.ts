@@ -51,7 +51,7 @@ export function wallClock(time: number | Date, timeZone: string) {
 }
 
 /** The milliseconds `timeZone` is ahead of UTC at `time`. */
-function offsetAt(time: number, timeZone: string) {
+export function offsetAt(time: number, timeZone: string) {
   const { date, hour, minute, second, ms } = wallClock(time, timeZone);
   const [year, month, day] = date.split('-').map(Number);
   return Date.UTC(year!, month! - 1, day!, hour, minute, second, ms) - time;

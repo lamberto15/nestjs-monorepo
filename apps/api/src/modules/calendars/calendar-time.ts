@@ -1,4 +1,8 @@
-import { wallClock, zonedMoment } from '../../core/time/zoned-time.js';
+import {
+  offsetAt,
+  wallClock,
+  zonedMoment,
+} from '../../core/time/zoned-time.js';
 
 /** A span of one day's clock, `HH:MM`; `end` may be `24:00`. */
 export interface DayHours {
@@ -63,17 +67,11 @@ export function spansProblem(spans: readonly DayHours[]) {
 const nextDate = (date: string) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
 
-/** The spans a local date works: its exception's, else its weekday's. */
-function spansOn(
-  definition: CalendarDefinition,
-  exceptions: ReadonlyMap<string, CalendarException>,
-  date: string,
-): DayHours[] {
-  const exception = exceptions.get(date);
-  if (exception) return exception.hours ?? [];
-  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return definition.hours.filter((span) => span.weekday === weekday);
-}
+/** Spans as minutes since midnight, the earliest first. */
+const minutesOf = (spans: readonly DayHours[]) =>
+  spans
+    .map((span) => [minuteOf(span.start), minuteOf(span.end)] as const)
+    .sort((a, b) => a[0] - b[0]);
 
 /** A calendar that no span of can ever work: nothing to wait for. */
 export class NoWorkingTimeError extends Error {
@@ -98,18 +96,44 @@ export function addWorkingMinutes(
 ): Date {
   const exceptions = new Map(definition.exceptions.map((e) => [e.date, e]));
   const { timezone } = definition;
+  // Reading a zone is the slow part (Intl): once per UTC midnight, not per span.
+  const offsets = new Map<number, number>();
+  const offsetOn = (time: number) => {
+    let offset = offsets.get(time);
+    if (offset === undefined) {
+      offsets.set(time, (offset = offsetAt(time, timezone)));
+    }
+    return offset;
+  };
+  /** `zonedMoment()` of the date's minutes, by subtraction where no offset changes around it. */
+  const clockOf = (date: string) => {
+    const midnight = Date.parse(`${date}T00:00:00Z`);
+    const offset = offsetOn(midnight - DAY);
+    const steady = [midnight, midnight + DAY, midnight + 2 * DAY].every(
+      (time) => offsetOn(time) === offset,
+    );
+    return (minute: number) =>
+      steady
+        ? midnight + minute * MINUTE - offset
+        : zonedMoment(date, minute, timezone);
+  };
+  // Read once: a search walks up to ten years of days.
+  const week = [0, 1, 2, 3, 4, 5, 6].map((weekday) =>
+    minutesOf(definition.hours.filter((span) => span.weekday === weekday)),
+  );
   let remaining = minutes;
   let date = wallClock(from.getTime(), timezone).date;
   for (let days = 0; days <= MAX_SEARCH_DAYS; days++, date = nextDate(date)) {
-    const spans = spansOn(definition, exceptions, date)
-      .map((span) => [minuteOf(span.start), minuteOf(span.end)] as const)
-      .sort((a, b) => a[0] - b[0]);
+    // The date's own hours: its exception's, else its weekday's.
+    const exception = exceptions.get(date);
+    const spans = exception
+      ? minutesOf(exception.hours ?? [])
+      : week[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+    if (spans.length === 0) continue;
+    const momentOf = clockOf(date);
     for (const [start, end] of spans) {
-      const spanEnd = zonedMoment(date, end, timezone);
-      const cursor = Math.max(
-        zonedMoment(date, start, timezone),
-        from.getTime(),
-      );
+      const spanEnd = momentOf(end);
+      const cursor = Math.max(momentOf(start), from.getTime());
       if (cursor >= spanEnd) continue;
       const available = (spanEnd - cursor) / MINUTE;
       if (remaining <= available) {

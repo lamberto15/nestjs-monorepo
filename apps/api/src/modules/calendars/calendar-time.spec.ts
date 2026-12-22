@@ -99,6 +99,44 @@ describe('addWorkingMinutes', () => {
     );
   });
 
+  it('counts nights across the clock changes of several zones', () => {
+    const hours = [0, 1, 2, 3, 4, 5, 6].flatMap((weekday) => [
+      { weekday, start: '00:00', end: '00:30' },
+      { weekday, start: '01:30', end: '02:30' },
+      { weekday, start: '23:00', end: '24:00' },
+    ]);
+    for (const [timezone, from, minutes, due] of [
+      ['Europe/Berlin', '2026-03-28', 400, '2026-03-30T21:40:00.000Z'],
+      ['Australia/Lord_Howe', '2026-10-03', 400, '2026-10-05T15:10:00.000Z'],
+      ['America/Santiago', '2026-04-04', 400, '2026-04-06T03:40:00.000Z'],
+      ['America/Santiago', '2026-09-05', 400, '2026-09-07T04:40:00.000Z'],
+      // Samoa skipped a whole day.
+      ['Pacific/Apia', '2011-12-29', 300, '2011-12-30T12:30:00.000Z'],
+    ] as const) {
+      const calendar = { timezone, hours, exceptions: [] };
+      expect(at(calendar, `${from}T00:00:00Z`, minutes), timezone).toBe(due);
+    }
+  });
+
+  it('reads the zone about once a day, not once a span', () => {
+    // The most a calendar holds, ten one-minute spans a day: a ten-year walk.
+    const hours = [0, 1, 2, 3, 4, 5, 6].flatMap((weekday) =>
+      Array.from({ length: 10 }, (_, i) => ({
+        weekday,
+        start: `1${i}:00`,
+        end: `1${i}:01`,
+      })),
+    );
+    const reads = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    at(
+      { timezone: 'Europe/Berlin', hours, exceptions: [] },
+      '2026-12-22T00:00:00Z',
+      36_000,
+    );
+    expect(reads.mock.calls.length).toBeLessThan(15_000);
+    reads.mockRestore();
+  });
+
   it('fails for a calendar with no working time instead of looping', () => {
     expect(() =>
       addWorkingMinutes(
