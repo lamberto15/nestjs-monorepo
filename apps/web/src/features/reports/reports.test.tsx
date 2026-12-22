@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/render-app';
 import { renderComponent } from '@/test/render-component';
-import { allFeatures, problem, server } from '@/test/server';
+import { allFeatures, problem, server, signedInUser } from '@/test/server';
 import { useSignedIn } from '@/test/signed-in';
 import { findToast } from '@/test/toast';
 import { ScheduleReportButton } from './schedule-button';
@@ -357,5 +357,39 @@ describe("a report's actions", () => {
     await findToast('Weekly drafts was deleted.');
     expect(calls.deleted).toEqual([REPORT_ID]);
     expect(await screen.findByText(/No reports yet/)).toBeVisible();
+  });
+});
+
+describe('acting as someone else', () => {
+  it('offers no new or changed report, and says why', async () => {
+    useReportsApi();
+    server.use(
+      http.get('/v1/auth/me', () =>
+        HttpResponse.json({
+          ...signedInUser,
+          can: {},
+          user: {
+            ...signedInUser.user,
+            impersonator: { id: 'x', email: 'root@example.com' },
+          },
+        }),
+      ),
+    );
+    await renderApp('/reports');
+    const user = userEvent.setup();
+    const row = await rowOf('Weekly drafts');
+    expect(screen.getByText(/while acting as someone else/)).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Schedule a report' }),
+    ).toBeDisabled();
+    expect(
+      within(row).getByRole('switch', { name: 'Weekly drafts is active' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    await user.click(
+      within(row).getByRole('button', { name: 'Actions for Weekly drafts' }),
+    );
+    expect(
+      await screen.findByRole('menuitem', { name: 'Edit' }),
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 });

@@ -3,6 +3,7 @@
   "title": "Scheduled reports",
   "description": "Exports run for you on a schedule, the file mailed with a download link. Anyone holding the mail can download the file until the link expires.",
   "create": "Schedule a report",
+  "impersonating": "You can't schedule or change a report while acting as someone else: it would go on mailing as them.",
   "empty": "No reports yet. Schedule one here, or from a list with its filter.",
   "error": "The reports could not be loaded.",
   "retry": "Try again",

@@ -4,7 +4,7 @@ import { CalendarClockIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { catalogQuery } from '@/features/transfer/api';
-import { useFeature } from '@/lib/features';
+import { useFeature, useMe } from '@/lib/features';
 import { ReportDialog } from './report-dialog';
 
 /**
@@ -19,6 +19,7 @@ export function ScheduleReportButton(props: {
 }) {
   const { t } = useTranslation('reports');
   const on = useFeature('reports');
+  const impersonating = !!useMe()?.user.impersonator;
   const catalog = useQuery({
     ...catalogQuery,
     enabled: on,
@@ -29,7 +30,12 @@ export function ScheduleReportButton(props: {
   if (!on || !may) return null;
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        disabled={impersonating}
+        title={impersonating ? t('impersonating') : undefined}
+        onClick={() => setOpen(true)}
+      >
         <CalendarClockIcon />
         {t('schedule.action')}
       </Button>

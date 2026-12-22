@@ -35,6 +35,7 @@ import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
 import { TransferStatus } from '@/features/transfer/transfer-status';
 import { useDateTimeFormat } from '@/lib/date-time';
+import { useMe } from '@/lib/features';
 import {
   reportsQuery,
   useDeleteReport,
@@ -54,6 +55,8 @@ import { describeSchedule } from './schedule';
 export function ReportsPage() {
   const { t, i18n } = useTranslation('reports');
   const date = useDateTimeFormat();
+  // The API refuses a new or changed report then (running and deleting stay).
+  const impersonating = !!useMe()?.user.impersonator;
   const list = useQuery(reportsQuery);
   const update = useUpdateReport();
   const remove = useDeleteReport();
@@ -76,12 +79,15 @@ export function ReportsPage() {
         title={t('title')}
         description={t('description')}
         actions={
-          <Button onClick={() => setEditing('new')}>
+          <Button disabled={impersonating} onClick={() => setEditing('new')}>
             <PlusIcon />
             {t('create')}
           </Button>
         }
       />
+      {impersonating && (
+        <p className="text-sm text-muted-foreground">{t('impersonating')}</p>
+      )}
       {list.isPending ? (
         <Skeleton className="h-32 w-full" aria-busy />
       ) : list.isError ? (
@@ -164,7 +170,7 @@ export function ReportsPage() {
                     <Switch
                       aria-label={t('toggle', { name: report.name })}
                       checked={report.active}
-                      disabled={update.isPending}
+                      disabled={impersonating || update.isPending}
                       onCheckedChange={(active) =>
                         update.mutate({ id: report.id, body: { active } })
                       }
@@ -192,7 +198,10 @@ export function ReportsPage() {
                         >
                           {t('actions.run')}
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setEditing(report)}>
+                        <DropdownMenuItem
+                          disabled={impersonating}
+                          onClick={() => setEditing(report)}
+                        >
                           {t('actions.edit')}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
