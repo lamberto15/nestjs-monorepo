@@ -59,6 +59,11 @@ export class CustomFieldsExtension implements RecordHooks {
     await this.values.forget(this.record.subject, ids);
   }
 
+  async mergeFields() {
+    const fields = await this.fields.definitions(this.record.subject);
+    return fields.map(({ key, label }) => ({ name: `custom.${key}`, label }));
+  }
+
   /** The tenant's active fields, as a client builds a table or a filter bar from them. */
   async describe() {
     const fields = await this.fields.definitions(this.record.subject);

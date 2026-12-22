@@ -36,6 +36,7 @@ import {
 export const MERGE_RULES = Symbol('MERGE_RULES');
 
 type Value = string | number | boolean | null;
+type Values = Record<string, unknown>;
 type Policy = Type<{
   update(...args: unknown[]): boolean;
   delete(...args: unknown[]): boolean;
@@ -53,6 +54,28 @@ const normalized = (value: unknown) =>
 
 const filled = (value: unknown) =>
   value !== undefined && value !== null && normalized(value) !== '';
+
+/**
+ * Where a record shows a field and a body sets it: under its key, and for a
+ * value an add-on keeps (`custom.vat`) under its own name there.
+ */
+const pathOf = (name: string) => name.split('.') as [string, string?];
+
+function valueAt(record: Values, name: string) {
+  const [key, inner] = pathOf(name);
+  if (inner === undefined) return record[key];
+  const values = record[key] as Values;
+  // Its own only: people may call a field `constructor`.
+  return Object.hasOwn(values, inner) ? values[inner] : undefined;
+}
+
+function setAt(record: Values, name: string, value: unknown) {
+  const [key, inner] = pathOf(name);
+  record[key] =
+    inner === undefined
+      ? value
+      : { ...(record[key] as Values), [inner]: value };
+}
 
 /**
  * A record's duplicates and their merge (README.md): likely duplicates by
@@ -182,7 +205,7 @@ export class MergeService {
     const { store, presenter } = this.registration;
     // Both rows locked, in id order (two merges of the same pair can't deadlock).
     await this.repository.lock(this.table, [id, dto.duplicateId]);
-    const { survivor, duplicate, changes } = await this.plan(
+    const { survivor, duplicate, taken, changes } = await this.plan(
       principal,
       id,
       dto,
@@ -194,7 +217,7 @@ export class MergeService {
         this.authorization.authorize(this.policy, 'delete', principal, row),
     });
     const merged =
-      Object.keys(changes).length > 0
+      taken.length > 0
         ? await store.update(
             principal,
             survivor.id,
@@ -220,7 +243,7 @@ export class MergeService {
       targetId: survivor.id,
       details: {
         duplicateId: duplicate.id,
-        fields: Object.keys(changes),
+        fields: taken,
         references: moved,
       },
       ip,
@@ -255,7 +278,7 @@ export class MergeService {
         message: `A ${noun} can't be merged into itself.`,
       });
     }
-    const { store, presenter } = this.registration;
+    const { store, presenter, extensions } = this.registration;
     const survivor = await store.findOne(id, { visibleTo: principal });
     const duplicate = await store.findOne(dto.duplicateId, {
       visibleTo: principal,
@@ -284,21 +307,34 @@ export class MergeService {
       survivor,
       duplicate,
     ]);
-    const readable = Object.keys(writableFields(this.record.fields)).filter(
-      (name) => name in shownSurvivor! && name in shownDuplicate!,
-    );
+    // The record's own fields, then the values its add-ons keep (RecordHooks.mergeFields).
+    const fields: { name: string; label?: string }[] = Object.keys(
+      writableFields(this.record.fields),
+    ).map((name) => ({ name }));
+    for (const hooks of extensions) {
+      fields.push(...((await hooks.mergeFields?.()) ?? []));
+    }
+    const readable = fields.filter(({ name }) => {
+      const [key] = pathOf(name);
+      return key in shownSurvivor! && key in shownDuplicate!;
+    });
     const unwritable = new Set(
       await this.access.forbiddenFields(
         principal,
         'update',
         subject,
-        Object.fromEntries(readable.map((name) => [name, true])),
+        Object.fromEntries(readable.map(({ name }) => [pathOf(name)[0], true])),
         survivor,
       ),
     );
-    const choosable = readable.filter((name) => !unwritable.has(name));
-    const refused = Object.keys(dto.fields).filter(
-      (name) => dto.fields[name] === 'duplicate' && !choosable.includes(name),
+    const choosable = readable.filter(
+      ({ name }) => !unwritable.has(pathOf(name)[0]),
+    );
+    const taken = Object.keys(dto.fields).filter(
+      (name) => dto.fields[name] === 'duplicate',
+    );
+    const refused = taken.filter(
+      (name) => !choosable.some((field) => field.name === name),
     );
     if (refused.length) {
       throw new ForbiddenException({
@@ -307,15 +343,13 @@ export class MergeService {
         fields: refused,
       });
     }
-    const duplicateView = recordView(this.record, duplicate) as Record<
-      string,
-      unknown
-    >;
-    const changes = Object.fromEntries(
-      choosable
-        .filter((name) => dto.fields[name] === 'duplicate')
-        .map((name) => [name, duplicateView[name]]),
-    );
+    const changes: Values = {};
+    const result: Values = { ...shownSurvivor };
+    for (const name of taken) {
+      const value = valueAt(shownDuplicate!, name);
+      setAt(changes, name, value ?? null);
+      setAt(result, name, value);
+    }
     const survivorView = recordView(this.record, survivor) as Record<
       string,
       unknown
@@ -337,24 +371,22 @@ export class MergeService {
     const preview: MergePreview = {
       survivor: shownSurvivor!,
       duplicate: shownDuplicate!,
-      fields: choosable.map((name) => ({
-        name,
-        survivor: shownSurvivor![name] ?? null,
-        duplicate: shownDuplicate![name] ?? null,
-        differs:
-          JSON.stringify(shownSurvivor![name] ?? null) !==
-          JSON.stringify(shownDuplicate![name] ?? null),
-        keep: dto.fields[name] === 'duplicate' ? 'duplicate' : 'survivor',
-      })),
-      result: {
-        ...shownSurvivor,
-        ...Object.fromEntries(
-          Object.keys(changes).map((name) => [name, shownDuplicate![name]]),
-        ),
-      },
+      fields: choosable.map(({ name, label }) => {
+        const ours = valueAt(shownSurvivor!, name) ?? null;
+        const theirs = valueAt(shownDuplicate!, name) ?? null;
+        return {
+          name,
+          label,
+          survivor: ours,
+          duplicate: theirs,
+          differs: JSON.stringify(ours) !== JSON.stringify(theirs),
+          keep: taken.includes(name) ? 'duplicate' : 'survivor',
+        };
+      }),
+      result,
       moves: { references },
     };
-    return { survivor, duplicate, changes, references, preview };
+    return { survivor, duplicate, taken, changes, references, preview };
   }
 
   /**

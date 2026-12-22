@@ -16,6 +16,7 @@ import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { DataTransferModule } from '../data-transfer/data-transfer.module.js';
+import { Records } from '../records/records.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { CustomFieldsModule } from './custom-fields.module.js';
@@ -786,6 +787,19 @@ describe('custom fields (e2e)', () => {
         sortable: false,
       },
     ]);
+  });
+
+  it('names its active fields for a merge, by their labels (RecordHooks.mergeFields)', async () => {
+    const team = await recordsTenant(app);
+    await field(team, { key: 'vat', label: 'VAT number', type: 'text' });
+    const { id } = await field(team, { key: 'old', type: 'text' });
+    await call('DELETE', `/v1/custom-fields/${id}`, team.admin.headers);
+    const { extensions } = app.get(Records).of('TestItem');
+    const hooks = extensions.find((add) => add.capability === 'custom')!;
+    const named = await app
+      .get(Tenancy)
+      .run(team.tenantId, () => hooks.mergeFields!());
+    expect(named).toEqual([{ name: 'custom.vat', label: 'VAT number' }]);
   });
 
   describe('in lists', () => {

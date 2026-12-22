@@ -164,7 +164,10 @@ The contract:
   `@RecordPurge()` yourself); `merged({ from, to, by })` in a merge's
   transaction (modules/merge calls `store.merged()` after the survivor's
   update): move what the add-on keeps about the duplicate `from` to the
-  survivor `to`. `input` is the request's validated body. Hooks run one
+  survivor `to`. Values to choose between it names instead, with
+  `mergeFields()` (`{ name: 'custom.vat', label }`: shown under `custom`, set by
+  an update's `input.custom`, null for none), and the merge takes the chosen
+  ones by that update. `input` is the request's validated body. Hooks run one
   after another in the order Nest discovers them, the feature module's
   imports (its own providers among them); a later `creating`/`updating`
   sees what earlier ones returned. A column has one add-on: two hooks
@@ -199,7 +202,7 @@ Which hook each kind of add-on uses:
 | ------------------------------------- | --------------------------------------------------------------------------------------------- |
 | sequences, numbering                  | `creating` returns `{ number }` (a column)                                                    |
 | computed fields                       | `present` computes them on each read (not stored), `shows`                                    |
-| custom fields                         | `created`, `updating` validate `input.custom` and store it; `present`, `listFields`, `purged` |
+| custom fields                         | `created`, `updating` validate `input.custom` and store it; `present`, `listFields`, `mergeFields`, `purged` |
 | approvals                             | `updating` (and `deleting`) throw while one is pending                                        |
 | tags, comments, attachments, watchers | routes, `present`, `filters`, `deleting`/`purged`, `merged` (and favorites, documents)        |
 | revisions                             | `created`, `updated`, `restored` write a snapshot; `purged`                                   |

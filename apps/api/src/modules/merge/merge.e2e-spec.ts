@@ -18,6 +18,11 @@ import {
 import type { Database } from '../../core/database/database.js';
 import { defineEvent, OnDomainEvent } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessModule } from '../../iam/access/access.module.js';
+import {
+  definePermissions,
+  type PermissionInput,
+} from '../../iam/access/permissions.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { member, tenantWithAdmin } from '../../../test/access.js';
 import type { RecordDeclaration, RecordRow } from '../records/record.js';
@@ -30,6 +35,7 @@ import {
 import { RecordsModule } from '../records/records.module.js';
 import type { RecordMergedPayload } from './merge.events.js';
 import { MergeModule } from './merge.module.js';
+import type { MergePreview } from './merge.schemas.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -83,12 +89,60 @@ class MergedHookProbe implements RecordHooks {
   }
 }
 
+/** The values ExtrasProbe shows, by the record's id. */
+const extras = new Map<string, Record<string, unknown>>();
+/** The body of each update, as it was given to it. */
+const updates: Record<string, unknown>[] = [];
+
+/**
+ * An add-on that keeps values people set on a record, as custom fields do
+ * (RecordHooks.mergeFields): shown as `extras`, changed by an update's `extras`.
+ */
+@RecordExtension()
+@Injectable()
+class ExtrasProbe implements RecordHooks {
+  constructor(@InjectRecord() readonly record: RecordDeclaration) {}
+
+  present(_by: unknown, views: Record<string, unknown>[]) {
+    return Promise.resolve(
+      views.map((view) => ({
+        ...view,
+        extras: extras.get(view.id as string) ?? {},
+      })),
+    );
+  }
+
+  updating({ input }: { input: Record<string, unknown> }) {
+    updates.push(input);
+    return Promise.resolve();
+  }
+
+  mergeFields() {
+    return Promise.resolve([
+      { name: 'extras.vat', label: 'VAT number' },
+      { name: 'extras.tier', label: 'Tier' },
+      // A name every object has.
+      { name: 'extras.constructor', label: 'Builder' },
+    ]);
+  }
+}
+
 @Module({})
-class MergedHookHost {}
-const mergedHook: DynamicModule = {
-  module: MergedHookHost,
-  imports: [RecordsModule],
-  providers: [{ provide: RECORD, useValue: TEST_ITEM }, MergedHookProbe],
+class ProbesHost {}
+const probes: DynamicModule = {
+  module: ProbesHost,
+  imports: [
+    RecordsModule,
+    // What the add-on shows is granted as one field, as a feature may declare it.
+    AccessModule.forFeature(
+      definePermissions({ subjects: { TestItem: { fields: { extras: {} } } } }),
+    ),
+  ],
+  providers: [
+    { provide: RECORD, useValue: TEST_ITEM },
+    MergedHookProbe,
+    ExtrasProbe,
+  ],
 };
 
 describe('merging duplicates (e2e)', () => {
@@ -103,7 +157,7 @@ describe('merging duplicates (e2e)', () => {
       ...testItemModules(),
       MarksFollowModule,
       testItemsModule({
-        imports: [MergeModule.forRecord(TEST_ITEM), mergedHook],
+        imports: [MergeModule.forRecord(TEST_ITEM), probes],
       }),
     );
     ({ tenantId, admin, editor, viewer } = await recordsTenant(app));
@@ -130,6 +184,19 @@ describe('merging duplicates (e2e)', () => {
   const db = () => app.get<Database>(getDrizzleToken());
   const inTenant = <T>(work: () => Promise<T>) =>
     app.get(Tenancy).run(tenantId, work);
+  /** A member whose one role holds these permissions on test items. */
+  async function memberWho(...permissions: Partial<PermissionInput>[]) {
+    const role = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `Role ${randomUUID().slice(0, 6)}`,
+      permissions: permissions.map((permission) => ({
+        subject: 'TestItem',
+        conditions: [],
+        ...permission,
+      })),
+    });
+    expect(role.statusCode, role.body).toBe(201);
+    return member(app, tenantId, [role.json().id]);
+  }
 
   it('finds duplicates by the title, before a create and for a record, among readable ones', async () => {
     const title = `Acme ${randomUUID().slice(0, 6)}`;
@@ -329,21 +396,11 @@ describe('merging duplicates (e2e)', () => {
 
   it('refuses moving a reference whose field the merger may not change', async () => {
     // Changes and deletes every item, but never which one an item belongs to.
-    const role = await call('POST', '/v1/access/roles', admin.headers, {
-      name: `No parents ${randomUUID().slice(0, 6)}`,
-      permissions: [
-        { subject: 'TestItem', action: 'read', conditions: [] },
-        {
-          subject: 'TestItem',
-          action: 'update',
-          conditions: [],
-          fields: ['body'],
-        },
-        { subject: 'TestItem', action: 'delete', conditions: [] },
-      ],
-    });
-    expect(role.statusCode, role.body).toBe(201);
-    const merger = await member(app, tenantId, [role.json().id]);
+    const merger = await memberWho(
+      { action: 'read' },
+      { action: 'update', fields: ['body'] },
+      { action: 'delete' },
+    );
     const title = `Parent ${randomUUID().slice(0, 6)}`;
     const survivor = await item({ title });
     const duplicate = await item({ title });
@@ -364,6 +421,101 @@ describe('merging duplicates (e2e)', () => {
       (await call('GET', `/v1/test-items/${child.id}`, admin.headers)).json()
         .parentId,
     ).toBe(duplicate.id);
+  });
+
+  it("shows how the values an add-on keeps differ, and sets those chosen by the survivor's update", async () => {
+    updates.length = 0;
+    const title = `Extras ${randomUUID().slice(0, 6)}`;
+    const survivor = await item({ title });
+    const duplicate = await item({ title });
+    extras.set(survivor.id, { tier: 'silver', constructor: 'Acme' });
+    extras.set(duplicate.id, { tier: 'gold', vat: 'DE123456789' });
+
+    // Nothing chosen: the survivor keeps its own, and the preview shows what would be lost.
+    const duplicateId = duplicate.id;
+    const seen = await merge(survivor.id, { duplicateId }, 'merge/preview');
+    expect(seen.statusCode, seen.body).toBe(200);
+    expect(
+      seen
+        .json<MergePreview>()
+        .fields.filter((field) => field.differs)
+        .map((f) => [f.name, f.label, f.survivor, f.duplicate, f.keep]),
+    ).toEqual([
+      ['extras.vat', 'VAT number', null, 'DE123456789', 'survivor'],
+      ['extras.tier', 'Tier', 'silver', 'gold', 'survivor'],
+      ['extras.constructor', 'Builder', 'Acme', null, 'survivor'],
+    ]);
+
+    // One taken, one emptied (the duplicate has none), the other as it was.
+    const fields = {
+      'extras.vat': 'duplicate',
+      'extras.constructor': 'duplicate',
+    };
+    const body = { duplicateId, fields };
+    const preview = await merge(survivor.id, body, 'merge/preview');
+    expect(preview.json().result.extras).toEqual({
+      tier: 'silver',
+      vat: 'DE123456789',
+    });
+    const merged = await merge(survivor.id, body);
+    expect(merged.statusCode, merged.body).toBe(200);
+    expect(updates).toEqual([
+      { extras: { vat: 'DE123456789', constructor: null } },
+    ]);
+    const [entry] = await inTenant(() =>
+      db()
+        .select({ details: auditLog.details })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.targetId, survivor.id),
+            eq(auditLog.action, 'testItem.merged'),
+          ),
+        ),
+    );
+    expect(entry?.details).toMatchObject({ fields: Object.keys(fields) });
+  });
+
+  it("offers an add-on's values only when the merger may read them on both and change them", async () => {
+    for (const rules of [
+      // Reads them on their own items only: not on the duplicate.
+      [
+        { action: 'read', fields: [] },
+        { action: 'read', conditions: [{ key: 'mine' }] },
+        { action: 'update' },
+      ],
+      // Reads them on both, and changes the body only.
+      [{ action: 'read' }, { action: 'update', fields: ['body'] }],
+    ]) {
+      const merger = await memberWho(
+        ...rules,
+        { action: 'create' },
+        { action: 'delete' },
+      );
+      const title = `Hidden ${randomUUID().slice(0, 6)}`;
+      const survivor = await item({ title }, merger.headers);
+      const duplicate = await item({ title });
+      extras.set(duplicate.id, { vat: 'DE123456789' });
+      const ask = (fields: object, path?: string) =>
+        merge(
+          survivor.id,
+          { duplicateId: duplicate.id, fields },
+          path,
+          merger.headers,
+        );
+
+      const seen = await ask({}, 'merge/preview');
+      expect(seen.statusCode, seen.body).toBe(200);
+      expect(
+        seen.json<MergePreview>().fields.map((field) => field.name),
+      ).not.toContain('extras.vat');
+      const refused = await ask({ 'extras.vat': 'duplicate' });
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json()).toMatchObject({
+        code: 'field_forbidden',
+        fields: ['extras.vat'],
+      });
+    }
   });
 
   it('refuses what it should, changing nothing', async () => {

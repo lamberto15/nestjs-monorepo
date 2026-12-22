@@ -27,6 +27,8 @@ imports: [CustomFieldsModule.forRecord(INVOICE)],
 - **GET /v1/lists/{subject}**: `capabilities.custom`, and `customFields`
   (each active field: `name` `custom.<key>`, label, type, options,
   required, filterable, sortable).
+- **Merge**: each active field is one to choose, by its label (`mergeFields()`);
+  the survivor keeps its own value unless the duplicate's is taken.
 - **Purge**: a record gone for good takes its values with it.
 - **Lists**: `CustomFieldsExtension.listFields(principal)` gives the
   `custom.<key>` list fields to `list.extend()` for the request: filters

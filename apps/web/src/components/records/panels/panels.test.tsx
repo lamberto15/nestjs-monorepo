@@ -1532,6 +1532,14 @@ describe('the panels on a record', () => {
               differs: true,
               keep: 'survivor',
             },
+            {
+              name: 'custom.vat',
+              label: 'VAT number',
+              survivor: null,
+              duplicate: 'DE123456789',
+              differs: true,
+              keep: 'survivor',
+            },
           ],
           result: { title: 'Acme', body: 'Old' },
           moves: {
@@ -1561,6 +1569,12 @@ describe('the panels on a record', () => {
       }),
     );
     expect(within(dialog).queryByText(/^title:/)).toBeNull();
+    // A custom field by its label.
+    await userEvent.click(
+      within(dialog).getByRole('checkbox', {
+        name: 'VAT number: “DE123456789” instead of “—”',
+      }),
+    );
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Merge' }),
     );
@@ -1568,7 +1582,10 @@ describe('the panels on a record', () => {
       await findToast('Merged: the duplicate is in the recycle bin.'),
     ).toBeVisible();
     expect(merged).toEqual([
-      { duplicateId: 'd1', fields: { body: 'duplicate' } },
+      {
+        duplicateId: 'd1',
+        fields: { body: 'duplicate', 'custom.vat': 'duplicate' },
+      },
     ]);
   });
   // capability:merge end

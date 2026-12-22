@@ -12,6 +12,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -159,6 +160,10 @@ export class MergeModule {
         description: `In one transaction, or not at all: the references to the duplicate point at the survivor, the duplicate goes to the recycle bin (restorable: POST /v1/${record.path}/{id}/restore) and the survivor takes the values \`fields\` chooses from it, each through the record's own write (hooks, audit, events). Audited \`.merged\` with what moved, and announced as the domain event of that name so the add-ons that keep rows about it (tags, comments…) move theirs. The checks are the preview's. Answers the survivor.`,
       })
       @ApiOkResponse({ standardSchema: mergedRecordSchema })
+      @ApiBadRequestResponse({
+        description:
+          'A chosen value its custom field takes no more (its rules changed since): validation_failed, naming `custom.<key>`.',
+      })
       @ApiForbiddenResponse({
         description:
           'As the preview: the survivor, the duplicate, a field or a referring record.',

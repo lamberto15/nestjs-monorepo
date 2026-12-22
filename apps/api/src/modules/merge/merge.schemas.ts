@@ -52,7 +52,7 @@ export const mergeSchema = z.object({
     .record(z.string(), z.enum(['survivor', 'duplicate']))
     .default({})
     .describe(
-      "Whose value each field keeps: `duplicate` takes the duplicate's; any field left out keeps the survivor's.",
+      "Whose value each field keeps, by its name in the preview (a custom field's is `custom.<key>`): `duplicate` takes the duplicate's; any field left out keeps the survivor's.",
     )
     .meta({ example: { title: 'duplicate' } }),
 });
@@ -67,6 +67,12 @@ export const mergePreviewSchema = z
       .array(
         z.object({
           name: z.string(),
+          label: z
+            .string()
+            .optional()
+            .describe(
+              "The name people gave a value an add-on keeps (a custom field's label). The record's own fields have none.",
+            ),
           survivor: z.unknown(),
           duplicate: z.unknown(),
           differs: z.boolean(),
@@ -74,7 +80,7 @@ export const mergePreviewSchema = z
         }),
       )
       .describe(
-        'The fields you may read on both and change on the survivor: the ones you may choose.',
+        'The fields you may read on both and change on the survivor: the ones you may choose. Custom fields too, as `custom.<key>`.',
       ),
     result: shownRecordSchema.describe('The survivor once merged.'),
     moves: z

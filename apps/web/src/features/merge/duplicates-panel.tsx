@@ -190,7 +190,7 @@ function MergeDialog(props: {
                     />
                     <span>
                       {t('take', {
-                        field: field.name,
+                        field: field.label ?? field.name,
                         value: shown(field.duplicate),
                         current: shown(field.survivor),
                       })}
