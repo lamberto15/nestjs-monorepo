@@ -17,6 +17,10 @@ import RE2 from 're2';
  * refused when the administrator saves them, by the same compile that runs
  * them on values, so a pattern that saves always runs.
  *
+ * What a pattern does cost is its compile (over 100 ms for a counted
+ * repetition of a Unicode class), so each is compiled once and kept, and a
+ * costly one is refused when saved (`patternCostProblem`).
+ *
  * Syntax: https://github.com/google/re2/wiki/Syntax. RE2 always works in
  * unicode mode (code points, `\p{L}`), as the `u` flag did before.
  */
@@ -28,16 +32,46 @@ export interface CompiledPattern {
 /** The pattern anchored: the whole value must match, not a part of it. */
 const anchored = (pattern: string) => `^(?:${pattern})$`;
 
+// shortcut: per process, 500 patterns, oldest out; raise it if instances serve more distinct ones.
+const compiledPatterns = new Map<string, CompiledPattern>();
+export const MAX_COMPILED_PATTERNS = 500;
+
 /**
  * Compiles a pattern for the values, or throws a `SyntaxError` with RE2's
  * reason (see `patternProblem` for the administrator's message).
  */
 export function compilePattern(pattern: string): CompiledPattern {
-  const compiled = new RE2(anchored(pattern), 'u');
-  return {
-    // RE2 without the `g` flag ignores lastIndex, like RegExp.
-    test: (value) => compiled.test(value),
-  };
+  const kept = compiledPatterns.get(pattern);
+  if (kept) return kept;
+  const re = new RE2(anchored(pattern), 'u');
+  // RE2 without the `g` flag ignores lastIndex, like RegExp.
+  const compiled = { test: (value: string) => re.test(value) };
+  if (compiledPatterns.size >= MAX_COMPILED_PATTERNS) {
+    compiledPatterns.delete(compiledPatterns.keys().next().value!);
+  }
+  compiledPatterns.set(pattern, compiled);
+  return compiled;
+}
+
+/** RE2's memory budget for a new pattern: the worst one within it compiles in about 5 ms. */
+const COMPILE_BUDGET = 1_000_000;
+
+/**
+ * `null` unless the pattern is too costly to take. Apart from
+ * `patternProblem`: a pattern stored before this rule still runs, so it is
+ * asked of new patterns only. `RE2.Set` is the one RE2 entry that takes a
+ * memory budget, and it gives up as soon as the program outgrows it.
+ */
+export function patternCostProblem(pattern: string): string | null {
+  try {
+    new RE2.Set([anchored(pattern)], 'u', { maxMem: COMPILE_BUDGET });
+  } catch (error) {
+    // Any other error is the syntax: `patternProblem` names it.
+    if ((error as Error).message.includes('could not be compiled')) {
+      return 'Too costly to run: a counted repetition of a large class, such as \\p{L}{1,100}, makes a huge pattern. Use + or * and limit the length with minLength and maxLength.';
+    }
+  }
+  return null;
 }
 
 /** `null` when the pattern compiles; otherwise why not, for the administrator. */

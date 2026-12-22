@@ -23,7 +23,10 @@ import {
   CUSTOM_FIELDS_BODY,
   CUSTOM_FIELDS_RESPONSE,
 } from './custom-fields.schemas.js';
-import { customFieldValues } from './custom-fields.tables.js';
+import {
+  customFieldDefinitions,
+  customFieldValues,
+} from './custom-fields.tables.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -258,6 +261,52 @@ describe('custom fields (e2e)', () => {
     expect(
       (await call('GET', '/v1/custom-fields/subjects', {})).statusCode,
     ).toBe(401);
+  });
+
+  it('refuses a pattern too costly to compile, and keeps a stored one working', async () => {
+    const team = await recordsTenant(app);
+    const costly = '[\\p{L} ]{1,100}';
+    const refused = await call(
+      'POST',
+      '/v1/custom-fields',
+      team.admin.headers,
+      {
+        subject: 'TestItem',
+        key: 'name',
+        label: 'Name',
+        type: 'text',
+        validation: { pattern: costly },
+      },
+    );
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(paths(refused.json())).toEqual(['validation.pattern']);
+
+    const { id } = await field(team, {
+      key: 'name',
+      type: 'text',
+      validation: { pattern: 'a+' },
+    });
+    const patch = (body: object) =>
+      call('PATCH', `/v1/custom-fields/${id}`, team.admin.headers, body);
+    expect((await patch({ validation: { pattern: costly } })).statusCode).toBe(
+      400,
+    );
+    // Saved before the rule.
+    await app.get(Tenancy).run(team.tenantId, () =>
+      app
+        .get<Database>(getDrizzleToken())
+        .update(customFieldDefinitions)
+        .set({ validation: { pattern: costly } })
+        .where(eq(customFieldDefinitions.id, id)),
+    );
+    const edited = await patch({
+      label: 'Full name',
+      validation: { pattern: costly, maxLength: 200 },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect((await write(team.editor.headers, { name: 'Zoë' })).statusCode).toBe(
+      201,
+    );
   });
 
   it('names the nested path of each error on a definition', async () => {

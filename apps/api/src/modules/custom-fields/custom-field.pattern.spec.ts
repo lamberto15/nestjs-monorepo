@@ -1,4 +1,9 @@
-import { compilePattern, patternProblem } from './custom-field.pattern.js';
+import {
+  compilePattern,
+  MAX_COMPILED_PATTERNS,
+  patternCostProblem,
+  patternProblem,
+} from './custom-field.pattern.js';
 import { definitionIssues, valueSchema } from './custom-field.values.js';
 import { createCustomFieldSchema } from './custom-fields.schemas.js';
 
@@ -30,6 +35,38 @@ describe('custom-field patterns (RE2)', () => {
       // these; a generous bound keeps a slow CI runner green.
       expect(elapsed, pattern).toBeLessThan(1_000);
       expect(result.success, pattern).toBe(false);
+    }
+  });
+
+  it('compiles a pattern once, and keeps only so many', () => {
+    const first = compilePattern('kept-[0-9]+');
+    expect(compilePattern('kept-[0-9]+')).toBe(first);
+    for (let i = 0; i < MAX_COMPILED_PATTERNS; i++) compilePattern(`p${i}`);
+    expect(compilePattern('kept-[0-9]+')).not.toBe(first);
+  });
+
+  it('refuses a costly pattern, not an ordinary one', () => {
+    for (const pattern of [
+      '\\p{L}{1,100}',
+      "[\\p{L}\\p{M}' .-]{1,100}",
+      '.{1000}'.repeat(10),
+      '(?i)\\p{L}{100}',
+    ]) {
+      expect(patternCostProblem(pattern), pattern).toMatch(/^Too costly/);
+    }
+    for (const pattern of [
+      '[\\w.+-]+@[\\w-]+\\.[\\w.]+',
+      '[A-Z]{2}\\d{2}[A-Z0-9]{11,30}',
+      '\\w{1,255}',
+      '.{0,1000}',
+      '(\\p{L}+[ -]?){1,10}',
+      '[\\p{L} ]+',
+      '(a|aa)+$',
+      // The syntax is patternProblem's to name.
+      '(?=a)a',
+      '(',
+    ]) {
+      expect(patternCostProblem(pattern), pattern).toBeNull();
     }
   });
 

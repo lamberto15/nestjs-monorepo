@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { patternProblem } from '../custom-fields/custom-field.pattern.js';
+import {
+  patternCostProblem,
+  patternProblem,
+} from '../custom-fields/custom-field.pattern.js';
 import {
   CUSTOM_KEY_PATTERN,
   TEXT_LIMITS,
@@ -533,6 +536,44 @@ export function definitionIssues(
     }
   }
   return issues;
+}
+
+/** Every `validation.pattern` of the definition, a group's fields included, with its path. */
+const patternsOf = (definition: FormDefinition) =>
+  definition.sections.flatMap((section, s) =>
+    section.fields.flatMap((field, f) => {
+      const path = `sections.${s}.fields.${f}`;
+      return [
+        { field, path },
+        ...(field.fields ?? []).map((sub, i) => ({
+          field: sub,
+          path: `${path}.fields.${i}`,
+        })),
+      ].flatMap(({ field: { validation }, path: at }) =>
+        validation?.pattern === undefined
+          ? []
+          : [
+              {
+                pattern: validation.pattern,
+                path: `${at}.validation.pattern`,
+              },
+            ],
+      );
+    }),
+  );
+
+/** A pattern the stored draft doesn't hold must be cheap to compile (a stored one keeps working). */
+export function patternCostIssues(
+  definition: FormDefinition,
+  stored?: FormDefinition,
+): SchemaIssue[] {
+  const kept = new Set(
+    stored && patternsOf(stored).map(({ pattern }) => pattern),
+  );
+  return patternsOf(definition).flatMap(({ pattern, path }) => {
+    const message = kept.has(pattern) ? null : patternCostProblem(pattern);
+    return message === null ? [] : [{ path, message }];
+  });
 }
 
 /** A choice field's option source's own problems (whether it is registered: the service's). */

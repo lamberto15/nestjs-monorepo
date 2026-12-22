@@ -23,7 +23,8 @@ import { PersonalDataModule } from '../../iam/personal-data/personal-data.module
 import { PersonalDataService } from '../../iam/personal-data/personal-data.service.js';
 import { ChoicesRegistry } from '../choices/choices.registry.js';
 import { FormsModule } from './forms.module.js';
-import { formPublicLinks } from './forms.tables.js';
+import { formPublicLinks, forms } from './forms.tables.js';
+import type { FormDefinition } from './form-definition.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -207,6 +208,69 @@ describe('forms (e2e)', () => {
     const listed = await call('GET', '/v1/forms', made.admin.headers);
     expect(listed.statusCode).toBe(200);
     expect(listed.json().items).toEqual([]);
+  });
+
+  it('refuses a pattern too costly to compile, but not one the draft already holds', async () => {
+    const made = await team();
+    const costly = '[\\p{L} ]{1,100}';
+    const named = (pattern: string) => ({
+      sections: [
+        {
+          key: 'main',
+          title: 'Main',
+          fields: [
+            {
+              key: 'name',
+              type: 'text',
+              label: 'Name',
+              validation: { pattern },
+            },
+          ],
+        },
+      ],
+    });
+    const create = (definition: object) =>
+      call('POST', '/v1/forms', made.admin.headers, {
+        slug: `costly-${randomUUID().slice(0, 8)}`,
+        name: 'Costly',
+        definition,
+      });
+    const refused = await create(named(costly));
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json().errors).toEqual([
+      expect.objectContaining({
+        path: 'definition.sections.0.fields.0.validation.pattern',
+      }),
+    ]);
+
+    const { id, revision } = (await create(named('a+'))).json() as {
+      id: string;
+      revision: number;
+    };
+    expect(
+      (await draft(made, id, { revision, definition: named(costly) }))
+        .statusCode,
+    ).toBe(400);
+    // Saved before the rule.
+    await app.get(Tenancy).run(made.tenantId, () =>
+      app
+        .get<Database>(getDrizzleToken())
+        .update(forms)
+        .set({ draft: named(costly) as FormDefinition })
+        .where(eq(forms.id, id)),
+    );
+    const kept = await draft(made, id, {
+      revision,
+      definition: named(costly),
+    });
+    expect(kept.statusCode, kept.body).toBe(200);
+    const published = await call(
+      'POST',
+      `/v1/forms/${id}/publish`,
+      made.admin.headers,
+      { revision: kept.json().revision },
+    );
+    expect(published.statusCode, published.body).toBe(201);
   });
 
   it('edits a draft under its revision, publishes immutable versions and keeps a published key’s type', async () => {

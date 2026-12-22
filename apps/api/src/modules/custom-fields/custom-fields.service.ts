@@ -17,6 +17,7 @@ import {
   type CustomFieldType,
   hasOptions,
 } from './custom-field.types.js';
+import { patternCostProblem } from './custom-field.pattern.js';
 import { definitionIssues } from './custom-field.values.js';
 import { CustomFieldPolicy } from './custom-fields.policy.js';
 import { CustomFieldsRepository } from './custom-fields.repository.js';
@@ -307,7 +308,7 @@ export class CustomFieldsService {
           }
         }
       }
-      assertValid(next);
+      assertValid(next, before.validation?.pattern);
       if (input.active && !before.active) {
         await this.assertRoom(before.subject);
       }
@@ -398,8 +399,19 @@ const invalid = (path: string, message: string) =>
     errors: [{ path, message }],
   });
 
-function assertValid(definition: Parameters<typeof definitionIssues>[0]) {
+function assertValid(
+  definition: Parameters<typeof definitionIssues>[0],
+  storedPattern?: string,
+) {
   const issues = definitionIssues(definition);
+  const pattern = definition.validation?.pattern;
+  const costly =
+    pattern !== undefined && pattern !== storedPattern
+      ? patternCostProblem(pattern)
+      : null;
+  if (costly) {
+    issues.push({ path: 'validation.pattern', message: costly });
+  }
   if (issues.length) {
     throw new BadRequestException({
       code: 'validation_failed',

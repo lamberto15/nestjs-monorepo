@@ -15,6 +15,7 @@ import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { defaultIssue } from './form-answers.js';
 import {
   definitionIssues,
+  patternCostIssues,
   EMPTY_DEFINITION,
   fieldsOf,
   type FormDefinition,
@@ -165,7 +166,10 @@ export class FormsService {
 
   async create(principal: RequestPrincipal, dto: CreateFormDto, ip?: string) {
     const definition = dto.definition ?? EMPTY_DEFINITION;
-    const issues = issuesOf(definition, {});
+    const issues = [
+      ...issuesOf(definition, {}),
+      ...patternCostIssues(definition),
+    ];
     if (issues.length) {
       throw invalid(issues, 'definition');
     }
@@ -260,6 +264,7 @@ export class FormsService {
     }
     const issues = [
       ...issuesOf(dto.definition, form.keyTypes),
+      ...patternCostIssues(dto.definition, form.draft),
       ...(await this.sources.issues(principal, dto.definition)),
     ];
     if (issues.length) {
