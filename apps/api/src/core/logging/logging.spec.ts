@@ -53,6 +53,24 @@ describe('the logger', () => {
     },
   );
 
+  it.each([true, false])(
+    'masks a secret in the JSON a message or an error quotes (JSON: %s)',
+    (json) => {
+      const lines = capture();
+      const logger = createLogger({ level: 'log', json }, new LogRedaction());
+      const answer = '{"user":"ada","password":"hunter2","token": "hunter3"}';
+      logger.log(`Provider said ${answer}`);
+      logger.log('No sign-in', {
+        body: answer,
+        error: new Error(`Provider said ${answer}`),
+      });
+      const text = lines.join('');
+      expect(text.match(/ada/g)).toHaveLength(3);
+      expect(text).not.toContain('hunter');
+      if (json) lines.forEach((line) => JSON.parse(line) as unknown);
+    },
+  );
+
   it('writes readable text when JSON is off', () => {
     const lines = capture();
     createLogger({ level: 'log', json: false }, new LogRedaction()).log(

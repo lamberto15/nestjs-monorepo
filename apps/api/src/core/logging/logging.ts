@@ -105,6 +105,18 @@ export class RedactingConsoleLogger extends ConsoleLogger {
     );
   }
 
+  /**
+   * JSON escapes the quotes of a text, so the `{"password":"…"}` a message
+   * quotes no longer reads as a name and its value once the line is written:
+   * such a text is masked first.
+   */
+  protected override stringifyReplacer(key: string, value: unknown): unknown {
+    const written = super.stringifyReplacer(key, value);
+    return typeof written === 'string' && written.includes('"')
+      ? this.redaction.redactText(written)
+      : written;
+  }
+
   protected override printStackTrace(stack: string) {
     super.printStackTrace(stack && this.redaction.redactText(stack));
   }
