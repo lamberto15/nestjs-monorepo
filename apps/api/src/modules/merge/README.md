@@ -51,6 +51,12 @@ record's store (their hooks, audit entries, events); each add-on's
 `merged({ from, to, by })` hook moves what it keeps about the duplicate
 (`store.merged()`); `<item>.merged` is audited with what moved.
 
+**What stays with the duplicate:** its approvals, its acknowledgments, its
+revisions and the values of its switched-off custom fields. The survivor never
+gets them: they wait with the duplicate in the recycle bin, and are deleted
+with it when it is purged. Its share links stop opening at the merge (they open
+again if it is restored).
+
 ## How other add-ons take part
 
 A record's add-on (tags, comments, attachments, documents, watchers,

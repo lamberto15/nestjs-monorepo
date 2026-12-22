@@ -1,3 +1,4 @@
+import { isApiError } from '@nestjs-monorepo/api-client';
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Checkbox } from '@nestjs-monorepo/ui/components/checkbox';
 import {
@@ -138,6 +139,8 @@ function MergeDialog(props: {
       props.duplicate.id,
     ],
     queryFn: () => previewMerge(props.base, props.id, body),
+    // The dialog says it, as it says why the merge was refused.
+    meta: { errorToast: false },
   });
   const merge = useMutation({
     mutationFn: () => mergeRecord(props.base, props.id, body),
@@ -149,8 +152,18 @@ function MergeDialog(props: {
       });
       await invalidate();
     },
-    onError: (error) => toast.error(errorMessage(error)),
+    meta: { errorToast: false },
   });
+  /** Why the merge was refused: a chosen value's own errors, by its label, else the API's detail. */
+  const refusal = (error: unknown) =>
+    isApiError(error) && error.errors?.length
+      ? error.errors
+          .map(({ path, message }) => {
+            const field = preview.data?.fields.find((f) => f.name === path);
+            return `${field?.label ?? path}: ${message}`;
+          })
+          .join('\n')
+      : errorMessage(error);
   const differing = preview.data?.fields.filter((field) => field.differs) ?? [];
   const moves = preview.data?.moves;
 
@@ -210,6 +223,14 @@ function MergeDialog(props: {
               </p>
             )}
           </div>
+        )}
+        {merge.isError && (
+          <p
+            role="alert"
+            className="text-sm whitespace-pre-line text-destructive"
+          >
+            {refusal(merge.error)}
+          </p>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={props.onClose}>
