@@ -9,7 +9,7 @@ says how a route uses them.
   errors never show their internals. A module whose errors aren't
   `HttpException`s maps them in its own folder:
   `ProblemDetailsFilter.map(MyError, (error) => new ConflictException(…))`.
-  A busy pool (or a deadlock) and a cancelled statement are a 503
+  A busy pool, a deadlock or a database that is down, and a cancelled statement, are a 503
   `database_busy` / `database_timeout` with Retry-After, a unique or foreign key violation no
   service mapped a 409 `conflict`, a value the database could not read (a malformed id) or hold (a
   number too large) a 400 `invalid_value` (`infrastructure-errors.ts`).

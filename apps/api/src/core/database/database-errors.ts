@@ -6,6 +6,8 @@
  *   refers to the one deleted or the one referred to is missing (23503, and
  *   23001 for an `ON DELETE RESTRICT` key).
  * - `pool_exhausted`: no free connection within DATABASE_POOL_TIMEOUT_MS.
+ * - `connection_lost`: PostgreSQL is down, restarting (57P01 to 57P03), full
+ *   (53300) or out of reach. What a write that was under way did is not known.
  * - `statement_timeout`: PostgreSQL cancelled the statement after
  *   DATABASE_STATEMENT_TIMEOUT_MS (57014), or didn't answer at all by then.
  * - `read_only`: a write in a read-only transaction (25006): a frozen
@@ -26,6 +28,7 @@ export type DatabaseErrorKind =
   | 'unique_violation'
   | 'foreign_key_violation'
   | 'pool_exhausted'
+  | 'connection_lost'
   | 'statement_timeout'
   | 'read_only'
   | 'invalid_text'
@@ -47,7 +50,27 @@ const BY_SQLSTATE: Record<string, DatabaseErrorKind> = {
   '55P03': 'lock_timeout',
   '40P01': 'deadlock',
   '40001': 'serialization_failure',
+  '53300': 'connection_lost',
+  '57P01': 'connection_lost',
+  '57P02': 'connection_lost',
+  '57P03': 'connection_lost',
+  '57P05': 'connection_lost',
 };
+
+/** The network's errors: the database's own only under a query of ours, as a provider's or a mail server's look the same. */
+const NETWORK = new Set([
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENOTFOUND',
+  'EPIPE',
+  'ETIMEDOUT',
+]);
+
+/** node-postgres on a connection that ended under a query, or was used after. */
+const NO_CONNECTION =
+  /^(Connection terminated|Client has encountered a connection error)/;
 
 /**
  * The kind of a database error, or undefined for any other error. Drizzle
@@ -57,14 +80,18 @@ const BY_SQLSTATE: Record<string, DatabaseErrorKind> = {
 export function databaseErrorKind(
   error: unknown,
 ): DatabaseErrorKind | undefined {
+  let ofQuery = false;
   for (let e = error, depth = 0; e && depth < 5; depth++) {
-    const { message, code, cause } = e as {
+    const { name, message, code, cause } = e as {
+      name?: unknown;
       message?: unknown;
       code?: unknown;
       cause?: unknown;
     };
-    if (typeof code === 'string' && BY_SQLSTATE[code]) {
-      return BY_SQLSTATE[code];
+    ofQuery ||= name === 'DrizzleQueryError';
+    if (typeof code === 'string') {
+      if (BY_SQLSTATE[code]) return BY_SQLSTATE[code];
+      if (ofQuery && NETWORK.has(code)) return 'connection_lost';
     }
     // node-postgres says these in its message only.
     if (typeof message === 'string') {
@@ -72,6 +99,7 @@ export function databaseErrorKind(
         return 'pool_exhausted';
       }
       if (message === 'Query read timeout') return 'statement_timeout';
+      if (NO_CONNECTION.test(message)) return 'connection_lost';
     }
     e = cause;
   }

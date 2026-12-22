@@ -188,15 +188,36 @@ describe('ProblemDetailsFilter', () => {
     expect(answer(new Unmapped('internal')).status).toBe(500);
   });
 
-  it('answers a transaction PostgreSQL gave up as a 503 to try again', () => {
+  it.each([
+    ['a transaction PostgreSQL gave up', '40P01', 'deadlock detected'],
+    ['a query it ended to shut down', '57P01', 'terminating connection'],
+  ])('answers %s as a 503 to try again', (_what, code, message) => {
     const error = new Error('Failed query', {
-      cause: Object.assign(new Error('deadlock detected'), { code: '40P01' }),
+      cause: Object.assign(new Error(message), { code }),
     });
     expect(answer(error)).toMatchObject({
       status: 503,
       code: 'database_busy',
       retryAfter: 1,
     });
+  });
+
+  it('logs why a query failed, not only which', () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
+    answer(
+      new Error('Failed query: select 1 from "notes"', {
+        cause: Object.assign(new Error('relation "notes" does not exist'), {
+          code: '42P01',
+          detail: 'a row, in clear',
+        }),
+      }),
+    );
+    expect(logged.mock.lastCall?.at(-1)).toEqual({
+      requestId: 'req-unit-0001',
+      code: 'internal_error',
+      cause: '42P01: relation "notes" does not exist',
+    });
+    logged.mockRestore();
   });
 
   it('answers a foreign key violation no service mapped as a 409 conflict', () => {

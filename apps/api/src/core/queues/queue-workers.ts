@@ -10,7 +10,7 @@ import {
 import { BullRegistrar, QueueEventsHost, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryService } from '@nestjs/core';
-import { QueueBase, type Worker } from 'bullmq';
+import { isNotConnectionError, QueueBase, type Worker } from 'bullmq';
 import { RedisService } from '../redis/redis.service.js';
 import { ProcessRole } from './process-role.js';
 import {
@@ -49,6 +49,7 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
     this.assertKnownRole();
     for (const queue of this.clients().others) {
       closeWhenRedisIsDown(queue);
+      this.logErrors(queue);
     }
     if (!runsWorkers(this.settings.role) || !this.registrar) {
       return;
@@ -56,6 +57,7 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
     this.registrar.register();
     const { workers } = this.clients();
     for (const worker of workers) {
+      this.logErrors(worker);
       closeWorkerWhenRedisIsDown(
         worker,
         () => this.redis.ping(),
@@ -102,6 +104,18 @@ export class QueueWorkers implements OnModuleInit, BeforeApplicationShutdown {
       Promise.allSettled(others.map((client) => client.disconnect())),
       setTimeout(2000, undefined, { ref: false }),
     ]);
+  }
+
+  /**
+   * Without a listener BullMQ prints its errors itself, on many lines and past
+   * the logger. A refused connection is RedisService's to tell, once.
+   */
+  private logErrors(client: QueueBase) {
+    client.on('error', (error: Error) => {
+      if (isNotConnectionError(error)) {
+        this.logger.warn(`Queue ${client.name}: ${error.message}`);
+      }
+    });
   }
 
   /** APP_ROLE is built in or declared by a module of the app (`@ProcessRole()`): a typo never starts a process that runs nothing. */

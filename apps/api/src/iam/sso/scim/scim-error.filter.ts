@@ -10,7 +10,10 @@ import type {
   NodeRequest as Request,
   NodeResponse as Response,
 } from '@nestjs/platform-node';
-import { ProblemDetailsFilter } from '../../../core/http/problem-details.filter.js';
+import {
+  ProblemDetailsFilter,
+  rootCause,
+} from '../../../core/http/problem-details.filter.js';
 
 export const SCIM_CONTENT_TYPE = 'application/scim+json';
 
@@ -88,6 +91,7 @@ export class ScimErrorFilter implements ExceptionFilter {
       this.logger.error(
         `${request.originalUrl} failed: ${(exception as Error)?.message ?? exception}`,
         (exception as Error)?.stack,
+        { cause: rootCause(exception) },
       );
     }
     const scimType =

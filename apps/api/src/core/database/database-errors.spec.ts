@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from 'drizzle-orm';
 import { databaseErrorKind } from './database-errors.js';
 
 const pgError = (code: string) => Object.assign(new Error('pg'), { code });
@@ -18,6 +19,8 @@ describe('databaseErrorKind', () => {
     ['22008', 'invalid_text'],
     ['40P01', 'deadlock'],
     ['40001', 'serialization_failure'],
+    ['53300', 'connection_lost'],
+    ['57P01', 'connection_lost'],
   ])("reads SQLSTATE %s as %s, also inside Drizzle's wrapper", (code, kind) => {
     expect(databaseErrorKind(pgError(code))).toBe(kind);
     expect(databaseErrorKind(wrapped(pgError(code)))).toBe(kind);
@@ -31,6 +34,23 @@ describe('databaseErrorKind', () => {
   it('recognizes an answer that never came by its message', () => {
     const error = new Error('Query read timeout');
     expect(databaseErrorKind(wrapped(error))).toBe('statement_timeout');
+  });
+
+  it('tells a lost connection from a network error of something else', () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), {
+      code: 'ECONNREFUSED',
+    });
+    expect(
+      databaseErrorKind(new DrizzleQueryError('select 1', undefined, refused)),
+    ).toBe('connection_lost');
+    expect(
+      databaseErrorKind(
+        wrapped(new Error('Connection terminated unexpectedly')),
+      ),
+    ).toBe('connection_lost');
+    expect(
+      databaseErrorKind(new TypeError('fetch failed', { cause: refused })),
+    ).toBeUndefined();
   });
 
   it('is undefined for any other error', () => {

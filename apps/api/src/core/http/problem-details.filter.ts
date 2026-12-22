@@ -244,11 +244,13 @@ export class ProblemDetailsFilter implements ExceptionFilter {
   }
 
   private log(exception: unknown, problem: Problem) {
+    const cause = rootCause(exception);
     if (problem.status === 503 && problem.retryAfter !== undefined) {
       // An overload: a warning, without a stack.
       this.logger.warn(`${problem.instance ?? 'ws'} refused: ${problem.code}`, {
         requestId: problem.requestId,
         code: problem.code,
+        ...(cause && { cause }),
       });
       return;
     }
@@ -259,10 +261,29 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       this.logger.error(
         `${problem.instance ?? 'ws'} failed: ${(exception as Error)?.message ?? exception}`,
         (exception as Error)?.stack,
-        { requestId: problem.requestId, code: problem.code },
+        {
+          requestId: problem.requestId,
+          code: problem.code,
+          ...(cause && { cause }),
+        },
       );
     }
   }
+}
+
+/**
+ * Why, of an error that wraps another: Drizzle's names the query that failed,
+ * and the one under it what PostgreSQL said. Never its `detail`, which quotes
+ * the row.
+ */
+export function rootCause(error: unknown): string | undefined {
+  let cause = (error as Error | undefined)?.cause;
+  while (cause instanceof Error && cause.cause instanceof Error) {
+    cause = cause.cause;
+  }
+  if (!(cause instanceof Error)) return undefined;
+  const { code } = cause as { code?: unknown };
+  return typeof code === 'string' ? `${code}: ${cause.message}` : cause.message;
 }
 
 /** The path of a Standard Schema issue, dotted: `items.0.quantity`. */

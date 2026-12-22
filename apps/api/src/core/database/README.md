@@ -32,7 +32,8 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
   `.returning({ id: t.id })`) and is no record feature's table.
 - **Errors:** `databaseErrorKind(error)` (`database-errors.ts`):
   `unique_violation`, `foreign_key_violation`, `pool_exhausted`,
-  `statement_timeout`, `read_only` (a frozen tenant or a break-glass read,
+  `connection_lost` (down, restarting, out of reach), `statement_timeout`,
+  `read_only` (a frozen tenant or a break-glass read,
   core/tenancy), `invalid_text`, `deadlock` (`40P01`), `serialization_failure`
   (`40001`), or undefined.
 - **Migrations:** change a `*.tables.ts`, `pnpm db:generate`, commit
@@ -117,6 +118,12 @@ DATABASE_MAINTENANCE_POOL_MAX (3: the maintenance role's connections, on
 top), DATABASE_POOL_TIMEOUT_MS (5000), DATABASE_STATEMENT_TIMEOUT_MS (30000),
 DATABASE_IDLE_TX_TIMEOUT_MS (60000), DATABASE_APPLICATION_NAME (`api`),
 MIGRATE_ON_START.
+
+When the database fails over, the connections to the old server often die in
+silence. One that gives no answer five seconds after
+DATABASE_STATEMENT_TIMEOUT_MS is closed and replaced, so the app is back 35
+seconds after the failover at the latest; a shorter statement timeout brings
+it back sooner.
 
 Tests: `database.e2e-spec.ts`, `migrations.e2e-spec.ts`,
 `readers.e2e-spec.ts`, on the e2e harness
