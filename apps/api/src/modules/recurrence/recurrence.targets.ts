@@ -34,6 +34,8 @@ export interface ScheduleTarget {
   allowed?(principal: RequestPrincipal): Promise<boolean>;
   /** What a template must look like: one row, as a create takes it. */
   readonly schema: z.ZodType;
+  /** Throws where `create` would refuse this row by now, asked when a schedule is saved. */
+  check?(principal: RequestPrincipal, row: unknown): Promise<void>;
   create(principal: RequestPrincipal, row: unknown): Promise<unknown>;
 }
 

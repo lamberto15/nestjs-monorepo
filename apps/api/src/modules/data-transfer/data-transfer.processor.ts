@@ -440,7 +440,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       body?: Record<string, unknown>;
       errors: ImportRowError[];
     }> => {
-      const body = bodyOf(declaration, parentRecord);
+      const body = bodyOf(declaration, parentRecord, { matched: !!matchOn });
       const forbidden = Object.keys(body).filter(
         (field) => !allowed.has(field),
       );
@@ -751,7 +751,9 @@ export class DataTransferProcessor extends TenantWorkerHost<
                   message: 'You may not set this field.',
                 });
               }
-              const childBody = bodyOf(ctx.embed.child.declaration, childRaw);
+              const childBody = bodyOf(ctx.embed.child.declaration, childRaw, {
+                matched: !!matchOn,
+              });
               delete childBody[ctx.embed.field];
               const forbidden = Object.keys(childBody).filter(
                 (field) => !ctx.allowedFields.has(field),

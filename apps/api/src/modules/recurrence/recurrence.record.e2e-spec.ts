@@ -6,7 +6,11 @@ import { bootModules } from '../../../test/boot.js';
 import { TestItemPolicy } from '../../../test/fixtures/test-items/test-item.policy.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
-import { recordsTenant, testItemModules } from '../../../test/records.js';
+import {
+  recordsTenant,
+  testItemModules,
+  unitCreator,
+} from '../../../test/records.js';
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -135,6 +139,36 @@ describe('a record as a schedule target (e2e)', () => {
       endReason: 'import_not_allowed',
     });
     expect(await titles()).not.toContain('Policy');
+  });
+
+  it('refuses a template whose record its owner may not create in that unit', async () => {
+    const { person, unitIds } = await unitCreator(app, team, 2);
+    // In two units, it would be in none.
+    const refused = await schedule(
+      { template: { title: 'Anywhere' } },
+      person.headers,
+    );
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refused.json().code).toBe('unit_not_found');
+
+    const made = await schedule(
+      { template: { title: 'In the first', unitId: unitIds[0] } },
+      person.headers,
+    );
+    expect(made.statusCode, made.body).toBe(201);
+    await runNext(made.json().id as string);
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/test-items?limit=100',
+      headers: person.headers,
+    });
+    expect(list.json().items).toContainEqual(
+      expect.objectContaining({
+        title: 'In the first',
+        unitId: unitIds[0],
+        ownerId: `user:${person.id}`,
+      }),
+    );
   });
 
   it('ends a schedule whose template sets a field its owner lost', async () => {

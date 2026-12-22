@@ -943,9 +943,10 @@ export class RecordTransfers implements OnModuleInit {
   }
 
   /**
-   * What `write()` would save of these groups, as far as reading tells: with
-   * `matchOn`, each row's record is found and its update allowed. What only
-   * writing finds (an add-on's hook, a value taken) is not known.
+   * What `write()` would save of these groups, as far as reading tells: each
+   * row's record may be created there, or with `matchOn` is found and may be
+   * updated. What only writing finds (an add-on's hook, a value taken) is
+   * not known.
    */
   async check(
     principal: Principal,
@@ -970,6 +971,8 @@ export class RecordTransfers implements OnModuleInit {
               body,
               await this.matched(principal, registration, matchOn, match!),
             );
+          } else {
+            await registration.store.assertMayCreate(principal, body);
           }
           checked.written++;
           checked.childrenWritten += [...children.values()].flat().length;

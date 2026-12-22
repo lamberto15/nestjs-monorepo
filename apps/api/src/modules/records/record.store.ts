@@ -31,7 +31,7 @@ import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { LegalHoldsService } from '../../iam/holds/holds.service.js';
 import { notHeld } from '../../iam/holds/holds.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
-import { referenceTargetOf } from '../fields/field.js';
+import { type AnyField, referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
 import { refuseBroadRank } from './full-text.js';
 import {
@@ -39,6 +39,7 @@ import {
   recordBaseKeys,
   recordKey,
   type RecordRow,
+  recordValues,
   recordView,
 } from './record.js';
 import type { RecordHooks } from './record-extension.js';
@@ -216,12 +217,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     { by = owner, input = {} }: { by?: Principal; input?: object } = {},
   ): Promise<Row> {
     const body = input as Record<string, unknown>;
-    const named =
-      this.declaration.unit === 'fromRequest'
-        ? (body.unitId as string | undefined)
-        : undefined;
-    const unitId =
-      named ?? (this.declaration.unit ? await this.onlyUnitOf(owner) : null);
+    const { named, unitId } = await this.unitOf(owner, body);
     return this.txHost.withTransaction(async () => {
       // The last place: the quota locks its own row until the commit.
       if (this.feature.quota) await this.quotas!.assertRoom(this.feature.quota);
@@ -255,6 +251,31 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       await this.changed('created', row!, by);
       return row!;
     });
+  }
+
+  /**
+   * What `create()` would refuse of this body for `owner`'s create
+   * permission (the unit it goes to, the conditions), read without writing:
+   * for what is created later (an import's dry run, a schedule).
+   */
+  async assertMayCreate(owner: Principal, body: Record<string, unknown>) {
+    const { fields, unit } = this.declaration;
+    const { named, unitId } = await this.unitOf(owner, body);
+    // As stored: a field the body leaves out is its default, or null.
+    const unset = Object.fromEntries(
+      Object.entries(fields).map(([name, f]) => [
+        name,
+        (f as AnyField).options.defaultValue ?? null,
+      ]),
+    );
+    const row = {
+      ...recordValues(this.declaration, { ...unset, ...body }),
+      ownerId: principalKey(owner),
+      ...(unit && { unitId }),
+    } as unknown as Row;
+    await (named
+      ? this.assertUnit(owner, row)
+      : this.assertCreatable(owner, row));
   }
 
   /**
@@ -582,12 +603,17 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   }
 
   /**
-   * The owner's only current unit, else none (none or several): a user's,
-   * a unit-limited API client's; none for other clients and the system.
+   * The unit a create puts its record in: the one the body names
+   * (`unit: 'fromRequest'`), else the owner's only current one (a user's,
+   * a unit-limited API client's), else none.
    */
-  private async onlyUnitOf(owner: Principal) {
+  private async unitOf(owner: Principal, body: Record<string, unknown>) {
+    const { unit } = this.declaration;
+    const named =
+      unit === 'fromRequest' ? (body.unitId as string | undefined) : undefined;
+    if (named || !unit) return { named, unitId: named ?? null };
     const { directUnitIds } = await this.access.unitContext(owner);
-    return directUnitIds.length === 1 ? directUnitIds[0]! : null;
+    return { unitId: directUnitIds.length === 1 ? directUnitIds[0]! : null };
   }
 
   /**

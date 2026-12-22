@@ -48,9 +48,10 @@ has a frozen header and date cells.
 
 - `name` and `file`;
 - `dryRun`: nothing is written, and `created` and `updated` say how many
-  records the import would make or change. With `matchOn`, each record is
-  looked up and the caller's right to change it checked. What only writing
-  finds (an add-on's hook, a value already taken) is not known;
+  records the import would make or change. The caller's right to create each
+  one is checked; with `matchOn`, each record is looked up and the right to
+  change it checked. What only writing finds (an add-on's hook, a value
+  already taken) is not known;
 - `matchOn`: the id or a unique field. A row then updates the record that
   key finds among the caller's readable ones.
 - `childMode`: with `matchOn`, `merge` (default; upserts matching embedded child rows and keeps unlisted ones) or `replace` (removes omitted child rows, diffing by child id or `unique({ within })` key when declared). Blank or unmapped child columns leave existing children untouched.
@@ -65,7 +66,9 @@ each within the one before it; the code alone (`OPEN`) names no record that
 has a parent. A `user` field's cell takes a member's email (any case),
 their name when no other active member has it, or their key; anything else
 is that row's error, so an export, which writes names, is imported back as
-it is while names differ.
+it is while names differ. A record with `unit: 'fromRequest'` takes a `unitId`
+column too, a unit's id: where the new record goes (one found by `matchOn`
+keeps its unit). Left empty, it goes where a create that names none does.
 
 A file may have `custom.<key>` columns: they are put in the row's `custom` and checked by the record's own write (a bad value is that row's error); a dry run, which writes nothing, checks them the same way (the add-on's `importCheck()`).
 

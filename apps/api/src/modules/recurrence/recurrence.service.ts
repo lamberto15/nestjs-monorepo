@@ -667,6 +667,7 @@ export class RecurrenceService {
         fields: forbidden,
       });
     }
+    await target.check?.(principal, parsed.data);
   }
 
   /** The principal may have the target create its records: its own rule (a record's policy), else the permission. */

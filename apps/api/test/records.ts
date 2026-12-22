@@ -83,6 +83,45 @@ export async function unitWithLead(
   return { unitId, worker, lead };
 }
 
+/**
+ * Someone who may read every test item but create them only where `key`
+ * holds (a unit condition), and the units they are a plain member of.
+ */
+export async function unitCreator(
+  app: NestNodeApplication,
+  { tenantId, admin }: { tenantId: string; admin: Member },
+  units: number,
+  key = 'inMyUnits',
+) {
+  const role = await app.inject({
+    method: 'POST',
+    url: '/v1/access/roles',
+    headers: admin.headers,
+    payload: {
+      name: `Creator ${randomUUID().slice(0, 6)}`,
+      permissions: [
+        { subject: 'TestItem', action: 'create', conditions: [{ key }] },
+        { subject: 'TestItem', action: 'read', conditions: [] },
+      ],
+    },
+  });
+  if (role.statusCode !== 201) throw new Error(role.body);
+  const person = await member(app, tenantId, [role.json<{ id: string }>().id]);
+  const unitIds: string[] = [];
+  for (let i = 0; i < units; i++) {
+    const { unitId } = await unitWithLead(app, { tenantId, admin });
+    const added = await app.inject({
+      method: 'POST',
+      url: `/v1/access/organizational-units/${unitId}/members`,
+      headers: admin.headers,
+      payload: { userId: person.id, role: 'member' },
+    });
+    if (added.statusCode >= 300) throw new Error(added.body);
+    unitIds.push(unitId);
+  }
+  return { person, unitIds };
+}
+
 /** A test item of the caller's (POST /v1/test-items), as answered: 201 or it throws. */
 export async function createTestItem(
   app: NestNodeApplication,

@@ -16,6 +16,7 @@ import { testItemsModule } from '../../../test/fixtures/test-items/test-items.mo
 import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import {
   createTestItem,
+  unitCreator,
   unitWithLead,
   type Headers,
   recordsTenant,
@@ -609,6 +610,58 @@ describe('data transfer (e2e)', () => {
     // unitWithLead names its team `Team <6 characters>`.
     expect(row[header!.indexOf('unit')]).toMatch(/^Team \S{6}$/);
     expect(row[header!.indexOf('unit')]).not.toBe(unitId);
+  });
+
+  it('puts each record in the unit its row names, and says in a dry run where the caller may not create', async () => {
+    const { person, unitIds } = await unitCreator(app, team, 2);
+    const { unitId: other } = await unitWithLead(app, team);
+    const [north, south] = unitIds;
+    for (const dryRun of ['true', 'false']) {
+      const started = await importOf(
+        `title,unitId\nNorth,${north}\nSouth,${south}\nOther,${other}\nNone,\n`,
+        { dryRun },
+        person.headers,
+      );
+      const { result } = await settled(
+        started.json<{ id: string }>().id,
+        person.headers,
+      );
+      expect(result).toMatchObject({ rows: 4, created: 2, failed: 2 });
+      const report = await app.inject({
+        method: 'GET',
+        url: local(result!.errorsUrl!),
+      });
+      expect(report.body).toMatch(/3,unitId,.*\n4,unitId,/s);
+    }
+    const made = async () =>
+      (await get('/v1/test-items?limit=100', person.headers))
+        .json<{
+          items: {
+            id: string;
+            title: string;
+            unitId: string;
+            ownerId: string;
+          }[];
+        }>()
+        .items.filter((item) => item.ownerId === `user:${person.id}`)
+        .sort((a, b) => a.title.localeCompare(b.title));
+    const [inNorth, inSouth] = await made();
+    expect(inNorth).toMatchObject({ title: 'North', unitId: north });
+    expect(inSouth).toMatchObject({ title: 'South', unitId: south });
+
+    // A row that updates a record leaves it in its unit.
+    const again = await importOf(
+      `id,title,unitId\n${inNorth!.id},North again,${other}\n`,
+      { matchOn: 'id' },
+      team.admin.headers,
+    );
+    expect(
+      await settled(again.json<{ id: string }>().id, team.admin.headers),
+    ).toMatchObject({ result: { updated: 1, failed: 0 } });
+    expect((await made())[0]).toMatchObject({
+      title: 'North again',
+      unitId: north,
+    });
   });
 
   it('stops an import at the row limit, keeping and reporting what went in, and refuses what it cannot read', async () => {

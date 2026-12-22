@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { AnyField } from '../fields/field.js';
-import { fieldSchemas } from '../fields/fields.js';
 import type { RecordDeclaration } from '../records/record.js';
+import { recordSchemas } from '../records/record.schemas.js';
 import type { RecordRegistration } from '../records/records.service.js';
 import type { TransferColumn } from './data-transfer.types.js';
 
@@ -109,9 +109,9 @@ export function uniqueWithinKey(
   )?.[0];
 }
 
-/** An import row: the record's create body (its fields, read-only ones left out). */
+/** An import row: the record's create body (its fields, read-only ones left out, and the unit it may name). */
 export const importSchema = (declaration: RecordDeclaration): z.ZodObject =>
-  fieldSchemas(declaration.fields).create as unknown as z.ZodObject;
+  recordSchemas(declaration).create as unknown as z.ZodObject;
 
 /**
  * The columns a matched import may find a record by: its id, and its unique
@@ -158,17 +158,22 @@ function cellValue(f: AnyField, text: string): unknown {
  * A file's row as the record's create body: each field's cell converted
  * (files bring text), an empty cell left out (it sets nothing, so it needs
  * no permission), and what is no field (`owner`, `createdAt` of an
- * export) dropped.
+ * export) dropped. Only a new record names its unit: a `matched` one keeps
+ * its own, as in a PATCH.
  */
 export function bodyOf(
   declaration: RecordDeclaration,
   record: Record<string, unknown>,
+  { matched = false } = {},
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   for (const [name, f] of Object.entries(declaration.fields)) {
     const value = record[name];
     if (value === undefined || value === '' || f.options.readOnly) continue;
     body[name] = typeof value === 'string' ? cellValue(f, value) : value;
+  }
+  if (!matched && declaration.unit === 'fromRequest' && record.unitId) {
+    body.unitId = record.unitId;
   }
   return body;
 }

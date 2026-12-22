@@ -110,6 +110,10 @@ export class RecurrenceModule {
                   'create',
                   owner,
                 ),
+              check: (owner, row) =>
+                records
+                  .of(record.subject)
+                  .store.assertMayCreate(owner, row as Record<string, unknown>),
               create: (owner, row) =>
                 records
                   .of(record.subject)
