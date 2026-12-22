@@ -7,6 +7,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import { Job, type Queue } from 'bullmq';
 import { asc, eq, inArray, like } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
 import { readXlsx } from 'turbosheet';
 import { actingAs, member } from '../../../test/access.js';
 import { accessTokenFor } from '../../../test/auth.js';
@@ -272,7 +273,7 @@ describe('data transfer (e2e)', () => {
     const started = await startExport();
     const { id } = started.json<{ id: string }>();
     // As a lost worker leaves it: active, without a lock, seen so once already.
-    const redis = await queue.getBackend().client;
+    const redis = (await queue.getBackend().client) as unknown as Redis;
     await redis.lmove(
       queue.toKey('wait'),
       queue.toKey('active'),

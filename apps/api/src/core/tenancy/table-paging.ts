@@ -10,25 +10,25 @@ import type { getTableConfig, PgColumn } from 'drizzle-orm/pg-core';
 export function pagingKey(
   config: ReturnType<typeof getTableConfig>,
 ): PgColumn[] {
+  // A composite key and an index hold copies of the columns: each is found in
+  // the table by its name (an expression is none).
+  const own = (columns: readonly unknown[]) =>
+    columns.map((entry) =>
+      config.columns.find(
+        (column) => column.name === (entry as { name?: unknown }).name,
+      ),
+    );
   const primary = config.columns.some((column) => column.primary)
     ? config.columns.filter((column) => column.primary)
-    : (config.primaryKeys[0]?.columns ?? []);
-  if (primary.length > 0) return primary;
-  const candidates = [
+    : own(config.primaryKeys[0]?.columns ?? []);
+  if (primary.length > 0) return primary as PgColumn[];
+  const plain = [
     ...config.indexes
       .filter((index) => index.config.unique)
-      .map((index) => index.config.columns as unknown[]),
-    ...config.uniqueConstraints.map((unique) => unique.columns as unknown[]),
-  ];
-  // An index lists a column by name (with its order): find it in the table; an expression is none.
-  const plain = candidates
-    .map((entries) =>
-      entries.map((entry) =>
-        config.columns.find(
-          (column) => column.name === (entry as { name?: unknown }).name,
-        ),
-      ),
-    )
+      .map((index) => index.config.columns),
+    ...config.uniqueConstraints.map((unique) => unique.columns),
+  ]
+    .map(own)
     .find((columns) => columns.every((column) => column?.notNull));
   return (plain as PgColumn[] | undefined) ?? [];
 }

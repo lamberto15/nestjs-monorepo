@@ -26,6 +26,19 @@ describe('a tenant export pages every table that names a tenant', () => {
     expect(tenantTables().length).toBeGreaterThan(10);
     expect(without).toEqual([]);
   });
+
+  it("names the table's own columns, so that a row says where the next page starts", async () => {
+    for (const file of tableFiles(SRC)) await import(file);
+    const copies = tenantTables()
+      .filter(({ table }) => {
+        const own = Object.values(getColumns(table));
+        return pagingKey(getTableConfig(table)).some(
+          (column) => !own.includes(column),
+        );
+      })
+      .map(({ name }) => name);
+    expect(copies).toEqual([]);
+  });
 });
 
 /** Names that look like a credential or a secret. */
