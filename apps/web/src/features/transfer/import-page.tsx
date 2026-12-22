@@ -55,8 +55,8 @@ import { TransferStatus } from './transfer-status';
  * Import into a subject: the columns it takes (and a template to fill), the
  * file, optionally a check without writing (`dryRun`), then the job's
  * progress and the refused rows. The API reads columns by their header name;
- * a CSV's or JSON file's headers can be mapped to the columns first (and the
- * mapping saved for the next file).
+ * a CSV's headers can be mapped to the columns first (and the mapping saved
+ * for the next file).
  */
 export function ImportPage(props: { name?: string }) {
   const { t, i18n } = useTranslation('transfer');
@@ -328,7 +328,7 @@ export function ImportPage(props: { name?: string }) {
             }}
             maxFiles={1}
             maxSize={maxBytes}
-            accept=".csv,.json,.xlsx"
+            accept={importer.formats.map((format) => `.${format}`).join(',')}
             onFileReject={(rejected, message) =>
               toast.error(
                 t('import.rejected', {
@@ -499,34 +499,17 @@ export function ImportPage(props: { name?: string }) {
   );
 }
 
-/** A CSV's or JSON array's headers and its first row's values: what the mapping shows. */
+/** A CSV's headers and its first row's values: what the mapping shows. */
 async function fileProfile(
   file: File,
 ): Promise<{ headers: string[]; sample: string[] }> {
-  // Only the first object or lines are needed: a bounded read keeps a large
-  // upload from being copied wholesale to JS memory.
+  // Only the first lines are needed: a bounded read keeps a large upload
+  // from being copied wholesale to JS memory.
   const text = await file
     .slice(0, 1024 * 1024)
     .arrayBuffer()
     .then((start) => decodeText(start, start.byteLength < file.size))
     .catch(() => '');
-  if (file.name.toLowerCase().endsWith('.json')) {
-    try {
-      const value: unknown = JSON.parse(text);
-      const first = Array.isArray(value) ? value[0] : undefined;
-      if (!first || typeof first !== 'object')
-        return { headers: [], sample: [] };
-      const entries = Object.entries(first as Record<string, unknown>);
-      return {
-        headers: entries.map(([key]) => key),
-        sample: entries.map(([, cell]) =>
-          typeof cell === 'object' ? JSON.stringify(cell) : String(cell ?? ''),
-        ),
-      };
-    } catch {
-      return { headers: [], sample: [] };
-    }
-  }
   if (!file.name.toLowerCase().endsWith('.csv'))
     return { headers: [], sample: [] };
   // The first two lines are enough (a quoted line break aside, which only

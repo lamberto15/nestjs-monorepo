@@ -8,7 +8,6 @@
   },
   "formats": {
     "csv": "CSV",
-    "json": "JSON",
     "xlsx": "Excel (.xlsx)"
   },
   "export": {
@@ -81,7 +80,7 @@
     "yes": "Yes",
     "no": "No",
     "template": "A template to fill:",
-    "drop": "Drop a CSV, JSON or Excel file here",
+    "drop": "Drop a CSV or Excel file here",
     "limit": "One file, up to {{max}}.",
     "choose": "Choose a file",
     "remove": "Remove the file",

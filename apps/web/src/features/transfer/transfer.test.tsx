@@ -443,6 +443,28 @@ describe('importing a file', () => {
     expect(screen.getByText('One file, up to 1.2 kB.')).toBeVisible();
   });
 
+  it('takes only the kinds of file the import reads', async () => {
+    useSignedIn(ALL);
+    useTransferApi();
+    await renderApp('/transfers/import?name=test-items');
+    const check = await screen.findByRole('button', { name: 'Check the file' });
+    // As a drop does: the browser's own filter is only the picker's.
+    const user = userEvent.setup({ applyAccept: false });
+    const input = document.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    await user.upload(
+      input,
+      new File(['[{"title":"A"}]'], 'notes.json', { type: 'application/json' }),
+    );
+    expect(await screen.findByText(/^notes\.json was not added/)).toBeVisible();
+    expect(check).toBeDisabled();
+    await user.upload(input, new File(['PK'], 'notes.xlsx'));
+    expect(await screen.findByText('notes.xlsx')).toBeVisible();
+    expect(check).toBeEnabled();
+    expect(screen.getByText('Drop a CSV or Excel file here')).toBeVisible();
+  });
+
   it('checks a file without writing, then lists the refused rows', async () => {
     useSignedIn(ALL);
     const calls = useTransferApi({
