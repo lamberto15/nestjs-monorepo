@@ -23,6 +23,7 @@ import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { type Expression, ExpressionError } from '../expressions/expression.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { type RecordRow, recordView } from '../records/record.js';
+import { relationTitle } from '../records/record-relations.js';
 import {
   Records,
   type RecordRegistration,
@@ -32,7 +33,6 @@ import {
   AutomationActions,
   type PlannedAction,
 } from './automation-actions.js';
-import { titleOf } from './automations.actions.js';
 import {
   compileCondition,
   conditionVariables,
@@ -127,6 +127,13 @@ const runView = (run: AutomationRun) => ({
   error: run.error,
   createdAt: run.createdAt.toISOString(),
 });
+
+/** What a record is called by in `view`: its first string field, null when it has none there. */
+function titleOf(record: RecordRegistration, view: Record<string, unknown>) {
+  const name = relationTitle(record.declaration);
+  const value = name ? view[name] : undefined;
+  return typeof value === 'string' && value ? value : null;
+}
 
 const invalid = (errors: ActionProblem[]) =>
   new BadRequestException({

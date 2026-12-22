@@ -15,7 +15,9 @@ import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import {
   createTestItem,
+  grantedTitles,
   type Headers,
+  readerWithoutTitles,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
@@ -175,7 +177,9 @@ describe('automation rules (e2e)', () => {
       QueuesModule,
       WebhooksModule,
       AutomationsModule,
-      testItemsModule({ imports: [AutomationsModule.forRecord(TEST_ITEM)] }),
+      testItemsModule({
+        imports: [AutomationsModule.forRecord(TEST_ITEM), grantedTitles()],
+      }),
     );
   });
   beforeEach(async () => {
@@ -304,6 +308,26 @@ describe('automation rules (e2e)', () => {
       'automation-rule.created',
       'automation-rule.updated',
     ]);
+  });
+
+  it('names the record by its title only to the people told who may read it', async () => {
+    const reader = await readerWithoutTitles(app, team);
+    const { id } = await rule({
+      actions: [{ type: 'notify', userIds: [team.viewer.id, reader.id] }],
+    });
+    await activate(id);
+    await item({ title: 'Secret merger' });
+    await run();
+    expect((await runsOf(id))[0]).toMatchObject({
+      status: 'succeeded',
+      actions: [{ detail: '2 of 2' }],
+    });
+    const told = async ({ headers }: { headers: Headers }) =>
+      (await call('GET', '/v1/notifications', undefined, headers)).body;
+    expect(await told(team.viewer)).toContain('Secret merger');
+    const reading = await told(reader);
+    expect(reading).toContain('"title":"test item"');
+    expect(reading).not.toContain('Secret merger');
   });
 
   it('runs an update rule only when its field changed', async () => {
@@ -619,7 +643,7 @@ describe('automation rules (e2e)', () => {
             subject: 'TestItem',
             action: 'read',
             conditions: [],
-            fields: [],
+            fields: ['title'],
           },
         ]);
       return role!.id;

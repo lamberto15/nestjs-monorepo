@@ -104,17 +104,13 @@ describe('NotifyAction', () => {
           user.id !== 'u2',
       ),
     };
-    const access = { can: vi.fn().mockResolvedValue(true) };
-    const notifications = { notify: vi.fn() };
+    const notices = { send: vi.fn() };
     const policy = class {};
     const row = { id: 'r1', ownerId: 'user:u1', title: 'Late' };
     const planned = await new NotifyAction(
-      ...([
-        authorization,
-        users,
-        notifications,
-        access,
-      ] as unknown as ConstructorParameters<typeof NotifyAction>),
+      authorization as never,
+      users as never,
+      notices as never,
     ).plan({
       record: {
         declaration: TEST_ITEM,
@@ -127,8 +123,12 @@ describe('NotifyAction', () => {
     });
     await planned.apply!();
     expect(planned.detail).toBe('1 of 2');
-    expect(notifications.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ to: ['user:u1'] }),
+    // It names the record as each may read it (RecordNotices).
+    expect(notices.send).toHaveBeenCalledWith(
+      TEST_ITEM,
+      row,
+      ['user:u1'],
+      expect.objectContaining({ type: 'automation.notified' }),
     );
     expect(authorization.can).toHaveBeenCalledWith(
       policy,

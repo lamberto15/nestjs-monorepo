@@ -77,7 +77,7 @@ never disables the rule. Built in:
 | `type`     | Does                                                                                                            |
 | ---------- | --------------------------------------------------------------------------------------------------------------- |
 | `setField` | `{ field, value }`: a plain field (text, number, yes/no, choice, date) through the record's store, as the owner |
-| `notify`   | `{ userIds }` (at most 10): `automation.notified` to those who may read the record                              |
+| `notify`   | `{ userIds }` (at most 10): `automation.notified` to those who may read the record, named as each may read it   |
 | `webhook`  | `{}`: `<item>.automation-matched` to the subscribed API clients that may read the record                        |
 | `addTag`   | `{ tagId }` (declared by modules/tags): adds a tag of the subject, keeping the record's others                  |
 

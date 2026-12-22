@@ -6,9 +6,8 @@ import { AccessService } from '../../iam/access/access.service.js';
 import { principalKey } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import type { AnyField, FieldKind } from '../fields/field.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { RecordNotices } from '../notifications/notifications.record.js';
 import { type RecordRow, recordValues, recordView } from '../records/record.js';
-import { relationTitle } from '../records/record-relations.js';
 import type { RecordRegistration } from '../records/records.service.js';
 import {
   type ActionContext,
@@ -40,16 +39,6 @@ function settable(record: RecordRegistration, name: string) {
     return undefined;
   }
   return field.options.optional ? field.input.nullable() : field.input;
-}
-
-/** What a record is called by: its first string field, else its id. */
-export function titleOf(
-  record: RecordRegistration,
-  view: Record<string, unknown>,
-) {
-  const name = relationTitle(record.declaration);
-  const value = name ? view[name] : undefined;
-  return typeof value === 'string' && value ? value : null;
 }
 
 const setFieldParams = z.object({
@@ -170,7 +159,7 @@ const notifyParams = z.object({
 });
 type NotifyParams = z.infer<typeof notifyParams>;
 
-/** `{ userIds }`: the `automation.notified` notification, to those of them who may read the record (the feature's policy). */
+/** `{ userIds }`: the `automation.notified` notification, to those of them who may read the record (the feature's policy), named as each may read it. */
 @AutomationAction('notify')
 @Injectable()
 export class NotifyAction implements AutomationActionHandler<NotifyParams> {
@@ -179,7 +168,7 @@ export class NotifyAction implements AutomationActionHandler<NotifyParams> {
   constructor(
     private readonly authorization: AuthorizationService,
     private readonly users: UsersRepository,
-    private readonly notifications: NotificationsService,
+    private readonly notices: RecordNotices,
   ) {}
 
   async plan({
@@ -207,20 +196,12 @@ export class NotifyAction implements AutomationActionHandler<NotifyParams> {
     return {
       allowed: true,
       detail,
-      apply: async () => {
-        await this.notifications.notify({
+      apply: () =>
+        this.notices.send(record.declaration, row, recipients, {
           type: 'automation.notified',
-          to: recipients,
-          data: {
-            rule: rule.name,
-            subject,
-            recordId: row.id,
-            title:
-              titleOf(record, recordView(record.declaration, row)) ?? row.id,
-          },
+          data: { rule: rule.name, subject, recordId: row.id },
           link: `/${path}/${row.id}`,
-        });
-      },
+        }),
     };
   }
 }
