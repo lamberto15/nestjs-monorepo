@@ -62,12 +62,14 @@ export class HealthController implements OnModuleDestroy {
   @HealthCheck()
   ready() {
     if (this.closing) {
-      // Terminus's own answer while it drains.
+      // Terminus's own answer while it drains. With `retryAfter` it is logged
+      // as a refusal: not as an error of the app, at every deploy.
       throw new ServiceUnavailableException({
         status: 'shutting_down',
         info: {},
         error: {},
         details: {},
+        retryAfter: 1,
       });
     }
     const checks = readinessChecks(this.discovery, this.queues.role);

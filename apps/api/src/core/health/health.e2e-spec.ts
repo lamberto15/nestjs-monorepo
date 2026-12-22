@@ -4,7 +4,7 @@ import {
   Processor,
   WorkerHost,
 } from '@nestjs/bullmq';
-import { Injectable, Module } from '@nestjs/common';
+import { Injectable, Logger, Module } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { bootModules } from '../../../test/boot.js';
@@ -125,13 +125,17 @@ describe('health', () => {
     const ready = () => both.inject({ method: 'GET', url: '/health/ready' });
     expect((await ready()).statusCode).toBe(200);
 
+    const error = vi.spyOn(Logger.prototype, 'error');
     const closing = both.close();
     try {
       await vi.waitFor(async () =>
         expect((await ready()).statusCode).toBe(503),
       );
       expect(slowJob.finished).toBe(false);
+      // Every deploy does this: no error of the app.
+      expect(error).not.toHaveBeenCalled();
     } finally {
+      error.mockRestore();
       slowJob.release();
       await closing;
     }
