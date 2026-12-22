@@ -407,7 +407,9 @@ function initial(f) {
 
 /** The zod check of one input (a string the user typed, a boolean for a checkbox). */
 function check(f, key) {
-  const required = f.optional ? '' : ".min(1, t('form.required'))";
+  const required = f.optional
+    ? ''
+    : `.min(shown('${f.name}') ? 1 : 0, t('form.required'))`;
   const pattern = (re, message) =>
     `.refine((v) => v === '' || ${re}.test(v), t('${message}'))`;
   if (f.type === 'bool') return 'z.boolean()';
@@ -536,8 +538,10 @@ function control(t, f, first) {
       );
     case 'money':
       return lines(
+        '<>',
         text(`${name}Amount`, name, first ? ' autoFocus' : ''),
         text(`${name}Currency`, `${name}Currency`),
+        '</>',
       );
     default: {
       const placeholder =
@@ -708,10 +712,11 @@ export function form({ t, fields, addons }) {
     '  const queryClient = useQueryClient();',
     `  const invalidate = useInvalidateRecords(${P}_PATH);`,
     '  const [error, setError] = useState<string>();',
+    '  // What is left out of a record (field-level permissions) is not edited.',
+    `  const shown = (name: keyof ${S}) => !record || record[name] !== undefined;`,
     custom && [
       "  const { t: tRecords } = useTranslation('records');",
-      "  // `custom` left out of a record (field-level permissions) is not edited.",
-      '  const showCustom = !record || record.custom !== undefined;',
+      "  const showCustom = shown('custom');",
       '  const definitions = useQuery({',
       `    ...customFieldsQuery('${S}'),`,
       '    enabled: showCustom,',
@@ -838,13 +843,9 @@ export function form({ t, fields, addons }) {
     '      <FormAlert message={error} />',
     '      <FieldGroup>',
     ...fields.map((f, i) => [
-      f.type === 'ref'
-        ? [
-            `        {props.parent?.field !== '${f.name}' && (`,
-            control(t, f, i === first),
-            '        )}',
-          ]
-        : control(t, f, i === first),
+      `        {${f.type === 'ref' ? `props.parent?.field !== '${f.name}' && ` : ''}shown('${f.name}') && (`,
+      control(t, f, i === first),
+      '        )}',
       f === title &&
         duplicates && [
           '        {/* Likely duplicates of what is typed: a hint, never a block. */}',
@@ -1616,21 +1617,42 @@ export function test({ t, fields, softDelete, addons }) {
     `    await findToast('${cap(t.noun)} created');`,
     '  });',
     '});',
-    title && [
+    required.length > 0 && [
       '',
       `describe('editing ${t.aNoun}', () => {`,
-      `  it('sends only what changed, with the ETag it was read with', async () => {`,
+      title && [
+        `  it('sends only what changed, with the ETag it was read with', async () => {`,
+        '    const calls = useApi(ALL);',
+        `    await renderApp(${tpl(`/${t.plural}/@{ID}/edit`)});`,
+        '    const user = userEvent.setup();',
+        `    const field = await screen.findByLabelText('${label(title.name)}');`,
+        '    await user.clear(field);',
+        '    await user.click(field);',
+        '    await user.paste("Renamed");',
+        `    await user.click(screen.getByRole('button', { name: 'Save changes' }));`,
+        '    await waitFor(() => expect(calls.patched).toHaveLength(1));',
+        `    expect(calls.patched[0]).toEqual({ body: { ${title.name}: 'Renamed' }, ifMatch: '"v1"' });`,
+        `    await findToast('${cap(t.noun)} saved');`,
+        '  });',
+        '',
+      ],
+      "  it('leaves out the required fields the user may not read, and saves without them', async () => {",
       '    const calls = useApi(ALL);',
-      `    await renderApp(${tpl(`/${t.plural}/@{ID}/edit`)});`,
-      '    const user = userEvent.setup();',
-      `    const field = await screen.findByLabelText('${label(title.name)}');`,
-      '    await user.clear(field);',
-      '    await user.click(field);',
-      '    await user.paste("Renamed");',
-      `    await user.click(screen.getByRole('button', { name: 'Save changes' }));`,
-      '    await waitFor(() => expect(calls.patched).toHaveLength(1));',
-      `    expect(calls.patched[0]).toEqual({ body: { ${title.name}: 'Renamed' }, ifMatch: '"v1"' });`,
-      `    await findToast('${cap(t.noun)} saved');`,
+      '    server.use(',
+      '      // The API leaves them out of its answer (field-level permissions).',
+      `      http.get('${route}/:id', () =>`,
+      `        HttpResponse.json({ ...sample(), ${required.map((f) => `${f.name}: undefined`).join(', ')} }, { headers: { etag: '"v1"' } }),`,
+      '      ),',
+      '    );',
+      `    const { router } = await renderApp(${tpl(`/${t.plural}/@{ID}/edit`)});`,
+      "    const save = await screen.findByRole('button', { name: 'Save changes' });",
+      `    for (const label of [${required.map((f) => quote(label(f.name))).join(', ')}]) {`,
+      '      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();',
+      '    }',
+      '    await userEvent.setup().click(save);',
+      '    // Nothing changed: back to the record, with no request.',
+      `    await waitFor(() => expect(router.state.location.pathname).toBe(${tpl(`/${t.plural}/@{ID}`)}));`,
+      '    expect(calls.patched).toEqual([]);',
       '  });',
       '});',
     ],
