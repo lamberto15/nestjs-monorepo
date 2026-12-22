@@ -210,10 +210,17 @@ export class DrizzleAuthenticationStore
   }
 
   async revokeRefreshTokenFamily(familyId: string): Promise<void> {
+    // Only the rows not revoked yet: several uses of one spent token at the
+    // same moment each end its family, and would deadlock on the others.
     const revoked = await this.db
       .update(refreshTokens)
       .set({ revoked: true })
-      .where(eq(refreshTokens.familyId, familyId))
+      .where(
+        and(
+          eq(refreshTokens.familyId, familyId),
+          eq(refreshTokens.revoked, false),
+        ),
+      )
       .returning({ sid: tokenSessionId });
     await this.tokenSessionsEnded(revoked);
   }
