@@ -609,6 +609,30 @@ describe('SCIM provisioning (e2e)', () => {
     expect(theirs.filter((row) => row.validTo === null)).toHaveLength(1);
   });
 
+  it('drops a membership ended in the moment it began', async () => {
+    const user = await provision();
+    const [changed, untouched] = [
+      await newGroup(user.id),
+      await newGroup(user.id),
+    ];
+    // Begun this very millisecond, or later by the clock of another server.
+    await inTenant(tenantId, () =>
+      db()
+        .update(organizationalUnitMemberships)
+        .set({ validFrom: new Date(Date.now() + 60_000) })
+        .where(eq(organizationalUnitMemberships.userId, user.id)),
+    );
+    expect(
+      await patchGroup(changed.id, { op: 'remove', path: 'members' }),
+    ).toEqual([]);
+    expect((await send('DELETE', `/Users/${user.id}`, scim)).statusCode).toBe(
+      204,
+    );
+    for (const { id } of [changed, untouched]) {
+      expect(await unitMemberships(id)).toEqual([]);
+    }
+  });
+
   it('lets go of a deleted user an earlier version left in a group: at its next change, or theirs', async () => {
     const [gone, other] = [await provision(), await provision()];
     const [changed, untouched] = [

@@ -1,5 +1,6 @@
-import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, lte, or, type SQL } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
+import type { Database } from '../../core/database/database.js';
 import {
   organizationalUnitClosure,
   organizationalUnitMemberships,
@@ -35,6 +36,29 @@ export const openMembership = (at = new Date()) =>
     isNull(organizationalUnitMemberships.validTo),
     gt(organizationalUnitMemberships.validTo, at),
   );
+
+/**
+ * Ends the memberships `which` selects at `at`, kept as history; one that
+ * hadn't started by then never counted, and goes. The units they were of.
+ */
+export async function endMemberships(
+  db: Database,
+  which: SQL | undefined,
+  at: Date,
+) {
+  const member = organizationalUnitMemberships;
+  const unit = { unitId: member.unitId };
+  const dropped = await db
+    .delete(member)
+    .where(and(which, gte(member.validFrom, at)))
+    .returning(unit);
+  const ended = await db
+    .update(member)
+    .set({ validTo: at })
+    .where(which)
+    .returning(unit);
+  return [...dropped, ...ended].map((row) => row.unitId);
+}
 
 /**
  * The ids of the units `userId` is a current member of at `at`, as a

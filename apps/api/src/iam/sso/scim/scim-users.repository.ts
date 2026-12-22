@@ -3,7 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Database } from '../../../core/database/database.js';
 import { memberships, users } from '../../auth/auth.tables.js';
-import { openMembership } from '../../organization/memberships.js';
+import {
+  endMemberships,
+  openMembership,
+} from '../../organization/memberships.js';
 import { organizationalUnitMemberships } from '../../organization/organization.tables.js';
 import {
   scimDeprovisionedUsers,
@@ -142,23 +145,20 @@ export class ScimUsersRepository {
   }
 
   /** Ends the user's open memberships in the IdP's groups (kept as history); the groups they were in. */
-  async endGroupMemberships(userId: string, now: Date) {
+  endGroupMemberships(userId: string, now: Date) {
     const member = organizationalUnitMemberships;
-    const rows = await this.db
-      .update(member)
-      .set({ validTo: now })
-      .where(
-        and(
-          eq(member.userId, userId),
-          openMembership(now),
-          inArray(
-            member.unitId,
-            this.db.select({ id: scimGroups.unitId }).from(scimGroups),
-          ),
+    return endMemberships(
+      this.db,
+      and(
+        eq(member.userId, userId),
+        openMembership(now),
+        inArray(
+          member.unitId,
+          this.db.select({ id: scimGroups.unitId }).from(scimGroups),
         ),
-      )
-      .returning({ unitId: member.unitId });
-    return rows.map((row) => row.unitId);
+      ),
+      now,
+    );
   }
 
   /** The account with this address, its row locked until the transaction ends. */

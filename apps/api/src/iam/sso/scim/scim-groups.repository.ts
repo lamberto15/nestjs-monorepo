@@ -5,6 +5,7 @@ import type { Database } from '../../../core/database/database.js';
 import { users } from '../../auth/auth.tables.js';
 import {
   currentMembership,
+  endMemberships,
   openMembership,
 } from '../../organization/memberships.js';
 import {
@@ -152,10 +153,11 @@ export class ScimGroupsRepository {
   }
 
   async endMemberships(ids: string[], now: Date) {
-    await this.db
-      .update(organizationalUnitMemberships)
-      .set({ validTo: now })
-      .where(inArray(organizationalUnitMemberships.id, ids));
+    await endMemberships(
+      this.db,
+      inArray(organizationalUnitMemberships.id, ids),
+      now,
+    );
   }
 
   async insertMemberships(unitId: string, userIds: string[], now: Date) {

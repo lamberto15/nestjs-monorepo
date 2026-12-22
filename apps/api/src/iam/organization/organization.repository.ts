@@ -9,7 +9,6 @@ import {
   getColumns,
   gt,
   inArray,
-  lt,
   or,
   type SQL,
 } from 'drizzle-orm';
@@ -19,6 +18,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import {
   currentMembership,
+  endMemberships,
   openMembership,
   unitIdsOf,
   type UnitsOfOptions,
@@ -361,25 +361,8 @@ export class OrganizationRepository {
     return row!;
   }
 
-  /** Ends a membership at `at` if it started before; returns whether it did. */
   async endMembership(id: string, at: Date) {
-    const ended = await this.db
-      .update(organizationalUnitMemberships)
-      .set({ validTo: at })
-      .where(
-        and(
-          eq(organizationalUnitMemberships.id, id),
-          lt(organizationalUnitMemberships.validFrom, at),
-        ),
-      )
-      .returning({ id: organizationalUnitMemberships.id });
-    return ended.length > 0;
-  }
-
-  async deleteMembership(id: string) {
-    await this.db
-      .delete(organizationalUnitMemberships)
-      .where(eq(organizationalUnitMemberships.id, id));
+    await endMemberships(this.db, eq(organizationalUnitMemberships.id, id), at);
   }
 
   people(ids: string[]) {

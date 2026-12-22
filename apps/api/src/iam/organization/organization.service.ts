@@ -392,7 +392,7 @@ export class OrganizationService implements OnModuleInit {
         // Not started yet: nothing to keep as history.
         changed = await this.repository.setMembershipRole(open.id, role);
       } else {
-        await this.end(open.id, now);
+        await this.repository.endMembership(open.id, now);
         changed = await this.repository.insertMembership({
           unitId,
           userId,
@@ -445,7 +445,7 @@ export class OrganizationService implements OnModuleInit {
       // Removing a lead unmakes one, as a demotion does.
       if (open.role === 'lead')
         await this.assertAuthorityOverUnit(actor, unitId, 'lead');
-      await this.end(open.id, new Date());
+      await this.repository.endMembership(open.id, new Date());
       await this.audit.record(actor, {
         action: 'organizationalUnit.member-removed',
         targetType: 'organizationalUnit',
@@ -570,13 +570,6 @@ export class OrganizationService implements OnModuleInit {
             ? 'You can’t make or unmake a lead of a unit you neither manage nor lead (or one above it).'
             : 'You can’t place people in a unit you neither manage nor belong to (or one above it).',
       });
-    }
-  }
-
-  /** Ends a membership at `at`; one that hadn't started by then never counted, and goes. */
-  private async end(id: string, at: Date) {
-    if (!(await this.repository.endMembership(id, at))) {
-      await this.repository.deleteMembership(id);
     }
   }
 
