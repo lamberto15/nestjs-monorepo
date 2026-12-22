@@ -129,7 +129,9 @@ export function AdminSettings() {
                       )}
                     </TableCell>
                     <TableCell>
-                      {displayValue(setting.key, setting.value, t)}
+                      {setting.secret && setting.source !== 'default'
+                        ? t('secretSet')
+                        : displayValue(setting.key, setting.value, t)}
                     </TableCell>
                     <TableCell>
                       <SourceBadge source={setting.source} />

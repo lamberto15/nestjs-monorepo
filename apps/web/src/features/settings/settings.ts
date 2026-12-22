@@ -30,7 +30,8 @@ export const overridesQuery = (key: string) =>
 export type ValueSpec = Pick<
   Setting,
   'type' | 'options' | 'min' | 'max' | 'integer' | 'maxLength'
->;
+> &
+  Partial<Pick<Setting, 'secret'>>;
 
 /** A draft is what the input holds: a boolean, or the text typed or picked. */
 export type Draft = boolean | string;

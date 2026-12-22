@@ -40,7 +40,7 @@ import {
 import {
   ValueInput,
   boundsHint,
-  formatValue,
+  displayValue,
   invalidText,
 } from './value-input';
 
@@ -201,7 +201,9 @@ export function PlatformEditor({ setting }: { setting: Setting }) {
               ? t('platform.rolloutOf', { percent: stored.rollout })
               : stored.value == null && stored.rules.length
                 ? t('rules.only')
-                : formatValue(stored.value, t('on'), t('off'))}
+                : setting.secret
+                  ? t('secretSet')
+                  : displayValue(setting.key, stored.value, t)}
           </strong>
           {stored.rules.length > 0 && (
             <span>{t('rules.count', { count: stored.rules.length })}</span>

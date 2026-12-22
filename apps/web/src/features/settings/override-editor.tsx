@@ -40,7 +40,7 @@ import {
 import {
   ValueInput,
   boundsHint,
-  formatValue,
+  displayValue,
   invalidText,
 } from './value-input';
 
@@ -283,7 +283,9 @@ export function OverrideEditor({ setting }: { setting: Setting }) {
                     ? t('rolloutOf', { percent: override.rollout })
                     : override.value === null && override.rules.length
                       ? t('rules.only')
-                      : formatValue(override.value, t('on'), t('off'))}
+                      : setting.secret
+                        ? t('secretSet')
+                        : displayValue(setting.key, override.value, t)}
                 </strong>
                 {override.rules.length > 0 &&
                   ` (${t('rules.count', { count: override.rules.length })})`}

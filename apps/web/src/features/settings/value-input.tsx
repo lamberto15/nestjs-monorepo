@@ -104,7 +104,8 @@ export function ValueInput(props: {
           aria-label={props.label}
           aria-invalid={props.invalid}
           aria-describedby={props.describedBy}
-          type="text"
+          type={spec.secret ? 'password' : 'text'}
+          autoComplete={spec.secret ? 'off' : undefined}
           maxLength={spec.maxLength}
           value={String(value)}
           onChange={(event) => onChange(event.target.value)}

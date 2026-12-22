@@ -480,10 +480,29 @@ describe('admin settings', () => {
       return HttpResponse.json({});
     };
     server.use(
+      http.get('/v1/settings/:key/overrides', () =>
+        HttpResponse.json({
+          items: [
+            {
+              key: 'mail.token',
+              scope: 'tenant',
+              scopeId: null,
+              value: null,
+              rollout: null,
+              rules: [],
+              updatedBy: 'x',
+              updatedAt: '2026-10-17T00:00:00.000Z',
+            },
+          ],
+        }),
+      ),
       http.put('/v1/settings/:key', save),
       http.put('/v1/settings/:key/platform', save),
     );
     const { user, dialog } = await open('Mail token');
+    // The table's cell, then the stored value in the dialog.
+    expect(await within(dialog).findByText('Set (not shown)')).toBeVisible();
+    expect(screen.getAllByText('Set (not shown)')).toHaveLength(2);
     const button = (name: string) =>
       within(dialog).getByRole('button', { name });
     await user.click(button('Save'));
@@ -492,10 +511,13 @@ describe('admin settings', () => {
       2,
     );
     expect(saved).toEqual([]);
-    await user.type(
-      within(dialog).getByRole('textbox', { name: 'Value' }),
-      's3cret',
-    );
+    // The input for all tenants, then the tenant's own.
+    const inputs = within(dialog).getAllByLabelText('Value');
+    expect(inputs.map((input) => input.getAttribute('type'))).toEqual([
+      'password',
+      'password',
+    ]);
+    await user.type(inputs[1]!, 's3cret');
     await user.click(button('Save'));
     await waitFor(() =>
       expect(saved).toEqual([{ scope: 'tenant', value: 's3cret' }]),

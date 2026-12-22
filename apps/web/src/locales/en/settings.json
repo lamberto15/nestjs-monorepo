@@ -180,6 +180,7 @@
   },
   "noLimit": "No limit",
   "notSet": "Not set",
+  "secretSet": "Set (not shown)",
   "layoutSummary": "Custom layout: {{ordered}} cards ordered, {{hidden}} hidden",
   "layoutDefault": "Standard layout",
   "bundle": {
