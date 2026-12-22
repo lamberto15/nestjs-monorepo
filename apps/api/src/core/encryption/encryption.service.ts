@@ -19,6 +19,7 @@ import {
   type EncryptedColumn,
   EncryptedColumns,
   encryptedColumn,
+  hiddenProperties,
 } from './encrypted-columns.js';
 import { encryptionConfig } from './encryption.config.js';
 import { SealedStore, type SealedStoreRows } from './sealed-stores.js';
@@ -131,19 +132,12 @@ export class EncryptionService implements OnModuleInit {
 
   /**
    * The row properties holding an encrypted value or a blind index, in any
-   * module: what must never reach a revision, an audit entry, an export or a
-   * webhook payload in the clear, nor a log line (by property name, so a
-   * view built from a row, with no table at hand, is covered too). Without
-   * the columns that may do without keys: `app_secrets.value` would take
-   * every property named `value` along.
+   * module (`hiddenProperties()`): what must never reach a revision, an
+   * audit entry, an export or a webhook payload in the clear. By property
+   * name, so a view built from a row, with no table at hand, is covered too.
    */
   properties(): ReadonlySet<string> {
-    return new Set(
-      this.required().flatMap((entry) => [
-        entry.key,
-        ...(entry.blindIndex ? [entry.blindIndex.key] : []),
-      ]),
-    );
+    return new Set(this.columns().flatMap(hiddenProperties));
   }
 
   /** `value` without the encrypted properties, at any depth (objects and arrays). */

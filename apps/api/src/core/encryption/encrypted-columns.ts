@@ -1,6 +1,7 @@
 import { DiscoveryService } from '@nestjs/core';
 import { getColumnTable, getColumns, getTableName } from 'drizzle-orm';
 import { type PgColumn, type PgTable, text } from 'drizzle-orm/pg-core';
+import { declareSecrets } from '../logging/redaction.js';
 import type { Normalizer } from './data-cipher.js';
 
 /**
@@ -150,8 +151,21 @@ export function encrypted(
     withoutKeys: options.withoutKeys,
   };
   declarations.set(column, entry);
+  declareSecrets({ fields: hiddenProperties(entry) });
   return entry;
 }
+
+/**
+ * The properties of a row holding the encrypted value or its blind index,
+ * hidden by name: in the logs (core/logging) and wherever
+ * `EncryptionService.properties()` is asked. None for a column that may do
+ * without keys: `app_secrets.value` would take every property named `value`
+ * along.
+ */
+export const hiddenProperties = (entry: EncryptedColumn): string[] =>
+  entry.withoutKeys
+    ? []
+    : [entry.key, ...(entry.blindIndex ? [entry.blindIndex.key] : [])];
 
 /** The declaration of `column`, or an error naming it. */
 export function encryptedColumn(column: PgColumn): EncryptedColumn {

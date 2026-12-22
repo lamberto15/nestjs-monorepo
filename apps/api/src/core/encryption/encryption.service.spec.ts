@@ -7,6 +7,7 @@ import {
   text,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { logRedaction } from '../logging/redaction.js';
 import { normalizers } from './data-cipher.js';
 import {
   blindIndexText,
@@ -115,6 +116,16 @@ describe('EncryptionService', () => {
       value: 1,
       secret: 2,
     });
+  });
+
+  it("keeps an encrypted column's property out of the logs, by its name", () => {
+    expect(
+      logRedaction.redactText(
+        'Checked { taxNumber: DE129, apiSecret: s3, note: hello, value: 7 }',
+      ),
+    ).toBe(
+      'Checked { taxNumber: [REDACTED], apiSecret: [REDACTED], note: hello, value: 7 }',
+    );
   });
 
   it('refuses the same key for data and indexes', () => {

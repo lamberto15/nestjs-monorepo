@@ -8,7 +8,7 @@ Personal data the database should never hold in clear (tax numbers, national ids
 - **A package that stores values under the data keys** in tables of its own (webhook endpoint secrets, workflow payloads) needs a provider marked `@SealedStore('<where they are>')` (`sealed-stores.ts`) in the module that hands it the keys: it counts the rows still on an old key and rewrites them, or says what takes them away. A rotation knows only what is listed here or with `@EncryptedColumns()`.
 - **Rotation:** the first key of the list encrypts, all decrypt, so a new key goes in last, then first, and the old one leaves in the end ([the steps](../../../../../docs/deployment.md#changing-the-encryption-keys)). modules/encryption-admin moves every column (`ReencryptionService.run(db)`: 500 rows at a time, idempotent, a value that does not open is reported, never changed) and store. Remove an old key only once it says that nothing is stale.
 - **Boot check:** the app refuses to start when a column is declared and its keys are missing, or when BLIND_INDEX_KEYS shares a key with DATA_ENCRYPTION_KEYS. A key shorter than 32 characters is refused.
-- A declared column's property name is also kept out of the logs (core/logging).
+- A declared column's property name, and its blind index's, is also kept out of the logs (core/logging): whatever has that name, in any object or text. Not of a column with `withoutKeys`.
 
 Variables (`encryption.config.ts`): DATA_ENCRYPTION_KEYS, BLIND_INDEX_KEYS (comma-separated, newest first; `openssl rand -base64 32` each). Both are empty by default: only an app whose encrypted columns all say `withoutKeys` can leave them so. Both are secrets: each can be given as `<NAME>_FILE` instead (core/config), and the logger masks them.
 
