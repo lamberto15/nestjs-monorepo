@@ -4,6 +4,7 @@ import type { Column, RowData } from '@tanstack/react-table';
 
 import { cn } from 'cn';
 import type * as React from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { DataTableFeatures } from '@/lib/data-table-features';
 import type { ColumnFilterItem } from '@/lib/data-table-types';
@@ -33,7 +34,8 @@ interface DataTableRangeFilterProps<
 }
 
 // Patched in (not in the registry): no bounds from the rows of the page shown.
-// A number outside them, which other pages hold, was shown but not sent.
+// A number outside them, which other pages hold, was shown but not sent. The
+// texts go through react-i18next (`list.table.*`).
 export function DataTableRangeFilter<TData extends RowData>({
   filter,
   column,
@@ -42,6 +44,7 @@ export function DataTableRangeFilter<TData extends RowData>({
   className,
   ...props
 }: DataTableRangeFilterProps<TData>) {
+  const { t } = useTranslation();
   const label = column.columnDef.meta?.label;
   const [from = '', to = ''] = getRangeFilterValues(filter.value).map(
     getInputValue,
@@ -57,7 +60,7 @@ export function DataTableRangeFilter<TData extends RowData>({
         id={`${inputId}-min`}
         type="number"
         step="any"
-        aria-label={`${label} minimum value`}
+        aria-label={t('list.table.minimumAria', { label })}
         data-slot="data-table-range-filter-min"
         className="w-full min-w-24"
         value={from}
@@ -65,12 +68,12 @@ export function DataTableRangeFilter<TData extends RowData>({
           onFilterUpdate(filter.filterId, { value: [event.target.value, to] })
         }
       />
-      <span className="sr-only shrink-0 text-muted-foreground">to</span>
+      <span className="sr-only">{t('list.table.rangeTo')}</span>
       <Input
         id={`${inputId}-max`}
         type="number"
         step="any"
-        aria-label={`${label} maximum value`}
+        aria-label={t('list.table.maximumAria', { label })}
         data-slot="data-table-range-filter-max"
         className="w-full min-w-24"
         value={to}
