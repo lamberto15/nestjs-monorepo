@@ -55,9 +55,14 @@ function unscopedError(error: unknown) {
     : error;
 }
 
-/** The scope's tenant, null when unset or empty; read once per statement (an InitPlan). */
+/**
+ * The scope's tenant, null when unset or empty. Not in a `select` of its
+ * own (an InitPlan): that hides the tenant from the planner, which then
+ * takes each for an average one, and in a big tenant reads all its rows to
+ * find one person's.
+ */
 const currentTenant = sql.raw(
-  `(select nullif(current_setting('${SETTING}', true), '')::uuid)`,
+  `(nullif(current_setting('${SETTING}', true), '')::uuid)`,
 );
 
 /**
@@ -114,17 +119,20 @@ function tenantPolicies(
  * by the database in the same round trip, so every request, job and worker
  * of every instance stops writing the moment the tenant is frozen, with no
  * cache to go stale. Turning read only after the setting is allowed;
- * turning back is not.
+ * turning back is not. One that `begin`s read only has nothing to check.
  */
 export function bindingStatement(
   scope: TenantScope | undefined,
   failUnscoped = false,
+  readOnly = false,
 ) {
   const tenantId = scope?.tenantId ? assertTenantId(scope.tenantId) : '';
   const value = !tenantId && failUnscoped && unscoped() ? UNSCOPED : tenantId;
   const bind = `select set_config('${SETTING}', '${value}', true)`;
   return `${scope?.readOnly ? 'set transaction read only; ' : ''}${bind}${
-    tenantId && !scope?.readOnly ? `; ${frozenCheck(tenantId)}` : ''
+    tenantId && !scope?.readOnly && !readOnly
+      ? `; ${frozenCheck(tenantId)}`
+      : ''
   }`;
 }
 
@@ -141,6 +149,7 @@ const frozenCheck = (tenantId: string) =>
   )} is not null`;
 
 const BEGIN = /^\s*(?:begin|start\s+transaction)\b/i;
+const READ_ONLY = /\bread\s+only\b/i;
 /**
  * A plain read: a `select` (a data-modifying CTE starts with `with`, so it
  * is not one), and not a locking one (`for update`, `for share`), which a
@@ -194,6 +203,9 @@ function bindTransactions(client: pg.PoolClient, failUnscoped: boolean) {
           : result;
       }
     : send;
+  // A `begin` on its way: what is sent after it is in its transaction, which
+  // the client's status says only once the `begin` has answered.
+  let beginning = false;
   (client as { query: unknown }).query = (...args: QueryArgs) => {
     const [config, values, callback] = args;
     const text =
@@ -203,6 +215,7 @@ function bindTransactions(client: pg.PoolClient, failUnscoped: boolean) {
     if (typeof text !== 'string' || !BEGIN.test(text)) {
       if (
         currentTenantScope()?.readOnly &&
+        !beginning &&
         client.getTransactionStatus() === 'I'
       ) {
         return fail(
@@ -227,14 +240,22 @@ function bindTransactions(client: pg.PoolClient, failUnscoped: boolean) {
         callback,
       );
     }
-    const bound = `${text.replace(/;\s*$/, '')}; ${bindingStatement(currentTenantScope(), failUnscoped)}`;
-    return query(
+    const bound = `${text.replace(/;\s*$/, '')}; ${bindingStatement(currentTenantScope(), failUnscoped, READ_ONLY.test(text))}`;
+    const begun = query(
       typeof config === 'string'
         ? bound
         : { ...(config as object), text: bound },
       values,
       callback,
     );
+    if (begun instanceof Promise) {
+      beginning = true;
+      const answered = () => {
+        beginning = false;
+      };
+      begun.then(answered, answered);
+    }
+    return begun;
   };
 }
 
@@ -303,7 +324,7 @@ class TenantPool extends pg.Pool {
     private readonly acrossTenants?: pg.Pool,
     private readonly failUnscoped = false,
   ) {
-    super(config);
+    super({ ...config, pipeline: true });
     this.on('connect', (client) => bindTransactions(client, failUnscoped));
     this.on('release', (_error, client) => {
       if (insideTransaction(client)) {
@@ -365,42 +386,42 @@ class TenantPool extends pg.Pool {
     await Promise.all([super.end(), this.acrossTenants?.end()]);
   }
 
+  /**
+   * The query in a transaction of its own, sent in one write with its
+   * `begin` and `commit` (the pool's `pipeline`): one round trip, not three.
+   * A refused query makes its `commit` a rollback.
+   */
   private async inTransaction(config: unknown, values: unknown) {
     const client = await (this.connect() as unknown as Promise<pg.PoolClient>);
-    let broken: Error | undefined;
-    let released = false;
-    try {
-      const read = READ.test(textOf(config));
-      // A read's transaction is read only: a `select` that would write (a
-      // function, nextval()) fails here, before its rows are answered.
-      await client.query(read ? 'begin read only' : 'begin');
-      try {
-        const result = await client.query(config as string, values as []);
-        if (read) {
-          // A read-only transaction has nothing to commit: its rows are final
-          // once they came back, so it answers without waiting a round trip
-          // for the commit, and the connection goes back once that is done.
-          released = true;
-          client.query('commit').then(
-            () => client.release(),
-            (error: Error) => {
-              logger.warn(`A read's commit failed: ${error.message}`);
-              client.release(error);
-            },
-          );
-          return result;
-        }
-        await client.query('commit');
-        return result;
-      } catch (error) {
-        await client.query('rollback').catch((rollback: Error) => {
-          broken = rollback;
-        });
+    // A read's transaction is read only: a `select` that would write (a
+    // function, nextval()) fails here, before its rows are answered.
+    const read = READ.test(textOf(config));
+    const { stream } = client.connection;
+    stream.cork();
+    const begun = client.query(read ? 'begin read only' : 'begin');
+    const answered = (async () =>
+      client.query(config as string, values as []))();
+    const ended = client.query('commit');
+    stream.uncork();
+    // Given back once it ended; closed if that failed.
+    const released = ended.then(
+      () => client.release(),
+      (error: Error) => {
+        client.release(error);
         throw error;
-      }
-    } finally {
-      if (!released) client.release(broken);
+      },
+    );
+    if (!read) {
+      const [, result] = await Promise.all([begun, answered, released]);
+      return result;
     }
+    // A read-only transaction has nothing to commit: its rows are final once
+    // they came back.
+    released.catch((error: Error) => {
+      logger.warn(`A read's commit failed: ${error.message}`);
+    });
+    const [, result] = await Promise.all([begun, answered]);
+    return result;
   }
 
   private maintenance() {

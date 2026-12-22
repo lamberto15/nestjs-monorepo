@@ -691,7 +691,7 @@ describe('the wall at migrate (e2e)', { timeout: 60_000 }, () => {
       );
       await owner.query(
         `alter policy test_tenant_items_tenant_select on test_tenant_items
-         using (tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))`,
+         using (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)`,
       );
       // The same expression, written differently, passes.
       await migrate();

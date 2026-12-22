@@ -40,8 +40,8 @@ async function addonModules() {
   );
 }
 
-/** Rows of another tenant, so a list that reads the whole table shows. */
-const OTHER_TENANT_ROWS = 20_000;
+/** Rows of another tenant, and of a colleague: a list that reads the whole table, or all the tenant's rows, shows. */
+const OTHER_ROWS = 20_000;
 /** Each member's own, live and in the bin. */
 const OWN_ROWS = 150;
 
@@ -95,7 +95,8 @@ describe('generated-items query plans (e2e)', () => {
     });
     await db.connect();
     try {
-      await seed(db, other.tenantId, other.editor.id, OTHER_TENANT_ROWS);
+      await seed(db, other.tenantId, other.editor.id, OTHER_ROWS);
+      await seed(db, team.tenantId, team.nobody.id, OTHER_ROWS);
       for (const member of [team.editor, team.other]) {
         await seed(db, team.tenantId, member.id, OWN_ROWS);
         await seed(db, team.tenantId, member.id, OWN_ROWS, { deleted: true });

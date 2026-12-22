@@ -48,7 +48,9 @@ written only in its scope. Modules never know how the wall is built.
 - The app's pool (`row-level-security.ts`, used by DatabaseModule) sends
   every `begin` with `set_config('app.tenant_id', <scope's tenant or ''>,
 true)`; a query outside a transaction in a tenant's scope gets a
-  transaction of its own; without a tenant it runs unbound, so it sees no
+  transaction of its own, sent with its `begin` and `commit` in one round trip
+  (node-postgres' `pipeline`: no `pg-cursor` or `pg-query-stream` on this
+  pool); without a tenant it runs unbound, so it sees no
   row and writes none: an insert fails (`TenantScopeMissingError`), a read
   raises nothing. With `UNSCOPED_TENANT_READS=fail`, a read of a tenant table
   by work outside every scope and every request (a job or a listener that

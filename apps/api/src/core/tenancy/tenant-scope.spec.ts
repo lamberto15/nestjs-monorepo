@@ -30,6 +30,10 @@ describe('the tenant scope', () => {
         "select set_config('app.tenant_id', '', true)",
       );
     }
+    // Begun read only: a frozen tenant would change nothing.
+    expect(bindingStatement(tenantScope(A), false, true)).toBe(
+      `select set_config('app.tenant_id', '${A}', true)`,
+    );
   });
 
   it('binds work outside every scope and request to a value the policies refuse, when asked', () => {
