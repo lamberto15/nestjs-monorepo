@@ -135,7 +135,7 @@ export class PasswordController {
   })
   @ApiForbiddenResponse({
     description:
-      'Wrong current password, or an administrator acting as you (`not_while_impersonating`).',
+      'Wrong current password (one replaced meanwhile too), or an administrator acting as you (`not_while_impersonating`).',
   })
   @ApiUnprocessableEntityResponse({
     description:

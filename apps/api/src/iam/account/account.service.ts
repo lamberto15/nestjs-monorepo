@@ -184,6 +184,14 @@ export class AccountService {
     );
     const hash = await this.passwordHasher.hash(passwords.newPassword);
     const alert = await this.work.run(async () => {
+      // A password set since the check above (a reset link's) stands.
+      await this.accounts.lock(user.id);
+      if (
+        (await this.accounts.passwordHashOf(user.id)) !==
+        (found?.passwordHash ?? null)
+      ) {
+        throw new ForbiddenException(t('account.wrongPassword'));
+      }
       await this.passwordHistory.replaced(user.id);
       await this.accounts.replacePassword(user.id, hash);
       return this.securityAlerts.credentialsChanged(user, user.id, {

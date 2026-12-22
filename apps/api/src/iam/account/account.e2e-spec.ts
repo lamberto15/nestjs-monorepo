@@ -222,6 +222,34 @@ describe('account (e2e)', () => {
     expect(audited.map((row) => row.action)).toContain('auth.password-changed');
   });
 
+  it('refuses a password change that a reset overtook: the reset stands', async () => {
+    const user = await signedIn();
+    await browser(app).post('/v1/auth/password/forgot', { email: user.email });
+    const token = await tokenMailed(user.email, '/reset-password');
+    const password = newPassword();
+    // Between the change's check of the current password and its write.
+    const midway = vi
+      .spyOn(app.get(BreachedPasswordsService), 'assertNotBreached')
+      .mockImplementationOnce(async () => {
+        const reset = await browser(app).post('/v1/auth/password/reset', {
+          token,
+          password,
+        });
+        expect(reset.statusCode).toBe(204);
+      });
+    const changed = await user.agent.post('/v1/auth/password/change', {
+      currentPassword: user.password,
+      newPassword: newPassword(),
+    });
+    midway.mockRestore();
+    expect(changed.statusCode, changed.body).toBe(403);
+    const signIn = await browser(app).post('/v1/auth/sign-in', {
+      email: user.email,
+      password,
+    });
+    expect(signIn.statusCode).toBe(200);
+  });
+
   it('verifies an address with the link the user asks for', async () => {
     const user = await signedIn();
     await db
