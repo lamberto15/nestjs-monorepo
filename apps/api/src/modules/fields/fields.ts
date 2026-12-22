@@ -4,9 +4,11 @@ import {
   type ColumnBuilderBase,
   type HasDefault,
   type NotNull,
+  type SQL,
+  type SQLWrapper,
 } from 'drizzle-orm';
-import { bigint, char, index, uniqueIndex } from 'drizzle-orm/pg-core';
-import type { ExtraConfigColumn } from 'drizzle-orm/pg-core';
+import { bigint, char, index, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import type { AnyPgColumn, ExtraConfigColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { tenantReference } from '../../core/tenancy/tenant-tables.js';
 import {
@@ -87,6 +89,25 @@ export type FieldColumns<F extends Fields> = Simplify<
   >
 >;
 
+/** Where a row keeps a matchable field's text as duplicates are compared. */
+const matchKeyName = (name: string) => `${name}MatchKey`;
+
+/** A text as duplicates are compared: without case or outer spaces (the builder has no lower() or trim()). */
+const folded = (value: SQLWrapper) => sql<string>`lower(trim(${value}))`;
+
+/**
+ * A text field as duplicates are compared, for a query: a `.matchable()`
+ * field's own column, which an index serves; for any other the same, worked
+ * out of every row read.
+ */
+export function matchKey(
+  table: Record<string, AnyPgColumn>,
+  name: string,
+): SQL<string> {
+  const kept = table[matchKeyName(name)];
+  return kept ? sql<string>`${kept}` : folded(table[name]!);
+}
+
 /** The columns of the fields, to spread into the table. */
 export function fieldColumns<F extends Fields>(fields: F): FieldColumns<F> {
   const columns: Record<string, unknown> = {};
@@ -104,6 +125,13 @@ export function fieldColumns<F extends Fields>(fields: F): FieldColumns<F> {
     if (!optional) column = column.notNull();
     if (hasDefault) column = column.default(defaultValue);
     columns[name] = column;
+    if (f.options.matchable) {
+      // A column, not an index on the expression: under row-level security
+      // PostgreSQL seeks an index by leakproof functions only; lower() is not one.
+      columns[matchKeyName(name)] = text(
+        columnName(matchKeyName(name)),
+      ).generatedAlwaysAs((): SQL => folded(sql.identifier(columnName(name))));
+    }
   }
   return columns as FieldColumns<F>;
 }
@@ -111,8 +139,8 @@ export function fieldColumns<F extends Fields>(fields: F): FieldColumns<F> {
 /**
  * The table's indexes and keys the fields need, for the table's extras:
  * a unique field's per-tenant unique index, a sortable field's index, a
- * reference's index and its key within the tenant (tenantReference: never
- * another tenant's record).
+ * matchable field's, a reference's index and its key within the tenant
+ * (tenantReference: never another tenant's record).
  */
 export function fieldExtras(
   tableName: string,
@@ -147,6 +175,15 @@ export function fieldExtras(
         index(`${column}_sort_idx`).on(
           table.tenantId!,
           table[name]!,
+          table.id!,
+        ),
+      );
+    }
+    if (f.options.matchable) {
+      extras.push(
+        index(`${column}_match_idx`).on(
+          table.tenantId!,
+          table[matchKeyName(name)]!,
           table.id!,
         ),
       );
@@ -306,6 +343,8 @@ export function fieldView<
 >(fields: F, row: Row): FieldView<F, Row> {
   const view: Record<string, unknown> = { ...row };
   for (const [name, f] of Object.entries(fields)) {
+    // It would tell the text to who may not read the field.
+    if (f.options.matchable) delete view[matchKeyName(name)];
     if (f.kind !== 'money') continue;
     delete view[`${name}Minor`];
     delete view[`${name}Currency`];

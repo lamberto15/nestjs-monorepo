@@ -6,6 +6,7 @@ import { CORE } from '../../../schematics/feature/kit.js';
 export default {
   order: 160,
   about: 'scans for missing values, duplicates and broken rules',
+  matches: true,
   imports: { DataQualityModule: 'modules/data-quality/data-quality.module.js' },
   call: (c) => {
     const recommended = c.fields

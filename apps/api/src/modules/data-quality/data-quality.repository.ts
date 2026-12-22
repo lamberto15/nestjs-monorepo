@@ -22,6 +22,7 @@ import {
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
 import { afterCursor } from '../../core/http/pagination.js';
+import { matchKey } from '../fields/fields.js';
 import type { RecordRow, RecordTable } from '../records/record.js';
 import type { FindingsQuery } from './data-quality.schemas.js';
 import {
@@ -323,8 +324,7 @@ export class DataQualityRepository {
 
   /** The live records whose `field`, trimmed and case-folded, is one of `keys`, by id. */
   async withKeys(table: RecordTable, field: string, keys: string[]) {
-    // Drizzle has no lower() or trim(): the key is a case-folded, trimmed value.
-    const key = sql<string>`lower(trim(${table[field]!}))`;
+    const key = matchKey(table, field);
     return (await this.db
       .select({ id: table.id, key })
       .from(table as unknown as PgTable)

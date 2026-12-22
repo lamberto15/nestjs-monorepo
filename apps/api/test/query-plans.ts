@@ -67,6 +67,7 @@ export async function captured(work: () => Promise<unknown>) {
 interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
+  'Index Cond'?: string;
   Plans?: PlanNode[];
 }
 
@@ -77,17 +78,17 @@ const scanned = (node: PlanNode): string[] => [
   ...(node.Plans ?? []).flatMap(scanned),
 ];
 
+const sought = (node: PlanNode): string[] => [
+  ...(node['Index Cond'] ? [node['Index Cond']] : []),
+  ...(node.Plans ?? []).flatMap(sought),
+];
+
 /**
- * The statements whose plan reads a whole table of `large` (each as the
- * role and in the tenant it ran in): `<table>: <statement>`. `urls` maps a
- * role to a URL to plan as (process.env.DATABASE_URL's and
+ * Each statement with its plan, made as the role and in the tenant it ran
+ * in. `urls` maps a role to a URL to plan as (process.env.DATABASE_URL's and
  * DATABASE_MAINTENANCE_URL's in an e2e test).
  */
-export async function fullScans(
-  statements: Statement[],
-  large: readonly string[],
-  urls: readonly string[],
-) {
+async function planned(statements: Statement[], urls: readonly string[]) {
   const clients = new Map<string, pg.Client>();
   for (const url of urls) {
     const client = new pg.Client({ connectionString: url });
@@ -95,7 +96,7 @@ export async function fullScans(
     clients.set(client.user!, client);
   }
   try {
-    const found = new Set<string>();
+    const plans: { text: string; plan: PlanNode }[] = [];
     for (const statement of statements) {
       const client = clients.get(statement.user);
       if (!client) {
@@ -109,17 +110,43 @@ export async function fullScans(
         const { rows } = await client.query<{
           'QUERY PLAN': [{ Plan: PlanNode }];
         }>(`explain (format json) ${statement.text}`, statement.values);
-        for (const table of scanned(rows[0]!['QUERY PLAN'][0].Plan)) {
-          if (large.includes(table)) {
-            found.add(`${table}: ${statement.text.replace(/\s+/g, ' ')}`);
-          }
-        }
+        plans.push({
+          text: statement.text.replace(/\s+/g, ' '),
+          plan: rows[0]!['QUERY PLAN'][0].Plan,
+        });
       } finally {
         await client.query('rollback');
       }
     }
-    return [...found];
+    return plans;
   } finally {
     await Promise.all([...clients.values()].map((client) => client.end()));
   }
+}
+
+/** The statements whose plan reads a whole table of `large`: `<table>: <statement>`. */
+export async function fullScans(
+  statements: Statement[],
+  large: readonly string[],
+  urls: readonly string[],
+) {
+  const found = new Set<string>();
+  for (const { text, plan } of await planned(statements, urls)) {
+    for (const table of scanned(plan)) {
+      if (large.includes(table)) found.add(`${table}: ${text}`);
+    }
+  }
+  return [...found];
+}
+
+/**
+ * What the statements' plans seek an index by. A read in id order that
+ * filters every row is no full scan to `fullScans()`: it walks the primary
+ * key. The column it should seek by is missing here.
+ */
+export async function indexConditions(
+  statements: Statement[],
+  urls: readonly string[],
+) {
+  return (await planned(statements, urls)).flatMap(({ plan }) => sought(plan));
 }

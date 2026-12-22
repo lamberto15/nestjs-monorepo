@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { getTableConfig, text } from 'drizzle-orm/pg-core';
+import { getTableConfig, PgDialect, text } from 'drizzle-orm/pg-core';
 import { tenantTable } from '../../core/tenancy/tenant-tables.js';
 import { uuidPk } from '../../core/database/columns.js';
 import { z } from 'zod';
@@ -17,6 +17,7 @@ import {
   fieldSchemas,
   fieldValues,
   fieldView,
+  matchKey,
   writableFields,
 } from './fields.js';
 import { fieldList } from './fields.list.js';
@@ -151,6 +152,47 @@ describe('fields', () => {
     expect(() => field.text().sortable()).toThrow(/text field doesn't sort/);
     expect(() => field.money().sortable()).toThrow(/money field/);
     expect(() => field.ref(() => customers).sortable()).toThrow(/ref field/);
+  });
+
+  it('keeps a matchable text without case or outer spaces in a column of its own, with its index, and shows it in no view', () => {
+    const fields = {
+      title: field.string().matchable(),
+      nickName: field.string(),
+    };
+    const table = tenantTable(
+      'test_matched',
+      { id: uuidPk(), ...fieldColumns(fields) },
+      (t) => fieldExtras('test_matched', t, fields),
+    );
+    const { indexes } = getTableConfig(table);
+    expect(
+      indexes.map((i) => [
+        i.config.name,
+        i.config.columns.map((c) => (c as { name: string }).name),
+      ]),
+    ).toEqual([
+      ['test_matched_title_match_idx', ['tenant_id', 'title_match_key', 'id']],
+    ]);
+    // A query compares by that column; by the same expression without one.
+    const sqlOf = (name: string) =>
+      new PgDialect().sqlToQuery(matchKey(table as never, name)).sql;
+    expect(sqlOf('title')).toBe('"test_matched"."title_match_key"');
+    expect(sqlOf('nickName')).toBe('lower(trim("test_matched"."nick_name"))');
+    // It would tell the title to who may not read it.
+    expect(
+      fieldView(fields, {
+        title: 'Acme',
+        titleMatchKey: 'acme',
+        nickName: 'A',
+      }),
+    ).toEqual({ title: 'Acme', nickName: 'A' });
+  });
+
+  it('refuses matchable() on a kind that is not a short text, and on one too long for an index', () => {
+    for (const refused of [field.text(), field.int(), field.string(501)]) {
+      expect(() => refused.matchable()).toThrow(/at most 500 characters/);
+    }
+    expect(field.string(500).matchable().options.matchable).toBe(true);
   });
 
   it('makes the unique index partial on live rows when the table has soft delete, plain otherwise', () => {

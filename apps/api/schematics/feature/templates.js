@@ -58,6 +58,15 @@ const sorted = (c, f) =>
   f === titleField(c.fields) ||
   ['int', 'decimal', 'date', 'datetime', 'enum'].includes(f.type);
 
+/**
+ * The field looked up without case, through its own index (`.matchable()`),
+ * for an add-on that finds duplicates: the first string, as merge's default
+ * rule takes (relationTitle()).
+ */
+const matched = (c, f) =>
+  f === c.fields.find((other) => other.type === 'string') &&
+  c.addons.some((name) => ADDONS[name].matches);
+
 /** A field as its declaration (modules/fields): field.money().optional(). */
 function builder(c, f) {
   const call =
@@ -78,6 +87,7 @@ function builder(c, f) {
     f.optional ? '.optional()' : '',
     f.type === 'string' || f.type === 'text' ? '.searchable()' : '',
     sorted(c, f) ? '.sortable()' : '',
+    matched(c, f) ? '.matchable()' : '',
   ].join('');
 }
 

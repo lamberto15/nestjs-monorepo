@@ -132,7 +132,8 @@ The add-ons the generator offers are the modules that have a
 (`schematics/feature/addons.js`), so removing a module removes its add-on, and
 no list names them. That file says what the generator writes for it: the
 imports, the `forRecord()` call, what the generated e2e spec boots, the
-pieces on the schemas and the table, the variables it needs, and any file of
+pieces on the schemas and the table, whether it looks records up by their text
+(`matches`: the first string field is `.matchable()`), the variables it needs, and any file of
 its own (`<item>.approvals.ts`, `<item>.computed.ts`, `<item>.choices.ts`,
 `templates/<item>.html`) or refusal (merge needs the recycle bin, choices an
 enum field). What an add-on adds to a generated feature is tested beside it,

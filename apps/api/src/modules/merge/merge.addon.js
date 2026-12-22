@@ -16,6 +16,7 @@ export default {
         '--addons merge: the feature needs a required string field to find duplicates by.',
       );
   },
+  matches: true,
   imports: { MergeModule: 'modules/merge/merge.module.js' },
   call: (c) => `MergeModule.forRecord(${c.R})`,
   test: (c) => `

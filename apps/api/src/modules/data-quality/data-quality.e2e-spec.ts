@@ -6,9 +6,12 @@ import { member, tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
+import { captured, indexConditions } from '../../../test/query-plans.js';
 import {
   createTestItem,
   type Headers,
+  manyTestItems,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
@@ -16,8 +19,10 @@ import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import type { RecordTable } from '../records/record.js';
 import { RecycleBinPurgeJob } from '../records/recycle-bin.job.js';
 import { DataQualityModule } from './data-quality.module.js';
+import { DataQualityRepository } from './data-quality.repository.js';
 import { DataQualityRetentionJob } from './data-quality.retention.job.js';
 import { DataQualityService } from './data-quality.service.js';
 import { dataQualityFindings } from './data-quality.tables.js';
@@ -328,6 +333,28 @@ describe('data quality on test items (e2e)', () => {
     expect(rechecked.statusCode).toBe(200);
     expect(JSON.stringify(rechecked.json())).not.toContain(hidden);
     expect(rechecked.json().finding.detail.duplicateOf).toHaveLength(1);
+  });
+
+  it("looks up a batch's duplicates by an index, not by reading every record of the tenant", async () => {
+    await manyTestItems(team.tenantId, team.admin.id, 5_000);
+    let same: { key: string }[] = [];
+    const statements = await captured(async () => {
+      same = await app
+        .get(Tenancy)
+        .run(team.tenantId, () =>
+          app
+            .get(DataQualityRepository, { strict: false })
+            .withKeys(testItems as unknown as RecordTable, 'title', [
+              'item 7',
+              'item 8',
+              'item 0',
+            ]),
+        );
+    });
+    expect(same.map(({ key }) => key)).toEqual(['item 7', 'item 8']);
+    expect(
+      await indexConditions(statements, [process.env.DATABASE_URL!]),
+    ).toContainEqual(expect.stringContaining('title_match_key'));
   });
 
   it('keeps a dismissed finding dismissed across scans, and a recheck resolves a fixed one', async () => {

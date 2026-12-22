@@ -39,13 +39,19 @@ maxDecimals })`, the bounds as decimal strings and stated in the OpenAPI
   `(tenant_id, column, id)` for a sorted page to seek: a field without it
   doesn't sort; string, int, decimal, bool, date, datetime and enum fields;
   a string of at most 200 characters, `MAX_SORTED_STRING`, so its list's
-  cursor stays under the `?cursor=` limit), `readOnly()` (set by the
+  cursor stays under the `?cursor=` limit), `matchable()` (duplicates are
+  looked up by it, merge and data-quality: the table keeps the text without
+  case or outer spaces in a column of its own, `<name>_match_key`, which no
+  answer shows, with an index on `(tenant_id, <name>_match_key, id)`; without
+  it each lookup reads every record of the tenant; a string of at most 500
+  characters; on a table with rows the migration rewrites the table, which
+  nobody reads or writes meanwhile), `readOnly()` (set by the
   service, never by a body), `onDelete()` (a reference's rule). Text fields are
   bounded under the request body limit (`core/http/body-limit.ts`).
 - **Derived** (`fields.ts`): `fieldColumns`, `fieldExtras` (unique indexes, a
-  sortable field's index, a reference's index and tenant-scoped key), `fieldSchemas` (create, update,
+  sortable or matchable field's index, a reference's index and tenant-scoped key), `fieldSchemas` (create, update,
   response), `fieldValues` (body to column values), `fieldView` (row to API
-  view), `fieldSnapshot`, `fieldSamples` (for tests), `writableFields`,
+  view), `matchKey` (a text as duplicates are compared, for a query), `fieldSnapshot`, `fieldSamples` (for tests), `writableFields`,
   `searchableFields`.
 - **List** (`fields.list.ts`): `fieldList` gives the `listQuery` entries
   (filters by type, sorts by `sortable()`; a money field filters by currency).

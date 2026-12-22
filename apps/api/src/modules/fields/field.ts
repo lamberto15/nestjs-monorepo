@@ -140,6 +140,8 @@ export class Field<
       searchable?: boolean;
       /** `?sort=` may order by it, with an index behind it (`sortable()`). */
       sortable?: boolean;
+      /** Duplicates are looked up by it, with an index behind it (`matchable()`). */
+      matchable?: boolean;
       values?: readonly string[];
       ref?: () => Referenced;
       /** The subject the referenced table holds, when it isn't a record's table. */
@@ -225,6 +227,27 @@ export class Field<
   }
 
   /**
+   * Duplicates are looked up by it (modules/merge, modules/data-quality). The
+   * table keeps the text without case or outer spaces in a column of its own,
+   * with an index on (tenant, that column, id): matchKey(), fields.ts. A
+   * string field; without it a lookup reads every record of the tenant.
+   */
+  matchable(): Field<K, C, I, O, Opt, Def, RO> {
+    if (
+      this.kind !== 'string' ||
+      Number(this.options.max) > MAX_MATCHED_STRING
+    ) {
+      throw new Error(
+        `field.${this.kind}().matchable(): only a string field of at most ${MAX_MATCHED_STRING} characters has an index to match by.`,
+      );
+    }
+    return new Field(this.kind, this.makeColumn, this.input, this.output, {
+      ...this.options,
+      matchable: true,
+    });
+  }
+
+  /**
    * Set by the service, never by the API: left out of the create, update and
    * bulk-update bodies (and so of imports and templates), kept in the table and
    * the response. The service gives it its value (a new row needs one unless it is optional).
@@ -251,6 +274,9 @@ export class Field<
 
 /** The longest `field.string()` that may sort: three in a cursor fit `?cursor=` (fields.spec.ts). */
 export const MAX_SORTED_STRING = 200;
+
+/** The longest `field.string()` that may match: at four bytes a character it fits an index entry (2,704 bytes). */
+const MAX_MATCHED_STRING = 500;
 
 /** The kinds `sortable()` takes: one column with an order people read. */
 const SORTABLE: readonly FieldKind[] = [

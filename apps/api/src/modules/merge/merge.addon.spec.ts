@@ -17,4 +17,21 @@ describe('the merge add-on of the feature generator', () => {
       ),
     ).rejects.toThrow('recycle bin');
   });
+
+  it('gives the field its default rule matches by, the first string, an index', async () => {
+    const tree = await runner.runSchematic(
+      'feature',
+      {
+        name: 'invoices',
+        fields: 'note:text?,code:string?,title:string',
+        addons: 'merge',
+        skipImport: true,
+      },
+      empty(),
+    );
+    const record = tree.readContent('/src/features/invoices/invoice.record.ts');
+    expect(record.match(/\w+: field\S*\.matchable\(\)/g)).toEqual([
+      expect.stringMatching(/^code: /),
+    ]);
+  });
 });

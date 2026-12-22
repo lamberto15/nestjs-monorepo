@@ -8,9 +8,11 @@ import { bootModules } from '../../../test/boot.js';
 import { testRecordMarks } from '../../../test/fixtures/test-items/marks/marks.tables.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { captured, indexConditions } from '../../../test/query-plans.js';
 import {
   createTestItem,
   type Headers,
+  manyTestItems,
   type Member,
   recordsTenant,
   testItemModules,
@@ -265,6 +267,28 @@ describe('merging duplicates (e2e)', () => {
       },
     );
     expect(foreign.json().items).toEqual([]);
+  });
+
+  it('finds duplicates by an index, not by reading every record of the tenant', async () => {
+    const large = await recordsTenant(app);
+    await manyTestItems(large.tenantId, large.admin.id, 5_000);
+    const { id } = await item({ title: ' ITEM 7' }, large.admin.headers);
+    let found: { record: { title: string } }[] = [];
+    const statements = await captured(async () => {
+      const answer = await call(
+        'GET',
+        `/v1/test-items/${id}/duplicates`,
+        large.admin.headers,
+      );
+      found = answer.json().items;
+    });
+    expect(found.map((d) => d.record.title)).toEqual(['Item 7']);
+    expect(
+      await indexConditions(statements, [
+        process.env.DATABASE_URL!,
+        process.env.DATABASE_MAINTENANCE_URL!,
+      ]),
+    ).toContainEqual(expect.stringContaining('title_match_key'));
   });
 
   it('previews, then merges: chosen values, references, the duplicate in the bin, add-ons following; audited', async () => {

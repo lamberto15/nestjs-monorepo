@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import pg from 'pg';
 import { SharedIdempotencyModule } from '../src/core/idempotency/idempotency.module.js';
 import { SharedOutboxModule } from '../src/core/outbox/outbox.module.js';
 import { SecretsModule } from '../src/core/secrets/secrets.module.js';
@@ -173,6 +174,33 @@ export async function createTestItem(
     );
   }
   return response.json<Record<string, unknown> & { id: string }>();
+}
+
+/**
+ * `count` test items of `ownerId` ("Item 1", "Item 2", …) written at once, and
+ * the planner's statistics: a tenant large enough for test/query-plans.ts.
+ */
+export async function manyTestItems(
+  tenantId: string,
+  ownerId: string,
+  count: number,
+) {
+  const run = async (url: string, text: string, values: unknown[] = []) => {
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      await client.query(text, values);
+    } finally {
+      await client.end();
+    }
+  };
+  await run(
+    process.env.DATABASE_MAINTENANCE_URL!,
+    `insert into test_record_items (tenant_id, owner_id, title)
+     select $1, $2, 'Item ' || n from generate_series(1, $3::int) n`,
+    [tenantId, ownerId, count],
+  );
+  await run(process.env.DATABASE_OWNER_URL!, 'analyze test_record_items');
 }
 
 /**

@@ -11,11 +11,11 @@ import {
   isNull,
   ne,
   or,
-  sql,
   type SQL,
 } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { matchKey } from '../fields/fields.js';
 import type { RecordRow } from '../records/record.js';
 import type { RecordRelation } from '../records/record-relations.js';
 
@@ -66,8 +66,7 @@ export class MergeRepository {
               and(
                 ...rule.map(({ field, value, text }) =>
                   text
-                    ? // The builder has no case-insensitive trimmed equality.
-                      eq(sql`lower(trim(${table[field]!}))`, value)
+                    ? eq(matchKey(table, field), value)
                     : eq(table[field]!, value),
                 ),
               ),
