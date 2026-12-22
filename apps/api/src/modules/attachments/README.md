@@ -97,8 +97,9 @@ is one however many records take files.
   files of records deleted for good go with them (`purged`).
 - **Search inside files** (ATTACHMENT_TEXT_SEARCH=on): the text of plain text,
   CSV, PDF and DOCX files is extracted on the `attachment-text` queue in a
-  sandboxed thread (no environment, 256 MB heap, ATTACHMENT_TEXT_TIMEOUT_MS,
-  ATTACHMENT_TEXT_MAX_MB) and stored in `attachment_texts` with the key of the
+  sandboxed thread (no environment, 256 MB of heap and as much for what the file
+  unpacks to, ATTACHMENT_TEXT_TIMEOUT_MS, ATTACHMENT_TEXT_MAX_MB; a file over a
+  limit keeps no text and stays) and stored in `attachment_texts` with the key of the
   file it came from; `AttachmentTextRetryJob` (every five minutes) queues what
   has no text for its current file. `AttachmentSearch.search(principal, q,
 { limit })` returns `Attachment` hits (the file's name, a snippet, a link to

@@ -26,15 +26,25 @@ export function isExtractable(contentType: string) {
 /** The most characters of a file's text that are kept (a tsvector holds at most 1 MB). */
 export const MAX_TEXT_CHARS = 200_000;
 
-/** The heap one extraction may use, in MB: past it the thread is stopped (`memory`). */
-const HEAP_MB = 256;
+/**
+ * The memory one extraction may use, in MB: its heap, and as much outside it,
+ * where a zip or a PDF unpacks. Past either the thread is stopped (`memory`).
+ */
+const MEMORY_MB = 256;
+
+/**
+ * shortcut: the memory outside the heap is read this often, so a thread may
+ * pass the limit by what it takes in between; use `resourceLimits` once Node
+ * limits that memory too.
+ */
+const MEMORY_CHECK_MS = 25;
 
 /**
  * Why a file's text could not be extracted. All of them are about this
  * file, so trying again changes nothing.
  * - `size`: larger than ATTACHMENT_TEXT_MAX_MB.
  * - `timeout`: over ATTACHMENT_TEXT_TIMEOUT_MS.
- * - `memory`: over the thread's heap limit (a zip or PDF bomb).
+ * - `memory`: over the thread's memory limit (a zip or PDF bomb).
  * - `invalid`: damaged, or a type it has no extractor for.
  */
 export type TextRejection = 'size' | 'timeout' | 'memory' | 'invalid';
@@ -68,9 +78,9 @@ const WORKER = new URL(
 /**
  * Extracts the text of a file, for the search inside attachments. The bytes
  * are hostile until proven otherwise, so each file is read in a thread of
- * its own (attachments.extractor.worker.ts): no environment (no secrets), a heap
- * limit (`HEAP_MB`), a time limit after which the thread is terminated, and
- * a size limit checked before it starts. A crash, a bomb or a hang ends that
+ * its own (attachments.extractor.worker.ts): no environment (no secrets), a
+ * memory limit (`MEMORY_MB`), a time limit after which the thread is terminated,
+ * and a size limit checked before it starts. A crash, a bomb or a hang ends that
  * thread, never the worker process. It knows nothing of attachments or
  * storage (AttachmentTextService does).
  */
@@ -102,7 +112,7 @@ export class TextExtractor {
         env: {},
         execArgv: [],
         resourceLimits: {
-          maxOldGenerationSizeMb: HEAP_MB,
+          maxOldGenerationSizeMb: MEMORY_MB,
           maxYoungGenerationSizeMb: 32,
         },
         stdout: true,
@@ -112,6 +122,7 @@ export class TextExtractor {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearInterval(watch);
         void worker.terminate();
         if (error) reject(error);
         else resolve(text!);
@@ -126,14 +137,26 @@ export class TextExtractor {
           ),
         this.options.timeoutMs,
       );
+      const tooMuchMemory = () =>
+        new TextRejectedError(
+          'memory',
+          `The extraction needed more than ${MEMORY_MB} MB.`,
+        );
+      // The file's own bytes are outside the heap too.
+      const maxExternal = bytes.byteLength + MEMORY_MB * 1024 * 1024;
+      const watch = setInterval(() => {
+        worker.getHeapStatistics().then(
+          ({ external_memory }) => {
+            if (external_memory > maxExternal) finish(tooMuchMemory());
+          },
+          () => undefined, // the thread has ended
+        );
+      }, MEMORY_CHECK_MS);
       worker.once('message', (text: string) => finish(null, text));
       worker.once('error', (error: Error & { code?: string }) =>
         finish(
           error.code === 'ERR_WORKER_OUT_OF_MEMORY'
-            ? new TextRejectedError(
-                'memory',
-                `The extraction needed more than ${HEAP_MB} MB.`,
-              )
+            ? tooMuchMemory()
             : new TextRejectedError('invalid', error.message),
         ),
       );
