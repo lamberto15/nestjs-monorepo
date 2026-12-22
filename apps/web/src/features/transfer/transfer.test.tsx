@@ -390,13 +390,13 @@ describe('mapping a file’s columns', () => {
     });
   });
 
-  it('reads a CSV Excel saved as Windows-1252, as the import does', async () => {
+  it('reads a CSV as the import does: in Windows-1252, below a blank row', async () => {
     useSignedIn(ALL);
     useTransferApi();
     await renderApp('/transfers/import?name=test-items');
     const user = userEvent.setup();
     await screen.findByRole('table', { name: 'Columns it takes' });
-    const latin = Uint8Array.from('Prénom,Notes\nJosé,x\n', (char) =>
+    const latin = Uint8Array.from(',\r\nPrénom,Notes\r\nJosé,x\r\n', (char) =>
       char.charCodeAt(0),
     );
     await user.upload(

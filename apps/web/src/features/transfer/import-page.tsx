@@ -530,8 +530,11 @@ async function fileProfile(
   if (!file.name.toLowerCase().endsWith('.csv'))
     return { headers: [], sample: [] };
   // The first two lines are enough (a quoted line break aside, which only
-  // shortens the sample).
-  const lines = text.split(/\r?\n/, 2).join('\n');
+  // shortens the sample), below the blank rows the import leaves out.
+  const lines = text
+    .replace(/^[\s,]*\n/, '')
+    .split(/\r?\n/, 2)
+    .join('\n');
   const [headers = [], sample = []] = parseCsv(lines);
   return { headers: headers.map((cell) => cell.trim()), sample };
 }
