@@ -957,9 +957,7 @@ export function readme(c) {
       t.plural +
       '.e2e-spec.ts`. Remove: `pnpm module:remove features/' +
       t.plural +
-      ' --apply` takes this folder, its line in `app.module.ts` and its web pages (without `--apply` it only lists them); then `pnpm --filter api db:generate --name remove-' +
-      t.plural +
-      '` writes the migration that drops its table, with its data.',
+      ' --apply` takes this folder, its line in `app.module.ts` and its web pages, and writes the migration that drops its tables, with their data (without `--apply` it only lists them).',
     '',
   );
   return lines.join('\n');

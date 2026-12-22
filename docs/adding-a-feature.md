@@ -146,10 +146,9 @@ Change a field, the recycle bin or the units in `<item>.record.ts`, then run
 `pnpm --filter api db:generate`; take or drop an add-on by its line in the module (and
 its pieces in the schemas or table). Remove a feature with
 `pnpm module:remove features/<name>` (a dry run; `--apply` deletes its folder,
-its line in `src/app.module.ts` and its web pages, then writes the client and
-the route tree: [removing-a-module.md](removing-a-module.md)). Then
-`pnpm --filter api db:generate --name remove-<name>` writes the migration that
-drops its table, with its data.
+its line in `src/app.module.ts` and its web pages, then writes the client, the
+route tree and the migration `remove-<name>`, which drops its tables with
+their data on the next deploy: [removing-a-module.md](removing-a-module.md)).
 
 ## Examples
 

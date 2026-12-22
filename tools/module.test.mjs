@@ -129,6 +129,19 @@ export class AppModule {}
     'apps/api/src/features/invoices/invoices.module.ts',
     'export class InvoicesModule {}\n',
   );
+  // A record's table is named in its declaration, others beside their maker.
+  put(
+    'apps/api/src/features/invoices/invoice.record.ts',
+    "export const INVOICE = defineRecord({\n  subject: 'Invoice',\n  table: 'sales_invoices',\n  fields: {},\n});\n",
+  );
+  put(
+    'apps/api/src/features/invoices/invoices.tables.ts',
+    "import { INVOICE } from './invoice.record.js';\nexport const invoices = recordTable(INVOICE, { columns: numberColumns() });\nexport const credits = recordTable(CREDIT);\nexport const lines = pgTable.withRLS(\n  'invoice_lines',\n  {},\n);\nexport const ledger = sales.table('ledger', {});\nexport const counter = pgSequence('invoice_counter');\n",
+  );
+  put(
+    'apps/api/src/features/invoices/parts/parts.tables.ts',
+    "export * from './more.js';\n",
+  );
   put(
     'apps/api/env.example',
     '# --- core/database ---\nDATABASE_URL=\n\n# --- modules/notes ---\n# NOTES_LIMIT=10\n',
@@ -377,8 +390,23 @@ describe('module', () => {
       describePlan(p),
       /Tables dropped \(.*a later release whose migration changes one then fails at deploy/,
     );
-    // A feature is the project's own: its tables go.
-    assert.equal((await plan(root, 'invoices')).keep, false);
+  });
+
+  it("names every table of a feature it drops, or the file of one it can't name", async () => {
+    const p = await plan(root, 'invoices');
+    assert.equal(p.keep, false);
+    const text = describePlan(p);
+    for (const [name, file] of [
+      ['sales_invoices', 'invoices.tables.ts'],
+      ['credits', 'invoices.tables.ts'],
+      ['invoice_lines', 'invoices.tables.ts'],
+      ['ledger', 'invoices.tables.ts'],
+      ['invoice_counter', 'invoices.tables.ts'],
+      ['every table of parts.tables.ts', 'parts/parts.tables.ts'],
+    ]) {
+      const line = `  ${name}  (apps/api/src/features/invoices/${file})`;
+      assert.ok(text.includes(line), `missing: ${line}\n${text}`);
+    }
   });
 
   it('applies: the folder, its app.module lines, web files, marked blocks, link lines and allowlist entries', async () => {

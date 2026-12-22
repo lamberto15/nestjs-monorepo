@@ -559,18 +559,40 @@ export function repoint(text, from, to, moved) {
   );
 }
 
-/** The tables and enums its `*.tables.ts` declare: kept, or what the drop migration drops. */
+/**
+ * The tables, enums, views and sequences its `*.tables.ts` declare: kept, or
+ * what the drop migration drops. A record's table (`recordTable(INVOICE)`) is
+ * named by its declaration (`<item>.record.ts`). A name this can't read is
+ * still listed, by its constant or its file: its data goes as well.
+ */
 export function tablesOf(root, target) {
-  return files(root, '**/*.tables.ts', target.dir).map((file) => ({
-    file,
-    names: [
+  const code = files(root, '**/*.ts', target.dir)
+    .map((file) => read(root, file))
+    .join('\n');
+  const recordTable = (record) =>
+    code.match(
+      new RegExp(
+        `\\b${record}\\s*=\\s*defineRecord\\([^]*?\\btable:\\s*['"]([\\w-]+)['"]`,
+      ),
+    )?.[1];
+  return files(root, '**/*.tables.ts', target.dir).map((file) => {
+    const names = [
       ...read(root, file).matchAll(
-        /export const \w+\s*=\s*(\w+)\(\s*['"]([\w-]+)['"]/g,
+        /^export const (\w+)\s*=\s*([\w.]+)\(\s*(?:['"]([\w-]+)['"]|(\w+))?/gm,
       ),
     ]
-      .filter(([, fn]) => /Table$|Enum$|Schema$|View$/.test(fn))
-      .map(([, , name]) => name),
-  }));
+      .filter(([, , maker]) =>
+        /(table|enum|schema|view|sequence|rls)$/i.test(maker),
+      )
+      .map(
+        ([, constant, , name, record]) =>
+          name ?? recordTable(record) ?? constant,
+      );
+    return {
+      file,
+      names: names.length ? names : [`every table of ${path.basename(file)}`],
+    };
+  });
 }
 
 /**
@@ -1346,7 +1368,7 @@ function newMigrations(root, before) {
 
 async function remove(root, name, { apply, dropTables }) {
   const p = await plan(root, name, { dropTables });
-  const drops = !p.keep && p.tables.some((t) => t.names.length);
+  const drops = !p.keep && p.tables.length > 0;
   console.log(describe(p));
   if (refused(p)) return 1;
   const steps = [
