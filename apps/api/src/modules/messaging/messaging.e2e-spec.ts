@@ -1,4 +1,5 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import { SignInService } from '@nestjs/authentication';
 import { getQueueToken } from '@nestjs/bullmq';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -9,12 +10,16 @@ import {
   tenantWithAdmin,
   member,
 } from '../../../test/access.js';
+import { signedInUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
+import { SecretsModule } from '../../core/secrets/secrets.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccountModule } from '../../iam/account/account.module.js';
 import { MessagingRetentionJob } from './messaging.retention.job.js';
 import { MessagingModule } from './messaging.module.js';
 import { MESSAGING } from './messaging.queue.js';
@@ -74,6 +79,8 @@ const twilio = await vi.hoisted(async () => {
     SMS_MAX_LENGTH: '60',
     APP_ROLE: 'all',
     SCHEDULER: 'off',
+    MAIL_TRANSPORT: 'memory',
+    PASSWORD_BREACH_CHECK: 'off',
     REDIS_PREFIX: `test-messaging-${process.pid}-${Date.now()}`,
     DATA_ENCRYPTION_KEYS: Buffer.alloc(32, 7).toString('base64'),
     BLIND_INDEX_KEYS: Buffer.alloc(32, 9).toString('base64'),
@@ -102,6 +109,9 @@ describe('push and SMS (e2e)', () => {
       ...accessModules(),
       QueuesModule,
       MetricsModule,
+      SecretsModule,
+      SharedOutboxModule,
+      AccountModule,
       MessagingModule,
     );
     db = app.get<Database>(getDrizzleToken());
@@ -243,6 +253,58 @@ describe('push and SMS (e2e)', () => {
         token: 'x',
       });
       expect(bad.statusCode).toBe(400);
+    });
+  });
+
+  describe('the end of sign-ins', () => {
+    const register = (headers: Record<string, string>, token: string) =>
+      call('PUT', '/v1/messaging/devices', headers, {
+        platform: 'ios',
+        name: 'iPhone',
+        token,
+      });
+    const rows = (userId: string) =>
+      db
+        .select()
+        .from(messagingDevices)
+        .where(eq(messagingDevices.userId, userId));
+
+    it('keeps one row when a phone registers twice at once', async () => {
+      const user = await member(app, tenantId, ['editor']);
+      const answers = await Promise.all(
+        Array.from({ length: 5 }, () => register(user.headers, 'same-time')),
+      );
+      expect(answers.map((answer) => answer.statusCode)).toEqual(
+        Array(5).fill(200),
+      );
+      expect(new Set(answers.map((answer) => answer.json().id)).size).toBe(1);
+      expect(await rows(user.id)).toHaveLength(1);
+    });
+
+    it('forgets every phone on sign out everywhere', async () => {
+      const user = await member(app, tenantId, ['editor']);
+      await register(user.headers, 'everywhere');
+      await app.get(SignInService).signOutEverywhere(user.id);
+      await vi.waitFor(async () => expect(await rows(user.id)).toHaveLength(0));
+    });
+
+    it('forgets every phone when the password changes', async () => {
+      const user = await signedInUser(app, { tenantId });
+      await register(user.headers, 'password-change');
+      const changed = await call(
+        'POST',
+        '/v1/auth/password/change',
+        user.headers,
+        {
+          currentPassword: user.password,
+          newPassword: `new ${randomUUID()} pass`,
+        },
+      );
+      expect(changed.statusCode).toBe(204);
+      await vi.waitFor(
+        async () => expect(await rows(user.user.id)).toHaveLength(0),
+        { timeout: 15_000 },
+      );
     });
   });
 

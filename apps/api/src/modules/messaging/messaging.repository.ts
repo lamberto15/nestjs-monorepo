@@ -43,8 +43,13 @@ export class MessagingRepository {
     return row!;
   }
 
+  /** An upsert: of two registrations of one token at once, the later one takes the row. */
   async insertDevice(values: NewDevice) {
-    const [row] = await this.db.insert(devices).values(values).returning();
+    const [row] = await this.db
+      .insert(devices)
+      .values(values)
+      .onConflictDoUpdate({ target: devices.tokenIndex, set: values })
+      .returning();
     return row!;
   }
 
@@ -104,8 +109,16 @@ export class MessagingRepository {
       .where(eq(devices.userId, userId));
   }
 
-  async deleteDevicesOf(userId: string) {
-    await this.db.delete(devices).where(eq(devices.userId, userId));
+  /** `before`: only those not registered again since. */
+  async deleteDevicesOf(userId: string, before?: Date) {
+    await this.db
+      .delete(devices)
+      .where(
+        and(
+          eq(devices.userId, userId),
+          before && lt(devices.lastSeenAt, before),
+        ),
+      );
   }
 
   // ---- the phone number ----

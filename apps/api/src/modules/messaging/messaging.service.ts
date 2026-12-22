@@ -1,4 +1,5 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { AuthenticationEvents } from '@nestjs/authentication';
 import { InjectQueue } from '@nestjs/bullmq';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import {
@@ -9,18 +10,27 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  type OnModuleDestroy,
+  type OnModuleInit,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
+import type { Subscription } from 'rxjs';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { normalizers } from '../../core/encryption/data-cipher.js';
 import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { reportError } from '../../core/observability/report-error.js';
+import { OnDomainEvent } from '../../core/outbox/events.js';
 import { REDIS } from '../../core/redis/redis.js';
 import { withTenant } from '../../core/tenancy/tenant-job.js';
 import { SystemContext } from '../../iam/access/system-context.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import {
+  type SecurityAlerted,
+  securityAlerted,
+} from '../../iam/account/account.events.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { MessagingLimits } from './messaging-limits.service.js';
 import { messagingConfig } from './messaging.config.js';
@@ -54,8 +64,9 @@ const view = (row: typeof devices.$inferSelect): DeviceView => ({
  */
 @EncryptedColumns([devices.token, phoneNumbers.phone])
 @Injectable()
-export class MessagingService {
+export class MessagingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Messaging');
+  private signOuts?: Subscription;
 
   constructor(
     private readonly repository: MessagingRepository,
@@ -68,7 +79,32 @@ export class MessagingService {
     private readonly limits: MessagingLimits,
     @InjectQueue(MESSAGING) private readonly queue: Queue,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly authEvents: AuthenticationEvents,
   ) {}
+
+  /** Signed out everywhere or a password reset: no phone is signed in as them (the app registers again). */
+  onModuleInit() {
+    this.signOuts = this.authEvents.events$.subscribe((event) => {
+      if (
+        (event.type === 'sign-out' && event.everywhere) ||
+        event.type === 'password-reset'
+      ) {
+        this.repository.deleteDevicesOf(event.userId).catch(reportError);
+      }
+    });
+  }
+
+  onModuleDestroy() {
+    this.signOuts?.unsubscribe();
+  }
+
+  /** A password change signs every app out too, with no sign-out event of its own. */
+  @OnDomainEvent(securityAlerted, { consumer: 'messaging.devices' })
+  async passwordChanged(event: SecurityAlerted) {
+    if (event.kind === 'passwordChanged') {
+      await this.repository.deleteDevicesOf(event.userId, new Date(event.at));
+    }
+  }
 
   // ---- devices ----
 

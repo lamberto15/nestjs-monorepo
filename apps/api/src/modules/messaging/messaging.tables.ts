@@ -27,8 +27,8 @@ export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
  * account it belongs to: a person's devices are theirs in every tenant. Its
  * own lifecycle: it is removed (the row deleted with its token) when the
  * person removes it, the provider reports the token dead, it is not seen for
- * MESSAGING_DEVICE_RETENTION_DAYS, or the account is erased, not when a
- * session ends. The token is personal data: encrypted, with a blind index to
+ * MESSAGING_DEVICE_RETENTION_DAYS, the account is erased, or they sign out
+ * everywhere or change their password (not when one session ends). The token is personal data: encrypted, with a blind index to
  * find a re-registered token.
  */
 export const messagingDevices = pgTable(
@@ -49,7 +49,7 @@ export const messagingDevices = pgTable(
   },
   (t) => [
     index('messaging_devices_user_id_idx').on(t.userId),
-    index('messaging_devices_token_index_idx').on(t.tokenIndex),
+    uniqueIndex('messaging_devices_token_index_idx').on(t.tokenIndex),
   ],
 );
 
