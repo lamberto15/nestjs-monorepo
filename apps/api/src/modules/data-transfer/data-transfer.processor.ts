@@ -399,7 +399,12 @@ export class DataTransferProcessor extends TenantWorkerHost<
       if (!pending.length) return;
       const groups = pending.splice(0);
       for await (const saved of dryRun
-        ? [this.transfers.check(principal, registration, groups, matchOn)]
+        ? [
+            this.transfers.check(principal, registration, groups, {
+              matchOn,
+              childMode,
+            }),
+          ]
         : this.transfers.write(principal, registration, groups, {
             matchOn,
             childMode,
@@ -755,8 +760,9 @@ export class DataTransferProcessor extends TenantWorkerHost<
                   message: 'You may not set this field.',
                 });
               }
+              const childAction = matchOn && rowChildId ? 'update' : 'create';
               const childBody = bodyOf(ctx.embed.child.declaration, childRaw, {
-                matched: !!matchOn,
+                matched: childAction === 'update',
               });
               delete childBody[ctx.embed.field];
               const forbidden = Object.keys(childBody).filter(
@@ -780,7 +786,6 @@ export class DataTransferProcessor extends TenantWorkerHost<
                   message: issue.message,
                 });
               }
-              const childAction = matchOn && rowChildId ? 'update' : 'create';
               const parsed = (
                 childAction === 'update' ? ctx.schema.partial() : ctx.schema
               ).safeParse(childBody);

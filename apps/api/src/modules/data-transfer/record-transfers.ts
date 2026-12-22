@@ -920,8 +920,7 @@ export class RecordTransfers implements OnModuleInit {
               principal,
               registration,
               group,
-              matchOn,
-              childMode,
+              { matchOn, childMode },
             );
           }
           await committing(to);
@@ -944,15 +943,15 @@ export class RecordTransfers implements OnModuleInit {
 
   /**
    * What `write()` would save of these groups, as far as reading tells: each
-   * row's record may be created there, or with `matchOn` is found and may be
-   * updated. What only writing finds (an add-on's hook, a value taken) is
-   * not known.
+   * row's record, a child's too, may be created there, or with `matchOn` is
+   * found and may be updated. What only writing finds (an add-on's hook, a
+   * value taken) is not known.
    */
   async check(
     principal: Principal,
     registration: RecordRegistration,
     groups: readonly ImportGroup[],
-    matchOn?: string,
+    options: { matchOn?: string; childMode: ChildImportMode },
   ): Promise<SavedRows> {
     const checked: SavedRows = {
       to: groups.at(-1)!.to,
@@ -962,22 +961,17 @@ export class RecordTransfers implements OnModuleInit {
     };
     // In one transaction: alone, each query would open its own.
     await this.txHost.withTransaction(async () => {
-      for (const { row, body, match, children } of groups) {
+      for (const group of groups) {
         try {
-          if (matchOn) {
-            await this.assertMayUpdate(
-              principal,
-              registration,
-              body,
-              await this.matched(principal, registration, matchOn, match!),
-            );
-          } else {
-            await registration.store.assertMayCreate(principal, body);
-          }
+          checked.childrenWritten += await this.writeOneGroup(
+            principal,
+            registration,
+            group,
+            { ...options, dryRun: true },
+          );
           checked.written++;
-          checked.childrenWritten += [...children.values()].flat().length;
         } catch (error) {
-          const refused = refusal(error, row);
+          const refused = refusal(error, group.row);
           if (!refused) throw error;
           checked.errors.push(...refused);
         }
@@ -986,18 +980,23 @@ export class RecordTransfers implements OnModuleInit {
     return checked;
   }
 
+  /** A record and its children, in a `dryRun` only checked. Returns how many children. */
   private async writeOneGroup(
     principal: Principal,
     registration: RecordRegistration,
     group: ImportGroup,
-    matchOn: string | undefined,
-    childMode: ChildImportMode,
+    {
+      matchOn,
+      childMode,
+      dryRun = false,
+    }: { matchOn?: string; childMode: ChildImportMode; dryRun?: boolean },
   ): Promise<number> {
     const parentRow = await this.writeOne(
       principal,
       registration,
       group,
       matchOn,
+      dryRun,
     );
     const embeds = new Map(
       this.embeddedChildren(registration).map((embed) => [embed.prefix, embed]),
@@ -1021,6 +1020,7 @@ export class RecordTransfers implements OnModuleInit {
               parentRow.id,
               item.body,
               inheritedUnitId,
+              dryRun,
             );
             written++;
           } catch (error) {
@@ -1095,16 +1095,16 @@ export class RecordTransfers implements OnModuleInit {
         for (const row of existing) {
           const existingId = row.id as string;
           if (matchedIds.has(existingId)) continue;
+          const check = (current: RecordRow) =>
+            this.authorization.authorize(
+              feature.policy as never,
+              'delete' as never,
+              principal,
+              current,
+            );
           try {
-            await store.delete(principal, existingId, {
-              check: (current) =>
-                this.authorization.authorize(
-                  feature.policy as never,
-                  'delete' as never,
-                  principal,
-                  current,
-                ),
-            });
+            if (dryRun) await check(row as RecordRow);
+            else await store.delete(principal, existingId, { check });
           } catch (error) {
             throw new ChildWriteError(group.row, prefix, error);
           }
@@ -1114,21 +1114,18 @@ export class RecordTransfers implements OnModuleInit {
       for (const { item, target } of plan) {
         try {
           if (target) {
-            await store.update(
-              principal,
-              target.id as string,
-              recordValues(childDecl, item.body),
-              {
-                input: item.body,
-                check: (current) =>
-                  this.assertMayUpdate(
-                    principal,
-                    embed.child,
-                    item.body,
-                    current,
-                  ),
-              },
-            );
+            // Only a new one names its unit (bodyOf()).
+            const { unitId: _unitId, ...body } = item.body;
+            const check = (current: RecordRow) =>
+              this.assertMayUpdate(principal, embed.child, body, current);
+            if (dryRun) await check(target as RecordRow);
+            else
+              await store.update(
+                principal,
+                target.id as string,
+                recordValues(childDecl, body),
+                { input: body, check },
+              );
           } else {
             await this.createChild(
               principal,
@@ -1136,6 +1133,7 @@ export class RecordTransfers implements OnModuleInit {
               parentRow.id,
               item.body,
               inheritedUnitId,
+              dryRun,
             );
           }
           written++;
@@ -1152,7 +1150,8 @@ export class RecordTransfers implements OnModuleInit {
     embed: EmbeddedChild,
     parentId: string,
     body: Record<string, unknown>,
-    inheritedUnitId?: string,
+    inheritedUnitId: string | undefined,
+    dryRun: boolean,
   ) {
     const { declaration, store } = embed.child;
     await assertWritableFields(
@@ -1162,21 +1161,22 @@ export class RecordTransfers implements OnModuleInit {
       declaration,
       body,
     );
-    const bodyWithParent = { ...body, [embed.field]: parentId };
-    return store.create(principal, recordValues(declaration, bodyWithParent), {
-      input: {
-        ...bodyWithParent,
-        ...(inheritedUnitId &&
-          body.unitId === undefined && { unitId: inheritedUnitId }),
-      },
-    });
+    const input = {
+      ...(inheritedUnitId && { unitId: inheritedUnitId }),
+      ...body,
+      [embed.field]: parentId,
+    };
+    await (dryRun
+      ? store.assertMayCreate(principal, input)
+      : store.create(principal, recordValues(declaration, input), { input }));
   }
 
   private async writeOne(
     principal: Principal,
     registration: RecordRegistration,
     { body, match }: ImportGroup,
-    matchOn?: string,
+    matchOn: string | undefined,
+    dryRun: boolean,
   ): Promise<RecordRow> {
     const { declaration, store } = registration;
     if (!matchOn) {
@@ -1187,14 +1187,25 @@ export class RecordTransfers implements OnModuleInit {
         declaration,
         body,
       );
+      if (dryRun) {
+        await store.assertMayCreate(principal, body);
+        // Never stored: all its children take from it is the unit it names.
+        return body as RecordRow;
+      }
       return store.create(principal, recordValues(declaration, body), {
         input: body,
       });
     }
     const found = await this.matched(principal, registration, matchOn, match!);
+    const check = (row: RecordRow) =>
+      this.assertMayUpdate(principal, registration, body, row);
+    if (dryRun) {
+      await check(found);
+      return found;
+    }
     return store.update(principal, found.id, recordValues(declaration, body), {
       input: body,
-      check: (row) => this.assertMayUpdate(principal, registration, body, row),
+      check,
     });
   }
 

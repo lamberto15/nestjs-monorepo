@@ -13,6 +13,7 @@ import {
   type Headers,
   recordsTenant,
   testItemModules,
+  unitWithLead,
 } from '../../../test/records.js';
 import { TEST_NOTE } from '../../../test/fixtures/notes/test-note.record.js';
 import { testNotes } from '../../../test/fixtures/notes/test-notes.tables.js';
@@ -28,6 +29,9 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { PeopleModule } from '../people/people.module.js';
+import { field, type Referenced } from '../fields/field.js';
+import { defineRecord, recordTable } from '../records/record.js';
+import { recordTableOf } from '../records/record-relations.js';
 import { recordList } from '../records/record.list.js';
 import { recordPermissions } from '../records/record.permissions.js';
 import { RecordPolicy } from '../records/record.policy.js';
@@ -79,6 +83,43 @@ class EmbeddedStagesModule {}
   ],
 })
 class EmbeddedNotesModule {}
+
+/** Parts of a test item, each in the unit its row names: test items too, for a table that has units. */
+const TEST_PART = defineRecord({
+  subject: 'TestPart',
+  path: 'test-parts',
+  noun: 'test part',
+  table: 'test_record_items',
+  softDelete: true,
+  unit: 'fromRequest',
+  grants: 'none',
+  fields: {
+    parentId: field.ref((): Referenced => recordTableOf(TEST_ITEM)),
+    code: field.string().unique({ within: 'parentId' }),
+    title: field.string(),
+  },
+});
+const testParts = recordTable(TEST_PART);
+
+@Policy()
+class TestPartPolicy extends RecordPolicy {}
+
+@Module({
+  imports: [
+    AccessModule.forFeature(recordPermissions(TEST_PART, testParts)),
+    RecordsModule.forFeature(TEST_PART, {
+      table: testParts,
+      list: recordList(TEST_PART, testParts),
+      schemas: recordSchemas(TEST_PART),
+      policy: TestPartPolicy,
+    }),
+    DataTransferModule.forRecord(TEST_PART, {
+      embedIn: { field: 'parentId', prefix: 'parts' },
+    }),
+  ],
+  providers: [TestPartPolicy],
+})
+class EmbeddedPartsModule {}
 
 const local = (url: string) => {
   const { pathname, search } = new URL(url);
@@ -149,6 +190,7 @@ describe('embedded child table data transfer (e2e)', () => {
           DataTransferModule.forRecord(TEST_ITEM),
           EmbeddedStagesModule,
           EmbeddedNotesModule,
+          EmbeddedPartsModule,
         ],
       }),
     );
@@ -565,6 +607,128 @@ describe('embedded child table data transfer (e2e)', () => {
       await app.inject({ method: 'GET', url: local(dry.result!.errorsUrl!) })
     ).body;
     expect(dryErr).toMatch(/^4,stages\.code,Duplicate code/m);
+  });
+
+  it('puts each child in the unit its row names, else its parent’s, and says in a dry run where the caller may not create', async () => {
+    await resetTables();
+    // Their two units and one of others: they may create parts in theirs only.
+    const role = await app.inject({
+      method: 'POST',
+      url: '/v1/access/roles',
+      headers: team.admin.headers,
+      payload: {
+        name: `Parts ${randomUUID().slice(0, 6)}`,
+        permissions: [
+          {
+            subject: 'TestPart',
+            action: 'create',
+            conditions: [{ key: 'inMyUnits' }],
+          },
+          ...[
+            'TestPart.read',
+            'TestPart.update',
+            'TestItem.create',
+            'TestItem.read',
+            'TestItem.update',
+          ].map((granted) => ({
+            subject: granted.split('.')[0],
+            action: granted.split('.')[1],
+            conditions: [],
+          })),
+        ],
+      },
+    });
+    expect(role.statusCode, role.body).toBe(201);
+    const person = await member(app, team.tenantId, [
+      role.json<{ id: string }>().id,
+    ]);
+    const [north, south, other] = [
+      (await unitWithLead(app, team)).unitId,
+      (await unitWithLead(app, team)).unitId,
+      (await unitWithLead(app, team)).unitId,
+    ];
+    for (const unitId of [north, south]) {
+      const added = await app.inject({
+        method: 'POST',
+        url: `/v1/access/organizational-units/${unitId}/members`,
+        headers: team.admin.headers,
+        payload: { userId: person.id, role: 'member' },
+      });
+      expect(added.statusCode, added.body).toBeLessThan(300);
+    }
+    const unitsOf = (code: string) =>
+      app.get(Tenancy).run(team.tenantId, async () => {
+        const [item] = await db()
+          .select()
+          .from(testItems)
+          .where(eq(testItems.code, code));
+        const parts = await db()
+          .select()
+          .from(testItems)
+          .where(eq(testItems.parentId, item!.id));
+        return Object.fromEntries(
+          parts.map((part) => [part.code, part.unitId]),
+        );
+      });
+    const both = async (
+      rows: string[],
+      fields: Record<string, string> = {},
+    ) => {
+      const seen = [];
+      for (const dryRun of ['true', 'false']) {
+        const { result } = await importCsv(
+          rows.join('\n'),
+          { ...fields, dryRun },
+          person.headers,
+        );
+        const report = result!.errorsUrl
+          ? (await app.inject({ method: 'GET', url: local(result!.errorsUrl) }))
+              .body
+          : '';
+        seen.push({
+          written: [result!.imported, result!.childrenImported],
+          refused: report
+            .split('\r\n')
+            .slice(1)
+            .filter(Boolean)
+            .map((line) => line.split(',').slice(0, 2).join(' ')),
+        });
+      }
+      return seen;
+    };
+
+    const created = await both([
+      'code,title,unitId,parts.code,parts.title,parts.unitId',
+      `U-1,One,${north},A1,Part,`,
+      `,,,B1,Part,${south}`,
+      `U-2,Two,${north},A2,Part,${other}`,
+      `U-3,Three,${other},A3,Part,`,
+    ]);
+    const expected = {
+      written: [1, 2],
+      refused: ['3 parts.unitId', '4 parts.unitId'],
+    };
+    expect(created).toEqual([expected, expected]);
+    expect(await unitsOf('U-1')).toEqual({ A1: north, B1: south });
+
+    // With a match key: a part it finds stays where it is, a new one goes where its row says.
+    const matched = await both(
+      [
+        'code,parts.code,parts.title,parts.unitId',
+        `U-1,A1,Part again,${south}`,
+        `,C1,Part,${south}`,
+      ],
+      { matchOn: 'code' },
+    );
+    expect(matched).toEqual(Array(2).fill({ written: [1, 2], refused: [] }));
+    expect(await unitsOf('U-1')).toEqual({ A1: north, B1: south, C1: south });
+    const elsewhere = await both(
+      ['code,parts.code,parts.title,parts.unitId', `U-1,D1,Part,${other}`],
+      { matchOn: 'code' },
+    );
+    expect(elsewhere).toEqual(
+      Array(2).fill({ written: [0, 0], refused: ['1 parts.unitId'] }),
+    );
   });
 
   it('refuses a parent group straddling IMPORT_MAX_ROWS instead of partially committing it', async () => {
