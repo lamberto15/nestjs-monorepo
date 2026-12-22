@@ -163,6 +163,11 @@ export class AppModule {}
     // A page's route: the module's page, behind the shared permission gate.
     "import { requirePermission } from '@/features/access/gate';\nimport { NotesPage } from '@/features/notes/notes-page';\n",
   );
+  // One in the feature's own folder may show another's part (a generated detail page).
+  put(
+    'apps/web/src/routes/_app/notes/$id.tsx',
+    "import { noteQuery } from '@/features/notes/api';\nimport { useRecordRecent } from '@/features/recents/api';\n",
+  );
   put('apps/web/src/locales/en/notes.json', '{}\n');
   put(
     'apps/web/src/features/work/api.ts',
@@ -337,6 +342,7 @@ describe('module', () => {
       'DELETE /v1/notes/{id}',
       'apps/web/src/features/notes/api.ts',
       'apps/web/src/routes/_app/notes.tsx',
+      'apps/web/src/routes/_app/notes/$id.tsx',
       'apps/web/src/locales/en/notes.json',
       'apps/web/src/test/server.ts (2)',
       'apps/web/src/features/work/api.ts (1)',

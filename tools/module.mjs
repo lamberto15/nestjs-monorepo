@@ -340,9 +340,10 @@ const namedImports = (text) =>
  * The module's part of the web app, by its conventions: a feature folder
  * `apps/web/src/features/<f>` named after the module or its route
  * (`naming-series` for `/v1/naming-series`), with its nav entry, tests and
- * texts (`locales/<lng>/<f>.json`); the pages under `routes/` built from
- * those folders alone; the browser test `apps/web-e2e/test/<f>.spec.ts`;
- * and the blocks marked `capability:<name>` in shared files. Whatever else
+ * texts (`locales/<lng>/<f>.json`); its pages under `routes/`: those in
+ * `routes/_app/<f>/`, and those built from its folders alone; the browser
+ * test `apps/web-e2e/test/<f>.spec.ts`; and the blocks marked
+ * `capability:<name>` in shared files. Whatever else
  * uses those files, the module's routes or its texts is a blocker: it has
  * to change first.
  */
@@ -375,9 +376,10 @@ export function webPart(root, target, routes, LEVELS) {
       folders.some((f) => under(file, `${WEB}/features/${f}`)),
     ),
   );
-  // A route file is the module's when it imports the module's feature and,
-  // from any other, only the permission gate every page's route takes
-  // (`requirePermission`, features/access/gate).
+  // A route file is the module's when it imports the module's feature and is
+  // in that feature's folder (`routes/_app/<f>/`) or takes from any other
+  // only the permission gate every page's route takes (`requirePermission`,
+  // features/access/gate).
   for (const file of all.filter((f) => under(f, `${WEB}/routes`))) {
     const text = unmark(read(root, file), target.name).text;
     const imports = [
@@ -393,11 +395,12 @@ export function webPart(root, target, routes, LEVELS) {
     }));
     if (
       featureImports(text).some((f) => folders.includes(f)) &&
-      imports.every(
-        (i) =>
-          folders.includes(i.feature) ||
-          i.names.every((n) => n === 'requirePermission'),
-      )
+      (folders.some((f) => under(file, `${WEB}/routes/_app/${f}`)) ||
+        imports.every(
+          (i) =>
+            folders.includes(i.feature) ||
+            i.names.every((n) => n === 'requirePermission'),
+        ))
     ) {
       remove.add(file);
     }
