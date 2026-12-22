@@ -98,11 +98,11 @@ export class MessagingService implements OnModuleInit, OnModuleDestroy {
     this.signOuts?.unsubscribe();
   }
 
-  /** A password change signs every app out too, with no sign-out event of its own. */
+  /** A password change and two-factor on or off sign every app out too, with no sign-out event of their own. */
   @OnDomainEvent(securityAlerted, { consumer: 'messaging.devices' })
-  async passwordChanged(event: SecurityAlerted) {
-    if (event.kind === 'passwordChanged') {
-      await this.repository.deleteDevicesOf(event.userId, new Date(event.at));
+  async signInChanged({ kind, userId, at }: SecurityAlerted) {
+    if (['passwordChanged', 'mfaEnabled', 'mfaDisabled'].includes(kind)) {
+      await this.repository.deleteDevicesOf(userId, new Date(at));
     }
   }
 

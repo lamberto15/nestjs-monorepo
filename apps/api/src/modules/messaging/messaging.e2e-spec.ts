@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { SignInService } from '@nestjs/authentication';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -15,10 +16,15 @@ import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { Events } from '../../core/outbox/events.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { SecretsModule } from '../../core/secrets/secrets.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import {
+  type SecurityAlerted,
+  securityAlerted,
+} from '../../iam/account/account.events.js';
 import { AccountModule } from '../../iam/account/account.module.js';
 import { MessagingRetentionJob } from './messaging.retention.job.js';
 import { MessagingModule } from './messaging.module.js';
@@ -305,6 +311,31 @@ describe('push and SMS (e2e)', () => {
         async () => expect(await rows(user.user.id)).toHaveLength(0),
         { timeout: 15_000 },
       );
+    });
+
+    it('forgets every phone when two-factor goes on or off, not at a new sign-in', async () => {
+      const phoneAfter = async (kind: SecurityAlerted['kind']) => {
+        const user = await member(app, tenantId, ['editor']);
+        await register(user.headers, kind);
+        await app.get(TransactionHost).withTransaction(() =>
+          app.get(Events).publish(securityAlerted, {
+            userId: user.id,
+            kind,
+            args: {},
+            tenantId: null,
+            at: new Date(Date.now() + 1).toISOString(),
+          }),
+        );
+        return user.id;
+      };
+      const kept = await phoneAfter('newSignIn');
+      for (const kind of ['mfaEnabled', 'mfaDisabled'] as const) {
+        const gone = await phoneAfter(kind);
+        await vi.waitFor(async () => expect(await rows(gone)).toHaveLength(0), {
+          timeout: 15_000,
+        });
+      }
+      expect(await rows(kept)).toHaveLength(1);
     });
   });
 
