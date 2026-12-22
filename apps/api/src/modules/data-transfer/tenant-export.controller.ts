@@ -13,6 +13,8 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can, Policy } from '@nestjs/authorization';
 import {
+  ApiBearerAuth,
+  ApiCookieAuth,
   ApiAcceptedResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -97,6 +99,8 @@ export class TenantExports {
  * queue, behind a link of TRANSFER_LINK_TTL_MS. See tenant-export.ts for what is in it.
  */
 @ApiTags('tenants')
+@ApiCookieAuth('user-session')
+@ApiBearerAuth('user-token')
 @Controller('tenants')
 @OperatorOnly()
 export class TenantExportController {

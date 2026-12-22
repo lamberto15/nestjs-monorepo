@@ -1,6 +1,7 @@
 import { type DynamicModule, Module, UseGuards } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { Can } from '@nestjs/authorization';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { McpModule as McpServerModule } from '@nestjs/mcp';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { ListsModule } from '../lists/lists.module.js';
@@ -34,7 +35,13 @@ import { McpAppTools } from './mcp.tools.js';
       // Every route declares its check: any signed-in principal may open
       // the endpoint, each tool declares its own. In read-only mode the
       // mode's guard decides each call by its tool's readOnlyHint.
-      decorators: [UseGuards(McpBearerGuard), Can.Anyone(), ReadOnlyPerCall()],
+      decorators: [
+        UseGuards(McpBearerGuard),
+        Can.Anyone(),
+        ReadOnlyPerCall(),
+        ApiBearerAuth('api-key'),
+        ApiBearerAuth('user-token'),
+      ],
     }),
     DiscoveryModule,
     AccessModule,

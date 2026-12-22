@@ -1,3 +1,4 @@
+import { buildOpenApiDocument } from '../../../core/http/openapi.js';
 import { SessionService } from '@nestjs/authentication';
 import { randomUUID } from 'node:crypto';
 import {
@@ -228,6 +229,24 @@ describe('SCIM provisioning (e2e)', () => {
 
   afterAll(async () => {
     await app?.close();
+  });
+
+  it('documents what each SCIM route answers', () => {
+    const bare = Object.entries(buildOpenApiDocument(app).paths)
+      .filter(([path]) => path.includes('/scim/'))
+      .flatMap(([path, item]) =>
+        Object.entries(
+          item as Record<
+            string,
+            { responses: Record<string, { content?: unknown }> }
+          >,
+        ).flatMap(([method, { responses }]) =>
+          Object.entries(responses)
+            .filter(([code, r]) => /^20[01]$/.test(code) && !r.content)
+            .map(([code]) => `${method} ${path} ${code}`),
+        ),
+      );
+    expect(bare).toEqual([]);
   });
 
   it('needs a key whose client holds Access.provisionScim, and answers SCIM errors', async () => {

@@ -192,6 +192,50 @@ describe('the whole app (e2e)', () => {
     expect(undeclared).toEqual([]);
   });
 
+  // The typed client and whoever reads the document learn from `security`
+  // that a route wants a sign-in: it must agree with @Public().
+  it('documents security on every route that needs a sign-in, and only there', () => {
+    const controllers = new Map(
+      app
+        .get(DiscoveryService)
+        .getControllers()
+        .flatMap(({ metatype }) =>
+          metatype ? [[metatype.name, metatype]] : [],
+        ),
+    );
+    const isPublic = (target: object) =>
+      Reflect.getMetadata(
+        Symbol.for('@nestjs/authentication:public'),
+        target,
+      ) as boolean | undefined;
+    const wrong = Object.entries(buildOpenApiDocument(app).paths).flatMap(
+      ([path, item]) =>
+        Object.entries(
+          item as Record<string, { operationId: string; security?: unknown[] }>,
+        ).flatMap(([method, { operationId, security }]) => {
+          // Swagger's operationId: <Controller>_<method>_v1.
+          const [owner, name] = operationId.split('_') as [string, string];
+          const controller = controllers.get(owner)!;
+          const handler = (controller.prototype as Record<string, object>)[
+            name
+          ]!;
+          const open = isPublic(handler) ?? isPublic(controller) ?? false;
+          // `optional`: a guest is as welcome as a signed-in caller.
+          const optional = [controller, handler].some(
+            (target) =>
+              (
+                Reflect.getMetadata('authentication:route', target) as
+                  { optional?: boolean } | undefined
+              )?.optional,
+          );
+          return optional || open === !security?.length
+            ? []
+            : [`${method.toUpperCase()} ${path}`];
+        }),
+    );
+    expect(wrong).toEqual([]);
+  });
+
   // Agents (the assistant, MCP) may call every documented route that is not
   // denied (api-catalog.service.ts) and not marked @AgentExclude(). The
   // writes of iam/ and modules/ops an agent may call are listed here, so a

@@ -19,6 +19,8 @@ import {
 import { CurrentUser, Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
+  ApiBearerAuth,
+  ApiCookieAuth,
   ApiConflictResponse,
   ApiConsumes,
   ApiCreatedResponse,
@@ -57,12 +59,15 @@ const locked = 'Locked by the operators (branding_locked).';
  * `Branding.update`, unless the operators locked it.
  */
 @ApiTags('branding')
+@ApiCookieAuth('user-session')
+@ApiBearerAuth('user-token')
 @Controller('branding')
 export class BrandingController {
   constructor(private readonly branding: BrandingService) {}
 
   @Get()
   @Can.Anyone()
+  @ApiBearerAuth('api-key')
   @ApiOperation({
     summary: 'The branding of your tenant',
     description:

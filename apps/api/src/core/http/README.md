@@ -43,6 +43,9 @@ says how a route uses them.
   `FeatureSwitch` is one key of `GET /v1/features` (modules/features);
   `switchFeature()` makes an on/off one.
 - **OpenAPI**: `setupOpenApi(app)` serves `/api`, `/api-json` and `/api-yaml`.
+  A route that needs a sign-in names its schemes (`@ApiCookieAuth('user-session')`,
+  `@ApiBearerAuth('user-token' | 'api-key')`); `app.module.e2e-spec.ts` fails
+  on one that doesn't.
 
 ## Variables
 

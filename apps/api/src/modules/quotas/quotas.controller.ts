@@ -12,6 +12,8 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
+  ApiBearerAuth,
+  ApiCookieAuth,
   ApiBadRequestResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -36,6 +38,9 @@ import { QuotasService } from './quotas.service.js';
 
 /** The tenant's own use against its limits. */
 @ApiTags('quotas')
+@ApiBearerAuth('api-key')
+@ApiBearerAuth('user-token')
+@ApiCookieAuth('user-session')
 @Controller('quotas')
 export class QuotasController {
   constructor(
@@ -58,6 +63,8 @@ export class QuotasController {
 
 /** The operators' plans and per tenant limits. */
 @ApiTags('quotas')
+@ApiCookieAuth('user-session')
+@ApiBearerAuth('user-token')
 @OperatorOnly()
 @ApiForbiddenResponse({ description: 'Not allowed by your permissions.' })
 @Controller()

@@ -1,6 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { Can } from '@nestjs/authorization';
 import {
+  ApiBearerAuth,
+  ApiCookieAuth,
   ApiBadRequestResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
@@ -30,6 +32,8 @@ import { PeopleService } from './people.service.js';
  * only: an API client has no one to mention or pick.
  */
 @ApiTags('people')
+@ApiCookieAuth('user-session')
+@ApiBearerAuth('user-token')
 @UserOnly()
 @Controller('people')
 export class PeopleController {
@@ -66,6 +70,8 @@ export class PeopleController {
  * their members) stays on /v1/access/organizational-units. Users only.
  */
 @ApiTags('people')
+@ApiCookieAuth('user-session')
+@ApiBearerAuth('user-token')
 @UserOnly()
 @Controller('organizational-units')
 export class UnitDirectoryController {

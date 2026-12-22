@@ -20,6 +20,8 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiConsumes,
+  ApiCreatedResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiProduces,
   ApiResponse,
@@ -36,6 +38,14 @@ import {
   SCIM_SCHEMA,
   ScimErrorFilter,
 } from './scim-error.filter.js';
+import {
+  answer,
+  groupResource,
+  listResponse,
+  resourceType,
+  serviceProviderConfig,
+  userResource,
+} from './scim.schemas.js';
 import {
   type ScimGroupInput,
   scimGroupSchema,
@@ -99,6 +109,7 @@ export class ScimController {
 
   @Get('ServiceProviderConfig')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(serviceProviderConfig))
   @ApiOperation({ summary: 'What this SCIM service supports (RFC 7643 §5)' })
   serviceProviderConfig() {
     return {
@@ -123,6 +134,7 @@ export class ScimController {
 
   @Get('ResourceTypes')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(listResponse(resourceType)))
   @ApiOperation({ summary: 'The resource types: User and Group (RFC 7643 §6)' })
   resourceTypes() {
     const types = [
@@ -157,6 +169,7 @@ export class ScimController {
 
   @Get('Users')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(listResponse(userResource)))
   @ApiOperation({
     summary: 'The users provisioned over SCIM',
     description:
@@ -168,6 +181,7 @@ export class ScimController {
 
   @Get('Users/:id')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(userResource))
   @ApiOperation({ summary: 'One provisioned user' })
   getUser(@Param('id') id: string) {
     return this.users.get(id);
@@ -175,6 +189,7 @@ export class ScimController {
 
   @Post('Users')
   @Header('Content-Type', SCIM_JSON)
+  @ApiCreatedResponse(answer(userResource))
   @ApiOperation({
     summary: 'Provision a user: an address of a verified domain',
     description:
@@ -194,6 +209,7 @@ export class ScimController {
 
   @Put('Users/:id')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(userResource))
   @ApiOperation({
     summary: 'Replace a user: `active: false` deprovisions it',
   })
@@ -209,6 +225,7 @@ export class ScimController {
 
   @Patch('Users/:id')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(userResource))
   @ApiOperation({
     summary: 'Change a user (PatchOp): `replace active false` deprovisions it',
   })
@@ -241,6 +258,7 @@ export class ScimController {
 
   @Get('Groups')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(listResponse(groupResource)))
   @ApiOperation({
     summary: 'The groups (organizational units) made over SCIM',
     description:
@@ -252,6 +270,7 @@ export class ScimController {
 
   @Get('Groups/:id')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(groupResource))
   @ApiOperation({ summary: 'One group, with its members' })
   getGroup(@Param('id') id: string) {
     return this.groups.get(id);
@@ -259,6 +278,7 @@ export class ScimController {
 
   @Post('Groups')
   @Header('Content-Type', SCIM_JSON)
+  @ApiCreatedResponse(answer(groupResource))
   @ApiOperation({
     summary:
       'Make a group: a top-level unit of type team, its members provisioned users',
@@ -277,6 +297,7 @@ export class ScimController {
 
   @Put('Groups/:id')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(groupResource))
   @ApiOperation({ summary: 'Replace a group: its name and members' })
   @ApiConsumes(SCIM_CONTENT_TYPE, 'application/json')
   replaceGroup(
@@ -290,6 +311,7 @@ export class ScimController {
 
   @Patch('Groups/:id')
   @Header('Content-Type', SCIM_JSON)
+  @ApiOkResponse(answer(groupResource))
   @ApiOperation({
     summary: 'Change a group (PatchOp): members added or removed',
   })
