@@ -239,6 +239,10 @@ describe('enterprise SSO (e2e)', () => {
       // No role mapped: an IdP signs the members in with the roles they hold.
       const theirs = await create(manager.headers);
       expect(theirs.statusCode, theirs.body).toBe(403);
+      expect(theirs.json()).toMatchObject({
+        code: 'sso_administrator_required',
+        detail: expect.stringMatching(/^Ask an administrator/),
+      });
       const created = await create(admin.headers);
       expect(created.statusCode, created.body).toBe(201);
       const change = (headers: Record<string, string>, changes: object) =>

@@ -1,6 +1,7 @@
 {
   "sso": {
     "required": "Your organization requires signing in through its identity provider (single sign-on)",
+    "administratorRequired": "Ask an administrator to set this connection up. Its provider can sign in every member, so only someone who can give all the roles they hold may add it, turn it on or change its provider.",
     "lockout": "Single sign-on is required, and without this you, or everyone, could not sign in again. Set up another way in first (another connection, or an exemption for yourself), or stop requiring single sign-on."
   },
   "permissions": {

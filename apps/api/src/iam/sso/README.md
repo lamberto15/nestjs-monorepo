@@ -28,8 +28,9 @@ group mappings, granted only within what the mapping's author could grant.
 Adding a connection, turning one on, or changing who its IdP is (its
 protocol settings: issuer, client, endpoints, keys, claim mapping, groups
 attribute) takes being able to grant every role the tenant's members hold
-and the connection maps (403 otherwise; in practice, an administrator):
-the IdP can sign in any member with an address of a verified domain.
+and the connection maps (403 `sso_administrator_required` otherwise; in
+practice, an administrator): the IdP can sign in any member with an address
+of a verified domain.
 
 Jobs (queue `sso`, system job `sso`): an OIDC connection's discovery
 document, and a domain's TXT record (`_sso-verification.<domain>`).

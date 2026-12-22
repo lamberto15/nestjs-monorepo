@@ -2,12 +2,14 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import type { ConfigType } from '@nestjs/config';
+import { t } from '@nestjs/i18n';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import type { Queue } from 'bullmq';
 import type { DatabaseTransactions } from '../../core/database/database.js';
@@ -596,20 +598,32 @@ export class SsoConnectionsService {
    * must be able to grant it themselves (the access API's rule): else
    * `Access.manageSso` and an IdP of one's own would hand out any role.
    * `reached`: the roles that IdP gets at besides, when they choose it: the
-   * members' (it signs them in) and those already mapped.
+   * members' (it signs them in) and those already mapped. 403
+   * `sso_administrator_required` for these: nothing they chose is wrong.
    */
   private async checkRoles(
     actor: UserPrincipal,
     input: Partial<Pick<RoleSetup, 'roleMappings' | 'defaultRoleIds'>>,
     reached: readonly string[],
   ) {
-    const roleIds = [
+    if (reached.length > 0) {
+      try {
+        await this.roles.checkRoleGrant(actor, [...new Set(reached)]);
+      } catch (error) {
+        throw error instanceof ForbiddenException
+          ? new ForbiddenException({
+              code: 'sso_administrator_required',
+              message: t('sso.administratorRequired'),
+            })
+          : error;
+      }
+    }
+    const chosen = [
       ...(input.roleMappings ?? []).map((mapping) => mapping.roleId),
       ...(input.defaultRoleIds ?? []),
-      ...reached,
     ];
-    if (roleIds.length > 0) {
-      await this.roles.checkRoleGrant(actor, [...new Set(roleIds)]);
+    if (chosen.length > 0) {
+      await this.roles.checkRoleGrant(actor, [...new Set(chosen)]);
     }
   }
 

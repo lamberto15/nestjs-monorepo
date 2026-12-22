@@ -103,7 +103,7 @@ export class SsoController {
   @ApiCreatedResponse({ standardSchema: connectionSchema })
   @ApiForbiddenResponse({
     description:
-      "Not allowed by your permissions, or you can't grant every role the tenant's members hold: the provider can sign them in.",
+      "Not allowed by your permissions; `sso_administrator_required`: you can't grant every role the tenant's members hold, and the provider can sign them in.",
   })
   @ApiConflictResponse({
     description: '`sso_connection_name_taken`: on the `name` field.',
@@ -129,7 +129,7 @@ export class SsoController {
   @ApiOkResponse({ standardSchema: connectionSchema })
   @ApiForbiddenResponse({
     description:
-      "Not allowed by your permissions, or, to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.",
+      "Not allowed by your permissions; `sso_administrator_required`: to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.",
   })
   @ApiConflictResponse({
     description:
