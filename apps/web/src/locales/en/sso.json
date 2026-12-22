@@ -176,7 +176,7 @@
     "exemptions": "Exempted members",
     "noExemptions": "Nobody is exempted.",
     "exemptionsHint": "Exempted members can still sign in with a password or passkey (break-glass), while their two-factor is on. Each use is audited.",
-    "exemptionWithoutMfa": "Two-factor is off: until they turn it on again, they need SSO like everyone else.",
+    "exemptionWithoutMfa": "Two-factor is off: until they turn it on again, they need SSO to sign in.",
     "endExemption": "End exemption",
     "endExemptionLabel": "End the exemption of {{name}}",
     "exemptionEnded": "Ended the exemption of {{name}}.",

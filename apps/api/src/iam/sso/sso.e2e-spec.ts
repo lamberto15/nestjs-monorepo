@@ -46,7 +46,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { userRoles } from '../access/access.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { AUTH_EVENTS } from '../auth/auth.events.js';
-import { memberships, users } from '../auth/auth.tables.js';
+import { memberships, sessions, users } from '../auth/auth.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
 import {
   BreakGlassGrantSource,
@@ -1300,11 +1300,20 @@ describe('enterprise SSO (e2e)', () => {
     it('counts an exemption only while the two-factor it needs is on', async () => {
       const asExempted = () => call('GET', '/probe/me', beta.admin.headers);
       expect((await setPolicy(true)).statusCode).toBe(200);
+      const withTwoFactor = await signIn(app, beta.admin.email);
+      await db()
+        .update(sessions)
+        .set({ mfa: 'verified' })
+        .where(eq(sessions.userId, beta.admin.id));
       enrolled.delete(beta.admin.id);
       try {
         const refused = await asExempted();
         expect(refused.statusCode).toBe(403);
         expect(refused.json().code).toBe('sso_required');
+        // A sign-in that passed it stays in, to set up a new phone.
+        expect(
+          (await call('GET', '/probe/me', withTwoFactor.headers)).statusCode,
+        ).toBe(200);
         // Another administrator, in through the connection, sees that.
         const { b } = await ssoAdministrator();
         expect((await b.get('/v1/sso/policy')).json().exemptions).toEqual([

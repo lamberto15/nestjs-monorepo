@@ -59,7 +59,8 @@ connection they are signed in through and the domain of their address. An
 exemption (break-glass) needs a confirmed second factor
 (`sso_exemption_needs_mfa`; without two-factor in the app, nobody can be
 exempted: fail closed), and counts only while it is on: `mfaEnabled` in the
-policy says so. Then
+policy says so. A session that passed it stays in once it is off, so that its
+owner can set up a new phone; signed out before that, they need SSO. Then
 every session or token of the tenant not signed in through its own
 connection (an enabled one: turned off, it no longer counts) gets 403
 `sso_required` on every route save those marked

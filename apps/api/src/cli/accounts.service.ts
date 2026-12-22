@@ -307,7 +307,7 @@ export class Accounts {
     return {
       summary: [
         `Remove the authenticator and the recovery codes of ${email}, and sign it out everywhere.`,
-        'Sign-in then asks for the password only.',
+        'Sign-in then asks for the password only, or for SSO where their tenant requires it: an exemption from it counts once two-factor is on again.',
       ],
       apply: async (operator) => {
         const alert = await this.system.run(

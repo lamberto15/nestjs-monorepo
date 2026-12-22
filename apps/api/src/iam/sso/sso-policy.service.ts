@@ -167,7 +167,8 @@ export class SsoPolicyService implements SignInGateProvider {
     if (await this.isExempt(tenantId, actor.id)) {
       return undefined;
     }
-    return (await this.wayIn(tenantId, actor.id, authenticationOf(session))) &&
+    return (await this.wayIn(tenantId, actor.id, authenticationOf(session))) ===
+      'sso' &&
       (await this.domains.lockVerified(
         tenantId,
         emailDomain(actor.email) ?? '',
@@ -180,7 +181,7 @@ export class SsoPolicyService implements SignInGateProvider {
    * Exempts an active member (break-glass): their password and passkey
    * still sign in. They must have two-factor set up (409
    * `sso_exemption_needs_mfa`), so the way around the IdP is never a
-   * password alone: turned off later, the exemption counts for nothing
+   * password alone: turned off later, the exemption lets no new sign-in in
    * until it is on again (`isExempt()`). Without two-factor in the app (no
    * MfaService, or its store), nobody can be: it fails closed.
    */
@@ -277,11 +278,11 @@ export class SsoPolicyService implements SignInGateProvider {
     return exemptions;
   }
 
-  /** Whether the user has an exemption that counts: with two-factor on. */
-  private async isExempt(tenantId: string, userId: string) {
+  /** Whether the user has an exemption that counts: with two-factor on, or passed by this sign-in. */
+  private async isExempt(tenantId: string, userId: string, passed = false) {
     return (
       !!(await this.repository.findExemption(tenantId, userId)) &&
-      (await this.mfaEnrolled(userId))
+      (passed || (await this.mfaEnrolled(userId)))
     );
   }
 
@@ -346,7 +347,11 @@ export class SsoPolicyService implements SignInGateProvider {
         return 'sso';
       }
     }
-    return (await this.isExempt(tenantId, userId)) ? 'exempt' : false;
+    // One that passed two-factor stays in once it is off: a new phone takes
+    // the old one's place only after it came off.
+    return (await this.isExempt(tenantId, userId, authentication?.mfa))
+      ? 'exempt'
+      : false;
   }
 
   /**
