@@ -578,8 +578,8 @@ describe('tenant move (e2e)', () => {
     await signIn(app, admin.email);
     expect((await read(fileKey)).equals(big)).toBe(true);
 
-    // Erased and imported anew: a run stops, then two at once complete it
-    // (one inside the other). The app is told again, by one of them.
+    // Erased and imported anew: a run stops, then two at once complete it.
+    // The app is told again, by one of them.
     await moves().freeze(actor(), tenantId, true);
     await moves().finish(actor(), tenantId);
     await global(() =>
@@ -587,15 +587,16 @@ describe('tenant move (e2e)', () => {
         .delete(users)
         .where(inArray(users.id, [admin.id, shared.id])),
     );
-    const restore = vi.spyOn(app.get(WebhookEndpointsMove), 'restore');
-    restore.mockRejectedValueOnce(stopped);
+    vi.spyOn(app.get(WebhookEndpointsMove), 'restore').mockRejectedValueOnce(
+      stopped,
+    );
     await expect(moves().import(actor(), archive, keyText)).rejects.toThrow(
       'stopped',
     );
-    restore.mockImplementationOnce(async () => {
-      await moves().import(actor(), archive, keyText);
-    });
-    await moves().import(actor(), archive, keyText);
+    await Promise.all([
+      moves().import(actor(), archive, keyText),
+      moves().import(actor(), archive, keyText),
+    ]);
     await relay();
     expect(app.get(ImportedListener).received).toEqual(
       Array(2).fill({ tenantId, slug }),

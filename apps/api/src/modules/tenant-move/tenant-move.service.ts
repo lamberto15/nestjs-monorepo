@@ -665,7 +665,13 @@ export class TenantMoveService {
     await this.global(() =>
       this.txHost.withTransaction(async () => {
         // The first run to complete tells the app, whichever inserted the
-        // rows; again for a tenant erased since and imported anew.
+        // rows; again for a tenant erased since and imported anew. Runs
+        // that complete together take turns.
+        await this.db
+          .select({ id: tenants.id })
+          .from(tenants)
+          .where(eq(tenants.id, manifest.tenant.id))
+          .for('update');
         const [last] = await this.db
           .select({ action: auditLog.action })
           .from(auditLog)
