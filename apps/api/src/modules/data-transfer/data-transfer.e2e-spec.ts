@@ -324,6 +324,7 @@ describe('data transfer (e2e)', () => {
     for (const id of ids) await settled(id, headers);
     const again = await importOf('title\nRoom again\n', {}, headers);
     expect(again.statusCode, again.body).toBe(202);
+    await settled(again.json<{ id: string }>().id, headers);
   });
 
   it('leaves its file to an import that is queued when the request then fails', async () => {
