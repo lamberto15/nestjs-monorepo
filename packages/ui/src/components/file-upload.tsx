@@ -540,13 +540,14 @@ function FileUpload(props: FileUploadProps) {
 
         if (acceptTypes) {
           const fileType = file.type;
-          const fileExtension = `.${file.name.split('.').pop()}`;
+          // Patched in: extensions compared without case, as the `accept` attribute does.
+          const fileExtension = `.${file.name.split('.').pop()}`.toLowerCase();
 
           if (
             !acceptTypes.some(
               (type) =>
                 type === fileType ||
-                type === fileExtension ||
+                type.toLowerCase() === fileExtension ||
                 (type.includes('/*') &&
                   fileType.startsWith(type.replace('/*', '/'))),
             )

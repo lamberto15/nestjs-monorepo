@@ -348,9 +348,8 @@ describe('mapping a file’s columns', () => {
     ) as HTMLInputElement;
     await user.upload(
       input,
-      new File(['Name,Notes\nAda,remember\n'], 'crm.csv', {
-        type: 'text/csv',
-      }),
+      // As an old export names it, and a computer without a spreadsheet app types it.
+      new File(['Name,Notes\nAda,remember\n'], 'CRM.CSV'),
     );
     const table = await screen.findByRole('table', { name: 'Column mapping' });
     expect(within(table).getByText('Ada')).toBeVisible();
