@@ -1,19 +1,44 @@
 import { NotFoundException } from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
+import { I18nService } from '@nestjs/i18n';
 import { Test } from '@nestjs/testing';
 import { UnrecoverableError } from 'bullmq';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
+import { field } from '../fields/field.js';
 import { Realtime } from '../realtime/realtime.service.js';
+import { defineRecord, recordView } from '../records/record.js';
 import { Records } from '../records/records.service.js';
+import { DocumentTemplates } from './document-templates.js';
 import { DocumentsRepository } from './documents.repository.js';
 import {
   DOCUMENT_ERRORS,
   DOCUMENTS,
   DocumentsService,
 } from './documents.service.js';
+import { DocumentSources } from './documents.source.js';
+
+const INVOICE = defineRecord({
+  subject: 'Invoice',
+  path: 'invoices',
+  noun: 'invoice',
+  table: 'invoices',
+  softDelete: false,
+  unit: false,
+  fields: {
+    title: field.string(),
+    status: field.enum(['sent_back', 'paid']),
+    priority: field.enum(['very_high', 'low']),
+    terms: field.enum(['NET30', 'NET60']),
+    total: field.money(),
+    dueOn: field.date(),
+    sentAt: field.datetime(),
+    urgent: field.bool(),
+    note: field.text().optional(),
+  },
+});
 
 /** DocumentsService's rules on a stubbed repository: no database, no renderer. */
 describe('DocumentsService', () => {
@@ -26,6 +51,13 @@ describe('DocumentsService', () => {
   const realtime = { toPrincipal: vi.fn() };
   const store = { findOne: vi.fn() };
   const attachments = { showsFields: vi.fn(), forget: vi.fn() };
+  // As the real one: it takes the row, and shows it.
+  const presenter = {
+    one: (_user: unknown, row: Record<string, unknown>) =>
+      Promise.resolve(recordView(INVOICE, row)),
+  };
+  const templates = { render: vi.fn() };
+  const i18n = { t: vi.fn(), exists: vi.fn(), translate: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const job = { id: 'd1', principal: user, tenantId: 't1' };
   const document = {
@@ -51,8 +83,14 @@ describe('DocumentsService', () => {
         { provide: DocumentsRepository, useValue: repository },
         { provide: AuditService, useValue: audit },
         { provide: Realtime, useValue: realtime },
-        { provide: Records, useValue: { of: () => ({ store }) } },
+        {
+          provide: Records,
+          useValue: { of: () => ({ store, presenter, declaration: INVOICE }) },
+        },
         { provide: AttachmentsService, useValue: attachments },
+        { provide: DocumentSources, useValue: { of: () => ({}) } },
+        { provide: DocumentTemplates, useValue: templates },
+        { provide: I18nService, useValue: i18n },
         { provide: getQueueToken(DOCUMENTS), useValue: {} },
         {
           provide: TransactionHost,
@@ -60,7 +98,7 @@ describe('DocumentsService', () => {
         },
       ],
     })
-      // Sources, templates, renderer, disk, people, i18n and config: unused here.
+      // Renderer, disk, people and config: unused here.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(DocumentsService);
@@ -98,6 +136,63 @@ describe('DocumentsService', () => {
     await expect(
       service.issue(job, user, { final: false }),
     ).rejects.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it("writes money, dates and choices as text, in the document's language and time zone", async () => {
+    repository.updateIn.mockResolvedValue({
+      ...document,
+      tenantId: '01999999-0000-7000-8000-000000000001',
+      locale: 'de',
+      timezone: 'Asia/Dubai',
+    });
+    store.findOne.mockResolvedValue({
+      title: 'Very high',
+      status: 'sent_back',
+      priority: 'very_high',
+      terms: 'NET30',
+      totalMinor: 123450n,
+      totalCurrency: 'EUR',
+      dueOn: '2026-01-31',
+      sentAt: new Date('2026-01-31T21:30:00Z'),
+      urgent: true,
+      note: null,
+      updatedAt: new Date(0),
+    });
+    // The feature's catalog has a text for one of the choices.
+    i18n.t.mockImplementation((key: string) => key);
+    i18n.exists.mockImplementation(
+      (key: string, locale: string) =>
+        key === 'invoices.enums.status.sent_back' && locale === 'de',
+    );
+    i18n.translate.mockReturnValue('Zurückgeschickt');
+    // What the template is given is all this test reads: the run stops there.
+    templates.render.mockRejectedValue(new Error('stopped by the test'));
+
+    await expect(service.issue(job, user, { final: false })).rejects.toThrow(
+      'stopped by the test',
+    );
+    const [, { record, rows }] = templates.render.mock.calls[0]!;
+    expect(record).toEqual({
+      title: 'Very high',
+      status: 'Zurückgeschickt',
+      priority: 'Very high',
+      terms: 'NET30',
+      total: '1.234,50\u00a0€',
+      dueOn: '31.01.2026',
+      sentAt: '01.02.2026, 01:30',
+      urgent: 'documents.values.yes',
+      note: null,
+    });
+    // Every field but the title and the empty one, one that reads the same as the title too.
+    expect(rows.map((row: { label: string }) => row.label)).toEqual([
+      'Status',
+      'Priority',
+      'Terms',
+      'Total',
+      'Due on',
+      'Sent at',
+      'Urgent',
+    ]);
   });
 
   it('fails a document once, held by the run that fails it', async () => {

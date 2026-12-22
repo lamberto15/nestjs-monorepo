@@ -52,7 +52,7 @@ export const documentQueuedSchema = z
     status: z
       .enum(['queued', 'completed'])
       .describe(
-        '`queued`: a worker renders it. `completed`: a document of the record as it is now, under the brand as it is now, in this template, language, time zone and fields was issued: that one.',
+        '`queued`: a worker renders it. `completed`: a document of the record, the brand and the template as they are now, in this language, time zone and fields, was issued: that one.',
       ),
   })
   .meta({ id: 'DocumentQueued' });

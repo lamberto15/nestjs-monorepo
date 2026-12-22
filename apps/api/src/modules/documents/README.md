@@ -16,17 +16,22 @@ fields. `dir` is a `templates/` folder holding `<template>.html` (and
 `<template>.<locale>.html`); `pdf-layout` wraps it. Handlebars syntax
 (@nestjs/mail's engine), every `{{ value }}` escaped; nothing remote (inline
 CSS, `data:` images). The context has `title`, `record` (field to text),
-`rows` and `labels`.
+`rows` and `labels`. The text is in the document's language: money, dates and
+yes or no as it writes them, a choice as the feature's catalog says
+(`i18n/<locale>.json`, under the web app's key: `invoices.enums.status.sent`),
+else its name in words.
 
 ## Routes
 
 - `POST /v1/<path>/{id}/pdf` (`Idempotency-Key`, `?lang=`): 202 `{ id, status }`.
   Whoever may read the record; 10 a minute per user; 409 `document_pending`;
   503 `documents_unavailable`. When a document was issued from the record
-  as it is now (`record_updated_at`) under the brand as it is now (`brand`:
-  a hash of the name, colour and logo file, `BrandingService.documentBrandHash()`),
-  in the same template, language, time zone and readable fields, that one
-  is answered, `status: completed`: repeats render and store nothing.
+  as it is now (`record_updated_at`) with the brand and the template as they
+  are now (`brand`: a hash of the name, colour, logo file and the template
+  folders' files, `DocumentTemplates.hash()`), in the same language, time zone
+  and readable fields, that one is answered, `status: completed`: repeats
+  render and store nothing. A corrected template shows in the next document;
+  those issued stay as they are.
 - `GET /v1/<path>/{id}/documents`: the record's documents, newest first, paged.
 - `GET /v1/documents/{id}`: state; `GET /v1/documents/{id}/download[?inline=true]`:
   302 to a five-minute signed link. Both need the right to read the record

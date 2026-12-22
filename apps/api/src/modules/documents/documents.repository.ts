@@ -67,8 +67,8 @@ export class DocumentsRepository {
 
   /**
    * The newest issued document of a record in this template, language,
-   * time zone, fields (sorted), brand hash and record `updated_at`. One
-   * issued before those were kept (NULL) never matches.
+   * time zone, fields (sorted), brand and template hash and record
+   * `updated_at`. One issued before those were kept (NULL) never matches.
    */
   async findIssued(
     document: Pick<

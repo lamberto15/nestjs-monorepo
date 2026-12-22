@@ -1,12 +1,22 @@
 import { AsyncResource } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TransactionHost } from '@nestjs-cls/transactional';
+import { Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import { and, eq } from 'drizzle-orm';
 import { member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { GENERATED_ITEM_LIST } from '../../../test/fixtures/generated-feature/generated-item.list.js';
+import { GENERATED_ITEM_PERMISSIONS } from '../../../test/fixtures/generated-feature/generated-item.permissions.js';
+import { GeneratedItemPolicy } from '../../../test/fixtures/generated-feature/generated-item.policy.js';
+import { GENERATED_ITEM } from '../../../test/fixtures/generated-feature/generated-item.record.js';
+import { GENERATED_ITEM_SCHEMAS } from '../../../test/fixtures/generated-feature/generated-item.schemas.js';
+import { generatedItems } from '../../../test/fixtures/generated-feature/generated-items.tables.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -22,6 +32,7 @@ import { SharedHttpClientModule } from '../../core/http-client/http-client.modul
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessModule } from '../../iam/access/access.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { brandingLogos } from '../branding/branding.tables.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
@@ -29,6 +40,7 @@ import {
   RECYCLE_BIN_PURGE,
   RecycleBinPurgeJob,
 } from '../records/recycle-bin.job.js';
+import { RecordsModule } from '../records/records.module.js';
 import { Records } from '../records/records.service.js';
 import { AttachmentsModule } from '../attachments/attachments.module.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
@@ -114,6 +126,29 @@ const gotenberg = await vi.hoisted(async () => {
   };
 });
 
+/** The generated items' templates: a folder this file writes. */
+const templates = mkdtempSync(join(tmpdir(), 'documents-'));
+
+/** Generated items (they have money, a date and a choice), their PDF from a template of their own. */
+@Module({
+  imports: [
+    AccessModule.forFeature(GENERATED_ITEM_PERMISSIONS),
+    RecordsModule.forFeature(GENERATED_ITEM, {
+      table: generatedItems,
+      list: GENERATED_ITEM_LIST,
+      schemas: GENERATED_ITEM_SCHEMAS,
+      policy: GeneratedItemPolicy,
+    }),
+    AttachmentsModule.forRecord(GENERATED_ITEM),
+    DocumentsModule.forRecord(GENERATED_ITEM, {
+      template: 'generated-item',
+      dir: templates,
+    }),
+  ],
+  providers: [GeneratedItemPolicy],
+})
+class GeneratedItemsHost {}
+
 /** The path and query of a signed URL: the tests reach the app without a port. */
 const local = (url: string) => {
   const { pathname, search } = new URL(url);
@@ -138,6 +173,7 @@ describe('documents (e2e)', () => {
           AttachmentsModule.forRecord(TEST_ITEM),
         ],
       }),
+      GeneratedItemsHost,
     );
     db = app.get<Database>(getDrizzleToken());
     team = await recordsTenant(app);
@@ -149,15 +185,16 @@ describe('documents (e2e)', () => {
   afterAll(async () => {
     await app.close();
     await gotenberg.close();
+    rmSync(templates, { recursive: true });
   });
 
   const inTenant = <T>(work: () => Promise<T>) =>
     app.get(Tenancy).run(team.tenantId, work);
 
-  const ask = (headers: Headers, recordId: string) =>
+  const ask = (headers: Headers, recordId: string, path = 'test-items') =>
     app.inject({
       method: 'POST',
-      url: `/v1/test-items/${recordId}/pdf`,
+      url: `/v1/${path}/${recordId}/pdf`,
       headers: { ...headers, 'idempotency-key': randomUUID() },
     });
 
@@ -209,6 +246,7 @@ describe('documents (e2e)', () => {
     const record = await createTestItem(app, team.editor.headers, {
       title: 'Quarterly report',
       body: 'All good.',
+      publishedAt: '2026-01-31T09:00:00Z',
     });
     const asked = await ask(team.editor.headers, record.id);
     expect(asked.statusCode).toBe(202);
@@ -229,6 +267,8 @@ describe('documents (e2e)', () => {
     expect(gotenberg.pages[0]!.path).toBe('/forms/chromium/convert/html');
     expect(page).toContain('Quarterly report');
     expect(page).toContain('All good.');
+    expect(page).toMatch(/<td>Jan 31, 2026, 9:00\sAM<\/td>/);
+    expect(page).toContain('<td>Draft</td>');
     expect(page).toContain('<html lang="en" dir="ltr">');
     expect(await files(asked.json().id)).toHaveLength(1);
 
@@ -511,6 +551,56 @@ describe('documents (e2e)', () => {
       status: 'completed',
     });
     expect(await attachmentsOf()).toHaveLength(6);
+  });
+
+  it('writes money, dates and choices as text, and shows a corrected template in the next PDF of a record that has one', async () => {
+    const template = (html: string) =>
+      writeFileSync(join(templates, 'generated-item.html'), html);
+    const text =
+      '{{ record.amount }} due {{ record.dueOn }} ({{ record.status }})';
+    template(`<p>Totl: ${text}</p>`);
+    const { id: owner, headers } = await member(app, team.tenantId, ['editor']);
+    const [item] = await inTenant(() =>
+      db
+        .insert(generatedItems)
+        .values({
+          title: 'Invoice 7',
+          status: 'draft',
+          amountMinor: 123450n,
+          amountCurrency: 'EUR',
+          dueOn: '2026-01-31',
+          code: randomUUID(),
+          ownerId: `user:${owner}`,
+        })
+        .returning(),
+    );
+    const request = () => ask(headers, item!.id, 'generated-items');
+
+    const first = await request();
+    expect(first.statusCode, first.body).toBe(202);
+    await done(headers, first.json().id);
+    expect(pageOf(first.json().id)).toContain(
+      '<p>Totl: €1,234.50 due Jan 31, 2026 (Draft)</p>',
+    );
+    expect((await request()).json()).toEqual({
+      id: first.json().id,
+      status: 'completed',
+    });
+
+    template(`<p>Total: ${text}</p>`);
+    const second = await request();
+    expect(second.json()).toEqual({ id: expect.any(String), status: 'queued' });
+    await done(headers, second.json().id);
+    expect(pageOf(second.json().id)).toContain('<p>Total: €1,234.50');
+    // The one issued before stays as it was.
+    const [before, after] = gotenberg.pdfs.slice(-2);
+    for (const [id, pdf] of [
+      [first.json().id, before],
+      [second.json().id, after],
+    ]) {
+      const file = await download(headers, id);
+      expect(file.rawPayload.equals(pdf)).toBe(true);
+    }
   });
 
   it('a reader without TestItem.body cannot download a PDF that includes it, nor see its document', async () => {

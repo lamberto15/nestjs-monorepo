@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { FileTemplateEngine } from '@nestjs/mail';
@@ -30,6 +32,9 @@ const RTL_LANGUAGES = new Set([
 export const textDirection = (locale: string): 'rtl' | 'ltr' =>
   RTL_LANGUAGES.has(locale.split(/[-_]/)[0]!.toLowerCase()) ? 'rtl' : 'ltr';
 
+/** Not cached: hash() is of the files as they are now, and so is the page. */
+const engine = (dir: string) => new FileTemplateEngine({ dir, cache: false });
+
 /**
  * Renders a document's HTML from its template, wrapped in `pdf-layout`
  * (the page, the fonts, `lang` and `dir`). A record's template lives in
@@ -50,30 +55,33 @@ export const textDirection = (locale: string): 'rtl' | 'ltr' =>
  */
 @Injectable()
 export class DocumentTemplates {
-  // Cached for good: a template change shows after a restart.
-  private readonly layout = new FileTemplateEngine({
-    dir: DOCUMENT_TEMPLATES_DIR,
-    cache: true,
-  });
-  private readonly bodies = new Map<string, FileTemplateEngine>();
-
   constructor(private readonly branding: BrandingService) {}
 
   /**
-   * The page's HTML, and the hash of the tenant's brand it shows
-   * (BrandingService.documentBrandHash(): a page of the same record under an
-   * equal hash is the same page; the templates ship with the code).
+   * A hash of what a page of `template` is made with besides its record: the
+   * tenant's brand and the files of the layout's and the template's folders
+   * (partials and other languages too). Equal ones make the same page.
    */
+  async hash(template: { dir: string }, brand?: string): Promise<string> {
+    const hash = createHash('sha256');
+    hash.update(brand ?? (await this.branding.documentBrandHash()));
+    for (const dir of new Set([DOCUMENT_TEMPLATES_DIR, template.dir])) {
+      const files = (await readdir(dir, { recursive: true }))
+        .filter((file) => file.endsWith('.html'))
+        .sort();
+      for (const file of files) {
+        hash.update(file).update(await readFile(join(dir, file)));
+      }
+    }
+    return hash.digest('hex');
+  }
+
+  /** The page's HTML, and the hash() of what it was made with. */
   async render(
     template: { name: string; dir: string },
     context: Record<string, unknown>,
     { locale, title }: { locale: string; title: string },
-  ): Promise<{ html: string; brand: string }> {
-    let engine = this.bodies.get(template.dir);
-    if (!engine) {
-      engine = new FileTemplateEngine({ dir: template.dir, cache: true });
-      this.bodies.set(template.dir, engine);
-    }
+  ): Promise<{ html: string; hash: string }> {
     // The tenant's name, colour and logo (a data: URL): modules/branding.
     const { brand, hash } = await this.branding.forDocument();
     const page = {
@@ -83,12 +91,16 @@ export class DocumentTemplates {
       dir: textDirection(locale),
       title,
     };
-    const { html: body } = await engine.render(template.name, page, { locale });
-    const { html } = await this.layout.render(
+    const { html: body } = await engine(template.dir).render(
+      template.name,
+      page,
+      { locale },
+    );
+    const { html } = await engine(DOCUMENT_TEMPLATES_DIR).render(
       'pdf-layout',
       { ...page, body },
       { locale },
     );
-    return { html, brand: hash };
+    return { html, hash: await this.hash(template, hash) };
   }
 }

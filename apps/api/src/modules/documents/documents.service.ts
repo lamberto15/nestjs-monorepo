@@ -25,7 +25,8 @@ import {
   type RequestPrincipal,
 } from '../../iam/auth/principal.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
-import { BrandingService } from '../branding/branding.service.js';
+import { Money } from '../money/money.js';
+import { formatMoney } from '../money/money.format.js';
 import { PeopleService } from '../people/people.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import type { RecordDeclaration } from '../records/record.js';
@@ -115,7 +116,6 @@ export class DocumentsService {
     private readonly sources: DocumentSources,
     private readonly records: Records,
     private readonly templates: DocumentTemplates,
-    private readonly branding: BrandingService,
     private readonly renderer: PdfRenderer,
     private readonly disk: StorageDisk,
     private readonly audit: AuditService,
@@ -133,10 +133,10 @@ export class DocumentsService {
    * unset; 409 `document_pending` while the same requester's document of the
    * record, in the same language, is queued or rendering (one at a time: the
    * partial unique index decides a race). A document issued from the
-   * record as it is now (its `updated_at`), under the brand as it is now
-   * (its hash), in the same template, language, time zone and readable
-   * fields, is answered instead (`completed`): nothing is rendered or
-   * stored again, so asking repeatedly costs no storage.
+   * record as it is now (its `updated_at`), with the brand and the template
+   * as they are now (their hash), in the same language, time zone and
+   * readable fields, is answered instead (`completed`): nothing is rendered
+   * or stored again, so asking repeatedly costs no storage.
    */
   async request(
     principal: RequestPrincipal,
@@ -180,7 +180,7 @@ export class DocumentsService {
       locale: request.locale,
       timezone,
       fields: shownFields(declaration, shown).sort(),
-      brand: await this.branding.documentBrandHash(),
+      brand: await this.templates.hash(source.template),
       recordUpdatedAt: found.updatedAt as Date,
     });
     if (issued) {
@@ -330,7 +330,7 @@ export class DocumentsService {
 
   /**
    * The values the template reads: the record's fields as the requester may
-   * read them now (field-level access applied), formatted for the document's
+   * read them now (field-level access applied), as text in the document's
    * language and time zone. A record gone or no longer theirs fails the
    * document.
    */
@@ -350,25 +350,47 @@ export class DocumentsService {
       }
       throw error;
     }
-    const format = new Intl.DateTimeFormat(row.locale, {
+    const { locale } = row;
+    const moment = new Intl.DateTimeFormat(locale, {
       dateStyle: 'medium',
       timeStyle: 'short',
       timeZone: row.timezone,
     });
-    const show = (value: unknown): string =>
-      typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)
-        ? format.format(new Date(value))
-        : typeof value === 'string' ||
-            typeof value === 'number' ||
-            typeof value === 'boolean'
-          ? String(value)
-          : JSON.stringify(value);
+    const show = (name: string, value: unknown): string => {
+      switch (declaration.fields[name]!.kind) {
+        case 'money': {
+          const { amount, currency } = value as ReturnType<Money['toJSON']>;
+          return formatMoney(Money.of(amount, currency), locale);
+        }
+        case 'date':
+          // A calendar day: the same one in every time zone.
+          return new Intl.DateTimeFormat(locale, {
+            dateStyle: 'medium',
+            timeZone: 'UTC',
+          }).format(new Date(value as string));
+        case 'datetime':
+          return moment.format(value as Date);
+        case 'bool':
+          return this.i18n.t(`documents.values.${value ? 'yes' : 'no'}`, {
+            locale,
+          });
+        case 'enum': {
+          // The feature's own text for it, under the key the web app's catalog has.
+          const key = `${declaration.path}.enums.${name}.${value as string}`;
+          return this.i18n.exists(key, locale)
+            ? this.i18n.translate(key, { locale })
+            : humanize(value as string);
+        }
+        default:
+          return typeof value === 'string' ? value : JSON.stringify(value);
+      }
+    };
     const record: Record<string, string | null> = {};
     for (const name of shownFields(declaration, shown)) {
-      record[name] = shown[name] == null ? null : show(shown[name]);
+      record[name] = shown[name] == null ? null : show(name, shown[name]);
     }
-    const title =
-      Object.values(record).find((value) => value !== null) ?? declaration.noun;
+    const titled = Object.keys(record).find((name) => record[name] !== null);
+    const title = titled ? record[titled]! : declaration.noun;
     return {
       title,
       fields: Object.keys(record),
@@ -378,16 +400,16 @@ export class DocumentsService {
         title,
         record,
         rows: Object.entries(record)
-          .filter(([, value]) => value !== null && value !== title)
+          .filter(([name, value]) => value !== null && name !== titled)
           .map(([name, value]) => ({ label: humanize(name), value })),
         labels: {
           document: this.i18n.t('documents.labels.document', {
-            locale: row.locale,
+            locale,
             args: { noun: declaration.noun },
           }),
           issued: this.i18n.t('documents.labels.issued', {
-            locale: row.locale,
-            args: { date: format.format(new Date()) },
+            locale,
+            args: { date: moment.format(new Date()) },
           }),
         },
       },
@@ -431,7 +453,7 @@ export class DocumentsService {
       const source = this.sources.of(row.subject);
       const issuedAt = new Date();
       const content = await this.content(principal, row);
-      const { html, brand } = await this.templates.render(
+      const { html, hash } = await this.templates.render(
         source.template,
         content.context,
         { locale: row.locale, title: content.title },
@@ -476,7 +498,7 @@ export class DocumentsService {
             size: pdf.length,
             fields,
             issuedAt,
-            brand,
+            brand: hash,
             recordUpdatedAt:
               recordId === row.recordId ? content.updatedAt : null,
             error: null,
@@ -627,10 +649,17 @@ const reasonOf = (error: unknown): DocumentError =>
       ? DOCUMENT_ERRORS.rejected
       : DOCUMENT_ERRORS.unavailable;
 
-/** `publishedAt` → `Published at`: a field's name as a row label. */
+/**
+ * A field's or a choice's name in words: `publishedAt` → `Published at`,
+ * `in_progress` → `In progress`; one in capitals (`EUR`) stays so.
+ */
 const humanize = (name: string) => {
-  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
-  return words[0]!.toUpperCase() + words.slice(1);
+  const words = (
+    /[a-z]/.test(name)
+      ? name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase()
+      : name
+  ).replace(/[_-]+/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
 /** A title as a file name: no path separators or control characters, at most 100. */

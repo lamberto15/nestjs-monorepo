@@ -122,7 +122,7 @@ export function documentRoutes(record: RecordDeclaration): Type {
         '',
         'Follow it at GET /v1/documents/{id}; your realtime connection hears `document.ready { id, subject, recordId }` (download it at GET /v1/documents/{id}/download) or `document.failed { id, subject, recordId, error }`. Audited (document.requested, document.issued).',
         '',
-        `When a document of the ${noun} as it is now, under the brand as it is now, in the same template, language, time zone and fields you may read was issued, answers that one (\`status: completed\`, no event): nothing is rendered or stored again.`,
+        `When a document of the ${noun}, the brand and the template as they are now, in the same language, time zone and fields you may read, was issued, answers that one (\`status: completed\`, no event): nothing is rendered or stored again.`,
       ].join('\n'),
     })
     @ApiAcceptedResponse({ standardSchema: documentQueuedSchema })

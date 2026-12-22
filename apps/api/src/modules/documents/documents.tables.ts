@@ -14,10 +14,10 @@ export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 /**
  * Documents asked for (a PDF of a record): the request, then its job's
  * state, then the issued file on the private disk. Issued documents never
- * change: asking again issues a new one once the record or the brand
- * changed (DocumentsService.request()). They move to the record theirs is
- * merged into (DocumentsExtension.merged), and go with it when it is
- * deleted for good (purged).
+ * change: asking again issues a new one once the record, the brand or the
+ * template changed (DocumentsService.request()). They move to the record
+ * theirs is merged into (DocumentsExtension.merged), and go with it when it
+ * is deleted for good (purged).
  */
 export const documents = tenantTable(
   'documents',
@@ -53,10 +53,10 @@ export const documents = tenantTable(
     /** Once issued: the PDF as a locked attachment of the record (modules/attachments). */
     attachmentId: uuid('attachment_id'),
     /**
-     * Once issued: a hash of the tenant's brand the render used
-     * (BrandingService.forDocument()), and the record's `updated_at` as it
-     * read it (null once merged into another record: not that one's). A
-     * request finding both equal now gets this document back.
+     * Once issued: a hash of the tenant's brand and the template's files the
+     * render used (DocumentTemplates.hash()), and the record's `updated_at`
+     * as it read it (null once merged into another record: not that one's).
+     * A request finding both equal now gets this document back.
      */
     brand: text('brand'),
     recordUpdatedAt: at('record_updated_at'),

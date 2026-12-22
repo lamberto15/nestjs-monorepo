@@ -13,6 +13,10 @@
     "labels": {
       "document": "{noun}",
       "issued": "Issued {date}"
+    },
+    "values": {
+      "yes": "Yes",
+      "no": "No"
     }
   }
 }
