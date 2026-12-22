@@ -8,7 +8,6 @@ import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import { CalendarsModule } from '../calendars/calendars.module.js';
 import { recordValues, type RecordDeclaration } from '../records/record.js';
-import { recordSchemas } from '../records/record.schemas.js';
 import { RecordsModule } from '../records/records.module.js';
 import { Records } from '../records/records.service.js';
 import { recurrenceConfig } from './recurrence.config.js';
@@ -81,16 +80,16 @@ export class RecurrenceModule {
   /**
    * Makes a record schedulable (README.md): a schedule's `target` is the
    * record's path (`invoices`) and its template one create body of the
-   * record. Each occurrence creates the record through its store, as the
-   * schedule's owner, so the declaration's rules, the add-ons' hooks, the
-   * audit entry and the domain event all apply as for a request.
+   * record, its add-ons' keys included. Each occurrence creates the record
+   * through its store, as the schedule's owner, so the declaration's rules,
+   * the add-ons' hooks, the audit entry and the domain event all apply as
+   * for a request.
    *
    * ```ts
    * imports: [RecurrenceModule.forRecord(INVOICE)]
    * ```
    */
   static forRecord(record: RecordDeclaration): DynamicModule {
-    const schema = recordSchemas(record).create;
     return {
       module: RecurringRecordModule,
       imports: [RecordsModule],
@@ -102,7 +101,10 @@ export class RecurrenceModule {
             new ScheduleTargetRegistration({
               name: record.path,
               subject: record.subject,
-              schema,
+              // Read when asked: the records are registered once the app starts.
+              get schema() {
+                return records.of(record.subject).feature.schemas.create;
+              },
               // The feature's policy, as the record's create route asks it.
               allowed: (owner) =>
                 authorization.can(

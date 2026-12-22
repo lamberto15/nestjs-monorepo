@@ -3,6 +3,11 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq } from 'drizzle-orm';
 import { member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { TestMarksModule } from '../../../test/fixtures/test-items/marks/marks.js';
+import {
+  MARKS_BODY,
+  MARKS_RESPONSE,
+} from '../../../test/fixtures/test-items/marks/marks.schemas.js';
 import { TestItemPolicy } from '../../../test/fixtures/test-items/test-item.policy.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -39,7 +44,15 @@ describe('a record as a schedule target (e2e)', () => {
       ...testItemModules(),
       QueuesModule,
       RecurrenceModule,
-      testItemsModule({ imports: [RecurrenceModule.forRecord(TEST_ITEM)] }),
+      // With an add-on that reads keys of the create body, as custom fields do.
+      testItemsModule({
+        imports: [
+          RecurrenceModule.forRecord(TEST_ITEM),
+          TestMarksModule.forRecord(TEST_ITEM),
+        ],
+        body: MARKS_BODY,
+        response: MARKS_RESPONSE,
+      }),
     );
     team = await recordsTenant(app);
   });
@@ -117,6 +130,28 @@ describe('a record as a schedule target (e2e)', () => {
       status: 'done',
       ownerId: `user:${team.editor.id}`,
     });
+  });
+
+  it('gives the record what its add-ons take from the template, as its create does', async () => {
+    const made = await schedule({
+      template: { title: 'Marked', marks: ['red', 'blue'] },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    await runNext(made.json().id as string);
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/test-items?title=Marked',
+      headers: team.editor.headers,
+    });
+    expect(list.json().items).toEqual([
+      expect.objectContaining({ marks: ['blue', 'red'], lastMark: 'blue' }),
+    ]);
+
+    // What a create refuses of them, the schedule does when it is saved.
+    expect(
+      (await schedule({ template: { title: 'Marked', marks: 'red' } }))
+        .statusCode,
+    ).toBe(400);
   });
 
   it("asks the feature's policy, when a schedule is saved and at every occurrence", async () => {
