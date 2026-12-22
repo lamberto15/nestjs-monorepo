@@ -123,6 +123,16 @@ again. Audited: `data.export-started` and `data.exported` in the operator's tena
 `tenant.export-requested` in both tenants. It is no export name: `POST /v1/data/exports`
 answers 404 for it.
 
+## How many a person may start
+
+A person, or an API client, starts at most 10 exports and 10 imports a minute
+(429 `rate_limited`), and has at most 5 of both waiting or running at once in a
+tenant (`MAX_OPEN_TRANSFERS`, 429 `too_many_transfers`): the workers run two at
+a time, for everyone. A report run by hand is one of them. Neither counted nor
+refused: a scheduled report's runs (`startExport({ scheduled: true })`), an
+operator's export of a tenant, and an account export, which has a queue of its
+own.
+
 ## Import limits
 
 `IMPORT_MAX_BYTES` and `IMPORT_MAX_ROWS` are the deployment's ceilings. The

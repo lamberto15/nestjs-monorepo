@@ -26,11 +26,13 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { pageSchema } from '../../core/http/pagination.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
+import { MAX_OPEN_TRANSFERS } from '../data-transfer/data-transfer.service.js';
 import { REPORT_LIST } from './reports.lists.js';
 import {
   type CreateReportDto,
@@ -154,6 +156,9 @@ export class ReportsController {
   @ApiBadRequestResponse({ description: VALIDATION })
   @ApiForbiddenResponse({ description: FIELD_FORBIDDEN })
   @ApiNotFoundResponse()
+  @ApiTooManyRequestsResponse({
+    description: `${MAX_OPEN_TRANSFERS} of your exports and imports wait or run already (too_many_transfers); a scheduled run never counts.`,
+  })
   run(
     @CurrentUser() user: RequestPrincipal,
     @Param('id', ParseUUIDPipe) id: string,

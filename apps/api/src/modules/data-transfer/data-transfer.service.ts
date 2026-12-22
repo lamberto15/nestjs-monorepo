@@ -3,12 +3,15 @@ import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
+import { Locks } from '@nestjs/locks';
 import { StorageDisk } from '@nestjs/storage';
 import type { Job, Queue } from 'bullmq';
 import { JobIndex, type JobPage } from '../../core/jobs/job-index.js';
@@ -56,6 +59,15 @@ import {
 
 /** The queue of exports and imports. */
 export const DATA_TRANSFERS = 'data-transfers';
+
+/**
+ * How many of a person's exports and imports may wait or run at once in a
+ * tenant: the workers run two at a time, for everyone.
+ */
+export const MAX_OPEN_TRANSFERS = 5;
+
+/** The JobIndex list they are counted in: one that ended leaves it at the next count. */
+const OPEN_TRANSFERS = `${DATA_TRANSFERS}:open`;
 
 /** The JobIndex list of a principal's transfers, or of one kind of them. */
 const transferList = (kind?: TransferJob['kind']) =>
@@ -161,6 +173,7 @@ export class DataTransferService {
     private readonly jobs: JobIndex,
     private readonly limits: ImportLimits,
     private readonly tenantExport: TenantExport,
+    private readonly locks: Locks,
     private readonly i18n: I18nService,
     @Inject(dataTransferConfig.KEY)
     private readonly config: ConfigType<typeof dataTransferConfig>,
@@ -286,24 +299,26 @@ export class DataTransferService {
       id?: string;
       /** Added to the `data.export-started` audit entry. */
       details?: Record<string, unknown>;
+      /** A schedule starts it, not the person: never refused as one too many, nor counted. */
+      scheduled?: boolean;
     },
   ) {
     await this.checkExport(principal, input.name, input.filters, input.sort);
-    return this.enqueue(
+    const work = {
+      kind: 'export' as const,
+      name: input.name,
+      format: input.format,
+      filters: input.filters ?? {},
+      ...(input.sort && { sort: input.sort }),
+      timezone: readerZone(principal, this.config.timezone, input.timezone),
+      includeChildren: input.includeChildren ?? true,
+      ...(input.tag && { tag: input.tag }),
       principal,
-      {
-        kind: 'export',
-        name: input.name,
-        format: input.format,
-        filters: input.filters ?? {},
-        ...(input.sort && { sort: input.sort }),
-        timezone: readerZone(principal, this.config.timezone, input.timezone),
-        includeChildren: input.includeChildren ?? true,
-        ...(input.tag && { tag: input.tag }),
-        principal,
-      },
-      { id: input.id, details: input.details },
-    );
+    };
+    const options = { id: input.id, details: input.details };
+    return input.scheduled
+      ? this.enqueue(principal, work, options)
+      : this.enqueueOwn(principal, work, options);
   }
 
   /**
@@ -377,11 +392,18 @@ export class DataTransferService {
         );
         if (problems.length) throw new BadRequestException(problems.join(' '));
       }
+      return await this.enqueueOwn(principal, {
+        kind: 'import',
+        ...input,
+        principal,
+      });
     } catch (error) {
-      await this.disk.delete(input.key).catch(() => undefined);
+      // Any other error may come after the job is queued, which reads the file; the nightly sweep takes one left behind.
+      if (error instanceof HttpException) {
+        await this.disk.delete(input.key).catch(() => undefined);
+      }
       throw error;
     }
-    return this.enqueue(principal, { kind: 'import', ...input, principal });
   }
 
   /** Prefixes of embedded child tables writable by `principal` for `name`. */
@@ -642,10 +664,64 @@ export class DataTransferService {
     };
   }
 
+  /**
+   * Queues what a person starts themself: a 429 `too_many_transfers` while
+   * MAX_OPEN_TRANSFERS of theirs wait or run. One start at a time for each
+   * person: two at once can't both take the last place.
+   */
+  private enqueueOwn(
+    principal: RequestPrincipal,
+    work: TransferWork,
+    options: { id?: string; details?: Record<string, unknown> } = {},
+  ) {
+    const tenantId = requireTenantId('A transfer');
+    return this.locks.withLock(
+      `${DATA_TRANSFERS}:${tenantId}:${principalKey(principal)}`,
+      async () => {
+        const open = await this.jobs.page(
+          OPEN_TRANSFERS,
+          tenantId,
+          principal,
+          { limit: MAX_OPEN_TRANSFERS },
+          async (id) =>
+            ['completed', 'failed', 'unknown'].includes(
+              await this.queue.getJobState(id),
+            )
+              ? null
+              : { id },
+        );
+        if (open.items.length >= MAX_OPEN_TRANSFERS) {
+          throw new HttpException(
+            {
+              code: 'too_many_transfers',
+              message: this.i18n.translate('dataTransfer.tooMany', {
+                args: { max: MAX_OPEN_TRANSFERS },
+              }),
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        return this.enqueue(principal, work, {
+          ...options,
+          lists: [OPEN_TRANSFERS],
+        });
+      },
+      { wait: '10s' },
+    );
+  }
+
   private async enqueue(
     principal: RequestPrincipal,
     work: TransferWork,
-    { id, details }: { id?: string; details?: Record<string, unknown> } = {},
+    {
+      id,
+      details,
+      lists = [],
+    }: {
+      id?: string;
+      details?: Record<string, unknown>;
+      lists?: readonly string[];
+    } = {},
   ) {
     const job = withTenant(work) as TransferJob;
     if (!job.tenantId || job.principal.tenantId !== job.tenantId) {
@@ -655,7 +731,7 @@ export class DataTransferService {
     const jobId = id ?? randomUUID();
     // Listed for its principal before it is queued (an entry whose job never came is skipped).
     await this.jobs.add(
-      [transferList(), transferList(job.kind)],
+      [transferList(), transferList(job.kind), ...lists],
       job.tenantId,
       job.principal,
       jobId,

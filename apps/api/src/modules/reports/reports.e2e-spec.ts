@@ -330,4 +330,39 @@ describe('scheduled reports (e2e)', () => {
     await finished(row!.lastTransferId!);
     await mailTo(team.admin.email, /^Report ready: Scheduled$/);
   });
+
+  it('starts a due report of an owner with five exports waiting, who can start none by hand', async () => {
+    const { headers } = await member(app, team.tenantId, ['editor']);
+    const report = (
+      await call('POST', '/v1/reports', daily, headers)
+    ).json<Report>();
+    const url = `/v1/reports/${report.id}`;
+    const lastTransfer = async () =>
+      (await call('GET', url, undefined, headers)).json<{
+        lastTransferId: string | null;
+      }>().lastTransferId;
+    const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+    await queue.pause();
+    try {
+      for (let i = 0; i < 5; i++) {
+        const payload = { name: 'test-items' };
+        const { statusCode } = await call(
+          'POST',
+          '/v1/data/exports',
+          payload,
+          headers,
+        );
+        expect(statusCode).toBe(202);
+      }
+      const byHand = await call('POST', `${url}/run`, undefined, headers);
+      expect(byHand.statusCode).toBe(429);
+      expect(byHand.json().code).toBe('too_many_transfers');
+      expect(await lastTransfer()).toBeNull();
+
+      await app.get(ReportsRunner).run(new Date(report.nextRunAt));
+      expect(await lastTransfer()).toEqual(expect.any(String));
+    } finally {
+      await queue.resume();
+    }
+  });
 });

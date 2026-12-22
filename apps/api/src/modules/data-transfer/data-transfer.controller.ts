@@ -17,6 +17,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { StorageDisk, type StoredUpload } from '@nestjs/storage';
+import { minutes } from '@nestjs/throttler';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
@@ -28,11 +29,13 @@ import {
   ApiOperation,
   ApiProduces,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { z } from 'zod';
 import { pageSchema } from '../../core/http/pagination.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
+import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import {
   catalogSchema,
   type ExportDto,
@@ -45,13 +48,20 @@ import {
   type TransfersQuery,
   transfersQuerySchema,
 } from './data-transfer.schemas.js';
-import { DataTransferService } from './data-transfer.service.js';
+import {
+  DataTransferService,
+  MAX_OPEN_TRANSFERS,
+} from './data-transfer.service.js';
 import { CONTENT_TYPES, formatOf } from './formats.js';
 import {
   type ImportRequest,
   ImportUpload,
 } from './import-upload.interceptor.js';
 import { TRANSFERS_KEPT } from './transfer-retention.js';
+
+/** The exports, and the imports, one person may start: each is a job for the workers. */
+const STARTS = { limit: 10, ttl: minutes(1) };
+const TOO_MANY = `More than ${STARTS.limit} a minute from one user (rate_limited), or ${MAX_OPEN_TRANSFERS} of your exports and imports wait or run already (too_many_transfers).`;
 
 /**
  * Exports and imports of the records that take them
@@ -80,6 +90,7 @@ export class DataTransferController {
   }
 
   @Post('exports')
+  @UserThrottle(STARTS)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Export a list to a file (a background job)',
@@ -92,6 +103,7 @@ export class DataTransferController {
       'You may not read it (forbidden), or its filters use a field your permissions hide (field_forbidden).',
   })
   @ApiNotFoundResponse({ description: 'Nothing to export by that name.' })
+  @ApiTooManyRequestsResponse({ description: TOO_MANY })
   startExport(
     @CurrentUser() user: RequestPrincipal,
     @Body({ schema: exportSchema }) body: ExportDto,
@@ -108,6 +120,7 @@ export class DataTransferController {
   }
 
   @Post('imports')
+  @UserThrottle(STARTS)
   @HttpCode(HttpStatus.ACCEPTED)
   @UseInterceptors(ImportUpload)
   @ApiConsumes('multipart/form-data')
@@ -116,6 +129,7 @@ export class DataTransferController {
       'Import a file: every row is checked, valid rows are written (a background job)',
   })
   @ApiAcceptedResponse({ standardSchema: startedSchema })
+  @ApiTooManyRequestsResponse({ description: TOO_MANY })
   async startImport(
     @CurrentUser() user: RequestPrincipal,
     @Req() request: ImportRequest,

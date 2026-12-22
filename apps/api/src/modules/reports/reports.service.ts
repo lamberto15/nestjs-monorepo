@@ -297,6 +297,7 @@ export class ReportsService {
         tag: `${TAG}${claimed.id}`,
         id: transferId,
         details: { report: claimed.id, trigger: options.trigger },
+        scheduled,
       });
     } catch (error) {
       await this.repository.updateIfLastRun(report.id, transferId, {

@@ -58,6 +58,8 @@ vi.hoisted(() => {
     IMPERSONATION: 'on',
     STORAGE_DRIVER: 'memory',
     IMPORT_MAX_ROWS: '20',
+    // These tests start more in a minute than one person may.
+    RATE_LIMIT_MULTIPLIER: '10',
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     REDIS_PREFIX: `test-data-transfer-${process.pid}-${Date.now()}`,
   });
@@ -150,13 +152,16 @@ describe('data transfer (e2e)', () => {
     throw new Error(`Transfer ${id} did not end`);
   }
 
-  const exportOf = async (payload: object, headers = team.editor.headers) => {
-    const started = await app.inject({
+  const startExport = (payload: object = {}, headers = team.editor.headers) =>
+    app.inject({
       method: 'POST',
       url: '/v1/data/exports',
       headers,
       payload: { name: 'test-items', ...payload },
     });
+
+  const exportOf = async (payload: object, headers = team.editor.headers) => {
+    const started = await startExport(payload, headers);
     expect(started.statusCode).toBe(202);
     return settled(started.json<{ id: string }>().id, headers);
   };
@@ -283,6 +288,74 @@ describe('data transfer (e2e)', () => {
       payload: { name: 'test-items' },
     });
     expect(nobody.statusCode).toBe(403);
+  });
+
+  it('lets a person have five exports and imports waiting or running', async () => {
+    const { headers } = await member(app, team.tenantId, ['editor']);
+    const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+    const ids: string[] = [];
+    await queue.pause();
+    try {
+      // All at once: no two of them take the last place.
+      const answers = await Promise.all(
+        Array.from({ length: 7 }, () => startExport({}, headers)),
+      );
+      for (const answer of answers) {
+        if (answer.statusCode === 202) ids.push(answer.json().id);
+        else expect(answer.statusCode, answer.body).toBe(429);
+      }
+      expect(ids).toHaveLength(5);
+
+      const refused = await importOf('title\nToo many\n', {}, headers);
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json()).toMatchObject({ code: 'too_many_transfers' });
+      // Its file went with it.
+      const uploads = await app
+        .get(StorageDisk)
+        .list({ prefix: transferKey(team.tenantId, 'uploads/') });
+      expect(uploads.entries).toEqual([]);
+
+      // They are this person's alone.
+      expect((await startExport({}, team.other.headers)).statusCode).toBe(202);
+    } finally {
+      await queue.resume();
+    }
+    for (const id of ids) await settled(id, headers);
+    const again = await importOf('title\nRoom again\n', {}, headers);
+    expect(again.statusCode, again.body).toBe(202);
+  });
+
+  it('leaves its file to an import that is queued when the request then fails', async () => {
+    const { headers } = await member(app, team.tenantId, ['editor']);
+    const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+    const record = vi
+      .spyOn(app.get(AuditService), 'record')
+      .mockRejectedValueOnce(new Error('The database is gone.'));
+    await queue.pause();
+    try {
+      const started = await importOf('title\nQueued\n', {}, headers);
+      expect(started.statusCode).toBe(500);
+    } finally {
+      record.mockRestore();
+      await queue.resume();
+    }
+    await vi.waitFor(
+      async () => expect(await titles(headers)).toEqual(['Queued']),
+      { timeout: 10_000 },
+    );
+  });
+
+  it('limits how many a person starts in a minute', async () => {
+    const { headers } = await member(app, team.tenantId, []);
+    const limit = 10 * Number(process.env.RATE_LIMIT_MULTIPLIER);
+    for (const url of ['/v1/data/exports', '/v1/data/imports']) {
+      const start = () => app.inject({ method: 'POST', url, headers });
+      const answers = await Promise.all(Array.from({ length: limit }, start));
+      expect(answers.filter((a) => a.statusCode === 429)).toEqual([]);
+      const past = await start();
+      expect(past.statusCode).toBe(429);
+      expect(past.json()).toMatchObject({ code: 'rate_limited' });
+    }
   });
 
   it('checks every row in a dry run, then writes the valid ones, with a report of the others', async () => {

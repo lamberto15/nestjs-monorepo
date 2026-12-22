@@ -48,6 +48,8 @@ vi.hoisted(() => {
     IDEMPOTENCY: 'optional',
     APP_ROLE: 'all',
     STORAGE_DRIVER: 'memory',
+    // These tests start more in a minute than one person may.
+    RATE_LIMIT_MULTIPLIER: '10',
     IMPORT_MAX_ROWS: '20',
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     REDIS_PREFIX: `test-child-transfer-${process.pid}-${Date.now()}`,
