@@ -22,6 +22,7 @@ import { SsoRequestsRepository } from './sso-requests.repository.js';
 import {
   checkXmlAlgorithms,
   checkXmlSize,
+  decryptAssertion,
   hasEncryptedAssertion,
 } from './saml-algorithms.js';
 
@@ -139,8 +140,8 @@ export class SamlSso {
     redirectTo: string | null;
   }> {
     // Decoded as node-saml decodes it.
-    // shortcut: an encrypted assertion's content is not measured (only the tenant's IdP can sign one), until node-saml lets it be checked once decrypted.
-    const unread = checkXmlSize(Buffer.from(samlResponse, 'base64').toString());
+    const xml = Buffer.from(samlResponse, 'base64').toString();
+    const unread = checkXmlSize(xml);
     if (unread) {
       throw new SsoRefused(`response_invalid:${unread}`);
     }
@@ -161,14 +162,12 @@ export class SamlSso {
         );
         return row ? row.createdAt.toISOString() : null;
       },
-      // Taken below, once the whole response checked out.
+      // Taken below, once the whole response checked out (validate() may run twice).
       removeAsync: () => Promise.resolve(null),
     });
     let profile: Profile | null;
     try {
-      ({ profile } = await saml.validatePostResponseAsync({
-        SAMLResponse: samlResponse,
-      }));
+      ({ profile } = await this.validate(saml, samlResponse, xml));
     } catch (error) {
       const message = (error as Error).message;
       // node-saml checks idpIssuer itself since 5.2; keep our reason for it.
@@ -345,6 +344,32 @@ export class SamlSso {
       certificate,
       certificate,
     );
+  }
+
+  /**
+   * node-saml's verdict on an answer. First without our key: it then checks
+   * the Response's signature and stops at an encrypted assertion, so that
+   * one is measured too before the second run reads it. Were its message to
+   * change, encrypted answers would be refused.
+   */
+  private async validate(saml: SAML, samlResponse: string, xml: string) {
+    const { decryptionPvk, ...withoutKey } = saml.options;
+    const answer = { SAMLResponse: samlResponse };
+    try {
+      return await new SAML(withoutKey).validatePostResponseAsync(answer);
+    } catch (error) {
+      const { message } = error as Error;
+      if (message !== 'No decryption key for encrypted SAML response') {
+        throw error;
+      }
+    }
+    const unread = checkXmlSize(
+      await decryptAssertion(xml, decryptionPvk as string),
+    );
+    if (unread) {
+      throw new Error(unread);
+    }
+    return saml.validatePostResponseAsync(answer);
   }
 
   private async saml(connection: SsoConnection, cacheProvider?: CacheProvider) {

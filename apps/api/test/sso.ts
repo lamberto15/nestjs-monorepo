@@ -422,9 +422,11 @@ export async function encryptedSamlResponse(
   idp: SamlIdp,
   options: SamlResponseOptions,
   spCertificate: string,
-  algorithms: {
+  encryption: {
     encryptionAlgorithm?: string;
     keyEncryptionAlgorithm?: string;
+    /** Of the EncryptedAssertion element (node-saml takes any). */
+    namespace?: string;
   } = {},
 ) {
   const encrypted = await new Promise<string>((resolve, reject) =>
@@ -437,10 +439,10 @@ export async function encryptedSamlResponse(
         }),
         pem: spCertificate,
         encryptionAlgorithm:
-          algorithms.encryptionAlgorithm ??
+          encryption.encryptionAlgorithm ??
           'http://www.w3.org/2009/xmlenc11#aes256-gcm',
         keyEncryptionAlgorithm:
-          algorithms.keyEncryptionAlgorithm ??
+          encryption.keyEncryptionAlgorithm ??
           'http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p',
         // A test may encrypt as a weak IdP does, to see it refused.
         disallowEncryptionWithInsecureAlgorithm: false,
@@ -452,7 +454,7 @@ export async function encryptedSamlResponse(
   return wrapResponse(
     idp,
     options,
-    `<saml:EncryptedAssertion>${encrypted}</saml:EncryptedAssertion>`,
+    `<EncryptedAssertion xmlns="${encryption.namespace ?? 'urn:oasis:names:tc:SAML:2.0:assertion'}">${encrypted}</EncryptedAssertion>`,
   );
 }
 

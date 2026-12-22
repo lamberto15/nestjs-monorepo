@@ -88,9 +88,10 @@ nobody with an empty list, everybody with neither.
   connection's certificates (`wantAuthnResponseSigned`,
   `wantAssertionsSigned`), so an encrypted assertion is authenticated
   before it is decrypted. Before all that, an answer that isn't clean XML,
-  has a DOCTYPE or holds far more than a real one (2,000 tags: about 950
-  groups) is refused (`response_invalid`), since anyone can post one and
-  node-saml could take minutes to read it.
+  has a DOCTYPE or HTML in it, or holds far more than a real one (2,000
+  tags: about 950 groups) is refused (`response_invalid`), since anyone can
+  post one and node-saml could take minutes to read it. An encrypted
+  assertion must pass the same once decrypted, before node-saml reads it.
   Then every signature, digest and encryption
   algorithm must be on an allowlist (`saml-algorithms.ts`, read
   with a namespace-aware parser): RSA or ECDSA with SHA-256/384/512,

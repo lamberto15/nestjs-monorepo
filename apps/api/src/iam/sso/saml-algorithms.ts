@@ -1,8 +1,14 @@
+import {
+  decryptXml,
+  parseDomFromString,
+  xpath,
+} from '@node-saml/node-saml/lib/xml.js';
 import { DOMParser, type Document, type Element } from '@xmldom/xmldom';
 
 const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
 const XMLENC = 'http://www.w3.org/2001/04/xmlenc#';
 const SAML_ASSERTION = 'urn:oasis:names:tc:SAML:2.0:assertion';
+const XHTML = 'http://www.w3.org/1999/xhtml';
 
 /** Signatures: RSA or ECDSA with SHA-2 (xml-crypto also takes RSA-SHA1, refused here). */
 const SIGNATURE_ALGORITHMS = new Set([
@@ -60,10 +66,11 @@ const MAX_ATTRIBUTES = 5_000;
 const MAX_ATTRIBUTE_LENGTH = 1_024;
 
 /**
- * Why an answer is refused before node-saml reads it, or undefined when it
- * isn't. Anyone can post one, and node-saml reads the whole of it to find
- * what was signed: its time grows with the product of these numbers, to
- * minutes for a document made to be slow. The parser above stays fast.
+ * Why an answer, or its assertion once decrypted, is refused before
+ * node-saml reads it, or undefined when it isn't. Anyone can post one, and
+ * node-saml reads the whole of it to find what was signed: its time grows
+ * with the product of these numbers, to minutes for a document made to be
+ * slow. The parser above stays fast.
  */
 export function checkXmlSize(xml: string): string | undefined {
   // In the text, so that comments count too.
@@ -82,11 +89,31 @@ export function checkXmlSize(xml: string): string | undefined {
   }
   const tags = Array.from(document.getElementsByTagName('*'));
   const attributes = tags.flatMap((tag) => Array.from(tag.attributes));
+  // node-saml decrypts twice: from the answer as sent, then as signed. Its
+  // parser reads HTML in a way that lets the two differ: one would go unmeasured.
+  if (attributes.some(({ value }) => value === XHTML)) {
+    return 'html_not_allowed';
+  }
   return new Set(tags.map((tag) => tag.nodeName)).size > MAX_TAG_NAMES ||
     attributes.length > MAX_ATTRIBUTES ||
     attributes.some(({ value }) => value.length > MAX_ATTRIBUTE_LENGTH)
     ? 'too_large'
     : undefined;
+}
+
+/**
+ * The encrypted assertion of an answer whose signature was checked (no
+ * decryption oracle), to be measured too. With node-saml's own functions, so
+ * that it is the one node-saml will read: the parser above can find another
+ * in the same text.
+ */
+export async function decryptAssertion(responseXml: string, key: string) {
+  const [assertion] = xpath.selectElements(
+    await parseDomFromString(responseXml),
+    "/*[local-name()='Response']/*[local-name()='EncryptedAssertion']",
+  );
+  // oxlint-disable-next-line typescript/no-base-to-string -- xmldom's writes the XML
+  return decryptXml(assertion.toString(), key);
 }
 
 /**

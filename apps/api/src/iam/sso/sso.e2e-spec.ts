@@ -760,6 +760,13 @@ describe('enterprise SSO (e2e)', () => {
       ...overrides,
     });
 
+    /** Ours, which the IdP encrypts to. */
+    const spCertificate = async () =>
+      (
+        await call('GET', `/v1/sso/connections/${connection.id}`, admin.headers)
+      ).json<{ saml: { spCertificate: { pem: string } } }>().saml.spCertificate
+        .pem;
+
     it('serves its SP metadata', async () => {
       const metadata = await browser(app).get(
         local(connection.saml.metadataUrl),
@@ -891,9 +898,7 @@ describe('enterprise SSO (e2e)', () => {
     it('accepts an encrypted assertion, and only that once it is required', async () => {
       const url = `/v1/sso/connections/${connection.id}`;
       const first = await start();
-      const { pem } = (await call('GET', url, admin.headers)).json<{
-        saml: { spCertificate: { pem: string } };
-      }>().saml.spCertificate;
+      const pem = await spCertificate();
       expect(
         failed(
           await post(
@@ -929,6 +934,34 @@ describe('enterprise SSO (e2e)', () => {
           requireEncryptedAssertions: false,
         });
       }
+    });
+
+    it('refuses an encrypted assertion that is slow to read, or not readable', async () => {
+      const pem = await spCertificate();
+      const reason = async (
+        overrides: Parameters<typeof valid>[1],
+        ...encryption: [string, { namespace: string }?]
+      ) => {
+        const { b, requestId } = await start();
+        const response = await encryptedSamlResponse(
+          idp,
+          valid(requestId, overrides),
+          ...encryption,
+        );
+        expect(failed(await post(b, response))).toBe(true);
+        return (await refusals())[0];
+      };
+      const slow = { attributes: { groups: ['<a/>'.repeat(2_000)] } };
+      expect(await reason(slow, pem)).toBe('response_invalid:too_large');
+      expect(await reason(slow, pem, { namespace: 'urn:other' })).toBe(
+        'response_invalid:too_large',
+      );
+      const unclean = (xml: string) => xml.replace('<saml:Subject', '<a b/>$&');
+      expect(await reason({ tamper: unclean }, pem)).toBe(
+        'response_invalid:not_xml',
+      );
+      // Encrypted to a key that isn't ours.
+      expect(await reason({}, idp.cert)).toMatch(/^response_invalid:/);
     });
 
     it('refuses an address of an unverified domain', async () => {

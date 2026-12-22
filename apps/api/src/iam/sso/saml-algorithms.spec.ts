@@ -112,6 +112,9 @@ describe('checkXmlSize (what node-saml may read)', () => {
     expect(reason('<a>')).toBe('not_xml');
     expect(reason('<a b/>')).toBe('not_xml');
     expect(checkXmlSize('<!DOCTYPE r [ ]><r/>')).toBe('doctype_not_allowed');
+    expect(reason('<a xmlns="http://www.w3.org/1999/xhtm&#108;"/>')).toBe(
+      'html_not_allowed',
+    );
   });
 
   it('takes an answer of 900 groups, and one that starts with a byte order mark', () => {
