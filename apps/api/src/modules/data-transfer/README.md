@@ -147,6 +147,8 @@ it hears `data.progress`, `data.export-ready`, `data.import-finished` or
 `data.failed` over realtime. Audited: `data.export-started` or
 `data.import-started`, then `data.exported`, `data.imported` or
 `data.import-checked` (a dry run); saved mappings `importMapping.created|deleted`.
+Started by an administrator acting as its person, a transfer and the records it
+writes say so there, as a request does.
 
 The links (`url`, `errorsUrl`) are signed in one place, each time a
 transfer is read, and only:

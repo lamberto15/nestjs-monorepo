@@ -6,9 +6,9 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import { Job, type Queue } from 'bullmq';
-import { eq, like } from 'drizzle-orm';
+import { asc, eq, inArray, like } from 'drizzle-orm';
 import { readXlsx } from 'turbosheet';
-import { member } from '../../../test/access.js';
+import { actingAs, member } from '../../../test/access.js';
 import { accessTokenFor } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
@@ -30,6 +30,8 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { userRoles } from '../../iam/access/access.tables.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { auditLog } from '../../iam/audit/audit.tables.js';
+import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { Records } from '../records/records.service.js';
 import { PeopleModule } from '../people/people.module.js';
@@ -53,6 +55,7 @@ vi.hoisted(() => {
     SCHEDULER: 'off',
     IDEMPOTENCY: 'optional',
     APP_ROLE: 'all',
+    IMPERSONATION: 'on',
     STORAGE_DRIVER: 'memory',
     IMPORT_MAX_ROWS: '20',
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
@@ -118,6 +121,7 @@ describe('data transfer (e2e)', () => {
       SharedLocksModule,
       // Names the owners in exports (@ActorNameSource()).
       PeopleModule,
+      ImpersonationModule,
       testItemsModule({ imports: [DataTransferModule.forRecord(TEST_ITEM)] }),
       // Codes unique within their test item: files name them by a path.
       TestStagesModule,
@@ -160,7 +164,7 @@ describe('data transfer (e2e)', () => {
   const importOf = async (
     csv: Buffer | string,
     fields: Record<string, string> = {},
-    headers = team.editor.headers,
+    headers: Headers = team.editor.headers,
   ) => {
     const body = multipart(
       { name: 'test-items', ...fields },
@@ -913,6 +917,37 @@ describe('data transfer (e2e)', () => {
     expect(await disk.exists(old)).toBe(false);
     expect(await disk.exists(fresh)).toBe(true);
     expect(await disk.exists(other)).toBe(true);
+  });
+
+  it('says in the audit log who imported while acting as someone else', async () => {
+    const as = await actingAs(app, team.admin, team.editor.id);
+    const started = await importOf('title\nFor support\n', {}, as);
+    const { id } = started.json<{ id: string }>();
+    expect(await settled(id)).toMatchObject({ result: { created: 1 } });
+    const [made] = (await get('/v1/test-items?q=For%20support')).json<{
+      items: { id: string }[];
+    }>().items;
+    const entries = await app.get(Tenancy).run(team.tenantId, () =>
+      app
+        .get<Database>(getDrizzleToken())
+        .select({
+          action: auditLog.action,
+          actor: auditLog.actor,
+          actorLabel: auditLog.actorLabel,
+        })
+        .from(auditLog)
+        .where(inArray(auditLog.targetId, [id, made!.id]))
+        .orderBy(asc(auditLog.id)),
+    );
+    expect(entries).toEqual(
+      ['data.import-started', 'testItem.created', 'data.imported'].map(
+        (action) => ({
+          action,
+          actor: `user:${team.editor.id}`,
+          actorLabel: `${team.admin.email} as ${team.editor.email}`,
+        }),
+      ),
+    );
   });
 
   describe('an import that breaks part-way', () => {

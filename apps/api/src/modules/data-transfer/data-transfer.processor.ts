@@ -155,10 +155,15 @@ export class DataTransferProcessor extends TenantWorkerHost<
   async handle(job: Job<TransferJob>, token?: string): Promise<TransferResult> {
     let result: TransferResult;
     try {
-      const { kind, id, tenantId } = job.data.principal;
+      const { principal: starter, tenantId } = job.data;
       const principal =
-        tenantId === job.data.tenantId && job.data.tenantId
-          ? await this.principals.of(kind, id, job.data.tenantId)
+        tenantId && starter.tenantId === tenantId
+          ? await this.principals.of(
+              starter.kind,
+              starter.id,
+              tenantId,
+              starter.kind === 'user' ? starter.impersonator : undefined,
+            )
           : null;
       if (!principal) {
         throw new TransferRefused(
