@@ -8,6 +8,7 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
 import { field } from '../fields/field.js';
+import { PeopleService } from '../people/people.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { defineRecord, recordView } from '../records/record.js';
 import { Records } from '../records/records.service.js';
@@ -37,6 +38,8 @@ const INVOICE = defineRecord({
     sentAt: field.datetime(),
     urgent: field.bool(),
     note: field.text().optional(),
+    approverId: field.user().optional(),
+    formerId: field.user().optional(),
   },
 });
 
@@ -57,6 +60,7 @@ describe('DocumentsService', () => {
       Promise.resolve(recordView(INVOICE, row)),
   };
   const templates = { render: vi.fn() };
+  const people = { names: vi.fn() };
   const i18n = { t: vi.fn(), exists: vi.fn(), translate: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const job = { id: 'd1', principal: user, tenantId: 't1' };
@@ -90,6 +94,7 @@ describe('DocumentsService', () => {
         { provide: AttachmentsService, useValue: attachments },
         { provide: DocumentSources, useValue: { of: () => ({}) } },
         { provide: DocumentTemplates, useValue: templates },
+        { provide: PeopleService, useValue: people },
         { provide: I18nService, useValue: i18n },
         { provide: getQueueToken(DOCUMENTS), useValue: {} },
         {
@@ -98,7 +103,7 @@ describe('DocumentsService', () => {
         },
       ],
     })
-      // Renderer, disk, people and config: unused here.
+      // Renderer, disk and config: unused here.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(DocumentsService);
@@ -138,7 +143,7 @@ describe('DocumentsService', () => {
     ).rejects.toBeInstanceOf(UnrecoverableError);
   });
 
-  it("writes money, dates and choices as text, in the document's language and time zone", async () => {
+  it("writes money, dates, choices and people as text, in the document's language and time zone", async () => {
     repository.updateIn.mockResolvedValue({
       ...document,
       tenantId: '01999999-0000-7000-8000-000000000001',
@@ -156,8 +161,16 @@ describe('DocumentsService', () => {
       sentAt: new Date('2026-01-31T21:30:00Z'),
       urgent: true,
       note: null,
+      approverId: 'user:1',
+      formerId: 'user:2',
       updatedAt: new Date(0),
     });
+    // One of them has no name here any more (a deleted account).
+    people.names.mockImplementation((keys: Iterable<string>) =>
+      Promise.resolve(
+        new Map([...keys].map((key) => [key, key === 'user:1' ? 'Ada' : null])),
+      ),
+    );
     // The feature's catalog has a text for one of the choices.
     i18n.t.mockImplementation((key: string) => key);
     i18n.exists.mockImplementation(
@@ -182,6 +195,8 @@ describe('DocumentsService', () => {
       sentAt: '01.02.2026, 01:30',
       urgent: 'documents.values.yes',
       note: null,
+      approverId: 'Ada',
+      formerId: 'user:2',
     });
     // Every field but the title and the empty one, one that reads the same as the title too.
     expect(rows.map((row: { label: string }) => row.label)).toEqual([
@@ -192,6 +207,8 @@ describe('DocumentsService', () => {
       'Due on',
       'Sent at',
       'Urgent',
+      'Approver',
+      'Former',
     ]);
   });
 

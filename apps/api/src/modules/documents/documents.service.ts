@@ -30,6 +30,7 @@ import { formatMoney } from '../money/money.format.js';
 import { PeopleService } from '../people/people.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import type { RecordDeclaration } from '../records/record.js';
+import { includeNameOf } from '../records/record-relations.js';
 import { Records } from '../records/records.service.js';
 import { tenantFileKey } from '../storage/storage.keys.js';
 import { DocumentTemplates } from './document-templates.js';
@@ -356,6 +357,15 @@ export class DocumentsService {
       timeStyle: 'short',
       timeZone: row.timezone,
     });
+    const isPerson = (name: string) =>
+      declaration.fields[name]!.kind === 'user';
+    // By name, as exports write them: any member may see it.
+    // shortcut: one renamed since keeps the old name in a PDF answered again, hash the names with the brand when that matters.
+    const people = await this.people.names(
+      shownFields(declaration, shown).flatMap((name) =>
+        isPerson(name) && shown[name] ? [shown[name] as string] : [],
+      ),
+    );
     const show = (name: string, value: unknown): string => {
       switch (declaration.fields[name]!.kind) {
         case 'money': {
@@ -381,7 +391,10 @@ export class DocumentsService {
             ? this.i18n.translate(key, { locale })
             : humanize(value as string);
         }
+        case 'user':
+          return people.get(value as string) ?? (value as string);
         default:
+          // A linked record keeps its id: not all who may read this record, and so its PDF, may read that one.
           return typeof value === 'string' ? value : JSON.stringify(value);
       }
     };
@@ -401,7 +414,10 @@ export class DocumentsService {
         record,
         rows: Object.entries(record)
           .filter(([name, value]) => value !== null && name !== titled)
-          .map(([name, value]) => ({ label: humanize(name), value })),
+          .map(([name, value]) => ({
+            label: humanize(isPerson(name) ? includeNameOf(name) : name),
+            value,
+          })),
         labels: {
           document: this.i18n.t('documents.labels.document', {
             locale,

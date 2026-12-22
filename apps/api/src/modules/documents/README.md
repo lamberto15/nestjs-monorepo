@@ -19,7 +19,10 @@ CSS, `data:` images). The context has `title`, `record` (field to text),
 `rows` and `labels`. The text is in the document's language: money, dates and
 yes or no as it writes them, a choice as the feature's catalog says
 (`i18n/<locale>.json`, under the web app's key: `invoices.enums.status.sent`),
-else its name in words.
+else its name in words. A person (`field.user()`) is their name, or their key
+when they have none. A linked record stays its id: everyone who may read the
+record gets the same PDF, and not all of them may read the linked one. To
+print its name, keep that name in a read-only field of the record.
 
 ## Routes
 
