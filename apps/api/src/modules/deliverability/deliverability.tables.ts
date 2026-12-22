@@ -60,7 +60,7 @@ export const mailEvents = pgTable(
     id: uuidPk(),
     /** The intake that received it: `ses`. */
     provider: text('provider').notNull(),
-    /** The provider's id for the notification (SNS MessageId). */
+    /** The provider's id for the event, or else for the notification (SNS MessageId). */
     eventId: text('event_id').notNull(),
     /** hard_bounce, soft_bounce, complaint, delivery. */
     type: text('type').notNull(),

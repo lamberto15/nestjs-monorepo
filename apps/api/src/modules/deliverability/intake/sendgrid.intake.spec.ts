@@ -53,7 +53,8 @@ const event = (name: string, extra: object = {}) => ({
 });
 
 describe('SendGridIntake', () => {
-  it('maps bounce, blocked, spamreport and delivered; drops the rest', async () => {
+  // The documented shape of a block: `event: 'bounce'` with `type: 'blocked'`.
+  it('maps bounce, a blocked bounce, spamreport and delivered; drops the rest', async () => {
     const result = await intake().intake.receive(
       signed([
         event('bounce', {
@@ -61,7 +62,11 @@ describe('SendGridIntake', () => {
           reason: '550 unknown',
           status: '5.1.1',
         }),
-        event('blocked', { reason: 'mailbox full' }),
+        event('bounce', {
+          type: 'blocked',
+          reason: 'mailbox full',
+          sg_event_id: 'id-block',
+        }),
         event('spamreport'),
         event('delivered'),
         event('dropped'),
@@ -81,6 +86,7 @@ describe('SendGridIntake', () => {
       address: 'jane@example.com',
       occurredAt: new Date(1760601600 * 1000).toISOString(),
       detail: '550 unknown 5.1.1',
+      id: 'id-bounce',
     });
     expect(result.id).toMatch(/^[0-9a-f]{64}$/);
   });

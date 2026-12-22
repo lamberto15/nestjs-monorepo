@@ -58,7 +58,11 @@ function sign(
   return message;
 }
 
-const bounce = (recipients: string[], bounceType = 'Permanent') =>
+const bounce = (
+  recipients: string[],
+  bounceType = 'Permanent',
+  destination = recipients,
+) =>
   JSON.stringify({
     notificationType: 'Bounce',
     bounce: {
@@ -71,7 +75,7 @@ const bounce = (recipients: string[], bounceType = 'Permanent') =>
       })),
       timestamp: '2026-10-16T08:00:00.000Z',
     },
-    mail: { timestamp: '2026-10-16T07:59:00.000Z' },
+    mail: { timestamp: '2026-10-16T07:59:00.000Z', destination },
   });
 
 const notification = (message: string, overrides: Partial<SnsMessage> = {}) =>
@@ -253,7 +257,7 @@ describe('SES message parsing', () => {
     expect(sesEvents(bounce(['A@Example.com']))).toEqual([
       {
         type: 'hard_bounce',
-        address: 'A@Example.com',
+        address: 'a@example.com',
         occurredAt: '2026-10-16T08:00:00.000Z',
         detail: 'Permanent/General: 5.1.1: smtp; 550 5.1.1 user unknown',
       },
@@ -275,7 +279,10 @@ describe('SES message parsing', () => {
             complainedRecipients: [{ emailAddress: 'c@example.com' }],
             complaintFeedbackType: 'abuse',
           },
-          mail: { timestamp: '2026-10-16T09:00:00.000Z' },
+          mail: {
+            timestamp: '2026-10-16T09:00:00.000Z',
+            destination: ['c@example.com'],
+          },
         }),
       ),
     ).toEqual([
@@ -303,6 +310,27 @@ describe('SES message parsing', () => {
         occurredAt: '2026-10-16T09:00:00.000Z',
       },
     ]);
+  });
+
+  it('counts a bounce or complaint only for the message’s own destinations', () => {
+    expect(
+      sesEvents(
+        bounce(['victim@example.com', 'a@example.com'], 'Permanent', [
+          '"Ada" <A@Example.com>',
+        ]),
+      ),
+    ).toEqual([expect.objectContaining({ address: 'a@example.com' })]);
+    expect(
+      sesEvents(
+        JSON.stringify({
+          notificationType: 'Complaint',
+          complaint: {
+            complainedRecipients: [{ emailAddress: 'victim@example.com' }],
+          },
+          mail: { destination: ['a@example.com'] },
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it('gives no events for other SES types, and undefined for what is not SES', () => {

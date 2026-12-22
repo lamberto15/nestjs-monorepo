@@ -3,6 +3,7 @@ import {
   generateKeyPairSync,
   type KeyObject,
   randomUUID,
+  sign,
 } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -37,6 +38,16 @@ const OPERATORS = vi.hoisted(() => {
   process.env.APP_ROLE = 'all';
   process.env.REDIS_PREFIX = `test-deliverability-${process.pid}-${Date.now()}`;
   return slug;
+});
+
+/** The key pair standing in for SendGrid's; the config reads the public half at boot. */
+const sendgrid = await vi.hoisted(async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  process.env.SENDGRID_WEBHOOK_PUBLIC_KEY = pair.publicKey
+    .export({ type: 'spki', format: 'der' })
+    .toString('base64');
+  return pair;
 });
 
 /** The key pair standing in for SNS's; the fake gateway serves its public key. */
@@ -86,6 +97,7 @@ function snsNotification(
 
 const bounce = (address: string, bounceType = 'Permanent') => ({
   notificationType: 'Bounce',
+  mail: { destination: [address] },
   bounce: {
     bounceType,
     bounceSubType: bounceType === 'Permanent' ? 'General' : 'MailboxFull',
@@ -97,6 +109,7 @@ const bounce = (address: string, bounceType = 'Permanent') => ({
 });
 const complaint = (address: string) => ({
   notificationType: 'Complaint',
+  mail: { destination: [address] },
   complaint: {
     complainedRecipients: [{ emailAddress: address }],
     complaintFeedbackType: 'abuse',
@@ -352,6 +365,58 @@ describe('email deliverability (e2e)', () => {
       reason: 'hard_bounce',
       source: 'postmark',
     });
+  });
+
+  it('takes a full SendGrid batch, and counts an event sent again in another batch once', async () => {
+    const address = `sg-${randomUUID().slice(0, 6)}@example.com`;
+    const blocked = {
+      email: address,
+      timestamp: Math.floor(Date.now() / 1000),
+      event: 'bounce',
+      type: 'blocked',
+      sg_event_id: randomUUID(),
+    };
+    const send = (events: object[]) => {
+      const payload = JSON.stringify(events);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      return app.inject({
+        method: 'POST',
+        url: '/v1/webhooks/mail/sendgrid',
+        headers: {
+          'content-type': 'application/json',
+          'x-twilio-email-event-webhook-timestamp': timestamp,
+          'x-twilio-email-event-webhook-signature': sign(
+            'sha256',
+            Buffer.from(timestamp + payload),
+            sendgrid.privateKey,
+          ).toString('base64'),
+        },
+        payload,
+      });
+    };
+    expect((await send([blocked])).statusCode).toBe(200);
+    // A blocked address is watched, not suppressed.
+    expect(await entry(address)).toMatchObject({
+      reason: 'soft_bounce',
+      suppressedAt: null,
+      events: 1,
+    });
+    // Over the app's 100 KB JSON limit, with the same event again.
+    const filler = Array.from({ length: 1000 }, (_, i) => ({
+      ...blocked,
+      email: `other-${i}@example.com`,
+      event: 'open',
+      sg_event_id: `open-${i}-${'x'.repeat(100)}`,
+    }));
+    const other = `sg2-${randomUUID().slice(0, 6)}@example.com`;
+    const second = await send([
+      blocked,
+      ...filler,
+      { ...blocked, email: other, sg_event_id: randomUUID() },
+    ]);
+    expect(second.statusCode).toBe(200);
+    expect(await entry(other)).toBeDefined();
+    expect((await entry(address))!.events).toBe(1);
   });
 
   it('answers the sender: skips bounced and manual addresses, lets essential mail through a complaint or a soft bounce, and expires a soft-bounce suppression', async () => {

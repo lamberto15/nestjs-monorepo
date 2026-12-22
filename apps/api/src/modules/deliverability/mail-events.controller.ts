@@ -26,6 +26,7 @@ import {
 } from '@nestjs/swagger';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { z } from 'zod';
+import { JsonBodyLimit } from '../../core/http/body-limit.js';
 import { MailEventsService } from './mail-events.service.js';
 
 /** The largest notification read (SNS messages are at most 256 KB). */
@@ -81,6 +82,8 @@ export class MailEventsController {
   constructor(private readonly events: MailEventsService) {}
 
   @Post(':provider')
+  // SendGrid sends events in batches of up to 768 KB.
+  @JsonBodyLimit('1mb')
   @HttpCode(HttpStatus.OK)
   // SNS retries on a 5xx and 429; this bounds a flood from anyone else.
   @Throttle({ default: { limit: 300, ttl: minutes(1) } })

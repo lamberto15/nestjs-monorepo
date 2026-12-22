@@ -27,6 +27,7 @@ const eventSchema = z.looseObject({
   timestamp: z.number(),
   event: z.string(),
   type: z.string().optional(),
+  sg_event_id: z.string().min(1).optional(),
   reason: z.string().optional(),
   status: z.string().optional(),
 });
@@ -54,7 +55,8 @@ const bodySchema = z.array(eventSchema);
  * signature (401 `sendgrid_signature_invalid`), then the body (400
  * `sendgrid_malformed`).
  *
- * `bounce` (a permanent failure) is a hard bounce, `blocked` a soft one,
+ * `bounce` (a permanent failure) is a hard bounce, a `bounce` of `type:
+ * 'blocked'` (refused for now) a soft one,
  * `spamreport` a complaint, `delivered` a delivery. `dropped` (SendGrid
  * refused it itself, usually because of its own suppression list) and
  * `deferred` (it will retry) say nothing about the mailbox: ignored.
@@ -118,7 +120,12 @@ export class SendGridIntake implements MailEventIntake {
     }
     const events: MailEvent[] = [];
     for (const item of parsed.data) {
-      const type = EVENT_TYPES.get(item.event);
+      // A block is a `bounce` too: only its `type` says it may pass.
+      const type = EVENT_TYPES.get(
+        item.event === 'bounce' && item.type === 'blocked'
+          ? 'blocked'
+          : item.event,
+      );
       if (!type) continue;
       const detail = [item.reason, item.status].filter(Boolean).join(' ');
       events.push({
@@ -126,12 +133,14 @@ export class SendGridIntake implements MailEventIntake {
         address: item.email,
         occurredAt: new Date(item.timestamp * 1000).toISOString(),
         ...(detail ? { detail: detail.slice(0, 500) } : {}),
+        ...(item.sg_event_id ? { id: item.sg_event_id } : {}),
       });
     }
     if (events.length === 0) {
       return { kind: 'ignored', detail: 'no-delivery-events' };
     }
-    // The same request redelivered has the same bytes: the replay key.
+    // The same request redelivered has the same bytes: the job's replay key.
+    // Each event's own `sg_event_id` holds when it comes again in another batch.
     const id = createHash('sha256').update(rawBody).digest('hex');
     return { kind: 'events', id, events };
   }

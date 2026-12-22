@@ -14,6 +14,8 @@ export interface MailEvent {
   type: 'hard_bounce' | 'soft_bounce' | 'complaint' | 'delivery';
   /** The recipient, as the provider reports it (normalized by the processor). */
   address: string;
+  /** The provider's id for this one event, when it has one: its replay key. */
+  id?: string;
   /** When it happened (ISO 8601), as the provider says. */
   occurredAt: string;
   /** The provider's word on it (a bounce sub-type, a diagnostic code), for the trail. */

@@ -214,7 +214,7 @@ export class SuppressionsService implements MailSuppression {
         const occurredAt = new Date(event.occurredAt);
         const recorded = await this.repository.insertEvent({
           provider,
-          eventId: id,
+          eventId: event.id ?? id,
           type: event.type,
           address,
           occurredAt: Number.isNaN(occurredAt.getTime())

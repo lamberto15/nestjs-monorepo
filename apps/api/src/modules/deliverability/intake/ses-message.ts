@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeAddress } from '../../../core/mail/mail-suppression.js';
 import type { MailEvent } from '../mail-event.types.js';
 
 /**
@@ -16,7 +17,13 @@ const bouncedRecipient = z.looseObject({
 const sesMessageSchema = z.looseObject({
   notificationType: z.string().optional(),
   eventType: z.string().optional(),
-  mail: z.looseObject({ timestamp: z.string().optional() }).optional(),
+  mail: z
+    .looseObject({
+      timestamp: z.string().optional(),
+      /** Who the mail was sent to. */
+      destination: z.array(z.string()).optional(),
+    })
+    .optional(),
   bounce: z
     .looseObject({
       /** `Permanent`, `Transient` or `Undetermined`. */
@@ -43,6 +50,10 @@ const sesMessageSchema = z.looseObject({
     .optional(),
 });
 
+/** `Ada <a@x.com>` or `a@x.com`, as one comparable address. */
+const bare = (address: string) =>
+  normalizeAddress(/<([^<>]*)>\s*$/.exec(address)?.[1] ?? address);
+
 /** The provider's words, kept short for the trail. */
 const detail = (...parts: (string | undefined)[]) => {
   const text = parts.filter(Boolean).join(': ');
@@ -54,7 +65,9 @@ const detail = (...parts: (string | undefined)[]) => {
  * writes (the test message the console sends, raw text). A `Permanent`
  * bounce is a hard bounce; `Transient` and `Undetermined` are soft ones
  * (counted, not suppressed at once). Other types (Send, Open, Click…)
- * give no events.
+ * give no events. A bounce or complaint of an address the mail wasn't
+ * sent to is dropped: the report is written by the receiving side, and
+ * could name anyone.
  */
 export function sesEvents(message: string): MailEvent[] | undefined {
   let raw: unknown;
@@ -74,15 +87,18 @@ export function sesEvents(message: string): MailEvent[] | undefined {
   }
   const at = (own?: string) =>
     own ?? ses.mail?.timestamp ?? new Date().toISOString();
+  const sentTo = new Set(ses.mail?.destination?.map(bare));
+  const ofThisMail = <T extends { emailAddress: string }>(recipients: T[]) =>
+    recipients.filter((r) => sentTo.has(bare(r.emailAddress)));
   switch (type) {
     case 'Bounce': {
       const bounce = ses.bounce;
       if (!bounce) return [];
       const kind: MailEvent['type'] =
         bounce.bounceType === 'Permanent' ? 'hard_bounce' : 'soft_bounce';
-      return bounce.bouncedRecipients.map((recipient) => ({
+      return ofThisMail(bounce.bouncedRecipients).map((recipient) => ({
         type: kind,
-        address: recipient.emailAddress,
+        address: bare(recipient.emailAddress),
         occurredAt: at(bounce.timestamp),
         detail: detail(
           `${bounce.bounceType}/${bounce.bounceSubType ?? 'Unknown'}`,
@@ -94,9 +110,9 @@ export function sesEvents(message: string): MailEvent[] | undefined {
     case 'Complaint': {
       const complaint = ses.complaint;
       if (!complaint) return [];
-      return complaint.complainedRecipients.map((recipient) => ({
+      return ofThisMail(complaint.complainedRecipients).map((recipient) => ({
         type: 'complaint',
-        address: recipient.emailAddress,
+        address: bare(recipient.emailAddress),
         occurredAt: at(complaint.timestamp),
         detail: detail(complaint.complaintFeedbackType),
       }));
