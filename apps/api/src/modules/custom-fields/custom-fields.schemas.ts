@@ -81,6 +81,10 @@ export const customFieldDefinitionSchema = z
         message:
           'A key starts with a lowercase letter, then lowercase letters, digits or _ (50 at most).',
       })
+      // Nest drops these keys (and `__proto__`) from every body: a value sent would be lost.
+      .refine((key) => key !== 'constructor' && key !== 'prototype', {
+        message: 'This key is reserved: choose another.',
+      })
       .meta({ example: 'region' })
       .describe('The JSON key of the value; never changes.'),
     label: z.string().trim().min(1).max(120).meta({ example: 'Region' }),

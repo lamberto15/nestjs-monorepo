@@ -202,12 +202,14 @@ describe('custom fields (e2e)', () => {
     });
     expect(again.statusCode).toBe(409);
     expect(again.json().code).toBe('custom_field_exists');
-    const slug = await call('POST', '/v1/custom-fields', manager.headers, {
-      ...text,
-      key: 'Not A Slug',
-    });
-    expect(slug.statusCode).toBe(400);
-    expect(paths(slug.json())).toEqual(['key']);
+    for (const key of ['Not A Slug', 'constructor', 'prototype', '__proto__']) {
+      const refused = await call('POST', '/v1/custom-fields', manager.headers, {
+        ...text,
+        key,
+      });
+      expect(refused.statusCode, key).toBe(400);
+      expect(paths(refused.json())).toEqual(['key']);
+    }
 
     // Order: these first, the others after; audited.
     const second = await field(team, { key: 'second', type: 'text' });
