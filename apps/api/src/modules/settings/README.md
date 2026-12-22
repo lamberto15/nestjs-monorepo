@@ -62,7 +62,8 @@ it, `apps/web/src/lib/currency.ts`).
 ## Precedence
 
 For a principal: the operators' **enforced** platform value, their own value,
-one of their units' values, the tenant's targeting rules, the tenant's value,
+one of their units' values (an API client limited to a unit is in that one),
+the tenant's targeting rules, the tenant's value,
 the tenant's rollout, the operators' platform rules, their platform value
 (or rollout), the default. `settings.resolve()` also says which (`source`).
 Every stored value is a tenant's (`setting_overrides`, row-level security);

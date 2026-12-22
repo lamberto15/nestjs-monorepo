@@ -13,10 +13,10 @@ import {
   requireTenantId,
 } from '../../core/tenancy/tenant-scope.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { OperatorGuard } from '../../iam/auth/operator-only.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
-import { OrganizationService } from '../../iam/organization/organization.service.js';
 import { SettingsCache } from './settings.cache.js';
 import { SettingsCatalog } from './settings.catalog.js';
 import { SettingsPolicy } from './settings.policy.js';
@@ -109,7 +109,7 @@ export class SettingsService {
     private readonly audit: AuditService,
     private readonly policy: SettingsPolicy,
     private readonly tenancy: Tenancy,
-    private readonly units: OrganizationService,
+    private readonly access: AccessService,
     private readonly operators: OperatorGuard,
     private readonly encryption: EncryptionService,
   ) {}
@@ -214,15 +214,16 @@ export class SettingsService {
       return true;
     }
     const units = on.filter((override) => override.scope === 'unit');
-    if (
-      !scopes.includes('unit') ||
-      principal.kind !== 'user' ||
-      !units.length
-    ) {
+    if (!scopes.includes('unit') || !units.length) {
       return false;
     }
-    const mine = new Set(await this.units.unitsOf(principal.id));
+    const mine = new Set(await this.unitsOf(principal));
     return units.some((override) => mine.has(override.scopeId));
+  }
+
+  /** The units whose values apply: a user's, or the one an API client is limited to. */
+  private async unitsOf(principal: Principal) {
+    return (await this.access.unitContext(principal)).directUnitIds;
   }
 
   /** The value of a setting for a principal (none: for everyone). */
@@ -248,10 +249,10 @@ export class SettingsService {
   ) {
     const overrides = (await this.cache.overrides()).get(declaration.key) ?? [];
     const units =
-      principal?.kind === 'user' &&
+      principal &&
       (declaration.scopes ?? []).includes('unit') &&
       overrides.some((override) => override.scope === 'unit')
-        ? await this.units.unitsOf(principal.id)
+        ? await this.unitsOf(principal)
         : [];
     const platform = await this.platformValue(declaration.key);
     return resolveSetting(

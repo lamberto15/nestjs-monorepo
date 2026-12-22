@@ -12,6 +12,7 @@ import {
   seededAdmin,
   tenantWithAdmin,
 } from '../../../test/access.js';
+import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { REDIS } from '../../core/redis/redis.js';
@@ -293,6 +294,17 @@ describe('settings (e2e)', () => {
       source: 'unit',
     });
     expect(await view(other.headers, DELAY.key)).toMatchObject({
+      value: 30,
+      source: 'tenant',
+    });
+    // An API client limited to the unit is in it; one without a limit is in none.
+    const ofUnit = await apiClient(app, tenantId, { unitId: unit.id });
+    expect(await view(ofUnit.headers, DELAY.key)).toMatchObject({
+      value: 40,
+      source: 'unit',
+    });
+    const free = await apiClient(app, tenantId);
+    expect(await view(free.headers, DELAY.key)).toMatchObject({
       value: 30,
       source: 'tenant',
     });

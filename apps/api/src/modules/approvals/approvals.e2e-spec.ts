@@ -2,6 +2,7 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
 import { actingAs } from '../../../test/access.js';
+import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { recordMetrics } from '../../../test/metrics.js';
 import {
@@ -16,6 +17,7 @@ import {
   type Headers,
   recordsTenant,
   testItemModules,
+  unitWithLead,
 } from '../../../test/records.js';
 import type { Database } from '../../core/database/database.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
@@ -424,6 +426,25 @@ describe('approvals on test items (e2e)', () => {
     expect(later.statusCode, later.body).toBe(202);
     // Only those who may update the item ask.
     expect((await call('POST', url, team.viewer.headers)).statusCode).toBe(403);
+  });
+
+  it("holds an API client limited to a unit to that unit's flag, as its members", async () => {
+    const { unitId } = await unitWithLead(app, team);
+    const { headers } = await apiClient(app, team.tenantId, { unitId });
+    const record = await createTestItem(app, headers);
+    const on = await call(
+      'PUT',
+      '/v1/settings/testItems.archiveApproval',
+      team.admin.headers,
+      { scope: 'unit', scopeId: unitId, value: true },
+    );
+    expect(on.statusCode, on.body).toBe(200);
+    const asked = await call(
+      'POST',
+      `/v1/test-items/${record.id}/archive`,
+      headers,
+    );
+    expect(asked.statusCode, asked.body).toBe(202);
   });
 
   it('takes no request from an administrator acting as someone else', async () => {

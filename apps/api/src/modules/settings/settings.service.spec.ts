@@ -49,7 +49,7 @@ describe('SettingsService', () => {
         },
       ],
     })
-      // Tenancy, units, operators and encryption: unused by these rules.
+      // Tenancy, access, operators and encryption: unused by these rules.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(SettingsService);
