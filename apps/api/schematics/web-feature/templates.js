@@ -2,7 +2,7 @@
 // `--web-root`): features/<plural>/ (queries, form, delete hook, nav entry,
 // test), routes/_app/<plural>/ (list, new, detail, edit) and
 // locales/en/<plural>.json. Like the API's templates, each function takes the
-// context (`t` the names, `fields`, `softDelete`, `addons`) and returns a
+// context (`t` the names, `fields`, `softDelete`, `addons`, `unit`) and returns a
 // file's text; Prettier formats it after. The pages are what a new feature
 // starts from: the list on ListPage (`?bulkRun=<id>` narrows it to what a
 // bulk run changed, the link of its notification), a form of the fields, the
@@ -122,7 +122,7 @@ const numberColumn = (addons, fields) =>
   addons.includes('sequences') && !fields.some((f) => f.numbered);
 
 /** The English texts of locales/<lng>/<plural>.json (every locale gets them, to translate). */
-export function texts({ t, fields, softDelete, addons }) {
+export function texts({ t, fields, softDelete, addons, unit }) {
   const labels = {};
   if (numberColumn(addons, fields)) labels.number = 'Number';
   for (const f of fields) {
@@ -172,6 +172,12 @@ export function texts({ t, fields, softDelete, addons }) {
             'Leave it empty to number it from its naming series.',
           ]),
       ),
+      ...(unit === 'fromRequest' && {
+        unit: 'Unit',
+        unitPlaceholder: 'Choose a unit',
+        unitHint:
+          'Left empty, it goes to your own unit if you are in exactly one, else to none.',
+      }),
       ...(addons.includes('sequences') && {
         numbering: 'Numbering',
         numberingHint: `Which series gives the ${t.noun} its number.`,
@@ -559,6 +565,23 @@ function control(t, f, first) {
   }
 }
 
+/** The unit of a new record (`unit: 'fromRequest'`): shown only when there is a choice. */
+const unitPicker = () =>
+  lines(
+    '        {unit.options.length > 0 && (',
+    '          <form.AppField name="unitId">',
+    '            {(field) => (',
+    '              <field.SelectField',
+    `                label={t('form.unit')}`,
+    `                description={unit.required ? undefined : t('form.unitHint')}`,
+    `                placeholder={t('form.unitPlaceholder')}`,
+    '                options={unit.options}',
+    '              />',
+    '            )}',
+    '          </form.AppField>',
+    '        )}',
+  );
+
 /** The numbering picker of a create form (the `sequences` add-on): shown only when there is a choice. */
 function seriesPicker(t) {
   return lines(
@@ -589,12 +612,18 @@ function seriesPicker(t) {
   );
 }
 
-export function form({ t, fields, addons }) {
+export function form({ t, fields, addons, unit }) {
   const S = t.Singular;
   const P = t.PLURAL;
   const has = (...types) => fields.some((f) => types.includes(f.type));
   const custom = addons.includes('custom-fields');
   const numbered = addons.includes('sequences');
+  const asksUnit = unit === 'fromRequest';
+  // What only a create takes, besides the fields.
+  const createOnly = [
+    numbered && "'namingSeriesId'",
+    asksUnit && "'unitId'",
+  ].filter(Boolean);
   const money = fields.filter((f) => f.type === 'money');
   const title = titleField(fields);
   const duplicates = addons.includes('merge') && title;
@@ -651,6 +680,7 @@ export function form({ t, fields, addons }) {
       `import { CustomFieldInputs } from '@/components/records/custom-field-inputs';`,
     duplicates &&
       `import { DuplicatesWarning } from '@/features/merge/duplicates-warning';`,
+    asksUnit && `import { useCreateUnit } from '@/lib/create-units';`,
     money.length > 0 && `import { useCurrencyDefault } from '@/lib/currency';`,
     custom &&
       `import { customFieldsQuery, type CustomField } from '@/lib/custom-fields';`,
@@ -687,6 +717,7 @@ export function form({ t, fields, addons }) {
     `function initialValues(record?: ${S}) {`,
     '  return {',
     ...inputs.map(([, key, expr]) => `    ${key}: ${expr},`),
+    asksUnit && "    unitId: '',",
     '  };',
     '}',
     '',
@@ -736,6 +767,10 @@ export function form({ t, fields, addons }) {
       '  const [pickedSeries, setPickedSeries] = useState<string>();',
       '  const seriesId = pickedSeries ?? (series.find((s) => s.isDefault) ?? series[0])?.id;',
     ],
+    asksUnit && [
+      '  // The unit a new record goes to: asked only when there is a choice.',
+      `  const unit = useCreateUnit('${S}', !record);`,
+    ],
     '',
     '  const save = useMutation({',
     `    mutationFn: (body: ${S}Changes) =>`,
@@ -753,6 +788,8 @@ export function form({ t, fields, addons }) {
     ...fields.flatMap((f) =>
       keysOf(f).map((key) => `        ${key}: ${check(f, key)},`),
     ),
+    asksUnit &&
+      "        unitId: z.string().min(unit.required ? 1 : 0, t('form.required')),",
     '      }),',
     '    },',
     '    onSubmit: async ({ value }) => {',
@@ -770,8 +807,8 @@ export function form({ t, fields, addons }) {
     // On create, what differs from the empty form (and every required field); on an edit, what changed.
     '      const changed = (...keys: (keyof typeof value)[]) =>',
     '        keys.some((key) => value[key] !== before[key]);',
-    numbered
-      ? `      const body: ${S}Changes & Pick<${S}Create, 'namingSeriesId'> = {};`
+    createOnly.length > 0
+      ? `      const body: ${S}Changes & Pick<${S}Create, ${createOnly.join(' | ')}> = {};`
       : `      const body: ${S}Changes = {};`,
     ...fields.map(
       (f) =>
@@ -785,6 +822,11 @@ export function form({ t, fields, addons }) {
     numbered && [
       '      // Only a new record, and only when the user had a choice.',
       '      if (series.length > 1 && seriesId) body.namingSeriesId = seriesId;',
+    ],
+    asksUnit && [
+      '      // The one chosen, or the only one the user may create it in.',
+      '      const unitId = value.unitId || unit.only;',
+      '      if (unitId) body.unitId = unitId;',
     ],
     "      // In a parent's dialog: the reference to it, whose input is hidden.",
     '      if (!record && props.parent) (body as Record<string, unknown>)[props.parent.field] = props.parent.id;',
@@ -854,6 +896,7 @@ export function form({ t, fields, addons }) {
           '        </form.Subscribe>',
         ],
     ]),
+    asksUnit && unitPicker(),
     numbered && seriesPicker(t),
     custom && [
       '        {showCustom && (',
@@ -1427,7 +1470,7 @@ function sample(f) {
   }
 }
 
-export function test({ t, fields, softDelete, addons }) {
+export function test({ t, fields, softDelete, addons, unit }) {
   const S = t.Singular;
   const route = `/v1/${t.plural}`;
   const title = titleField(fields);
@@ -1478,6 +1521,7 @@ export function test({ t, fields, softDelete, addons }) {
     on('sequences') &&
       `import { series } from '@/features/naming-series/test/naming-series-api';`,
     `import { panelsDescription } from '@/test/panels-api';`,
+    unit === 'fromRequest' && `import { unitsHandler } from '@/test/people';`,
     `import { renderApp } from '@/test/render-app';`,
     `import { server } from '@/test/server';`,
     `import { useSignedIn } from '@/test/signed-in';`,
@@ -1539,6 +1583,8 @@ export function test({ t, fields, softDelete, addons }) {
     // A person's picker and their name: the tenant's members.
     fields.some((f) => f.type === 'user') &&
       `    http.get('/v1/people', () => HttpResponse.json({ items: [], nextCursor: null })),`,
+    // The units a new one may be put in: none to choose from.
+    unit === 'fromRequest' && '    unitsHandler([]),',
     on('merge') && [
       `    http.post('${route}/duplicates', () => HttpResponse.json({ items: [] })),`,
       `    http.get('${route}/:id/duplicates', () => HttpResponse.json({ items: [] })),`,
@@ -1616,6 +1662,23 @@ export function test({ t, fields, softDelete, addons }) {
     `    expect(calls.created[0]).toMatchObject(${JSON.stringify(expected)});`,
     `    await findToast('${cap(t.noun)} created');`,
     '  });',
+    unit === 'fromRequest' && [
+      '',
+      `  it('asks for the unit of ${t.aNoun} from someone limited to several', async () => {`,
+      '    const calls = useApi(ALL);',
+      "    const units = [{ id: 'u1', name: 'North' }, { id: 'u2', name: 'South' }];",
+      '    server.use(unitsHandler(units, undefined, true));',
+      `    await renderApp('/${t.plural}/new');`,
+      '    const user = userEvent.setup();',
+      "    const unit = await screen.findByRole('combobox', { name: 'Unit' });",
+      ...fill,
+      `    await user.click(screen.getByRole('button', { name: 'Create ${t.noun}' }));`,
+      "    await waitFor(() => expect(unit).toHaveAccessibleDescription('Fill in this field.'));",
+      '    await user.click(unit);',
+      "    await user.click(await screen.findByRole('option', { name: 'South' }));",
+      ...createAndCheck("{ unitId: 'u2' }"),
+      '  });',
+    ],
     '});',
     required.length > 0 && [
       '',

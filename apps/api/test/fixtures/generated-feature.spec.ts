@@ -176,6 +176,7 @@ describe('the feature schematic', () => {
         fields: 'title:string',
         unit: 'fromRequest',
         skipImport: true,
+        webRoot: 'web',
       },
       empty(),
     );
@@ -185,6 +186,10 @@ describe('the feature schematic', () => {
     expect(tree.readContent('/src/features/tickets/README.md')).toContain(
       '`unitId`',
     );
+    // Its web form asks for it, among the units the person may create in.
+    const form = tree.readContent('/web/features/tickets/ticket-form.tsx');
+    expect(form).toContain("useCreateUnit('Ticket', !record)");
+    expect(form).toContain('body.unitId = unitId');
   });
 
   it('keeps a field unique within another: `!unique(<field>)`', async () => {

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { toPage } from '../../core/http/pagination.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessService } from '../../iam/access/access.service.js';
 import { ActorNameSource } from '../../iam/audit/actor-names.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
@@ -49,6 +50,7 @@ export class PeopleService {
     private readonly tenancy: Tenancy,
     private readonly users: UsersRepository,
     private readonly avatars: AvatarsService,
+    private readonly access: AccessService,
   ) {}
 
   /** `user:<id>` keys' pictures, a key with none (or a client) null. */
@@ -150,10 +152,15 @@ export class PeopleService {
   /**
    * The tenant's units as every member sees them: id, name, parent and
    * depth, nothing else (no members). Newest first in cursor pages; `q` a
-   * part of the name (any case, `%` and `_` themselves), `id` the ones to name.
+   * part of the name (any case, `%` and `_` themselves), `id` the ones to
+   * name, `creates` those where `user` may create a record of that subject
+   * (`limited`: in these alone).
    */
-  async units(query: UnitsQuery) {
-    const rows = await this.repository.units(query);
+  async units(user: Principal, query: UnitsQuery) {
+    const among = query.creates
+      ? await this.access.unitsFor(user, 'create', query.creates)
+      : undefined;
+    const rows = await this.repository.units(query, among);
     const page = toPage(rows, query);
     const ids = page.items.map((unit) => unit.id);
     const depths = ids.length ? await this.repository.depths(ids) : [];
@@ -164,6 +171,7 @@ export class PeopleService {
         depth: depthOf.get(unit.id) ?? 0,
       })),
       nextCursor: page.nextCursor,
+      ...(query.creates && { limited: among !== undefined }),
     };
   }
 

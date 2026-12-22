@@ -10,9 +10,12 @@ a key and a name, never an address or a role.
   member of the tenant, or one of its API clients. A key with no name in the
   tenant is left out, so the answer never tells it from one that doesn't
   exist. Not with `q`.
-- `GET /v1/organizational-units?q=&id=&limit=&cursor=`: every unit of the tenant
-  (id, type, name, parent, depth), newest first in cursor pages. Managing
-  units stays on `/v1/access/organizational-units`.
+- `GET /v1/organizational-units?q=&id=&creates=&limit=&cursor=`: every unit of the
+  tenant (id, type, name, parent, depth), newest first in cursor pages.
+  `creates=Note`: only those where the caller may create a note, which are
+  what the `unitId` of a new one takes (a record with `unit: 'fromRequest'`,
+  [records](../records/README.md)); `limited` then says whether it must be in
+  one of them. Managing units stays on `/v1/access/organizational-units`.
 
 Both routes are `@Can.Anyone()` and users only (an API key is refused).
 

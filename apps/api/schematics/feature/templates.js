@@ -920,7 +920,9 @@ export function readme(c) {
           ')'),
     ...(c.unit === 'fromRequest'
       ? [
-          "- A create may name its organizational unit (`unitId`): one of the tenant's the caller may create in (the create permission's unit conditions), else 422 `unit_not_found`.",
+          "- A create may name its organizational unit (`unitId`): one of the tenant's the caller may create in (the create permission's unit conditions; `GET /v1/organizational-units?creates=" +
+            t.Singular +
+            '` lists them), else 422 `unit_not_found`.',
         ]
       : []),
     '',

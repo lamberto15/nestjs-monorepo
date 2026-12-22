@@ -1,9 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { PgDialect, pgTable, uuid } from 'drizzle-orm/pg-core';
+import { PgDialect, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 import { at } from '../../core/database/columns.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
 import type { Principal } from '../auth/principal.js';
+import {
+  inMyUnits,
+  inUnitsILeadAndBelow,
+} from '../organization/unit-conditions.js';
 import {
   AccessService,
   abilityOf,
@@ -111,6 +115,59 @@ describe('can() on a soft-deletable subject', () => {
     expect(
       access.decide(ability, 'update', 'Doc', { id: 'd2', removedAt: null }),
     ).toBe(true);
+  });
+});
+
+describe('unitsFor()', () => {
+  const notes = pgTable('notes', {
+    unitId: uuid('unit_id'),
+    status: text('status'),
+  });
+  const catalog = PermissionCatalog.of(
+    definePermissions({
+      subjects: {
+        Note: {
+          actions: { create: ['mine', 'led', 'draft'] },
+          conditions: {
+            mine: inMyUnits(notes.unitId),
+            led: inUnitsILeadAndBelow(notes.unitId),
+            draft: { where: () => [[notes.status, 'draft']] },
+          },
+        },
+      },
+    }),
+  );
+  const user = { kind: 'user', id: 'u1' } as Principal;
+
+  /** Of someone in `a` and `b` who leads `c`, with a create permission for each list of conditions. */
+  const units = (...permissions: string[][]) => {
+    const access = new AccessService(
+      ...([{}, catalog, {}, {}, {}] as unknown as ConstructorParameters<
+        typeof AccessService
+      >),
+    );
+    const ability = abilityOf(
+      catalog,
+      user,
+      permissions.map((keys) => ({
+        subject: 'Note',
+        action: 'create',
+        conditions: keys.map((key) => ({ key })),
+      })),
+      { ...NO_UNITS, directUnitIds: ['a', 'b'], ledUnitIdsAndBelow: ['c'] },
+    );
+    Object.assign(access, { load: () => Promise.resolve({ ability }) });
+    return access.unitsFor(user, 'create', 'Note');
+  };
+
+  it('adds up the units of every permission, whatever else one asks of the record', async () => {
+    const both = await units(['mine', 'draft'], ['led']);
+    expect(both?.sort()).toEqual(['a', 'b', 'c']);
+    expect(await units()).toEqual([]);
+  });
+
+  it('is any unit as soon as one permission asks for none', async () => {
+    expect(await units(['mine'], ['draft'])).toBeUndefined();
   });
 });
 

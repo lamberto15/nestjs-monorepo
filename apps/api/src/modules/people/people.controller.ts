@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
   ApiBearerAuth,
@@ -13,14 +14,14 @@ import {
   DEFAULT_LIMIT,
   listSchema,
   MAX_LIMIT,
-  pageSchema,
 } from '../../core/http/pagination.js';
+import type { Principal } from '../../iam/auth/principal.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
 import {
   type PeopleQuery,
   peopleQuerySchema,
   personSchema,
-  unitRefSchema,
+  unitsPageSchema,
   type UnitsQuery,
   unitsQuerySchema,
 } from './people.schemas.js';
@@ -81,21 +82,20 @@ export class UnitDirectoryController {
   @Can.Anyone() // Any member of the tenant: only the units' ids, names and tree.
   @ApiOperation({
     summary: "Your tenant's organizational units: names and tree, for pickers",
-    description: `Every organizational unit of your tenant, newest first in cursor pages (\`limit\`: ${DEFAULT_LIMIT} a page by default, ${MAX_LIMIT} at most; follow \`nextCursor\`): its id (what \`unitId\` holds), name, parent and depth, nothing else. \`q\`: a part of the name; \`id=<id>,<id>\`: these units (an id your tenant has no unit of is left out). For any member.`,
+    description: `Every organizational unit of your tenant, newest first in cursor pages (\`limit\`: ${DEFAULT_LIMIT} a page by default, ${MAX_LIMIT} at most; follow \`nextCursor\`): its id (what \`unitId\` holds), name, parent and depth, nothing else. \`q\`: a part of the name; \`id=<id>,<id>\`: these units (an id your tenant has no unit of is left out); \`creates=Note\`: those where you may create a note, for the \`unitId\` of a new one, and \`limited\`: whether it must be in one of them. For any member.`,
   })
-  @ApiOkResponse({
-    standardSchema: pageSchema(unitRefSchema).pick({
-      items: true,
-      nextCursor: true,
-    }),
-  })
+  @ApiOkResponse({ standardSchema: unitsPageSchema })
   @ApiBadRequestResponse({
-    description: 'A bad `q`, `id`, `limit` or `cursor` (validation_failed).',
+    description:
+      'A bad `q`, `id`, `creates`, `limit` or `cursor` (validation_failed).',
   })
   @ApiForbiddenResponse({
     description: 'Your session acts in no tenant (tenant_required).',
   })
-  list(@Query({ schema: unitsQuerySchema }) query: UnitsQuery) {
-    return this.people.units(query);
+  list(
+    @CurrentUser() user: Principal,
+    @Query({ schema: unitsQuerySchema }) query: UnitsQuery,
+  ) {
+    return this.people.units(user, query);
   }
 }

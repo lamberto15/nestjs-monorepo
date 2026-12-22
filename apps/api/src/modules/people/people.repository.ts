@@ -74,8 +74,8 @@ export class PeopleRepository {
       .limit(limit);
   }
 
-  /** A page of units, newest first, one more than the limit. */
-  units(query: UnitsQuery) {
+  /** A page of units (`among` these ids, when given), newest first, one more than the limit. */
+  units(query: UnitsQuery, among?: string[]) {
     return this.db
       .select({
         id: organizationalUnits.id,
@@ -90,6 +90,7 @@ export class PeopleRepository {
             ? ilike(organizationalUnits.name, `%${escapeLike(query.q)}%`)
             : undefined,
           query.id ? inArray(organizationalUnits.id, query.id) : undefined,
+          among && inArray(organizationalUnits.id, among),
           afterCursor(organizationalUnits.id, query),
         ),
       )

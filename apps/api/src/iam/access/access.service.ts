@@ -522,6 +522,27 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
     return (await this.load(principal)).context;
   }
 
+  /**
+   * The units where this principal may `action` a record of `subject`:
+   * those its permissions' conditions let `unitId` hold, `undefined` for
+   * any. What a condition asks of another field is the record's to answer
+   * (`can()`).
+   */
+  async unitsFor(
+    principal: Principal,
+    action: string,
+    subject: string,
+  ): Promise<string[] | undefined> {
+    const { ability } = await this.load(principal);
+    const units = ability
+      .rulesFor(action, subject)
+      .map(
+        ({ conditions }) =>
+          (conditions?.unitId as { $in: string[] } | undefined)?.$in,
+      );
+    return units.every((ids) => ids !== undefined) ? units.flat() : undefined;
+  }
+
   /** The principal's permissions, as stored (an administrator's is ALL). */
   async permissions(principal: Principal): Promise<PermissionInput[]> {
     return (await this.load(principal)).permissions;

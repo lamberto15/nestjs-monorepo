@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AccessModule } from '../../iam/access/access.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { AvatarsModule } from '../attachments/avatars/avatars.module.js';
 import {
@@ -16,7 +17,7 @@ import { PeopleService } from './people.service.js';
  * they need) come with it, for `avatarUrl`.
  */
 @Module({
-  imports: [StorageModule, AvatarsModule],
+  imports: [AccessModule, StorageModule, AvatarsModule],
   controllers: [PeopleController, UnitDirectoryController],
   providers: [PeopleService, PeopleRepository],
   exports: [PeopleService],

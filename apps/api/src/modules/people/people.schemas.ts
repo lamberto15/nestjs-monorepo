@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { DEFAULT_LIMIT, MAX_LIMIT } from '../../core/http/pagination.js';
+import {
+  DEFAULT_LIMIT,
+  MAX_LIMIT,
+  pageSchema,
+} from '../../core/http/pagination.js';
 import { UNIT_TYPES } from '../../iam/organization/organization.tables.js';
 
 /** Rows GET /v1/people answers at most, and the keys `key=` resolves at most. */
@@ -94,6 +98,15 @@ export const unitsQuerySchema = z
       .describe(
         `Unit ids to name, comma-separated, ${MAX_LIMIT} at most: an id your tenant has no unit of is left out of the answer.`,
       ),
+    creates: z
+      .string()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        'Only the units where you may create a record of this kind (as permissions name it): what the `unitId` of a new one may hold. None when you may create none.',
+      )
+      .meta({ example: 'Note' }),
     limit: z.coerce
       .number()
       .int()
@@ -106,7 +119,9 @@ export const unitsQuerySchema = z
     cursor: z
       .uuid()
       .optional()
-      .describe('`nextCursor` of the previous page (the same `q` and `id`).'),
+      .describe(
+        '`nextCursor` of the previous page (the same `q`, `id` and `creates`).',
+      ),
     lang: z.string().max(35).optional(),
   })
   .strict();
@@ -123,3 +138,15 @@ export const unitRefSchema = z.object({
     .describe('The unit it is under; null for a top-level unit.'),
   depth: z.number().int().describe('0 for a top-level unit.'),
 });
+
+/** A page of GET /v1/organizational-units. */
+export const unitsPageSchema = pageSchema(unitRefSchema)
+  .pick({ items: true, nextCursor: true })
+  .extend({
+    limited: z
+      .boolean()
+      .optional()
+      .describe(
+        'Only with `creates`. True: you may create one in these units only. False: anywhere, in no unit too.',
+      ),
+  });

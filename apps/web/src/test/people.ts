@@ -47,11 +47,13 @@ export function peopleHandler(
 /**
  * `GET /v1/organizational-units` over these units, as the API answers it: `q` a part of the
  * name, `id=` these units (one nobody has is left out); one page. `asked`
- * gets every call's query string.
+ * gets every call's query string. With `creates=`, all of them: `limited`
+ * says whether the user may create one in these alone.
  */
 export function unitsHandler(
   units: readonly { id: string; name: string }[],
   asked?: URLSearchParams[],
+  limited = false,
 ) {
   return http.get('/v1/organizational-units', ({ request }) => {
     const query = new URL(request.url).searchParams;
@@ -66,6 +68,7 @@ export function unitsHandler(
         )
         .map((t) => ({ ...t, parentId: null, depth: 0 })),
       nextCursor: null,
+      ...(query.has('creates') && { limited }),
     });
   });
 }

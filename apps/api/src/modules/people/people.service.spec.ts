@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessService } from '../../iam/access/access.service.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { AvatarsService } from '../attachments/avatars/avatars.service.js';
 import { PeopleRepository } from './people.repository.js';
@@ -28,6 +29,7 @@ describe('PeopleService', () => {
         { provide: Tenancy, useValue: tenancy },
         { provide: UsersRepository, useValue: users },
         { provide: AvatarsService, useValue: avatars },
+        { provide: AccessService, useValue: {} },
       ],
     }).compile();
     service = moduleRef.get(PeopleService);

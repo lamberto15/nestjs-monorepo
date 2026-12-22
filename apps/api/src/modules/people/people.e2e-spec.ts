@@ -1,19 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import {
-  accessModules,
-  member,
-  tenantWithAdmin,
-} from '../../../test/access.js';
+import { member, tenantWithAdmin } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
+import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { testItemModules, unitCreator } from '../../../test/records.js';
 import type { Database } from '../../core/database/database.js';
 import { userAvatars } from '../attachments/avatars/avatars.tables.js';
 import { PeopleModule } from './people.module.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
+  process.env.IDEMPOTENCY = 'optional';
   process.env.REDIS_PREFIX = `test-people-${process.pid}-${Date.now()}`;
 });
 
@@ -28,7 +27,11 @@ describe('people (e2e)', () => {
   let t: Awaited<ReturnType<typeof tenantWithAdmin>>;
 
   beforeAll(async () => {
-    app = await bootModules(...accessModules(), PeopleModule);
+    app = await bootModules(
+      ...testItemModules(),
+      testItemsModule(),
+      PeopleModule,
+    );
     t = await tenantWithAdmin(app);
   });
   afterAll(() => app.close());
@@ -283,6 +286,42 @@ describe('people (e2e)', () => {
       ]);
     });
 
+    it('names with creates= the units where the caller may create one: those a create takes', async () => {
+      const elsewhere = await unit(t.admin.headers, `Elsewhere ${tag()}`);
+      const { person, unitIds } = await unitCreator(app, t, 2);
+      const offered = async (headers: Record<string, string>) => {
+        const url = '/v1/organizational-units?creates=TestItem&limit=100';
+        const { items, limited } = (await get(url, headers)).json<{
+          items: UnitRef[];
+          limited: boolean;
+        }>();
+        return { ids: items.map((row) => row.id).sort(), limited };
+      };
+
+      expect(await offered(person.headers)).toEqual({
+        ids: unitIds.sort(),
+        limited: true,
+      });
+      for (const [unitId, status] of [
+        [unitIds[0], 201],
+        [elsewhere, 422],
+      ]) {
+        const created = await app.inject({
+          method: 'POST',
+          url: '/v1/test-items',
+          headers: person.headers,
+          payload: { title: 'Placed', unitId },
+        });
+        expect(created.statusCode).toBe(status);
+      }
+      // Anywhere for an administrator; nowhere for who may create none.
+      const all = await offered(t.admin.headers);
+      expect(all.ids).toContain(elsewhere);
+      expect(all.limited).toBe(false);
+      const none = await offered((await named('Reader')).headers);
+      expect(none).toEqual({ ids: [], limited: true });
+    });
+
     it('searches names with % and _ as themselves', async () => {
       const x = tag();
       const literal = await unit(t.admin.headers, `Ops_100% ${x}`);
@@ -305,6 +344,7 @@ describe('people (e2e)', () => {
         'id=nope',
         'limit=101',
         'cursor=nope',
+        'creates=',
         'x=1',
       ]) {
         const res = await get(
