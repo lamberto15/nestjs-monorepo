@@ -1124,4 +1124,146 @@ describe('AiAssistant', () => {
     });
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
   });
+
+  it('attaches files by their name when the browser gives no type, refuses the others, and sends what is left', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    let parts: { type: string; mediaType?: string; filename?: string }[] = [];
+    server.use(
+      http.post('/v1/ai/chat', async ({ request }) => {
+        const body = (await request.json()) as {
+          messages: { parts: typeof parts }[];
+        };
+        parts = body.messages.at(-1)!.parts;
+        return sseResponse([{ type: 'start' }, { type: 'finish' }, '[DONE]']);
+      }),
+    );
+    // The handler refuses a type itself: the input's `accept` is only a hint.
+    const user = userEvent.setup({ applyAccept: false });
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    const picker =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!;
+
+    await user.upload(picker, [new File(['x'], 'run.exe')]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'run.exe is not a supported file type.',
+    );
+    await user.upload(
+      picker,
+      ['a.md', 'b.csv', 'c.json', 'd.txt'].map((n) => new File(['x'], n)),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You can attach up to 3 files per message.',
+    );
+    expect(screen.getByRole('button', { name: 'Attach files' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Remove b.csv' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() =>
+      expect(parts).toMatchObject([
+        { type: 'file', filename: 'a.md', mediaType: 'text/markdown' },
+        { type: 'file', filename: 'c.json', mediaType: 'application/json' },
+        { type: 'text' },
+      ]),
+    );
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+  });
+
+  it('shows the reasoning and a fenced block, and copies the answer', async () => {
+    mockAiSetting(true);
+    mockThreads();
+    server.use(
+      http.post('/v1/ai/chat', () =>
+        sseResponse([
+          { type: 'start' },
+          { type: 'start-step' },
+          { type: 'reasoning-start', id: 'r' },
+          { type: 'reasoning-delta', id: 'r', delta: 'Reading the roles' },
+          { type: 'reasoning-end', id: 'r' },
+          { type: 'text-start', id: 't' },
+          { type: 'text-delta', id: 't', delta: '```sh\npnpm test\n```' },
+          { type: 'text-end', id: 't' },
+          { type: 'finish-step' },
+          { type: 'finish', finishReason: 'stop' },
+          '[DONE]',
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Message the AI assistant' }),
+      'hi{Enter}',
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Thought' }));
+    expect(await screen.findByText('Reading the roles')).toBeInTheDocument();
+    expect(screen.getByText('sh')).toBeInTheDocument();
+    expect(screen.getByText('pnpm test')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copy response' }));
+    expect(
+      await screen.findByRole('button', { name: 'Copied' }),
+    ).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('```sh\npnpm test\n```');
+  });
+
+  it('keeps the chat over closing and over picking or deleting threads, and says when none can be started', async () => {
+    mockAiSetting(true);
+    mockThreads([THREAD_1]);
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    const open = async () => {
+      await user.click(screen.getByRole('button', { name: 'History' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Workspace roles check' }),
+      );
+    };
+    const input = () =>
+      screen.getByRole('textbox', { name: 'Message the AI assistant' });
+    await open();
+    expect(await screen.findByText('Earlier saved answer')).toBeInTheDocument();
+    await user.type(input(), 'A draft');
+
+    // The open thread, picked again: kept as it is, the caret back in the box.
+    await open();
+    await waitFor(() => expect(input()).toHaveFocus());
+    expect(screen.getByText('Earlier saved answer')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Open AI assistant' }));
+    expect(await screen.findByText('Earlier saved answer')).toBeInTheDocument();
+    expect(input()).toHaveValue('A draft');
+    await waitFor(() => expect(input()).toHaveFocus());
+
+    // Another thread than the open one goes: the chat stays.
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    server.use(
+      http.post('/v1/ai/threads', () => problem(500, 'internal_error')),
+    );
+    await user.click(input());
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(input()).toHaveValue('A draft');
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Delete conversation: Workspace roles check',
+      }),
+    );
+    expect(
+      await screen.findByText('No saved conversations yet.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
 });
