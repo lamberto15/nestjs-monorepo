@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { useSwitchTenant } from '@/components/tenant-switcher';
 import { EmptyState } from '@/components/empty-state';
 import { SearchBox } from '@/components/list-page';
+import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
 import { formatDateTime } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
@@ -154,17 +155,7 @@ export function TenantsPage() {
           <EmptyState title={t(search ? 'list.noMatch' : 'list.empty')} />
         )
       )}
-      {list.hasNextPage && (
-        <Button
-          variant="outline"
-          className="self-start"
-          disabled={list.isFetchingNextPage}
-          onClick={() => void list.fetchNextPage()}
-        >
-          {list.isFetchingNextPage && <Spinner />}
-          {t('common:list.loadMore')}
-        </Button>
-      )}
+      <LoadMore list={list} />
       {/* Mounted only while open: a cancelled draft doesn't come back. */}
       {creating && (
         <CreateTenantDialog

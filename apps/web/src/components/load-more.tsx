@@ -2,7 +2,7 @@ import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
 import { useTranslation } from 'react-i18next';
 
-/** The next cursor page of a forms list, while there is one. */
+/** The next cursor page of a list, while there is one. */
 export function LoadMore(props: {
   list: {
     hasNextPage: boolean;
@@ -10,7 +10,7 @@ export function LoadMore(props: {
     fetchNextPage: () => unknown;
   };
 }) {
-  const { t } = useTranslation('forms');
+  const { t } = useTranslation();
   const { list } = props;
   if (!list.hasNextPage) return null;
   return (
@@ -21,7 +21,7 @@ export function LoadMore(props: {
       onClick={() => void list.fetchNextPage()}
     >
       {list.isFetchingNextPage && <Spinner />}
-      {t('loadMore')}
+      {t('list.loadMore')}
     </Button>
   );
 }

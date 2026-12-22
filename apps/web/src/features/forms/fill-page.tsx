@@ -18,6 +18,7 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
+import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
 import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
@@ -39,7 +40,6 @@ import {
   pagesOf,
   stateOf,
 } from './form-renderer';
-import { LoadMore } from './load-more';
 
 /** Whether an error's path (`answers.<key>…`) is one of these fields'. */
 const onPage = (path: string, keys: ReadonlySet<string>) =>

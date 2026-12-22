@@ -11,6 +11,7 @@ import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
+import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
 import { NotificationRow } from './notification-item';
 import {
@@ -127,17 +128,7 @@ export function Inbox() {
           ))}
         </ul>
       )}
-      {list.hasNextPage && (
-        <Button
-          variant="outline"
-          className="self-center"
-          disabled={list.isFetchingNextPage}
-          onClick={() => void list.fetchNextPage()}
-        >
-          {list.isFetchingNextPage && <Spinner />}
-          {t('inbox.loadMore')}
-        </Button>
-      )}
+      <LoadMore list={list} />
     </Page>
   );
 }

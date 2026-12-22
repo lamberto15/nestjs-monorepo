@@ -5,8 +5,7 @@
   },
   "inbox": {
     "title": "Approvals",
-    "error": "Could not load the approvals.",
-    "loadMore": "Load more"
+    "error": "Could not load the approvals."
   },
   "tabs": {
     "mine": "Waiting for me",

@@ -4,7 +4,6 @@
   "empty": "You are not watching any record.",
   "error": "The list could not be loaded.",
   "retry": "Try again",
-  "loadMore": "Load more",
   "since": "since {{date}}",
   "subjects": {
     "Note": "Note"

@@ -23,7 +23,6 @@
     "unread_other": "{{count}} unread",
     "unreadCapped": "1,000+ unread",
     "empty": "No notifications here.",
-    "loadMore": "Load more",
     "filters": {
       "status": "Status",
       "type": "Type",

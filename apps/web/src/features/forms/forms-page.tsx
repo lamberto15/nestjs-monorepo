@@ -28,6 +28,7 @@ import { PlusIcon } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
+import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
 import { useCan } from '@/lib/features';
 import {
@@ -36,7 +37,6 @@ import {
   formsQuery,
   useCreateForm,
 } from './api';
-import { LoadMore } from './load-more';
 
 /**
  * The tenant's forms (apps/api/src/modules/forms/README.md): each with its

@@ -9,6 +9,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
 import { useDateTimeFormat } from '@/lib/date-time';
 import { useFeature } from '@/lib/features';
@@ -75,17 +76,7 @@ export function InboxPage(props: { tab: Tab }) {
           ))}
         </ul>
       )}
-      {list.hasNextPage && (
-        <Button
-          variant="outline"
-          className="self-center"
-          disabled={list.isFetchingNextPage}
-          onClick={() => void list.fetchNextPage()}
-        >
-          {list.isFetchingNextPage && <Spinner />}
-          {t('inbox.loadMore')}
-        </Button>
-      )}
+      <LoadMore list={list} />
       <DelegationsDialog open={delegating} onOpenChange={setDelegating} />
     </Page>
   );

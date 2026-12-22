@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { EyeOffIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { LoadMore } from '@/components/load-more';
 import { useDateTimeFormat } from '@/lib/date-time';
 import {
   subscriptionsQuery,
@@ -52,17 +53,7 @@ export function WatchingList() {
           ))}
         </ul>
       )}
-      {list.hasNextPage && (
-        <Button
-          variant="outline"
-          className="self-center"
-          disabled={list.isFetchingNextPage}
-          onClick={() => void list.fetchNextPage()}
-        >
-          {list.isFetchingNextPage && <Spinner />}
-          {t('loadMore')}
-        </Button>
-      )}
+      <LoadMore list={list} />
     </div>
   );
 }
