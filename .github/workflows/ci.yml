@@ -172,15 +172,18 @@ jobs:
             exit 1
           fi
       # The generator's web pages compile against the app and pass their own
-      # test (its API half is proved by test/fixtures/generated-feature). Last
-      # in the job: it adds a feature to the checkout.
+      # test (its API half is proved by test/fixtures/generated-feature). It is
+      # named as the features in the generator's own tests, as a project's may
+      # be: they still pass beside it. Last in the job: it adds a feature to
+      # the checkout.
       - name: A generated feature's web pages type-check and pass their test
         run: |
-          pnpm feature:add smoke-items --fields "title:string,body:text?,notes:markdown?,status:enum(draft|done),amount:money?,dueOn:date?" --addons all --unit fromRequest
+          pnpm feature:add invoices --fields "title:string,body:text?,notes:markdown?,status:enum(draft|done),amount:money?,dueOn:date?" --addons all --unit fromRequest
           pnpm client:generate
           pnpm --filter @nestjs-monorepo/api-client build
           pnpm --filter @nestjs-monorepo/web typecheck
-          pnpm --filter @nestjs-monorepo/web exec vitest run src/features/smoke-items
+          pnpm --filter @nestjs-monorepo/web exec vitest run src/features/invoices
+          pnpm --filter api exec vitest run test/fixtures/generated-feature.spec.ts addon.spec.ts
 
   # The e2e tests on real PostgreSQL and Redis. Their harness
   # (apps/api/test/global-setup.ts) needs a role that may create databases and

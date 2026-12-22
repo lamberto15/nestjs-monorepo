@@ -2,7 +2,7 @@
 // kebab-case (`invoice-lines`) for the module, table, service and
 // controller, singular for what is about one record.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -40,6 +40,7 @@ const OPENAPI = join(
   import.meta.dirname,
   '../../../../packages/api-client/openapi.json',
 );
+const FEATURES = join(import.meta.dirname, '../../src/features');
 
 /** Refuses a feature's name the app has already, naming the route it would clash with. */
 export function assertFree(plural) {
@@ -50,9 +51,13 @@ export function assertFree(plural) {
     // No client, or its conflict markers mid-merge (docs/upgrading.md): the
     // app itself doesn't start with a route taken twice (http-setup.ts).
   }
-  const route = Object.keys(paths).find(
-    (path) => path.split('/').find((s) => s && !/^v\d+$/.test(s)) === plural,
-  );
+  // A feature's own route is no clash: its files "exist already" where they do,
+  // and the generator's tests write one of any name to an empty tree.
+  const route =
+    !existsSync(join(FEATURES, plural)) &&
+    Object.keys(paths).find(
+      (path) => path.split('/').find((s) => s && !/^v\d+$/.test(s)) === plural,
+    );
   if (route || RESERVED.has(plural)) {
     throw new Error(
       route
