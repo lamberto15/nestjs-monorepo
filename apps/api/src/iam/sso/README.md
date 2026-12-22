@@ -84,6 +84,7 @@ password, or the account of that address. `active: false` (PATCH, PUT) or
 DELETE deactivates the membership; with no other active membership left
 the account itself is deactivated (`scim_deprovisioned_users` remembers
 it was SCIM), and provisioning it again reactivates it. Never deleted.
+A `password` (Okta always sends one) is never kept: nobody signs in with it.
 Groups are top-level units (type `team`) whose members are provisioned
 users; a removed member's unit membership is ended, kept as history, and so
 are all of a deleted user's.

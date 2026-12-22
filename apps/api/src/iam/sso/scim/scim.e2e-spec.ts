@@ -334,6 +334,36 @@ describe('SCIM provisioning (e2e)', () => {
     expect((await account(user.id))?.name).toBe('Ada Lovelace');
   });
 
+  it('never keeps nor answers the password a directory sends (Okta always does)', async () => {
+    const password = 'S3cret-of-the-directory';
+    const input = newUser({ password });
+    const created = await send('POST', '/Users', scim, input);
+    expect(created.statusCode, created.body).toBe(201);
+    const { id } = created.json<{ id: string }>();
+    const answers = [
+      created,
+      await send('PUT', `/Users/${id}`, scim, { ...input, Password: password }),
+      await send('PATCH', `/Users/${id}`, scim, {
+        schemas: [PATCH],
+        Operations: [
+          { op: 'replace', path: 'password', value: password },
+          { op: 'replace', value: { password, title: 'Engineer' } },
+        ],
+      }),
+      await send('GET', `/Users/${id}`, scim),
+      await send('GET', '/Users', scim),
+    ];
+    for (const { statusCode, body } of answers) {
+      expect(statusCode, body).toBeLessThan(300);
+      expect(body).not.toContain(password);
+    }
+    const [row] = await inTenant(tenantId, () =>
+      db().select().from(scimUsers).where(eq(scimUsers.userId, id)),
+    );
+    expect(row!.attributes).toMatchObject({ title: 'Engineer' });
+    expect(JSON.stringify(row)).not.toContain(password);
+  });
+
   it('refuses a new userName outside the verified domains, by PUT and PATCH alike', async () => {
     const input = newUser();
     const user = await provision(input);

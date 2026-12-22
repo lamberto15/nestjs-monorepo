@@ -48,7 +48,8 @@ const scimBoolean = z.preprocess(
 /**
  * A SCIM User as an IdP writes it (RFC 7643 §4.1): `userName` required;
  * the core attributes this API reads checked, the rest (and the
- * enterprise extension) kept as sent, in `scim_users.attributes`.
+ * enterprise extension) kept as sent, in `scim_users.attributes`, but for a
+ * `password`.
  */
 export const scimUserSchema = z.looseObject({
   schemas: z.array(z.string()).optional(),
@@ -76,8 +77,20 @@ export const scimUserSchema = z.looseObject({
 });
 export type ScimUserInput = z.infer<typeof scimUserSchema>;
 
-/** What is never stored: the server's own attributes, and those with a column. */
-const NOT_STORED = new Set(['id', 'meta', 'schemas', 'active', 'externalId']);
+/**
+ * What is never stored, in lower case (attribute names are case-insensitive,
+ * RFC 7643 §2.1): the server's own attributes, those with a column, and the
+ * password Okta always sends: nobody signs in with it here, and it must not
+ * be kept in clear (§9.2).
+ */
+const NOT_STORED = new Set([
+  'id',
+  'meta',
+  'schemas',
+  'active',
+  'externalid',
+  'password',
+]);
 
 interface Row {
   userId: string;
@@ -641,7 +654,8 @@ export class ScimUsersService implements ScimMembers {
 const attributesOf = (input: ScimUserInput) =>
   Object.fromEntries(
     Object.entries(input).filter(
-      ([key, value]) => !NOT_STORED.has(key) && value !== undefined,
+      ([key, value]) =>
+        !NOT_STORED.has(key.toLowerCase()) && value !== undefined,
     ),
   );
 
