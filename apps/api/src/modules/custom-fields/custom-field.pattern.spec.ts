@@ -45,6 +45,16 @@ describe('custom-field patterns (RE2)', () => {
     expect(compilePattern('kept-[0-9]+')).not.toBe(first);
   });
 
+  it('does not compile a costly pattern to refuse it, nor drop a kept one for it', () => {
+    const first = compilePattern('kept-[a-z]+');
+    for (let i = 0; i < MAX_COMPILED_PATTERNS; i++) {
+      const costly = `\\p{L}{1,100}${i}`;
+      expect(patternProblem(costly)).toBeNull();
+      expect(patternCostProblem(costly)).toMatch(/^Too costly/);
+    }
+    expect(compilePattern('kept-[a-z]+')).toBe(first);
+  });
+
   it('refuses a costly pattern, not an ordinary one', () => {
     for (const pattern of [
       '\\p{L}{1,100}',

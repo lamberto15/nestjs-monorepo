@@ -14,8 +14,8 @@ import RE2 from 're2';
  * construction. What it leaves out is exactly what needs backtracking:
  * backreferences (`\1`, `\k<name>`) and lookaround (`(?=`, `(?!`, `(?<=`,
  * `(?<!`); it also caps a repetition count at 1,000. Those patterns are
- * refused when the administrator saves them, by the same compile that runs
- * them on values, so a pattern that saves always runs.
+ * refused when the administrator saves them, by the engine that runs them on
+ * values, so a pattern that saves always runs.
  *
  * What a pattern does cost is its compile (over 100 ms for a counted
  * repetition of a Unicode class), so each is compiled once and kept, and a
@@ -32,9 +32,9 @@ export interface CompiledPattern {
 /** The pattern anchored: the whole value must match, not a part of it. */
 const anchored = (pattern: string) => `^(?:${pattern})$`;
 
-// shortcut: per process, 500 patterns, oldest out; raise it if instances serve more distinct ones.
+// shortcut: per process, 200 patterns (as many as a form's fields; the costliest hold 1 MB each), oldest out; raise it if instances serve more distinct ones.
 const compiledPatterns = new Map<string, CompiledPattern>();
-export const MAX_COMPILED_PATTERNS = 500;
+export const MAX_COMPILED_PATTERNS = 200;
 
 /**
  * Compiles a pattern for the values, or throws a `SyntaxError` with RE2's
@@ -57,31 +57,38 @@ export function compilePattern(pattern: string): CompiledPattern {
 const COMPILE_BUDGET = 1_000_000;
 
 /**
- * `null` unless the pattern is too costly to take. Apart from
- * `patternProblem`: a pattern stored before this rule still runs, so it is
- * asked of new patterns only. `RE2.Set` is the one RE2 entry that takes a
- * memory budget, and it gives up as soon as the program outgrows it.
+ * Why RE2 does not take the pattern within a memory budget: a `SyntaxError`
+ * for its syntax, any other error for its cost. `RE2.Set` is the one RE2
+ * entry with a budget, and it gives up as soon as the program outgrows it.
  */
-export function patternCostProblem(pattern: string): string | null {
+function refusalWithin(maxMem: number, pattern: string): Error | null {
   try {
-    new RE2.Set([anchored(pattern)], 'u', { maxMem: COMPILE_BUDGET });
-  } catch (error) {
-    // Any other error is the syntax: `patternProblem` names it.
-    if ((error as Error).message.includes('could not be compiled')) {
-      return 'Too costly to run: a counted repetition of a large class, such as \\p{L}{1,100}, makes a huge pattern. Use + or * and limit the length with minLength and maxLength.';
-    }
-  }
-  return null;
-}
-
-/** `null` when the pattern compiles; otherwise why not, for the administrator. */
-export function patternProblem(pattern: string): string | null {
-  try {
-    compilePattern(pattern);
+    new RE2.Set([anchored(pattern)], 'u', { maxMem });
     return null;
   } catch (error) {
+    return error as Error;
+  }
+}
+
+/**
+ * `null` unless the pattern is too costly to take. Apart from
+ * `patternProblem`: a pattern stored before this rule still runs, so it is
+ * asked of new patterns only.
+ */
+export function patternCostProblem(pattern: string): string | null {
+  const refusal = refusalWithin(COMPILE_BUDGET, pattern);
+  return refusal && !(refusal instanceof SyntaxError)
+    ? 'Too costly to run: a counted repetition of a large class, such as \\p{L}{1,100}, makes a huge pattern. Use + or * and limit the length with minLength and maxLength.'
+    : null;
+}
+
+/** `null` when RE2 takes the pattern's syntax; otherwise why not, for the administrator. */
+export function patternProblem(pattern: string): string | null {
+  // No program fits one byte: only the syntax is read, whatever the pattern costs.
+  const refusal = refusalWithin(1, pattern);
+  if (refusal instanceof SyntaxError) {
     // RE2's messages: `<reason>: <the fragment it stopped at>`.
-    const message = error instanceof Error ? error.message : String(error);
+    const { message } = refusal;
     const reason = message.split(':')[0]!.trim();
     const fragment = message.slice(reason.length + 1).trim();
     if (reason === 'invalid perl operator' && fragment.startsWith('(?')) {
@@ -95,4 +102,5 @@ export function patternProblem(pattern: string): string | null {
     }
     return `Not a valid regular expression (${reason}).`;
   }
+  return null;
 }
