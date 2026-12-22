@@ -121,7 +121,11 @@ describe('the whole app (e2e)', () => {
     const root = import.meta.dirname;
     const encryption = app.get(EncryptionService, { strict: false });
     const declared = new Set<string>();
-    for (const file of globSync('**/*.tables.ts', { cwd: root })) {
+    // The tables a removed module left (`src/removed`) have nobody to declare theirs.
+    for (const file of globSync('**/*.tables.ts', {
+      cwd: root,
+      exclude: ['removed'],
+    })) {
       const tables = Object.values((await import(join(root, file))) as object);
       for (const table of tables.filter((value) => is(value, PgTable))) {
         for (const column of Object.values(getColumns(table))) {
