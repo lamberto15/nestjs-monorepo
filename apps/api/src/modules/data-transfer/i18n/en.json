@@ -1,6 +1,6 @@
 {
   "dataTransfer": {
-    "tooMany": "You have {max} exports and imports waiting or running. Start another when one of them has ended.",
+    "tooMany": "You have {max} exports or imports waiting or running. Start another when one of them has ended.",
     "template": {
       "sheets": {
         "data": "Data",

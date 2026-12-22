@@ -32,7 +32,7 @@ import {
 import type { ListQuery } from '../../core/http/list-query.js';
 import { pageSchema } from '../../core/http/pagination.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
-import { MAX_OPEN_TRANSFERS } from '../data-transfer/data-transfer.service.js';
+import { MAX_OPEN_TRANSFERS } from '../data-transfer/open-transfers.js';
 import { REPORT_LIST } from './reports.lists.js';
 import {
   type CreateReportDto,

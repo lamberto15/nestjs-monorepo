@@ -6,6 +6,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
+import { member } from '../../../test/access.js';
 import { accessTokenFor } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { recordsTenant, testItemModules } from '../../../test/records.js';
@@ -182,6 +183,52 @@ describe('account export (e2e)', () => {
       tx.withTransaction(() => personal.erase(team.editor.id, null)),
     );
     expect([...held.keys()]).toEqual([]);
+  });
+
+  it('lets a person have five waiting or running, and start ten in a minute', async () => {
+    const { headers } = await member(app, team.tenantId, []);
+    const start = (by = headers) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/account/export',
+        headers: by,
+        payload: { format: 'csv' },
+      });
+    const queue = app.get<Queue>(getQueueToken(ACCOUNT_EXPORTS));
+    const ids: string[] = [];
+    await queue.pause();
+    try {
+      // All at once: no two of them take the last place.
+      const answers = await Promise.all(
+        Array.from({ length: 7 }, () => start()),
+      );
+      for (const answer of answers) {
+        if (answer.statusCode === 202) ids.push(answer.json().id);
+        else {
+          expect(answer.statusCode, answer.body).toBe(429);
+          expect(answer.json()).toMatchObject({ code: 'too_many_transfers' });
+        }
+      }
+      expect(ids).toHaveLength(5);
+      // They are this person's alone.
+      expect((await start(team.nobody.headers)).statusCode).toBe(202);
+    } finally {
+      await queue.resume();
+    }
+    await vi.waitFor(
+      async () => {
+        for (const id of ids) {
+          expect(await queue.getJobState(id)).toBe('completed');
+        }
+      },
+      { timeout: 60_000 },
+    );
+    for (let started = 8; started <= 10; started++) {
+      expect((await start()).statusCode).toBe(202);
+    }
+    const past = await start();
+    expect(past.statusCode).toBe(429);
+    expect(past.json()).toMatchObject({ code: 'rate_limited' });
   });
 
   it('gives no link once the export has expired', async () => {

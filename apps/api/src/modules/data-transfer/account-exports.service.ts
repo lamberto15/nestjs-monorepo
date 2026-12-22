@@ -16,6 +16,7 @@ import { PersonalDataService } from '../../iam/personal-data/personal-data.servi
 import { accountFileKey } from '../storage/storage.keys.js';
 import type { TransferFormat } from './data-transfer.types.js';
 import { CONTENT_TYPES, createWriter } from './formats.js';
+import { OpenTransfers } from './open-transfers.js';
 import {
   keptUntil,
   linkWhileKept,
@@ -61,15 +62,27 @@ export class AccountExports {
     @InjectQueue(ACCOUNT_EXPORTS)
     private readonly queue: Queue<ExportJob, ExportResult>,
     private readonly jobs: JobIndex,
+    private readonly open: OpenTransfers,
     private readonly disk: StorageDisk,
     private readonly audit: AuditService,
     private readonly tenancy: Tenancy,
   ) {}
 
-  async start(user: UserPrincipal, format: TransferFormat) {
+  /** Queues one more, of the few a person may have open (OpenTransfers). */
+  start(user: UserPrincipal, format: TransferFormat) {
+    return this.open.start(this.queue, null, user, (list) =>
+      this.enqueue(user, format, list),
+    );
+  }
+
+  private async enqueue(
+    user: UserPrincipal,
+    format: TransferFormat,
+    openList: string,
+  ) {
     const id = randomUUID();
     // Listed before it is queued: an entry whose job never came is skipped.
-    await this.jobs.add([ACCOUNT_EXPORTS], null, user, id);
+    await this.jobs.add([ACCOUNT_EXPORTS, openList], null, user, id);
     await this.queue.add(
       'export',
       { tenantId: null, userId: user.id, format },

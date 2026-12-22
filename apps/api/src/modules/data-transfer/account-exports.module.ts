@@ -10,13 +10,14 @@ import {
   AccountExportProcessor,
   AccountExports,
 } from './account-exports.service.js';
+import { OpenTransfers } from './open-transfers.js';
 
 /**
  * `POST /v1/account/export` and `GET /v1/account/exports`: a person's copy
  * of their data, written on the `account-exports` queue from every module's
  * `@PersonalData()` section, each file deleted on the same queue (a delayed
- * job) once past TRANSFER_KEPT_MS. Needs QueuesModule, StorageModule and the
- * app's PersonalDataModule.
+ * job) once past TRANSFER_KEPT_MS. Needs QueuesModule, StorageModule,
+ * SharedLocksModule and the app's PersonalDataModule.
  */
 @Module({
   imports: [
@@ -29,6 +30,6 @@ import {
     PersonalDataModule,
   ],
   controllers: [AccountExportsController],
-  providers: [AccountExports, AccountExportProcessor],
+  providers: [AccountExports, AccountExportProcessor, OpenTransfers],
 })
 export class AccountExportsModule {}

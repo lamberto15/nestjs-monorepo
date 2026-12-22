@@ -30,6 +30,7 @@ import { ImportLimits } from './import-limits.js';
 import { ImportMappingsController } from './import-mappings.controller.js';
 import { ImportMappingsService } from './import-mappings.service.js';
 import { ImportUpload } from './import-upload.interceptor.js';
+import { OpenTransfers } from './open-transfers.js';
 import { PrincipalNow } from './principal-now.js';
 import { RecordTransfers } from './record-transfers.js';
 import { OperatorGuard } from '../../iam/auth/operator-only.js';
@@ -47,8 +48,8 @@ import { TransferFilesSweep } from './transfer-files.sweep.js';
  * import limits. A record takes part by importing
  * `DataTransferModule.forRecord(DECLARATION)` in its feature module, which
  * brings this module along. Needs QueuesModule, StorageModule,
- * SharedOutboxModule, SharedLocksModule (the sweep of the files), JobsModule's
- * Redis and what AccessModule needs.
+ * SharedOutboxModule, SharedLocksModule (a person's starts, the sweep of the
+ * files), JobsModule's Redis and what AccessModule needs.
  */
 export type { TransferRecordOptions };
 
@@ -79,6 +80,7 @@ export type { TransferRecordOptions };
     ImportLimits,
     ImportMappingsService,
     ImportUpload,
+    OpenTransfers,
     PrincipalNow,
     RecordTransfers,
     OperatorGuard,

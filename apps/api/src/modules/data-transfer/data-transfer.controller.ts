@@ -17,7 +17,6 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { StorageDisk, type StoredUpload } from '@nestjs/storage';
-import { minutes } from '@nestjs/throttler';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
@@ -48,20 +47,16 @@ import {
   type TransfersQuery,
   transfersQuerySchema,
 } from './data-transfer.schemas.js';
-import {
-  DataTransferService,
-  MAX_OPEN_TRANSFERS,
-} from './data-transfer.service.js';
+import { DataTransferService } from './data-transfer.service.js';
 import { CONTENT_TYPES, formatOf } from './formats.js';
 import {
   type ImportRequest,
   ImportUpload,
 } from './import-upload.interceptor.js';
+import { STARTS, tooMany } from './open-transfers.js';
 import { TRANSFERS_KEPT } from './transfer-retention.js';
 
-/** The exports, and the imports, one person may start: each is a job for the workers. */
-const STARTS = { limit: 10, ttl: minutes(1) };
-const TOO_MANY = `More than ${STARTS.limit} a minute from one user (rate_limited), or ${MAX_OPEN_TRANSFERS} of your exports and imports wait or run already (too_many_transfers).`;
+const TOO_MANY = tooMany('exports and imports');
 
 /**
  * Exports and imports of the records that take them

@@ -128,10 +128,10 @@ answers 404 for it.
 A person, or an API client, starts at most 10 exports and 10 imports a minute
 (429 `rate_limited`), and has at most 5 of both waiting or running at once in a
 tenant (`MAX_OPEN_TRANSFERS`, 429 `too_many_transfers`): the workers run two at
-a time, for everyone. A report run by hand is one of them. Neither counted nor
-refused: a scheduled report's runs (`startExport({ scheduled: true })`), an
-operator's export of a tenant, and an account export, which has a queue of its
-own.
+a time, for everyone. A report run by hand is one of them. An account export has
+the same two limits, counted on its own. Neither counted nor
+refused: a scheduled report's runs (`startExport({ scheduled: true })`) and an
+operator's export of a tenant.
 
 ## Import limits
 
@@ -199,7 +199,8 @@ listing of the accounts' files. A worker down at the deadline deletes it when
 it is back; the job is removed once done and kept with the failed ones
 otherwise (retry at `/v1/ops/queues`). If it cannot be queued, the file is
 deleted and the export fails: ask again. A new request is a new export with a
-file and an expiry of its own. Users only, never while impersonating. Needs
-QueuesModule, StorageModule and PersonalDataModule.
+file and an expiry of its own. Users only, never while impersonating, within
+the two limits above. Needs
+QueuesModule, StorageModule, SharedLocksModule and PersonalDataModule.
 
 Add-on: `pnpm feature:add --addons data-transfer` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `data-transfer.addon.js`): exports to and imports from CSV or Excel.

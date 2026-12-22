@@ -20,6 +20,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -27,8 +28,10 @@ import { DEFAULT_LIMIT, MAX_LIMIT } from '../../core/http/pagination.js';
 import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
+import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import { AccountExports } from './account-exports.service.js';
 import { TRANSFER_FORMATS } from './data-transfer.types.js';
+import { STARTS, tooMany } from './open-transfers.js';
 import { LINK_LASTS, TRANSFERS_KEPT } from './transfer-retention.js';
 
 const requestSchema = z.object({
@@ -89,6 +92,7 @@ export class AccountExportsController {
   constructor(private readonly exports: AccountExports) {}
 
   @Post('export')
+  @UserThrottle(STARTS)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'A copy of everything held about you (a background job)',
@@ -96,6 +100,7 @@ export class AccountExportsController {
       'One row per record: kind (the module), tenantId, id, data (JSON). Follow it at GET /v1/account/exports/{id}, which gives the download link when done.',
   })
   @ApiAcceptedResponse({ standardSchema: startedSchema })
+  @ApiTooManyRequestsResponse({ description: tooMany('account exports') })
   start(
     @CurrentUser() user: UserPrincipal,
     @Body({ schema: requestSchema }) body: z.infer<typeof requestSchema>,

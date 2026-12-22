@@ -4,14 +4,12 @@ import {
   BadRequestException,
   ForbiddenException,
   HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
-import { Locks } from '@nestjs/locks';
 import { StorageDisk } from '@nestjs/storage';
 import type { Job, Queue } from 'bullmq';
 import { JobIndex, type JobPage } from '../../core/jobs/job-index.js';
@@ -49,6 +47,7 @@ import {
 } from './formats.js';
 import { type ImportMapping, mappingProblems } from './import-mapping.js';
 import { ImportLimits } from './import-limits.js';
+import { OpenTransfers } from './open-transfers.js';
 import { RecordTransfers } from './record-transfers.js';
 import { TENANT_EXPORT, TenantExport } from './tenant-export.js';
 import {
@@ -59,15 +58,6 @@ import {
 
 /** The queue of exports and imports. */
 export const DATA_TRANSFERS = 'data-transfers';
-
-/**
- * How many of a person's exports and imports may wait or run at once in a
- * tenant: the workers run two at a time, for everyone.
- */
-export const MAX_OPEN_TRANSFERS = 5;
-
-/** The JobIndex list they are counted in: one that ended leaves it at the next count. */
-const OPEN_TRANSFERS = `${DATA_TRANSFERS}:open`;
 
 /** The JobIndex list of a principal's transfers, or of one kind of them. */
 const transferList = (kind?: TransferJob['kind']) =>
@@ -173,7 +163,7 @@ export class DataTransferService {
     private readonly jobs: JobIndex,
     private readonly limits: ImportLimits,
     private readonly tenantExport: TenantExport,
-    private readonly locks: Locks,
+    private readonly open: OpenTransfers,
     private readonly i18n: I18nService,
     @Inject(dataTransferConfig.KEY)
     private readonly config: ConfigType<typeof dataTransferConfig>,
@@ -664,49 +654,17 @@ export class DataTransferService {
     };
   }
 
-  /**
-   * Queues what a person starts themself: a 429 `too_many_transfers` while
-   * MAX_OPEN_TRANSFERS of theirs wait or run. One start at a time for each
-   * person: two at once can't both take the last place.
-   */
+  /** Queues what a person starts themself, one of the few they may have open (OpenTransfers). */
   private enqueueOwn(
     principal: RequestPrincipal,
     work: TransferWork,
     options: { id?: string; details?: Record<string, unknown> } = {},
   ) {
-    const tenantId = requireTenantId('A transfer');
-    return this.locks.withLock(
-      `${DATA_TRANSFERS}:${tenantId}:${principalKey(principal)}`,
-      async () => {
-        const open = await this.jobs.page(
-          OPEN_TRANSFERS,
-          tenantId,
-          principal,
-          { limit: MAX_OPEN_TRANSFERS },
-          async (id) =>
-            ['completed', 'failed', 'unknown'].includes(
-              await this.queue.getJobState(id),
-            )
-              ? null
-              : { id },
-        );
-        if (open.items.length >= MAX_OPEN_TRANSFERS) {
-          throw new HttpException(
-            {
-              code: 'too_many_transfers',
-              message: this.i18n.translate('dataTransfer.tooMany', {
-                args: { max: MAX_OPEN_TRANSFERS },
-              }),
-            },
-            HttpStatus.TOO_MANY_REQUESTS,
-          );
-        }
-        return this.enqueue(principal, work, {
-          ...options,
-          lists: [OPEN_TRANSFERS],
-        });
-      },
-      { wait: '10s' },
+    return this.open.start(
+      this.queue,
+      requireTenantId('A transfer'),
+      principal,
+      (list) => this.enqueue(principal, work, { ...options, lists: [list] }),
     );
   }
 
