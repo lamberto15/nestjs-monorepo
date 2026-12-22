@@ -177,4 +177,29 @@ describe('the builder', () => {
       { type: 'setField', field: 'urgent', value: true },
     ]);
   });
+
+  it('keeps an empty yes/no of a rule made through the API', async () => {
+    const actions = [{ type: 'setField', field: 'urgent', value: null }];
+    useAutomationsApi({ can: ADMIN, rules: [rule({ actions })] });
+    let saved: unknown;
+    server.use(
+      http.patch('/v1/automation-rules/:id', async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json(rule({ actions, version: 2 }));
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp('/automations');
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit Tag urgent notes' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), ' now');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save the draft' }),
+    );
+    await waitFor(() =>
+      expect(saved).toMatchObject({ name: 'Tag urgent notes now', actions }),
+    );
+  });
 });

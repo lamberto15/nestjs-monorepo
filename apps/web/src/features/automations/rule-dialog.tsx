@@ -80,7 +80,8 @@ const draftOf = (action?: AutomationAction): ActionDraft => ({
 
 /** The value as the field's type takes it: the form holds text. */
 const valueOf = (value: string, type: string | undefined) => {
-  if (type === 'bool') return value === 'true';
+  // A rule made through the API may empty the field: it still does once saved here.
+  if (type === 'bool') return value ? value === 'true' : null;
   // A blank stays text: the API refuses it, and Number('') is 0.
   if (type === 'int' && value.trim()) return Number(value);
   return value;
@@ -379,7 +380,11 @@ export function RuleDialog(props: {
                           label: f,
                         }))}
                         onChange={(value) =>
-                          patchAction(index, { field: value, value: '' })
+                          patchAction(index, {
+                            field: value,
+                            // What the unticked box says.
+                            value: typeOf(value) === 'bool' ? 'false' : '',
+                          })
                         }
                       />
                       <Value
