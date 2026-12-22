@@ -24,6 +24,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { minutes, Throttle } from '@nestjs/throttler';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import { listSchema } from '../../core/http/pagination.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { Captcha } from '../../iam/captcha/captcha.decorator.js';
@@ -72,6 +73,7 @@ export class FormPublicLinksController {
   }
 
   @Post()
+  @AgentExclude() // Opens the form outside the tenant, its token shown once: a person's call.
   @Can(FormPolicy, 'edit')
   @ApiOperation({
     summary: 'Publish a form to anyone holding a link',

@@ -10,6 +10,7 @@ import {
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
+import { ApiCatalogService } from '../../core/http/api-catalog.service.js';
 import { SharedIdempotencyModule } from '../../core/idempotency/idempotency.module.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
@@ -1106,6 +1107,11 @@ describe('forms (e2e)', () => {
       (await call('GET', `/v1/forms/${id}/draft`, client.headers)).statusCode,
     ).toBe(200);
     expect((await make(client.headers)).statusCode).toBe(403);
+    // Nor an agent acting for someone who may.
+    const catalog = app.get(ApiCatalogService, { strict: false });
+    const path = '/v1/forms/{id}/public-links';
+    expect(catalog.match('GET', path)).not.toBeNull();
+    expect(catalog.match('POST', path)).toBeNull();
   });
 
   it('shows a submitter their own submissions, everyone’s only to those who read responses', async () => {
