@@ -43,7 +43,9 @@ const OFFICE: Record<string, string> = {
   'presentationml.presentation': 'PPTX',
 };
 
-function typeLabel(contentType: string) {
+function typeLabel(contentTypeHeader: string) {
+  // Without its parameters: `text/plain; charset=utf-8`.
+  const contentType = contentTypeHeader.split(';')[0]!.trim();
   const subtype = contentType.split('/')[1] ?? contentType;
   if (contentType === 'text/plain') return 'TXT';
   const office = Object.entries(OFFICE).find(([end]) => subtype.endsWith(end));

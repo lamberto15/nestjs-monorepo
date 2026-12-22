@@ -732,6 +732,13 @@ describe('attachments', () => {
           uploadedBy: 'client:1',
           locked: true,
         },
+        {
+          id: 'a3',
+          name: 'notes',
+          size: 10,
+          contentType: 'text/plain; charset=utf-8',
+          uploadedBy: ME,
+        },
       ],
     });
     await mountPanels(ALL);
@@ -739,6 +746,7 @@ describe('attachments', () => {
     const row = (await screen.findByText('contract.pdf')).closest('li')!;
     expect(row).toHaveTextContent('PDF');
     expect(row).toHaveTextContent('1.5');
+    expect(screen.getByText('notes').closest('li')).toHaveTextContent('TXT');
     // An issued document is never deletable.
     expect(
       within(screen.getByText('issued.pdf').closest('li')!).queryByRole(
