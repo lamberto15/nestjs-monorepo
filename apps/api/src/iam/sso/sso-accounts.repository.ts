@@ -48,6 +48,22 @@ export class SsoAccountsRepository {
     await this.db.insert(ssoIdentities).values(values);
   }
 
+  /** The person's identities, with their connections. */
+  identitiesOf(userId: string) {
+    return this.db
+      .select({
+        connectionId: ssoIdentities.connectionId,
+        subject: ssoIdentities.subject,
+        createdAt: ssoIdentities.createdAt,
+      })
+      .from(ssoIdentities)
+      .where(eq(ssoIdentities.userId, userId));
+  }
+
+  async deleteIdentitiesOf(userId: string) {
+    await this.db.delete(ssoIdentities).where(eq(ssoIdentities.userId, userId));
+  }
+
   async findUserByEmail(email: string) {
     const [row] = await this.db
       .select()

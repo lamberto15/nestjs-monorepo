@@ -12,6 +12,7 @@ import {
 } from './invitations.controller.js';
 import { invitationsConfig } from './invitations.config.js';
 import { TenantInvitationMail } from './invitations.mail.js';
+import { InvitationsPersonalData } from './invitations.personal-data.js';
 import { InvitationsRepository } from './invitations.repository.js';
 import { InvitationsService } from './invitations.service.js';
 import { InvitationsAgentTools } from './invitations.tools.js';
@@ -40,6 +41,7 @@ import { InvitationsAgentTools } from './invitations.tools.js';
     InvitationUnits,
     TenantInvitationMail,
     InvitationsAgentTools,
+    InvitationsPersonalData,
   ],
   exports: [InvitationsService],
 })

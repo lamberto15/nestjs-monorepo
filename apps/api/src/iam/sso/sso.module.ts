@@ -38,6 +38,7 @@ import { SsoRequiredGuard } from './sso-required.guard.js';
 import { ssoConfig } from './sso.config.js';
 import { SsoController } from './sso.controller.js';
 import { SSO_PERMISSIONS } from './sso.permissions.js';
+import { SsoPersonalData } from './sso.personal-data.js';
 import { SsoPolicy } from './sso.policy.js';
 import { SsoDomainsCheckJob, SsoProcessor } from './sso.processor.js';
 import { SSO_QUEUE, SSO_TXT_RESOLVER } from './sso.queue.js';
@@ -108,6 +109,7 @@ csrfExclusions.set('sso.saml-acs', {
     SsoRequiredGuard,
     { provide: APP_GUARD, useExisting: SsoRequiredGuard },
     SsoAgentTools,
+    SsoPersonalData,
   ],
   exports: [SsoPolicyService],
 })

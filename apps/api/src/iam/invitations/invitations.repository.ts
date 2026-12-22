@@ -1,6 +1,16 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+} from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { roles, userRoles } from '../access/access.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
@@ -127,6 +137,44 @@ export class InvitationsRepository {
       )
       .returning();
     return taken;
+  }
+
+  /** The invitations the person accepted, and those pending to their address. */
+  ofPerson(userId: string) {
+    return this.db
+      .select({
+        id: invitations.id,
+        email: invitations.email,
+        name: invitations.name,
+        sentAt: invitations.sentAt,
+        acceptedAt: invitations.acceptedAt,
+        createdAt: invitations.createdAt,
+      })
+      .from(invitations)
+      .where(or(eq(invitations.acceptedBy, userId), this.pendingToUser(userId)))
+      .orderBy(invitations.id);
+  }
+
+  /** Empties the address and the name of those they accepted, deletes those pending to their address. */
+  async eraseOfPerson(userId: string) {
+    await this.db
+      .update(invitations)
+      .set({ email: null, name: null })
+      .where(eq(invitations.acceptedBy, userId));
+    await this.db.delete(invitations).where(this.pendingToUser(userId));
+  }
+
+  private pendingToUser(userId: string) {
+    return and(
+      isNull(invitations.acceptedAt),
+      eq(
+        invitations.email,
+        this.db
+          .select({ email: users.email })
+          .from(users)
+          .where(eq(users.id, userId)),
+      ),
+    );
   }
 
   async findAccountByEmail(email: string) {

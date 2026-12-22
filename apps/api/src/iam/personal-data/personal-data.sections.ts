@@ -48,7 +48,9 @@ export class ConsentsSection implements PersonalDataSection {
 /**
  * What the person did, as the audit log holds it, in each tenant and in
  * none. At the deletion the entries stay (an audit trail) but lose the
- * address they were labelled with: "Deleted user", the actor key kept.
+ * address they were labelled with: "Deleted user", the actor key kept. So do
+ * the others that hold it: an invitation's, a failed sign-in's. No entry of
+ * the template's holds an account's name.
  */
 @PersonalData({ name: 'audit', scopes: ['tenant', 'account'] })
 @Injectable()
@@ -65,7 +67,14 @@ export class AuditSection implements PersonalDataSection {
     }
   }
 
-  async erase({ key }: PersonalDataSubject) {
+  async erase({ userId, key, tenantId }: PersonalDataSubject) {
     await this.repository.relabelAuditEntries(key, DELETED_USER_NAME);
+    const account = await this.repository.findUser(userId);
+    if (!account) return;
+    await this.repository.replaceInAuditEntries(
+      tenantId,
+      account.email,
+      DELETED_USER_NAME,
+    );
   }
 }
