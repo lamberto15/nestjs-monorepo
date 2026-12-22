@@ -144,6 +144,7 @@ export function useSsoApi(options: {
     deleted: [] as string[],
     refreshed: [] as string[],
     domainsAdded: [] as string[],
+    domainsRemoved: [] as string[],
     verified: [] as string[],
     metadataImports: [] as string[],
     reads: 0,
@@ -260,6 +261,11 @@ export function useSsoApi(options: {
       });
       domains = [...domains, made];
       return HttpResponse.json(made, { status: 201 });
+    }),
+    http.delete('/v1/sso/domains/:id', ({ params }) => {
+      calls.domainsRemoved.push(params.id as string);
+      domains = domains.filter((d) => d.id !== params.id);
+      return new HttpResponse(null, { status: 204 });
     }),
     http.post('/v1/sso/domains/:id/verify', ({ params }) => {
       calls.verified.push(params.id as string);

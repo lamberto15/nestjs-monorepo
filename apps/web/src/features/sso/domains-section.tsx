@@ -7,6 +7,7 @@ import { CheckIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { ConfirmButton } from '@/components/confirm-button';
 import { formatDateTime } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useStaleDraftSession } from '@/lib/form';
@@ -117,24 +118,22 @@ export function DomainsSection() {
                       {t('domains.verify')}
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
+                  <ConfirmButton
                     size="sm"
-                    aria-label={t('domains.removeLabel', {
-                      domain: item.domain,
-                    })}
-                    onClick={() =>
-                      remove.mutate(item.id, {
-                        onSuccess: () =>
-                          toast.success(
-                            t('domains.removed', { domain: item.domain }),
-                          ),
-                      })
-                    }
+                    label={t('domains.removeLabel', { domain: item.domain })}
+                    title={t('domains.removeTitle', { domain: item.domain })}
+                    description={t('domains.removeDescription')}
+                    confirm={t('domains.remove')}
+                    onConfirm={async () => {
+                      await remove.mutateAsync(item.id);
+                      toast.success(
+                        t('domains.removed', { domain: item.domain }),
+                      );
+                    }}
                   >
                     <Trash2Icon />
                     {t('domains.remove')}
-                  </Button>
+                  </ConfirmButton>
                 </div>
               </div>
               {!item.verified && (

@@ -349,6 +349,26 @@ describe('domains and SCIM', () => {
     await waitFor(() => expect(calls.domainsAdded).toEqual(['example.org']));
   });
 
+  it('removes a domain after confirming', async () => {
+    const { calls } = useSsoApi({ can: ADMIN });
+    const user = userEvent.setup();
+    await renderApp('/sso');
+    await user.click(await screen.findByRole('tab', { name: 'Domains' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove acme.com' }),
+    );
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Remove acme.com?',
+    });
+    expect(calls.domainsRemoved).toEqual([]);
+    await user.click(within(confirm).getByRole('button', { name: 'Remove' }));
+    expect(await findToast('Removed acme.com.')).toBeVisible();
+    expect(calls.domainsRemoved).toEqual([
+      '44444444-4444-4444-8444-444444444444',
+    ]);
+    expect(await screen.findByText('No domains yet.')).toBeVisible();
+  });
+
   it('shows the SCIM endpoint and the API clients that call it', async () => {
     useSsoApi({ can: [...ADMIN, 'Access.manageClients'] });
     server.use(

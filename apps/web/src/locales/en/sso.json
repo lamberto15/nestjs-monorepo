@@ -141,6 +141,8 @@
     "checking": "Looking the record up. Reload in a moment to see the result.",
     "remove": "Remove",
     "removeLabel": "Remove {{domain}}",
+    "removeTitle": "Remove {{domain}}?",
+    "removeDescription": "People with an address of this domain can't sign in or be provisioned through SSO any more. To use it again, add it and verify it with a new DNS record.",
     "removed": "Removed {{domain}}.",
     "publish": "Publish this DNS record, then check it.",
     "recordName": "{{type}} record name",
