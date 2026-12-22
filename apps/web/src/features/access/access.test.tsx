@@ -621,6 +621,31 @@ describe('users: invitations', () => {
     await waitFor(() => expect(revoked).toHaveLength(1));
     expect(revoked[0]!.url).toMatch(`/v1/access/invitations/${ids.invitation}`);
   });
+
+  it('offers no unit the identity provider manages, and lets one be taken out', async () => {
+    signedInWith(everything);
+    server.use(
+      http.get('/v1/access/organizational-units', () =>
+        HttpResponse.json({
+          items: units.map((unit) => ({ ...unit, managedByScim: true })),
+        }),
+      ),
+      http.get('/v1/access/invitations', () =>
+        HttpResponse.json({ items: [{ ...invitation, unitIds: [ids.north] }] }),
+      ),
+    );
+    await renderApp('/access/users');
+    const user = userEvent.setup();
+    const row = (await screen.findByText('new@example.com')).closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('checkbox', { name: /Sales/ }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    const north = within(dialog).getByRole('checkbox', { name: /North/ });
+    await user.click(north);
+    expect(north).not.toBeChecked();
+  });
 });
 
 describe('users: preparing a member', () => {

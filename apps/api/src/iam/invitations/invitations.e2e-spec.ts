@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Module } from '@nestjs/common';
+import { BadRequestException, Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
-import { BadRequestException } from '@nestjs/common';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq } from 'drizzle-orm';
@@ -22,6 +21,7 @@ import { AccessService } from '../access/access.service.js';
 import { userRoles } from '../access/access.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import type { UserPrincipal } from '../auth/principal.js';
+import { ScimUnits } from '../organization/scim-units.js';
 import { invitations } from './invitations.tables.js';
 import { InvitationsModule } from './invitations.module.js';
 import { InvitationsService } from './invitations.service.js';
@@ -53,6 +53,20 @@ const BREACHED = 'breached password 123';
 })
 class BreachCheckModule {}
 
+/** Stands in for the SCIM groups (iam/sso): the units in `ids` are the directory's. */
+@ScimUnits()
+@Injectable()
+class DirectoryUnits implements ScimUnits {
+  readonly ids = new Set<string>();
+
+  async managedUnitIds(unitIds: readonly string[]) {
+    return new Set(unitIds.filter((id) => this.ids.has(id)));
+  }
+}
+
+@Module({ providers: [DirectoryUnits] })
+class DirectoryModule {}
+
 type Headers = Record<string, string>;
 const ACCEPT = '/v1/auth/invitations/accept';
 const PASSWORD = 'a long enough password 42';
@@ -76,6 +90,7 @@ describe('invitations (e2e)', () => {
       QueuesModule,
       InvitationsModule,
       BreachCheckModule,
+      DirectoryModule,
     );
     mailbox = app.get(MailTransport) as InMemoryMailTransport;
   });
@@ -505,6 +520,54 @@ describe('invitations (e2e)', () => {
     expect(
       (await call('GET', '/v1/access/invitations', plain.headers)).statusCode,
     ).toBe(403);
+  });
+
+  it('places nobody in a unit the directory manages', async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const unit = async (name: string) =>
+      (
+        await call('POST', '/v1/access/organizational-units', admin.headers, {
+          type: 'team',
+          name,
+        })
+      ).json().id as string;
+    const [own, directory, later] = [
+      await unit('Own'),
+      await unit('Directory'),
+      await unit('Later'),
+    ];
+    const managed = app.get(DirectoryUnits).ids.add(directory);
+    const refused = async (method: 'POST' | 'PATCH', url: string) => {
+      const response = await call(method, url, admin.headers, {
+        ...(method === 'POST' && { email: emailOf() }),
+        unitIds: [own, directory],
+      });
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json().code).toBe('unit_managed_by_scim');
+    };
+    await refused('POST', '/v1/access/users');
+
+    const email = emailOf();
+    const { id } = (
+      await call('POST', '/v1/access/users', admin.headers, {
+        email,
+        unitIds: [own, later],
+      })
+    ).json();
+    await refused('PATCH', `/v1/access/invitations/${id}`);
+
+    // The directory's since the invitation was made: accepted without it.
+    managed.add(later);
+    const accepted = await accept(await tokenFor(email), {
+      password: PASSWORD,
+    });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    const joined = await call(
+      'GET',
+      `/v1/access/users?email=${email}`,
+      admin.headers,
+    );
+    expect(joined.json().items).toMatchObject([{ email, unitIds: [own] }]);
   });
 
   it('refuses a link whose inviter was deactivated or demoted since; one sent again by an administrator works', async () => {

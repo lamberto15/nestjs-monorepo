@@ -16,6 +16,7 @@ import {
   ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCookieAuth,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -97,6 +98,7 @@ export class InvitationsController {
       "An invitation with the membership's roles and units. `send: true` (invite, the default): the address is emailed a link (WEB_URL/accept-invitation?token=…, valid INVITATION_TTL_HOURS). `send: false` (prepare): no link and no access until POST /access/invitations/{id}/send; the address may come later (PATCH /access/invitations/{id}). A new address chooses its password with the link; an existing account accepts while signed in (POST /auth/invitations/accept). The membership comes then. The answer is the same whether or not the address has an account; nobody sets another person's password. 400 `email_required`: sending without an address.",
   })
   @ApiAcceptedResponse({ standardSchema: invitationSchema })
+  @ApiConflictResponse({ description: '`unit_managed_by_scim`.' })
   @ApiTooManyRequestsResponse(TOO_MANY_LINKS)
   invite(
     @CurrentUser() user: UserPrincipal,
@@ -130,6 +132,7 @@ export class InvitationsController {
   })
   @ApiOkResponse({ standardSchema: invitationSchema })
   @ApiNotFoundResponse({ description: 'No pending invitation of this id.' })
+  @ApiConflictResponse({ description: '`unit_managed_by_scim`.' })
   update(
     @CurrentUser() user: UserPrincipal,
     @Param('id', ParseUUIDPipe) id: string,

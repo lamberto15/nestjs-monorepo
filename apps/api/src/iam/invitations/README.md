@@ -36,7 +36,9 @@ person (no sign-in needed for a new address).
   more: one deactivated, removed or demoted since gets the link refused
   (`invitation_invalid`, the invitation left pending to send again); an
   inviter who is no member (an operator who made the tenant) needs an active
-  account only. Roles want a recent sign-in.
+  account only. Roles want a recent sign-in. A unit the tenant's IdP manages
+  over SCIM is refused (409 `unit_managed_by_scim`), and left out at the
+  acceptance when it became the IdP's since.
 - **Audit:** `user.invited`, `invitation.prepared`, `.updated`,
   `.sent`, `.resent`, `.revoked`, then `user.joined`.
 - **Other modules:** iam/tenants creates an operator's new tenant's first

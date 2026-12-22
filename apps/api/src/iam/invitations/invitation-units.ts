@@ -56,9 +56,16 @@ export class InvitationUnits {
     }
   }
 
-  /** The user becomes a member of each of these units still there, unless already one. */
+  /** 409 `unit_managed_by_scim` for a unit the tenant's IdP manages: it decides who is in it. */
+  async assertNotScimManaged(ids: readonly string[]) {
+    await this.organization.assertNotScimManaged(...ids);
+  }
+
+  /** The user becomes a member of each of these units still there and not the IdP's, unless already one. */
   async place(userId: string, ids: readonly string[]) {
-    const units = await this.existing(ids);
+    const existing = await this.existing(ids);
+    const managed = await this.organization.scimManaged(existing);
+    const units = existing.filter((id) => !managed.has(id));
     if (!units.length) return;
     const open = await this.repository.openUnitIds(userId, units);
     const joined = units.filter((unitId) => !open.includes(unitId));

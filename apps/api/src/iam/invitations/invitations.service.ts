@@ -490,7 +490,8 @@ export class InvitationsService {
 
   /**
    * The invitation's roles and units, as they are now: a role or unit
-   * deleted since is left out (row-level security keeps it to the tenant).
+   * deleted since, or a unit the IdP manages now, is left out (row-level
+   * security keeps it to the tenant).
    * Added to what a member already holds, never replacing it: the inviter
    * was checked for what they grant, not for taking roles away (an
    * invitation would otherwise demote an administrator).
@@ -540,10 +541,11 @@ export class InvitationsService {
     }
   }
 
-  /** The unit ids exist, and the actor may place people in them. */
+  /** The unit ids exist, the actor may place people in them, and none is the IdP's to fill. */
   private async assertUnits(actor: UserPrincipal, unitIds: string[]) {
     await this.units.assertExist(unitIds);
     await this.units.assertAuthority(actor, unitIds);
+    await this.units.assertNotScimManaged(unitIds);
   }
 
   /**

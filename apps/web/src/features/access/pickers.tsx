@@ -134,6 +134,7 @@ export function UnitsPicker(props: {
         <div className="flex flex-col gap-2">
           {orderedTree(props.units).map((unit) => {
             const id = `${props.idPrefix}-unit-${unit.id}`;
+            const on = props.value.includes(unit.id);
             return (
               <Field
                 key={unit.id}
@@ -142,8 +143,9 @@ export function UnitsPicker(props: {
               >
                 <Checkbox
                   id={id}
-                  checked={props.value.includes(unit.id)}
-                  disabled={props.disabled}
+                  checked={on}
+                  // The API places nobody in a unit the identity provider manages.
+                  disabled={props.disabled || (unit.managedByScim && !on)}
                   onCheckedChange={(checked) =>
                     props.onChange(
                       checked

@@ -580,15 +580,15 @@ export class OrganizationService implements OnModuleInit {
   }
 
   /** Those of these units the tenant's IdP manages over SCIM (`@ScimUnits()`); none without it. */
-  private async scimManaged(ids: string[]) {
+  async scimManaged(ids: readonly string[]) {
     return ids.length && this.scim
       ? this.scim.managedUnitIds(ids)
       : new Set<string>();
   }
 
-  /** 409 `unit_managed_by_scim`: the IdP's unit changes there, never here. */
-  private async assertNotScimManaged(id: string) {
-    if ((await this.scimManaged([id])).has(id)) throw managedByScim();
+  /** 409 `unit_managed_by_scim` when the IdP manages one of these: its units change there, never here. */
+  async assertNotScimManaged(...ids: string[]) {
+    if ((await this.scimManaged(ids)).size) throw managedByScim();
   }
 
   private async find(id: string, lock = false) {
