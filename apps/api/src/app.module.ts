@@ -92,8 +92,8 @@ import { FeedModule } from './modules/feed/feed.module.js';
 
 /**
  * Every module of the app, listed here and nowhere else. A module owns its
- * routes, tables, environment variables and tests, so removing one is
- * deleting its folder and its line below (AGENTS.md, "Rules").
+ * routes, tables, environment variables and tests, so `pnpm module:remove`
+ * takes one out: its folder and its line below (docs/removing-a-module.md).
  */
 @Module({
   imports: [

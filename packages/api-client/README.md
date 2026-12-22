@@ -211,7 +211,7 @@ function that removes it.
 | `ai.failed`                  | `{ id, subject, recordId, error }`                                                                                               |
 | `record.commented`           | `{ subject, recordId, commentId, action }`: a comment on a record you watch was added, edited or removed                         |
 | `record.attachments.changed` | `{ subject, recordId, attachmentId, action }`: a file on a record you watch was added or removed                                 |
-| `record.presence`            | `{ subject, recordId }`: someone started or stopped viewing or editing a record you view (`GET /v1/presence/{subject}/{recordId}`)
+| `record.presence`            | `{ subject, recordId }`: someone started or stopped viewing or editing a record you view (`GET /v1/presence/{subject}/{recordId}`) |
 
 `await realtime.whoami()` says who the connection acts as. A feature that
 pushes a new event (`Realtime.toPrincipal()`) defines it next to its code

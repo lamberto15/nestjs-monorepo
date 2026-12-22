@@ -307,6 +307,9 @@ export class SsoController {
   })
   @ApiOkResponse({ standardSchema: policyViewSchema })
   @ApiNotFoundResponse({ description: 'Not an active member.' })
+  @ApiConflictResponse({
+    description: '`sso_exemption_needs_mfa`: the member has no two-factor.',
+  })
   async exempt(
     @CurrentUser() user: UserPrincipal,
     @Param('userId', ParseUUIDPipe) userId: string,

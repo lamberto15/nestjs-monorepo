@@ -18,9 +18,8 @@ export type UnreadCount = GetResponse<'/v1/notifications/unread-count'>;
  * Every event the API pushes on `/realtime`, as a socket.io listener map. The
  * names and payloads are generated (`RealtimeEventPayloads`, from the OpenAPI
  * document's `x-realtime-events`: docs/api-conventions.md, "OpenAPI and
- * the realtime manifest"); a feature that adds an event declares it in the
- * API's manifest (`platform/realtime/realtime-events.ts`) and runs
- * `pnpm client:generate`.
+ * the realtime manifest"); a feature that adds an event defines it next to
+ * its code with `defineRealtimeEvent()` and runs `pnpm client:generate`.
  */
 export type RealtimeEvents = {
   [E in keyof RealtimeEventPayloads]: (event: RealtimeEventPayloads[E]) => void;

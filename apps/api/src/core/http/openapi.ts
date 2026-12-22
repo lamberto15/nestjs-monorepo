@@ -106,7 +106,7 @@ export function buildOpenApiDocument(app: INestApplication) {
     .addTag('ops', 'What runs in the background')
     .addTag(
       'data',
-      'Exports and imports (CSV, JSON, Excel), as background jobs',
+      'Exports (CSV, JSON, Excel) and imports (CSV, Excel), as background jobs',
     )
     .addTag('webhooks', "An API client's subscriptions and delivery log")
     .addTag('incoming webhooks', 'Signed webhooks this API receives')
