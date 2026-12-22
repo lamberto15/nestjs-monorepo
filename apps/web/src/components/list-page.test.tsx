@@ -414,6 +414,33 @@ describe('ListPage', () => {
     expect(list?.searchParams.get('q')).toBe('hello');
   });
 
+  it("selects all matching within the page's own scope, not the whole tenant", async () => {
+    mocks.fetch.mockImplementation(async (request?: Request) =>
+      request?.url.includes('/v1/lists/')
+        ? json(description)
+        : json({
+            ...listPage([{ id: '1', title: 'First item', status: 'draft' }]),
+            total: 5,
+          }),
+    );
+    await renderList('?q=quarterly', 'en', {
+      query: { 'status.in': 'draft' },
+      bulkActions: (context) => (
+        <output aria-label="Run on">{JSON.stringify(context.selection)}</output>
+      ),
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('checkbox', { name: 'Select all' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Select all 5 matching' }),
+    );
+    expect(
+      JSON.parse(screen.getByLabelText('Run on').textContent ?? 'null'),
+    ).toEqual({ filter: { 'status.in': 'draft', q: 'quarterly' } });
+  });
+
   it('says so when there is nothing, and when the API fails', async () => {
     mocks.fetch.mockImplementation(async (request?: Request) =>
       request?.url.includes('/v1/lists/')

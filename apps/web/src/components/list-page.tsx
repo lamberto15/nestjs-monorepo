@@ -348,7 +348,7 @@ function ListTable<P extends ListPath>({
               <ListBulkBar
                 table={table}
                 total={query.data?.total}
-                filter={listFilters(query.params)}
+                filter={exported.filters}
                 actions={bulkActions}
               />
             ) : undefined
