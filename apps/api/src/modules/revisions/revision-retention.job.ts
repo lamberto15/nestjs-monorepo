@@ -35,10 +35,13 @@ export class RevisionRetentionJob {
   async run(now = new Date()) {
     const days = this.config.retentionDays;
     const before = new Date(now.getTime() - days * 86_400_000);
+    let from: Date | undefined;
     const deleted = await this.tenancy.acrossTenants(JOB, () =>
-      deleteInBatches((limit) =>
-        this.repository.deleteOlderThan(before, limit),
-      ),
+      deleteInBatches(async (limit) => {
+        const gone = await this.repository.deleteOlderThan(before, limit, from);
+        if (gone.length > 0) from = new Date(Math.max(...gone.map(Number)));
+        return gone.length;
+      }),
     );
     this.logger.log('Old revisions deleted', { deleted, days });
     return deleted;

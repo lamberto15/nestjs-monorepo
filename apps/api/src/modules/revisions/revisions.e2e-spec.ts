@@ -14,12 +14,14 @@ import {
 import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
+import { DELETE_BATCH } from '../../core/database/batches.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { legalHolds } from '../../iam/holds/holds.tables.js';
 import { RecycleBinPurgeJob } from '../records/recycle-bin.job.js';
 import { PeopleModule } from '../people/people.module.js';
 import { RevisionRetentionJob } from './revision-retention.job.js';
+import { RevisionsRepository } from './revisions.repository.js';
 import { RevisionsModule } from './revisions.module.js';
 import { revisions } from './revisions.tables.js';
 
@@ -467,6 +469,19 @@ describe('revisions (e2e)', () => {
       db().select().from(revisions).where(eq(revisions.recordId, item.id)),
     );
     expect(left.map((r) => r.number)).toEqual([3]);
+  });
+
+  it('goes on where the batch before stopped, so what stays is read once', async () => {
+    const stopped = new Date('2025-03-02T00:00:00Z');
+    const batch = vi
+      .spyOn(app.get(RevisionsRepository), 'deleteOlderThan')
+      .mockResolvedValueOnce(Array<Date>(DELETE_BATCH).fill(stopped));
+    await app.get(RevisionRetentionJob).run();
+    expect(batch.mock.calls.map((call) => call[2])).toEqual([
+      undefined,
+      stopped,
+    ]);
+    batch.mockRestore();
   });
 
   it('keeps every revision of a record under a legal hold', async () => {

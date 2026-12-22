@@ -6,6 +6,7 @@ import {
   eq,
   exists,
   gt,
+  gte,
   inArray,
   isNull,
   lt,
@@ -133,12 +134,15 @@ export class RevisionsRepository {
   /**
    * Deletes up to `limit` revisions changed before `before` that are not
    * their record's latest (a newer revision of the same record exists,
-   * within its tenant) nor of a record under a legal hold (iam/holds); how
-   * many went.
+   * within its tenant) nor of a record under a legal hold (iam/holds), oldest
+   * first; when each was changed. `from` is where the batch before stopped:
+   * what it left is not read again (a record's latest stays for good, so a
+   * million of them would be read by every batch).
    */
-  async deleteOlderThan(before: Date, limit: number) {
+  async deleteOlderThan(before: Date, limit: number, from?: Date) {
     const old = and(
       lt(revisions.changedAt, before),
+      from && gte(revisions.changedAt, from),
       // Across tenants (no row-level security here): the hold of the revision's own tenant.
       notExists(
         this.db
@@ -179,11 +183,12 @@ export class RevisionsRepository {
             .select({ id: revisions.id })
             .from(revisions)
             .where(old)
+            .orderBy(revisions.changedAt)
             .limit(limit),
         ),
       )
-      .returning({ id: revisions.id });
-    return rows.length;
+      .returning({ changedAt: revisions.changedAt });
+    return rows.map((row) => row.changedAt);
   }
 
   private of(subject: string, recordId: string) {
