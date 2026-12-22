@@ -131,10 +131,10 @@ const atMost = (maxBytes: number) => {
  * its file): on completion here, on a failure for good in `onFailed`,
  * which also hears a job BullMQ fails itself (its worker died mid-run).
  */
-// maxStalledCount 0: an import whose worker was lost (a redeploy mid-way)
-// fails instead of starting over from row 1 and creating its committed
-// groups again; onFailed then reports it, with what its progress says it saved.
-@Processor(DATA_TRANSFERS, { concurrency: 2, maxStalledCount: 0 })
+// A transfer whose worker was lost (a redeploy mid-way) is run again, once
+// (BullMQ's default): an export writes its file anew. An import that had
+// saved rows is refused then (`import()`), so it creates none twice.
+@Processor(DATA_TRANSFERS, { concurrency: 2 })
 export class DataTransferProcessor extends TenantWorkerHost<
   TransferJob,
   TransferResult
@@ -188,7 +188,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
     return result;
   }
 
-  /** Failed for good (one attempt), or failed by BullMQ for stalling: the event says so. */
+  /** Failed for good (one attempt), or by BullMQ, its worker lost twice: the event says so. */
   @OnWorkerEvent('failed')
   async onFailed(job: Job<TransferJob> | undefined, error: Error) {
     if (!job) return;
@@ -348,7 +348,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       const before = job.progress as Partial<ImportProgress>;
       if (!dryRun && (before.imported || before.savingTo)) {
         throw new TransferRefused(
-          'This import was already run: it is not run again.',
+          'This import was interrupted: it is not run again from the start.',
         );
       }
       await this.read(run, rules, rows);
@@ -357,8 +357,9 @@ export class DataTransferProcessor extends TenantWorkerHost<
     } catch (error) {
       this.stopPartWay(run, error);
     } finally {
-      // The upload was only a means: it goes, whatever happened.
-      await this.disk.delete(key).catch(() => undefined);
+      // The upload was only a means: it goes, whatever happened, unless
+      // another worker took the job over and reads it.
+      if (!run.lost) await this.disk.delete(key).catch(() => undefined);
     }
     return this.finishImport(run, rows.usesChildren);
   }

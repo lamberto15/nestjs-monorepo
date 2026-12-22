@@ -86,10 +86,14 @@ out. The upload is deleted when the import ends.
 An import that breaks part-way (the database goes away, a row the code did
 not expect) writes nothing more. The groups already saved stay, so it
 finishes with their counts, and `stopped` says why and from which row of the
-file to go on. When it had saved nothing, or cannot finish (its worker was
-lost), it fails, and `error` says how many rows are saved and refused, if any
-are saved, and which were being saved at that moment. A job that had saved rows is refused when it
-is run again (a retry at `/v1/ops/queues`), so no row is written twice.
+file to go on. When it had saved nothing, or cannot finish, it fails, and
+`error` says how many rows are saved and refused, if any are saved, and which
+were being saved at that moment.
+
+A transfer whose worker was lost (killed, or a redeploy that didn't wait) is
+run again by another one, within a minute. An import that had saved rows is
+the exception, as is one retried at `/v1/ops/queues`: it fails and says where
+to go on, so no row is written twice.
 
 `GET /v1/data/imports/{name}/template` gives a file to fill. The Excel
 template has a guide sheet, Text (`@`) formatting on text columns, and dropdowns. Saved mappings live under

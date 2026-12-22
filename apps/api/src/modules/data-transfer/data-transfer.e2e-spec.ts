@@ -46,6 +46,7 @@ import {
   dataProgress,
   transferFinished,
 } from './data-transfer.events.js';
+import { DataTransferProcessor } from './data-transfer.processor.js';
 import { DATA_TRANSFERS, transferKey } from './data-transfer.service.js';
 import { ImportLimits } from './import-limits.js';
 import { TransferFilesSweep } from './transfer-files.sweep.js';
@@ -262,6 +263,26 @@ describe('data transfer (e2e)', () => {
       items: { id: string }[];
     }>();
     expect(mine.items.map((item) => item.id)).toContain(csv.id);
+  });
+
+  it('runs an export again when its worker was lost', async () => {
+    const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+    const { worker } = app.get(DataTransferProcessor);
+    await worker.pause();
+    const started = await startExport();
+    const { id } = started.json<{ id: string }>();
+    // As a lost worker leaves it: active, without a lock, seen so once already.
+    const redis = await queue.getBackend().client;
+    await redis.lmove(
+      queue.toKey('wait'),
+      queue.toKey('active'),
+      'RIGHT',
+      'LEFT',
+    );
+    await redis.sadd(queue.toKey('stalled'), id);
+    await redis.del(queue.toKey('stalled-check'));
+    await worker.resume();
+    expect(await settled(id)).toMatchObject({ status: 'completed' });
   });
 
   it('refuses an export it cannot run, naming the filter', async () => {
