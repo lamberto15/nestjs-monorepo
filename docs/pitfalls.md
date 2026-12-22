@@ -25,6 +25,11 @@ what to do.
   policies, and the migration refuses to finish. Use `tenantTable()`, lead its
   uniques with `t.tenantId`, and never filter by tenant or set `tenantId` on insert
   ([`core/tenancy`](../apps/api/src/core/tenancy/README.md)).
+- **A migration changes no row of a tenant table.** Row-level security binds
+  the tables' owner too (`FORCE`), so an `UPDATE` or a `DELETE` in a migration
+  finds nothing, without an error, unless the owner is a superuser, as in
+  development. Put `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` before it and
+  `FORCE` after it: the migration is one transaction.
 - **The app's database role cannot create tables.** It owns nothing, on purpose.
   A table a test needs comes from a fixture migration
   (`pnpm --filter api db:generate:fixtures`), and a package that keeps its own
