@@ -336,6 +336,12 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     });
   }
 
+  /** Refuses to delete one under a legal hold or that records refer to: for `delete()` and an import's dry run. */
+  async assertRemovable(row: Row) {
+    await this.holds.assertNotHeld(this.declaration.subject, [row.id]);
+    await this.assertNotReferred(row);
+  }
+
   /**
    * Deletes one: to the recycle bin when it has one, else for good. Refused
    * under a legal hold (409 `legal_hold`, iam/holds) and while records
@@ -350,8 +356,7 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
     await this.txHost.withTransaction(async () => {
       const current = await this.lock(id);
       await check?.(current);
-      await this.holds.assertNotHeld(this.declaration.subject, [id]);
-      await this.assertNotReferred(current);
+      await this.assertRemovable(current);
       for (const hooks of this.hooks) {
         await hooks.deleting?.({ row: current, by, input: body });
       }

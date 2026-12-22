@@ -1103,8 +1103,10 @@ export class RecordTransfers implements OnModuleInit {
               current,
             );
           try {
-            if (dryRun) await check(row as RecordRow);
-            else await store.delete(principal, existingId, { check });
+            if (dryRun) {
+              await check(row as RecordRow);
+              await store.assertRemovable(row as RecordRow);
+            } else await store.delete(principal, existingId, { check });
           } catch (error) {
             throw new ChildWriteError(group.row, prefix, error);
           }

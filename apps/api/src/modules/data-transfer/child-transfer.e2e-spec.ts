@@ -627,6 +627,7 @@ describe('embedded child table data transfer (e2e)', () => {
           ...[
             'TestPart.read',
             'TestPart.update',
+            'TestPart.delete',
             'TestItem.create',
             'TestItem.read',
             'TestItem.update',
@@ -734,6 +735,27 @@ describe('embedded child table data transfer (e2e)', () => {
     );
     expect(elsewhere).toEqual(
       Array(2).fill({ written: [0, 0], refused: ['1 parts.unitId'] }),
+    );
+
+    // A part it would remove, under a legal hold.
+    const [part] = await app
+      .get(Tenancy)
+      .run(team.tenantId, () =>
+        db().select().from(testItems).where(eq(testItems.code, 'C1')),
+      );
+    const hold = await app.inject({
+      method: 'POST',
+      url: '/v1/legal-holds',
+      headers: team.admin.headers,
+      payload: { subject: 'TestPart', recordId: part!.id, reason: 'Matter 42' },
+    });
+    expect(hold.statusCode, hold.body).toBe(201);
+    const held = await both(['code,parts.code,parts.title', 'U-1,A1,Part'], {
+      matchOn: 'code',
+      childMode: 'replace',
+    });
+    expect(held).toEqual(
+      Array(2).fill({ written: [0, 0], refused: ['1 parts'] }),
     );
   });
 
