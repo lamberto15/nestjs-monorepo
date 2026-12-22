@@ -23,6 +23,7 @@ describe('ScimUsersService', () => {
     findLink: vi.fn(),
     findByExternalId: vi.fn(),
     insert: vi.fn(),
+    update: vi.fn(),
     delete: vi.fn(),
     endGroupMemberships: vi.fn(),
     lockUserByEmail: vi.fn(),
@@ -157,6 +158,64 @@ describe('ScimUsersService', () => {
       }),
     );
     expect(access.invalidate).toHaveBeenCalledWith('t1');
+  });
+
+  /** PATCHes the user, who has these attributes too. */
+  const patch = (attributes: object, ...Operations: object[]) => {
+    repository.findById.mockResolvedValue({
+      ...row,
+      attributes: { ...row.attributes, ...attributes },
+    });
+    return service.patch(actor, ID, {
+      schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+      Operations,
+    });
+  };
+
+  it('refuses a PATCH path that is too long, too deep or has a control character', async () => {
+    for (const path of [
+      'x'.repeat(1001),
+      'x.'.repeat(20) + 'x',
+      'name.given\nName',
+    ]) {
+      // A key of the value is a path too.
+      for (const at of [{ path, value: 'A' }, { value: { [path]: 'A' } }]) {
+        await expect(patch({}, { op: 'add', ...at })).rejects.toMatchObject({
+          status: 400,
+          response: { scimType: 'invalidPath' },
+        });
+      }
+    }
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('takes a PATCH as long as a body may be, not a short one that multiplies its values', async () => {
+    const emails = Array.from({ length: 20 }, (_, n) => ({
+      value: `ada${n}@example.com`,
+    }));
+    await expect(
+      patch(
+        { emails },
+        ...Array.from({ length: 100 }, (_, n) => ({
+          op: 'replace',
+          path: `emails[value eq "ada${n % 20}@example.com"].display`,
+          value: 'x'.repeat(850),
+        })),
+      ),
+    ).resolves.toBeDefined();
+    repository.update.mockClear();
+    // Each puts ten values into every one of the last one's: a million by the sixth.
+    await expect(
+      patch(
+        {},
+        ...Array.from({ length: 6 }, (_, depth) => ({
+          op: 'add',
+          path: `x${'.x'.repeat(depth)}`,
+          value: Array.from({ length: 10 }, () => ({})),
+        })),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(repository.update).not.toHaveBeenCalled();
   });
 
   it('deprovisions on DELETE: the membership off, the account too when it has no other, signed out', async () => {

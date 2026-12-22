@@ -8,6 +8,7 @@ import {
   type ScimPatch,
   scimPatch,
   type ScimPatchOperation,
+  type ScimResource,
 } from 'scim-patch';
 import { z } from 'zod';
 import type { DatabaseTransactions } from '../../../core/database/database.js';
@@ -27,7 +28,7 @@ import type { ClientPrincipal } from '../../auth/principal.js';
 import { normalizeEmail } from '../../auth/users.repository.js';
 import { emailDomain, SsoDomainsService } from '../sso-domains.service.js';
 import { SCIM_SCHEMA, ScimException } from './scim-error.filter.js';
-import { scimFilter, scimPage } from './scim-filter.js';
+import { isParsable, scimFilter, scimPage } from './scim-filter.js';
 import {
   SCIM_USER_FILTER,
   ScimUsersRepository,
@@ -338,20 +339,11 @@ export class ScimUsersService implements ScimMembers {
   /** The user as it is now (read under write()'s locks), with `operations` applied. */
   private async patched(
     id: string,
-    operations: ReturnType<typeof patchOperations>,
+    operations: ScimPatchOperation[],
   ): Promise<ScimUserInput> {
-    const current = await this.get(id);
-    let patched: Record<string, unknown>;
-    try {
-      patched = scimPatch(
-        current as unknown as Parameters<typeof scimPatch>[0],
-        operations,
-        { mutateDocument: false, treatMissingAsAdd: true },
-      ) as unknown as Record<string, unknown>;
-    } catch (error) {
-      throw patchError(error);
-    }
-    const parsed = scimUserSchema.safeParse(patched);
+    const parsed = scimUserSchema.safeParse(
+      applyPatch(await this.get(id), operations),
+    );
     if (!parsed.success) {
       throw new ScimException(
         400,
@@ -666,8 +658,70 @@ export function patchOperations(body: unknown): ScimPatchOperation[] {
   return operations;
 }
 
+/**
+ * How many characters a PATCH may make scim-patch read. Each operation
+ * copies the resource, then is read once more for every value in its lists,
+ * and those are compared with each other. It can also put values into each
+ * of them, so without a limit a few short ones would hold the process.
+ */
+const PATCH_LIMIT = 5_000_000;
+
+/** `resource` with `operations` applied by scim-patch, one after the other. */
+export function applyPatch(resource: object, operations: ScimPatchOperation[]) {
+  let patched = resource as ScimResource;
+  let read = 0;
+  try {
+    for (const operation of operations) {
+      const { path, value } = operation;
+      const keys = typeof value === 'object' ? Object.keys(value ?? {}) : [];
+      // A value's keys are paths to scim-patch too, and at each dot it reads the rest of the path again.
+      if (
+        ![path ?? '', ...keys].every(
+          (text) => isParsable(text) && text.split('.').length <= 20,
+        )
+      ) {
+        throw new ScimException(
+          400,
+          'A path has at most 1,000 characters and 20 parts, and no line break or other control character.',
+          'invalidPath',
+        );
+      }
+      const values = listValues(patched);
+      read +=
+        JSON.stringify(patched).length +
+        values * (values + JSON.stringify(operation).length);
+      if (read > PATCH_LIMIT) {
+        throw new ScimException(
+          400,
+          'The PATCH goes through too many values: send fewer operations at once, or the whole resource.',
+          'invalidValue',
+        );
+      }
+      patched = scimPatch(patched, [operation], {
+        mutateDocument: false,
+        treatMissingAsAdd: true,
+      });
+    }
+  } catch (error) {
+    throw patchError(error);
+  }
+  return patched;
+}
+
+/** How many values its lists hold, those of the lists inside them too. */
+const listValues = (value: unknown): number =>
+  typeof value === 'object' && value !== null
+    ? Object.values(value).reduce<number>(
+        (sum, inner) => sum + listValues(inner),
+        Array.isArray(value) ? value.length : 0,
+      )
+    : 0;
+
 /** scim-patch's errors carry their `scimType`; anything else is a bad request. */
-export function patchError(error: unknown) {
+function patchError(error: unknown) {
+  if (error instanceof ScimException) {
+    return error;
+  }
   const scimType = (error as { scimCode?: string }).scimCode;
   return new ScimException(
     400,

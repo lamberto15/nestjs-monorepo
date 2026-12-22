@@ -49,6 +49,9 @@ describe('scimFilter', () => {
       'title eq "x"',
       'userName eq',
       'x'.repeat(1001),
+      // Each line break doubles the parser's time: no control character.
+      'userName\neq "a"',
+      'userName\teq "a"',
       // A value of the other type: a database error otherwise.
       'active eq "abc"',
       'userName eq true',

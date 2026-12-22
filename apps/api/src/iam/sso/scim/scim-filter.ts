@@ -14,10 +14,18 @@ export interface FilterAttribute {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Whether scim2-parse-filter may read it, a filter or a path with one: each line break doubles the time it takes. */
+export const isParsable = (text: string) =>
+  text.length <= 1000 && !/\p{Cc}/u.test(text);
+
 /** A filter's text parsed (scim2-parse-filter); a 400 `invalidFilter` when it isn't one. */
 export function parseFilter(filter: string): Filter {
-  if (filter.length > 1000) {
-    throw new ScimException(400, 'The filter is too long.', 'invalidFilter');
+  if (!isParsable(filter)) {
+    throw new ScimException(
+      400,
+      'A filter has at most 1,000 characters, and no line break or other control character.',
+      'invalidFilter',
+    );
   }
   try {
     return parse(filter);

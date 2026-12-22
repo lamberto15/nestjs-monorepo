@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { scimPatch, type ScimPatchOperation } from 'scim-patch';
+import type { ScimPatchOperation } from 'scim-patch';
 import type { Filter } from 'scim2-parse-filter';
 import { z } from 'zod';
 import type { DatabaseTransactions } from '../../../core/database/database.js';
@@ -18,7 +18,7 @@ import {
   ScimGroupsRepository,
 } from './scim-groups.repository.js';
 import {
-  patchError,
+  applyPatch,
   patchOperations,
   ScimUsersService,
 } from './scim-users.service.js';
@@ -234,18 +234,8 @@ export class ScimGroupsService implements ScimUnits {
         );
       }
     }
-    let patched: object;
-    try {
-      patched = scimPatch(
-        group as unknown as Parameters<typeof scimPatch>[0],
-        others,
-        { mutateDocument: false, treatMissingAsAdd: true },
-      );
-    } catch (error) {
-      throw patchError(error);
-    }
     const parsed = scimGroupSchema.safeParse({
-      ...patched,
+      ...applyPatch(group, others),
       members: [...ids].map((value) => ({ value })),
     });
     if (!parsed.success) {
@@ -299,10 +289,10 @@ export class ScimGroupsService implements ScimUnits {
    * added through a group). Returns what changed, for the audit entry.
    */
   private async setMembers(unitId: string, ids: string[]) {
-    const wanted = [...new Set(ids)];
-    const valid = wanted.filter((id) => z.uuid().safeParse(id).success);
+    const wanted = new Set(ids);
+    const valid = [...wanted].filter((id) => z.uuid().safeParse(id).success);
     const provisioned = await this.scimUsers.provisioned(valid);
-    if (provisioned.length !== wanted.length) {
+    if (provisioned.length !== wanted.size) {
       throw new ScimException(
         400,
         'A member isn’t a user provisioned over SCIM.',
@@ -311,10 +301,9 @@ export class ScimGroupsService implements ScimUnits {
     }
     const now = new Date();
     const open = await this.repository.openMemberships(unitId, now);
-    const removed = open.filter((row) => !wanted.includes(row.userId));
-    const added = wanted.filter(
-      (userId) => !open.some((row) => row.userId === userId),
-    );
+    const members = new Set(open.map((row) => row.userId));
+    const removed = open.filter((row) => !wanted.has(row.userId));
+    const added = [...wanted].filter((userId) => !members.has(userId));
     if (removed.length) {
       // Ended, kept as history.
       await this.repository.endMemberships(

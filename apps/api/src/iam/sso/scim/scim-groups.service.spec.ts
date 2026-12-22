@@ -150,6 +150,13 @@ describe('ScimGroupsService', () => {
     expect(removed.join() === leaving.join()).toBe(true);
   });
 
+  it('checks the keys inside a value with no path as the paths they become', async () => {
+    const deep = 'x.'.repeat(20) + 'x';
+    await expect(
+      patch([ADA], { op: 'add', value: { meta: { [deep]: 1 } } }),
+    ).rejects.toMatchObject({ response: { scimType: 'invalidPath' } });
+  });
+
   it('refuses what it can’t do to members rather than ignore it', async () => {
     for (const operation of [
       { op: 'Remove', path: 'members', value: ADA },
