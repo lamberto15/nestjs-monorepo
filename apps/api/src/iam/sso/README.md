@@ -83,7 +83,11 @@ nobody with an empty list, everybody with neither.
   the Response **and** its assertion must be signed, against the
   connection's certificates (`wantAuthnResponseSigned`,
   `wantAssertionsSigned`), so an encrypted assertion is authenticated
-  before it is decrypted. Then every signature, digest and encryption
+  before it is decrypted. Before all that, an answer that isn't clean XML,
+  has a DOCTYPE or holds far more than a real one (2,000 tags: about 950
+  groups) is refused (`response_invalid`), since anyone can post one and
+  node-saml could take minutes to read it.
+  Then every signature, digest and encryption
   algorithm must be on an allowlist (`saml-algorithms.ts`, read
   with a namespace-aware parser): RSA or ECDSA with SHA-256/384/512,
   SHA-2 digests, AES-CBC or AES-GCM with RSA-OAEP; SHA-1 (which xml-crypto

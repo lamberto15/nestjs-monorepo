@@ -1,5 +1,6 @@
 import {
   checkXmlAlgorithms,
+  checkXmlSize,
   hasEncryptedAssertion,
 } from './saml-algorithms.js';
 
@@ -85,5 +86,41 @@ describe('checkXmlAlgorithms (SAML allowlist)', () => {
       ),
     ).toBe(true);
     expect(hasEncryptedAssertion(signed(RSA_SHA256, SHA256))).toBe(false);
+  });
+});
+
+describe('checkXmlSize (what node-saml may read)', () => {
+  const times = (count: number, write: (index: number) => string) =>
+    Array.from({ length: count }, (_, index) => write(index)).join('');
+
+  it('refuses what node-saml would be slow on', () => {
+    const reason = (content: string, attributes = '') =>
+      checkXmlSize(`<r${attributes}>${content}</r>`);
+    expect(reason('<a/>'.repeat(2_000))).toBe('too_large');
+    expect(reason('<!---->'.repeat(2_000))).toBe('too_large');
+    expect(reason(times(100, (i) => `<a${i}/>`))).toBe('too_large');
+    expect(
+      reason(
+        '',
+        times(5_001, (i) => ` xmlns:a${i}="x"`),
+      ),
+    ).toBe('too_large');
+    expect(reason('<p:a/>', ` xmlns:p="${'x'.repeat(1_025)}"`)).toBe(
+      'too_large',
+    );
+    expect(reason('<!a>')).toBe('not_xml');
+    expect(reason('<a>')).toBe('not_xml');
+    expect(reason('<a b/>')).toBe('not_xml');
+    expect(checkXmlSize('<!DOCTYPE r [ ]><r/>')).toBe('doctype_not_allowed');
+  });
+
+  it('takes an answer of 900 groups, and one that starts with a byte order mark', () => {
+    const value =
+      '<saml:AttributeValue xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">A group</saml:AttributeValue>\n';
+    expect(
+      checkXmlSize(
+        `\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${value.repeat(900)}</saml:Assertion>\n`,
+      ),
+    ).toBeUndefined();
   });
 });

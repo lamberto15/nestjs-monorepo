@@ -21,6 +21,7 @@ import {
 import { SsoRequestsRepository } from './sso-requests.repository.js';
 import {
   checkXmlAlgorithms,
+  checkXmlSize,
   hasEncryptedAssertion,
 } from './saml-algorithms.js';
 
@@ -137,6 +138,12 @@ export class SamlSso {
     requestId: string | null;
     redirectTo: string | null;
   }> {
+    // Decoded as node-saml decodes it.
+    // shortcut: an encrypted assertion's content is not measured (only the tenant's IdP can sign one), until node-saml lets it be checked once decrypted.
+    const unread = checkXmlSize(Buffer.from(samlResponse, 'base64').toString());
+    if (unread) {
+      throw new SsoRefused(`response_invalid:${unread}`);
+    }
     const hash = binding ? bindingHash(binding) : undefined;
     const now = new Date();
     const saml = await this.saml(connection, {

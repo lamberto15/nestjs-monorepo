@@ -51,6 +51,45 @@ const elements = (root: Document | Element, ns: string, name: string) =>
   Array.from(root.getElementsByTagNameNS(ns, name));
 
 /**
+ * What an answer may hold. A real one has about 100 tags (two more for each
+ * group) of 40 names, and SAML ends an entity id at 1,024 characters.
+ */
+const MAX_TAGS = 2_000;
+const MAX_TAG_NAMES = 100;
+const MAX_ATTRIBUTES = 5_000;
+const MAX_ATTRIBUTE_LENGTH = 1_024;
+
+/**
+ * Why an answer is refused before node-saml reads it, or undefined when it
+ * isn't. Anyone can post one, and node-saml reads the whole of it to find
+ * what was signed: its time grows with the product of these numbers, to
+ * minutes for a document made to be slow. The parser above stays fast.
+ */
+export function checkXmlSize(xml: string): string | undefined {
+  // In the text, so that comments count too.
+  if (xml.split('<').length > MAX_TAGS) {
+    return 'too_large';
+  }
+  let document: Document;
+  try {
+    // Trimmed: some IdPs send a byte order mark or a line break first.
+    document = parse(xml.trim());
+  } catch {
+    return 'not_xml';
+  }
+  if (document.doctype) {
+    return 'doctype_not_allowed';
+  }
+  const tags = Array.from(document.getElementsByTagName('*'));
+  const attributes = tags.flatMap((tag) => Array.from(tag.attributes));
+  return new Set(tags.map((tag) => tag.nodeName)).size > MAX_TAG_NAMES ||
+    attributes.length > MAX_ATTRIBUTES ||
+    attributes.some(({ value }) => value.length > MAX_ATTRIBUTE_LENGTH)
+    ? 'too_large'
+    : undefined;
+}
+
+/**
  * Why a SAML document's cryptography falls short of what this app accepts,
  * or undefined when it doesn't (README.md, "What is checked"). Run on
  * what node-saml already verified, for what it lets through: SHA-1

@@ -808,6 +808,20 @@ describe('enterprise SSO (e2e)', () => {
       expect((await b.get('/probe/me')).statusCode).toBe(401);
     });
 
+    it('refuses an answer that is slow to read before it checks the signature', async () => {
+      for (const [content, reason] of [
+        ['<a/>'.repeat(2_000), 'too_large'],
+        ['<!a>', 'not_xml'],
+      ]) {
+        const { b, requestId } = await start();
+        const response = `<Response InResponseTo="${requestId}">${content}</Response>`;
+        expect(
+          failed(await post(b, Buffer.from(response).toString('base64'))),
+        ).toBe(true);
+        expect((await refusals())[0]).toBe(`response_invalid:${reason}`);
+      }
+    });
+
     it('refuses an IdP-initiated sign-in unless allowed, then takes it once', async () => {
       const url = `/v1/sso/connections/${connection.id}`;
       expect(
