@@ -87,23 +87,16 @@ function validateAndBuildUrl(
   rawPath: string,
   query?: Record<string, unknown>,
 ): { normalizedPath: string; url: string } {
-  if (
-    !rawPath ||
-    !rawPath.startsWith('/') ||
-    rawPath.startsWith('//') ||
-    rawPath.includes('\\') ||
-    rawPath.includes('..') ||
-    // `app.inject()` decodes `%2e%2e` and resolves it: past the catalog check, onto another route.
-    /%2e/i.test(rawPath.split('?', 1)[0]!) ||
-    /[\r\n\0]/.test(rawPath)
-  ) {
+  const [basePart, inlineQuery] = rawPath.split('?', 2);
+  // `app.inject()` parses it as a URL: a path the parser changes (`#…`, a tab, `.` segments) runs another route.
+  if (URL.parse(basePart!, 'http://localhost')?.pathname !== basePart) {
     throw new BadRequestException({
       code: 'invalid_api_path',
-      message: 'API path must be a clean relative path starting with /.',
+      message:
+        'API path must start with / and be percent-encoded, with its {parameters} filled in and no fragment, . or .. segment.',
     });
   }
 
-  const [basePart, inlineQuery] = rawPath.split('?', 2);
   const normalizedPath = normalizePath(basePart!);
   const params = new URLSearchParams(inlineQuery ?? '');
 
@@ -151,9 +144,26 @@ export class InternalApiInvoker {
   }
 
   /**
-   * Validates that `(method, path)` is cataloged and allowed for agents, then
-   * dispatches it in-process as the caller.
+   * The URL of a call, or a refusal: `(method, path)` must run a route that is
+   * cataloged and allowed for agents. Whoever stores a call for later asks it
+   * too, before storing it.
    */
+  resolve({
+    method,
+    path,
+    query,
+  }: Pick<InternalApiCallInput, 'method' | 'path' | 'query'>): string {
+    const { normalizedPath, url } = validateAndBuildUrl(path, query);
+    if (!this.catalog.match(method, normalizedPath)) {
+      throw new ForbiddenException({
+        code: 'api_route_not_allowed',
+        message: `Endpoint ${method} ${normalizedPath} is not available for agent invocation.`,
+      });
+    }
+    return url;
+  }
+
+  /** Resolves the call, then dispatches it in-process as the caller. */
   async invoke(
     caller: CallerHttpContext,
     input: InternalApiCallInput,
@@ -170,17 +180,7 @@ export class InternalApiInvoker {
       });
     }
 
-    const { normalizedPath, url } = validateAndBuildUrl(
-      input.path,
-      input.query,
-    );
-    const matched = this.catalog.match(input.method, normalizedPath);
-    if (!matched) {
-      throw new ForbiddenException({
-        code: 'api_route_not_allowed',
-        message: `Endpoint ${input.method} ${normalizedPath} is not available for agent invocation.`,
-      });
-    }
+    const url = this.resolve(input);
 
     const headers: Record<string, string> = {
       accept: 'application/json',

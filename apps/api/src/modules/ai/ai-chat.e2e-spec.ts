@@ -1085,29 +1085,28 @@ describe('AI assistant chat (e2e)', () => {
     expect(readCall.status).toBe(200);
     expect(Array.isArray(readCall.data.items)).toBe(true);
 
-    // 2. propose_api_call refuses denylisted routes immediately.
+    // 2. propose_api_call refuses denylisted routes immediately, and a path
+    // that would run another route than the one it seems to name.
+    const refusedCall = (method: string, path: string) => ({
+      name: 'propose_api_call',
+      input: { method, path, summary: 'Should be blocked', body: {} },
+    });
     script.push(
       () => ({
         toolCalls: [
-          {
-            name: 'propose_api_call',
-            input: {
-              method: 'POST',
-              path: '/v1/auth/sign-in',
-              summary: 'Should be blocked',
-              body: {},
-            },
-          },
+          refusedCall('POST', '/v1/auth/sign-in'),
+          refusedCall('PATCH', '/v1/access/roles/#'),
         ],
       }),
       () => ({ text: 'Refused.' }),
     );
     const blockedRes = await chat(team.admin.headers, 'Sign in via agent');
     expect(blockedRes.statusCode).toBe(200);
-    const blockedOut = fake.calls[3]!.toolResults.find(
-      (r) => r.toolName === 'propose_api_call',
-    )?.output;
-    expect(String(blockedOut)).toContain('not available for agent invocation');
+    const [denied, rewritten] = fake.calls[3]!.toolResults.map((r) =>
+      String(r.output),
+    );
+    expect(denied).toContain('not available for agent invocation');
+    expect(rewritten).toContain('API path must');
 
     // 3. propose_api_call queues a generic API write, Approve executes it,
     // and a follow-up chat turn on the thread receives enriched currentStatus & result.

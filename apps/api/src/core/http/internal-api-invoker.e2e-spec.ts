@@ -53,12 +53,27 @@ class GatewayProbeController {
     return { echoed: body.message };
   }
 
-  @Get('hidden')
+  @Get(['hidden', ':item.csv', ':item/:other'])
   @Can.Anyone()
   @AgentExclude()
   @ApiOperation({ summary: 'Excluded route' })
   getHidden() {
     return { secret: true };
+  }
+
+  // The two below share paths with the excluded ones: the router decides.
+  @Get(':item')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Probe route beside the excluded one' })
+  getItem(@Param('item') item: string) {
+    return { item };
+  }
+
+  @Get('hidden/:item')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Probe route under the excluded one' })
+  getUnderHidden(@Param('item') item: string) {
+    return { under: item };
   }
 }
 
@@ -94,8 +109,10 @@ describe('InternalApiInvoker & ApiCatalogService (e2e)', () => {
   it('indexes allowed routes lazily and omits @AgentExclude() and denylisted routes', () => {
     const probes = catalog.search({ tag: 'probe', limit: 20 });
     expect(probes.items.map((i) => `${i.method} ${i.path}`)).toEqual([
+      'GET /v1/gateway-probe/{item}',
       'GET /v1/gateway-probe/admin-only/{item}',
       'POST /v1/gateway-probe/echo',
+      'GET /v1/gateway-probe/hidden/{item}',
       'GET /v1/gateway-probe/public',
     ]);
 
@@ -172,5 +189,37 @@ describe('InternalApiInvoker & ApiCatalogService (e2e)', () => {
         { method: 'GET', path: '/v1/gateway-probe/public' },
       ),
     ).rejects.toMatchObject({ response: { code: 'agent_recursion_refused' } });
+  });
+
+  it.each([
+    ['its own path', 'hidden', 'api_route_not_allowed'],
+    ['a trailing slash', 'hidden/', 'api_route_not_allowed'],
+    ['an encoded letter', 'hidde%6E', 'api_route_not_allowed'],
+    ['text after a parameter', '7.csv', 'api_route_not_allowed'],
+    ['a fragment', 'hidden/#', 'invalid_api_path'],
+    ['a tab', 'hidden/\t', 'invalid_api_path'],
+    ['a dot segment', 'hidden/.', 'invalid_api_path'],
+  ])(
+    'never runs an excluded route as its open neighbour: %s',
+    async (_, path, code) => {
+      await expect(
+        invoker.invoke(extractCallerContext({ headers: readerHeaders }), {
+          method: 'GET',
+          path: `/v1/gateway-probe/${path}`,
+        }),
+      ).rejects.toMatchObject({ response: { code } });
+    },
+  );
+
+  it.each([
+    ['a%2Fb%20%C3%A9', { item: 'a/b é' }],
+    ['hidden/7', { under: '7' }],
+  ])('runs the open neighbour itself: %s', async (path, data) => {
+    expect(
+      await invoker.invoke(extractCallerContext({ headers: readerHeaders }), {
+        method: 'GET',
+        path: `/v1/gateway-probe/${path}`,
+      }),
+    ).toMatchObject({ status: 200, data });
   });
 });

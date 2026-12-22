@@ -17,6 +17,7 @@ import {
   webhookReceiver,
 } from '../../../test/webhooks.js';
 import type { Database } from '../../core/database/database.js';
+import { ApiCatalogService } from '../../core/http/api-catalog.service.js';
 import { defineEvent, Events } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { tenantTables } from '../../core/tenancy/tenant-tables.js';
@@ -176,6 +177,20 @@ describe('outgoing webhooks (e2e)', () => {
     expect(asClient.json()).toEqual(res.json());
     expect((await call('GET', '/v1/webhook-event-types')).statusCode).toBe(401);
   });
+
+  it.each([
+    '/v1/webhook-endpoints',
+    '/v1/access/clients/{clientId}/webhook-endpoints',
+  ])(
+    'keeps agents from choosing where events go, or seeing a secret: %s',
+    (path) => {
+      const catalog = app.get(ApiCatalogService, { strict: false });
+      expect(catalog.match('GET', `${path}/{id}`)).not.toBeNull();
+      expect(catalog.match('POST', path)).toBeNull();
+      expect(catalog.match('PATCH', `${path}/{id}`)).toBeNull();
+      expect(catalog.match('POST', `${path}/{id}/rotate-secret`)).toBeNull();
+    },
+  );
 
   it("manages a client's endpoints on its behalf, which the client sees as its own; audited as the user's", async () => {
     const owner = await client();

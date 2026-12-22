@@ -52,7 +52,6 @@ interface CompiledOperation {
   summary: ApiOperationSummary;
   detail: ApiOperationDetail;
   searchText: string;
-  regex: RegExp;
 }
 
 /**
@@ -128,17 +127,18 @@ export function normalizePath(raw: string): string {
   return collapsed || '/';
 }
 
-function templateToRegex(templatePath: string): RegExp {
-  const escaped = templatePath
-    .split('/')
-    .map((segment) => {
-      if (segment.startsWith('{') && segment.endsWith('}')) {
-        return '[^/]+';
-      }
-      return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    })
-    .join('/');
-  return new RegExp(`^${escaped}$`);
+const PARAMETER = /\{[^}]+\}/g;
+
+function templateToRegex(template: string): RegExp {
+  const literals = template
+    .split(PARAMETER)
+    .map((literal) => literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${literals.join('[^/]+')}$`);
+}
+
+/** Sorts templates as the router tries them: a literal before a parameter. */
+function byRouterOrder(a: string, b: string): number {
+  return a.replace(PARAMETER, '\0') > b.replace(PARAMETER, '\0') ? -1 : 1;
 }
 
 function asList<T>(value: T | readonly T[] | undefined): readonly T[] {
@@ -216,13 +216,14 @@ function resolveSchema(
 export class ApiCatalogService {
   private app?: INestApplication;
   private compiled?: CompiledOperation[];
-  private byKey?: Map<string, CompiledOperation>;
+  /** Every `METHOD /path`, in the router's order; null: closed to agents. */
+  private routes?: [RegExp, CompiledOperation | null][];
 
   /** Called once by `setupHttp(app)` to bind the Nest application. */
   attach(app: INestApplication) {
     this.app = app;
     this.compiled = undefined;
-    this.byKey = undefined;
+    this.routes = undefined;
   }
 
   /**
@@ -313,28 +314,29 @@ export class ApiCatalogService {
   }
 
   /**
-   * Matches an HTTP method and concrete or template path against the allowed
-   * catalog. Returns `null` if unknown, denylisted, or `@AgentExclude()`d.
+   * The operation the router would run for an HTTP method and concrete (or
+   * template) path. Returns `null` if unknown, denylisted, or
+   * `@AgentExclude()`d.
    */
   match(method: string, path: string): CompiledOperation | null {
     const upper = method.toUpperCase() as ApiHttpMethod;
     if (!(API_HTTP_METHODS as readonly string[]).includes(upper)) {
       return null;
     }
-    const normalized = normalizePath(path);
-    if (isDeniedAgentRoute(upper, normalized)) {
+    let decoded: string;
+    try {
+      decoded = decodeURI(normalizePath(path)); // The router compares it decoded.
+    } catch {
       return null;
     }
-    const ops = this.ensureCompiled();
-    const direct = this.byKey!.get(`${upper} ${normalized}`);
-    if (direct) return direct;
-
-    for (const op of ops) {
-      if (op.summary.method === upper && op.regex.test(normalized)) {
-        return op;
-      }
+    if (isDeniedAgentRoute(upper, decoded)) {
+      return null;
     }
-    return null;
+    this.ensureCompiled();
+    const route = this.routes!.find(([pattern]) =>
+      pattern.test(`${upper} ${decoded}`),
+    );
+    return route?.[1] ?? null;
   }
 
   /** Lists all unique OpenAPI tags present in the allowed catalog. */
@@ -437,7 +439,9 @@ export class ApiCatalogService {
       unknown
     >;
     const compiled: CompiledOperation[] = [];
-    const byKey = new Map<string, CompiledOperation>();
+    const routes = new Map<string, CompiledOperation | null>(
+      [...excluded].map((key) => [key, null]),
+    );
 
     for (const [rawPath, pathItem] of Object.entries(document.paths ?? {})) {
       if (!pathItem || typeof pathItem !== 'object') continue;
@@ -450,6 +454,7 @@ export class ApiCatalogService {
         if (!op || typeof op !== 'object') continue;
 
         const key = `${method} ${path}`;
+        routes.set(key, null); // Closed, unless the checks below let it through.
         if (excluded.has(key) || isDeniedAgentRoute(method, path)) continue;
 
         // Skip endpoints whose request body only accepts binary/multipart uploads.
@@ -583,14 +588,15 @@ export class ApiCatalogService {
           summary,
           detail,
           searchText,
-          regex: templateToRegex(path),
         };
         compiled.push(entry);
-        byKey.set(key, entry);
+        routes.set(key, entry);
       }
     }
 
     this.compiled = compiled;
-    this.byKey = byKey;
+    this.routes = [...routes]
+      .sort(([a], [b]) => byRouterOrder(a, b))
+      .map(([key, operation]) => [templateToRegex(key), operation]);
   }
 }

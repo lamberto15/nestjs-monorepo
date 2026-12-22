@@ -120,6 +120,7 @@ export class MessagingController {
 
   @Put('messaging/phone')
   @Can.Anyone()
+  @AgentExclude() // Where the person's texts go: theirs to set, never an agent's.
   // Each call texts a code: bounded per client IP, on top of the daily caps per user.
   @Throttle({ default: { limit: 5, ttl: minutes(10) } })
   @ApiOperation({

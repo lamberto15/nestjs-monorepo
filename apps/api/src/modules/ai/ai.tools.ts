@@ -3,7 +3,6 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
   type OnModuleInit,
@@ -15,7 +14,6 @@ import { z } from 'zod';
 import {
   API_HTTP_METHODS,
   ApiCatalogService,
-  normalizePath,
 } from '../../core/http/api-catalog.service.js';
 import {
   extractCallerContext,
@@ -507,15 +505,8 @@ export class AiAssistantTools {
     _context: unknown,
     @CurrentUser() user: RequestPrincipal,
   ) {
-    const [basePath] = input.path.split('?', 1);
-    const normalized = normalizePath(basePath ?? input.path);
-    const matched = this.apiCatalog.match(input.method, normalized);
-    if (!matched) {
-      throw new ForbiddenException({
-        code: 'api_route_not_allowed',
-        message: `Endpoint ${input.method} ${normalized} is not available for agent invocation.`,
-      });
-    }
+    // Refused now, not once a person has approved it.
+    this.invoker.resolve(input);
     const body = normalizeJsonBody(input.body);
     return this.actions.propose(user, {
       action: 'api.call',

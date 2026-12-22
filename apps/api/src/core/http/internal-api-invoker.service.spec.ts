@@ -73,16 +73,33 @@ describe('InternalApiInvoker', () => {
   beforeEach(() => vi.resetAllMocks());
 
   it.each([
+    '',
+    'v1/notes',
+    'http://localhost/v1/notes',
+    '//localhost/v1/notes',
+    '/\\localhost/v1/notes',
+    '/v1/notes/../mcp',
     '/v1/notes/%2e%2e/ai/actions/a1/approve',
     '/v1/notes/%2E%2e/mcp',
     '/v1/notes/.%2E/mcp',
-  ])('refuses an encoded dot segment: %s', async (path) => {
-    await expect(
-      invoker.invoke({ depth: 0 }, { method: 'POST', path }),
-    ).rejects.toMatchObject({ response: { code: 'invalid_api_path' } });
-    expect(catalog.match).not.toHaveBeenCalled();
-    expect(app.inject).not.toHaveBeenCalled();
-  });
+    '/v1/notes/.',
+    '/v1/notes/%2e/a1',
+    '/v1/notes/#/a1',
+    '/v1/notes/\t',
+    '/v1/notes/\r\n',
+    '/v1/notes/\0',
+    '/v1/notes/a1 ',
+    '/v1/notes/{id}',
+  ])(
+    'refuses a path the URL parser would read as another: %j',
+    async (path) => {
+      await expect(
+        invoker.invoke({ depth: 0 }, { method: 'POST', path }),
+      ).rejects.toMatchObject({ response: { code: 'invalid_api_path' } });
+      expect(catalog.match).not.toHaveBeenCalled();
+      expect(app.inject).not.toHaveBeenCalled();
+    },
+  );
 
   it('lets an encoded dot through in the query', async () => {
     catalog.match.mockReturnValue(undefined);

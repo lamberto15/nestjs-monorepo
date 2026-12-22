@@ -145,6 +145,7 @@ export class ClientWebhooksController {
   }
 
   @Patch('webhook-endpoints/:id')
+  @AgentExclude() // May send the events to another URL: never through an agent.
   @ApiOperation({
     summary: 'Change an endpoint; only what is sent changes',
     description: '`description: null` clears it; an empty string is a 400.',

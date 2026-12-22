@@ -266,11 +266,16 @@ describe('the whole app (e2e)', () => {
     ]);
   });
 
-  // A push registration names where the person's notifications go: a
-  // prompt-injected agent must not be able to point them elsewhere.
-  it('keeps push device registrations away from agents', () => {
+  // A push registration and an SMS number name where the person's
+  // notifications go: a prompt-injected agent must not be able to point them
+  // elsewhere.
+  it('keeps push device registrations and the SMS number away from agents', () => {
     const catalog = app.get(ApiCatalogService, { strict: false });
-    for (const path of ['/v1/devices', '/v1/messaging/devices']) {
+    for (const path of [
+      '/v1/devices',
+      '/v1/messaging/devices',
+      '/v1/messaging/phone',
+    ]) {
       expect(catalog.match('put', path)).toBeNull();
     }
   });
