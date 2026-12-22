@@ -1,6 +1,6 @@
 # modules/views
 
-Saved views: a list's filters, sort and columns kept under a name, for every list `GET /v1/lists/{subject}` describes (each record's, and the users').
+Saved views: a list's filters, sort and columns kept under a name, for every list `GET /v1/lists/{subject}` describes (each record's, the users', the audit log's and the sign-ins').
 
 - **Routes** (`/v1/views`, anyone signed in): `GET` (the views you see: yours, your units', the tenant's, of the lists you may read; `?subject=`, `?visibility=`, `?name.contains=`), `POST`, `GET|PATCH|DELETE /{id}`, `GET /{id}/apply` (the query to send to the list route, and the columns you may see).
 - **Visibility:** `private` (default), `unit` (a unit you belong to) or `tenant` (`Access.manageViews`, which also lets a manager change or delete shared views). A name is unique per list and place, whatever its case; at most 100 views per owner.

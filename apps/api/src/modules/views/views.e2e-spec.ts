@@ -134,6 +134,29 @@ describe('saved views (e2e)', () => {
     });
   });
 
+  it.each([
+    ['User', {}],
+    ['Audit', { action: 'view.created' }],
+    ['SignIn', { result: 'failure' }],
+  ])(
+    "lists, applies and deletes a view of %s, no record's list",
+    async (subject, query) => {
+      const { headers } = team.admin;
+      const created = await save(headers, { subject, name: name(), query });
+      expect(created.statusCode, created.body).toBe(201);
+      const { id } = created.json<{ id: string }>();
+
+      const listed = await call('GET', `/v1/views?subject=${subject}`, headers);
+      expect(
+        listed.json<{ items: { id: string }[] }>().items.map((v) => v.id),
+      ).toEqual([id]);
+      const applied = await call('GET', `/v1/views/${id}/apply`, headers);
+      expect(applied.json()).toMatchObject({ params: query });
+      const deleted = await call('DELETE', `/v1/views/${id}`, headers);
+      expect(deleted.statusCode).toBe(204);
+    },
+  );
+
   it('refuses what the list would refuse', async () => {
     const bad = async (payload: object) => {
       const response = await save(team.editor.headers, {

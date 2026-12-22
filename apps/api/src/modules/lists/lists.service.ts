@@ -157,6 +157,28 @@ export class ListsService implements OnModuleInit {
     return ids.map((id) => ({ id, title: titles.get(id) ?? null }));
   }
 
+  /** The lists that are no record's: no capabilities, no recycle bin. */
+  private readonly others: readonly ListSource[] = [
+    // The access API's users.
+    {
+      subject: 'User',
+      list: USER_LIST,
+      readable: (principal) => this.accessPolicy.open(principal),
+    },
+    // The audit pages' lists (iam/audit-log): whoever holds Access.readAudit,
+    // the condition AuditPolicy asks.
+    {
+      subject: 'Audit',
+      list: AUDIT_LIST,
+      readable: (principal) => this.auditPolicy.readAudit(principal),
+    },
+    {
+      subject: 'SignIn',
+      list: SIGN_IN_LIST,
+      readable: (principal) => this.auditPolicy.readAudit(principal),
+    },
+  ];
+
   /** The paths with a list route (`GET /v1/<path>`): what a related panel can call. */
   private listed = new Set<string>();
 
@@ -242,24 +264,17 @@ export class ListsService implements OnModuleInit {
         record,
       };
     }
-    // The access API's users: not a record, so no capabilities, no recycle bin.
-    if (subject === 'User') {
-      return {
-        subject,
-        list: USER_LIST,
-        readable: (principal) => this.accessPolicy.open(principal),
-      };
-    }
-    // The audit pages' lists (iam/audit-log): whoever holds Access.readAudit,
-    // the condition AuditPolicy asks.
-    if (subject === 'Audit' || subject === 'SignIn') {
-      return {
-        subject,
-        list: subject === 'Audit' ? AUDIT_LIST : SIGN_IN_LIST,
-        readable: (principal) => this.auditPolicy.readAudit(principal),
-      };
-    }
+    const other = this.others.find((source) => source.subject === subject);
+    if (other) return other;
     throw new NotFoundException(`${subject} has no list.`);
+  }
+
+  /** Every subject `source()` knows. */
+  subjects(): string[] {
+    return [
+      ...this.records.all().map(({ declaration }) => declaration.subject),
+      ...this.others.map(({ subject }) => subject),
+    ];
   }
 
   /** Whether the principal may read the subject's list description (ListPolicy). */

@@ -6,7 +6,6 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import { OrganizationService } from '../../iam/organization/organization.service.js';
 import { ListsService } from '../lists/lists.service.js';
-import { Records } from '../records/records.service.js';
 import { ViewsRepository } from './views.repository.js';
 import { ViewsService } from './views.service.js';
 
@@ -16,10 +15,7 @@ describe('ViewsService', () => {
   const access = { can: vi.fn() };
   const audit = { record: vi.fn() };
   const organization = { unitsOf: vi.fn() };
-  const lists = { mayRead: vi.fn() };
-  const records = {
-    all: () => [{ declaration: { subject: 'Note' } }],
-  };
+  const lists = { mayRead: vi.fn(), subjects: () => ['Note'] };
   const user = { kind: 'user', id: 'user-1' } as RequestPrincipal;
   const view = {
     id: 'v1',
@@ -46,7 +42,6 @@ describe('ViewsService', () => {
         { provide: AuditService, useValue: audit },
         { provide: OrganizationService, useValue: organization },
         { provide: ListsService, useValue: lists },
-        { provide: Records, useValue: records },
         {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },

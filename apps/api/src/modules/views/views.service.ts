@@ -23,7 +23,6 @@ import {
 } from '../../iam/auth/principal.js';
 import { OrganizationService } from '../../iam/organization/organization.service.js';
 import { ListsService } from '../lists/lists.service.js';
-import { Records } from '../records/records.service.js';
 import type { CreateViewDto, UpdateViewDto } from './view.schemas.js';
 import { type ViewSeer, ViewsRepository } from './views.repository.js';
 import type { SavedViewRow, ViewVisibility } from './views.tables.js';
@@ -76,7 +75,6 @@ export class ViewsService {
     private readonly repository: ViewsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly lists: ListsService,
-    private readonly records: Records,
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly organization: OrganizationService,
@@ -290,16 +288,11 @@ export class ViewsService {
       throw invalid([
         {
           path: 'subject',
-          message: `"${subject}" has no list: one of ${this.subjects().join(', ')}`,
+          message: `"${subject}" has no list: one of ${this.lists.subjects().join(', ')}`,
         },
       ]);
     }
     return source.record ? source.record.listFor(principal) : source.list;
-  }
-
-  /** The subjects that have a list (GET /v1/lists/{subject}). */
-  private subjects() {
-    return [...this.records.all().map((r) => r.declaration.subject), 'User'];
   }
 
   /**
@@ -482,7 +475,7 @@ export class ViewsService {
 
   /** The lists the principal may read (a view of another is not theirs to see). */
   private async readableSubjects(principal: RequestPrincipal) {
-    const subjects = this.subjects();
+    const subjects = this.lists.subjects();
     const may = await Promise.all(
       subjects.map((subject) => this.lists.mayRead(principal, subject)),
     );
@@ -497,7 +490,7 @@ export class ViewsService {
     );
     if (
       !row ||
-      !this.subjects().includes(row.subject) ||
+      !this.lists.subjects().includes(row.subject) ||
       !(await this.lists.mayRead(principal, row.subject))
     ) {
       throw new NotFoundException(`View ${id} not found.`);

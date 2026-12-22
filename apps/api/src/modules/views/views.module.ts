@@ -3,7 +3,6 @@ import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import { OrganizationModule } from '../../iam/organization/organization.module.js';
 import { ListsModule } from '../lists/lists.module.js';
-import { RecordsModule } from '../records/records.module.js';
 import { ViewsController } from './views.controller.js';
 import { VIEW_PERMISSIONS } from './views.permissions.js';
 import { ViewsRepository } from './views.repository.js';
@@ -17,7 +16,6 @@ import { ViewsPersonalData } from './views.personal-data.js';
     AuditModule,
     OrganizationModule,
     ListsModule,
-    RecordsModule,
   ],
   controllers: [ViewsController],
   providers: [ViewsService, ViewsRepository, ViewsPersonalData],
