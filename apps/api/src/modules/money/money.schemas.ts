@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { currencyExponent, isCurrency } from './currencies.js';
 import { DECIMAL_PATTERN, ROUNDING_MODES } from './decimal.js';
+import { Money } from './money.js';
 
 /**
  * The Zod pieces of money in the API. Amounts, unit prices and rates are
@@ -63,11 +64,26 @@ function checkMinorUnit(
   }
 }
 
+/** An issue on `amount` when its minor units don't fit their column, a bigint (`moneyColumns()`). */
+function checkStored(
+  value: { amount: string; currency: string },
+  ctx: z.RefinementCtx,
+) {
+  if (!isCurrency(value.currency) || !DECIMAL_PATTERN.test(value.amount)) {
+    return; // their own issues
+  }
+  // Rounds, where Money.of() would throw on the decimals checkMinorUnit() refuses.
+  const { minor } = Money.fromDecimal(value.amount, value.currency);
+  if (BigInt.asIntN(64, minor) !== minor) {
+    ctx.addIssue({ code: 'custom', path: ['amount'], message: 'is too large' });
+  }
+}
+
 /**
  * A money object in a body: `{ "amount": "12.34", "currency": "EUR" }`.
  * The amount has at most the currency's decimals (12.345 EUR is a 400:
- * rounding is the server's to decide, never implied by the input).
- * `Money.of(body.amount, body.currency)` reads it.
+ * rounding is the server's to decide, never implied by the input), and fits
+ * its column. `Money.of(body.amount, body.currency)` reads it.
  */
 export const moneySchema = z
   .object({
@@ -76,7 +92,8 @@ export const moneySchema = z
     ),
     currency: currencyCodeSchema,
   })
-  .superRefine(checkMinorUnit);
+  .superRefine(checkMinorUnit)
+  .superRefine(checkStored);
 /** @public */
 export type MoneyInput = z.infer<typeof moneySchema>;
 

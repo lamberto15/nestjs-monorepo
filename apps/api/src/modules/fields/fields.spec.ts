@@ -433,6 +433,12 @@ describe('fields', () => {
     expect(() => field.int({ max: 2_147_483_648 })).toThrow(/integer column/);
   });
 
+  it("refuses a day the date column doesn't hold: the year 0", () => {
+    const day = field.date().input;
+    expect(day.safeParse('0001-01-01').success).toBe(true);
+    expect(day.safeParse('0000-12-31').success).toBe(false);
+  });
+
   it('gives samples inside the bounds', () => {
     const bounded = {
       below: field.int({ max: -10 }),

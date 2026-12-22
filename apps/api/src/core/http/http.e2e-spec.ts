@@ -240,6 +240,24 @@ describe('HTTP conventions (e2e)', () => {
       });
     });
 
+    it('refuses a NUL character, which no column can hold, by the path of its text', async () => {
+      const res = await json(
+        'POST',
+        '/v1/things',
+        JSON.stringify({ title: 'x', lines: [{ quantity: 1, note: 'a\0b' }] }),
+      );
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json()).toMatchObject({
+        code: 'validation_failed',
+        errors: [
+          {
+            path: 'lines.0.note',
+            message: 'lines.0.note must not contain a NUL character',
+          },
+        ],
+      });
+    });
+
     it('answers 401, 403, 404, 409 and 422 as problems with their codes', async () => {
       for (const [status, code] of [
         [401, 'unauthorized'],

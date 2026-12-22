@@ -326,6 +326,11 @@ function textMax(kind: string, max: number) {
 /** What an int field's column (PostgreSQL `integer`) holds. */
 const INT4 = { min: -2_147_483_648, max: 2_147_483_647 };
 
+/** A calendar day that PostgreSQL's `date` holds: ISO 8601 has a year 0, it has none. */
+export const daySchema = z.iso
+  .date()
+  .refine((day) => day >= '0001', 'Must be a day from the year 1 on.');
+
 /** The field types. Each one's column, input and output, in one place. */
 export const field = {
   /** Short text, trimmed, 1 to `max` characters (200; at most MAX_TEXT_LENGTH). */
@@ -347,8 +352,8 @@ export const field = {
     ),
   /**
    * A whole number, between `min` and `max` inclusive: by default the
-   * column's (`integer`) whole range, so a larger value is a 400, not the
-   * database's out-of-range error (a 500).
+   * column's (`integer`) whole range, so a larger value's 400 names the
+   * field, as the database's own refusal does not.
    */
   int: ({
     min = INT4.min,
@@ -480,7 +485,7 @@ export const field = {
     plain(
       'date',
       (name) => date(columnName(name), { mode: 'string' }),
-      z.iso.date(),
+      daySchema,
       z.iso.date(),
     ),
   /** A point in time (timestamptz to the millisecond, as `at()`; UTC in the API). */

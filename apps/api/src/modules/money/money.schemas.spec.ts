@@ -23,6 +23,15 @@ describe('moneySchema', () => {
     ]);
   });
 
+  it('takes what its column holds, a bigint of minor units, and no more', () => {
+    expect(issues('92233720368547758.07', 'EUR')).toEqual([]);
+    expect(issues('-92233720368547758.08', 'EUR')).toEqual([]);
+    expect(issues('92233720368547758.08', 'EUR')).toEqual(['is too large']);
+    expect(issues('-92233720368547758.09', 'EUR')).toEqual(['is too large']);
+    expect(issues('9223372036854775807', 'JPY')).toEqual([]);
+    expect(issues('9223372036854775808', 'JPY')).toEqual(['is too large']);
+  });
+
   it('refuses a long amount of zeros quickly', () => {
     const started = performance.now();
     expect(issues(`1.${'0'.repeat(50_000)}1`, 'EUR')).not.toEqual([]);

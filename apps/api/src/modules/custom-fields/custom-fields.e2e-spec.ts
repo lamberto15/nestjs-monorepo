@@ -456,6 +456,8 @@ describe('custom fields (e2e)', () => {
       ['amount', 101],
       ['done', 'yes'],
       ['due', '31/12/2026'],
+      // PostgreSQL has no year 0: stored, it would fail every list by `due`.
+      ['due', '0000-01-01'],
       ['region', 'asia'],
       ['tags', ['a', 'c']],
       ['tags', ['a', 'a']],
@@ -1072,6 +1074,12 @@ describe('custom fields (e2e)', () => {
       ],
     });
     expect(field.statusCode, field.body).toBe(201);
+    await call('POST', '/v1/custom-fields', team.admin.headers, {
+      subject: 'TestItem',
+      key: 'note',
+      label: 'Note',
+      type: 'text',
+    });
     const local = (url: string) => {
       const { pathname, search } = new URL(url);
       return pathname + search;
@@ -1091,8 +1099,9 @@ describe('custom fields (e2e)', () => {
     };
 
     // Import: a file with the column creates a record holding the value; a bad value is that row's error.
+    // The long cell keeps the NUL out of the first 4 KB, which must be text for the upload to be a CSV.
     const boundary = '----custom';
-    const csv = 'title,custom.region\r\nWith region,eu\r\nBad region,mars\r\n';
+    const csv = `title,custom.region,custom.note,body\r\nWith region,eu,,${'x'.repeat(5_000)}\r\nBad region,mars,,\r\nBad note,us,a\0b,\r\n`;
     const upload = (dryRun: boolean) =>
       app.inject({
         method: 'POST',
@@ -1110,14 +1119,14 @@ describe('custom fields (e2e)', () => {
     const checked = await upload(true);
     expect(checked.statusCode, checked.body).toBe(202);
     const dry = await settled(checked.json<{ id: string }>().id);
-    expect(dry.result).toMatchObject({ imported: 1, failed: 1, dryRun: true });
+    expect(dry.result).toMatchObject({ imported: 1, failed: 2, dryRun: true });
     const none = await call('GET', '/v1/test-items', team.admin.headers);
     expect(none.json<{ items: unknown[] }>().items).toEqual([]);
 
     const imported = await upload(false);
     expect(imported.statusCode, imported.body).toBe(202);
     const done = await settled(imported.json<{ id: string }>().id);
-    expect(done.result).toMatchObject({ imported: 1, failed: 1 });
+    expect(done.result).toMatchObject({ imported: 1, failed: 2 });
 
     // Export: one column per field, not the `custom` object.
     const started = await call('POST', '/v1/data/exports', team.admin.headers, {

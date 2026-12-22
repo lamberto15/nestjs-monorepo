@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { NUL_REFUSED } from '../../core/http/validation.pipe.js';
+import { daySchema } from '../fields/field.js';
 import {
   type CompiledPattern,
   compilePattern,
@@ -65,7 +67,7 @@ export function valueSchema(field: FieldShape): z.ZodType {
     case 'boolean':
       return z.boolean();
     case 'date':
-      return z.iso.date();
+      return daySchema;
     case 'select': {
       const values = (field.options ?? []).map((option) => option.value);
       return z.string().refine((value) => values.includes(value), {
@@ -87,7 +89,10 @@ export function valueSchema(field: FieldShape): z.ZodType {
     }
     default: {
       // text, longText, email, url
-      let schema = z.string().max(rules.maxLength ?? TEXT_LIMITS[field.type]!);
+      let schema = z
+        .string()
+        .max(rules.maxLength ?? TEXT_LIMITS[field.type]!)
+        .refine((value) => !value.includes('\0'), NUL_REFUSED);
       if (rules.minLength !== undefined) {
         schema = schema.min(rules.minLength);
       }

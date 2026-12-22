@@ -12,6 +12,10 @@ describe('databaseErrorKind', () => {
     ['57014', 'statement_timeout'],
     ['25006', 'read_only'],
     ['22P02', 'invalid_text'],
+    ['22021', 'invalid_text'],
+    ['22P05', 'invalid_text'],
+    ['22003', 'invalid_text'],
+    ['22008', 'invalid_text'],
     ['40P01', 'deadlock'],
     ['40001', 'serialization_failure'],
   ])("reads SQLSTATE %s as %s, also inside Drizzle's wrapper", (code, kind) => {

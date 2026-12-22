@@ -13,7 +13,6 @@ import {
   APP_PIPE,
   DiscoveryModule,
 } from '@nestjs/core';
-import { I18nStandardSchemaValidationPipe } from '@nestjs/i18n';
 import { I18nModule } from '../i18n/i18n.module.js';
 import { Secrets } from '../secrets/secrets.service.js';
 import { ApiCatalogService } from './api-catalog.service.js';
@@ -25,6 +24,7 @@ import {
   validationException,
 } from './problem-details.filter.js';
 import { ResponseSchemaInterceptor } from './response-schema.interceptor.js';
+import { RequestValidationPipe } from './validation.pipe.js';
 
 /**
  * The API's HTTP conventions that live in the module tree: every error as
@@ -46,7 +46,7 @@ import { ResponseSchemaInterceptor } from './response-schema.interceptor.js';
     // request's language (core/i18n's `validation` catalog).
     {
       provide: APP_PIPE,
-      useValue: new I18nStandardSchemaValidationPipe({
+      useValue: new RequestValidationPipe({
         transform: true,
         exceptionFactory: validationException,
       }),

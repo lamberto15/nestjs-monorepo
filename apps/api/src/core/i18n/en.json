@@ -31,6 +31,7 @@
       "regex": "{path} has an invalid format"
     },
     "invalid_value": "{path} must be one of the allowed values",
-    "unrecognized_keys": "{path} has unknown fields"
+    "unrecognized_keys": "{path} has unknown fields",
+    "nul_character": "{path} must not contain a NUL character"
   }
 }

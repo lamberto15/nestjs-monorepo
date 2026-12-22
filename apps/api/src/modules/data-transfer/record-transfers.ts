@@ -12,9 +12,11 @@ import {
 } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { infrastructureError } from '../../core/http/infrastructure-errors.js';
 import type { List, ListQuery } from '../../core/http/list-query.js';
 import { cursorValues } from '../../core/http/list-sort.js';
 import { WALK_BATCH } from '../../core/http/pagination.js';
+import { NUL_REFUSED, nulPath } from '../../core/http/validation.pipe.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import {
   ActorNameSource,
@@ -665,7 +667,8 @@ export class RecordTransfers implements OnModuleInit {
       ? await this.idOf(principal, parent.key, parts.slice(0, -1))
       : undefined;
     if (parentId === null) return null;
-    if (key.int && !/^-?\d+$/.test(own)) return null;
+    // Past the integer column's range (`| 0` cuts to it), a number is no record's key.
+    if (key.int && (!/^-?\d+$/.test(own) || +own !== (+own | 0))) return null;
     const id = await this.repository.idOfKey(
       key,
       key.int ? Number(own) : own,
@@ -761,6 +764,9 @@ export class RecordTransfers implements OnModuleInit {
     return async (
       body: Record<string, unknown>,
     ): Promise<{ path: string; message: string }[]> => {
+      // First of all: no lookup below takes one, and a dry run never meets the write that would refuse it.
+      const nul = nulPath(body);
+      if (nul) return [{ path: nul.join('.'), message: NUL_REFUSED }];
       const issues: { path: string; message: string }[] = [];
       for (const field of people) {
         const value = body[field];
@@ -1300,9 +1306,11 @@ export function refusal(
   if (error instanceof AuthorizationError) {
     return [{ row, path: '', message: 'You may not change this record.' }];
   }
-  if (!(error instanceof HttpException) || error.getStatus() >= 500) {
-    return undefined;
+  if (!(error instanceof HttpException)) {
+    const answered = infrastructureError(error);
+    return answered && refusal(answered, row);
   }
+  if (error.getStatus() >= 500) return undefined;
   const body = error.getResponse();
   const { errors, fields, field, message } = (
     typeof body === 'object' ? body : { message: body }

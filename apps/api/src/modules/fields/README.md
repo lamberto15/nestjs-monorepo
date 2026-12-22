@@ -21,8 +21,8 @@ export const invoices = tenantTable(
 ```
 
 - **Types** (`field.ts`): `string`, `text`, `int` (`int({ min, max })`,
-  inclusive; by default the `integer` column's range, so a larger value is a
-  400, not a 500), `decimal` (a string end to end; `decimal({ min, max,
+  inclusive; by default the `integer` column's range, so a larger value's 400
+  names the field), `decimal` (a string end to end; `decimal({ min, max,
 maxDecimals })`, the bounds as decimal strings and stated in the OpenAPI
   description), `money` (two columns, `{ amount, currency }` in the API),
   `bool`, `date`, `datetime`, `enum`, `json` (a generic object; `json(schema)`

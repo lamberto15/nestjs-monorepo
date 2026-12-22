@@ -465,6 +465,32 @@ describe('data transfer (e2e)', () => {
     expect(report).toContain(`4,parentId,`);
   });
 
+  it('refuses only the rows with a NUL character, in a dry run as in the import', async () => {
+    const suffix = randomUUID().slice(0, 6);
+    // Past the first 4 KB, which must be text for the upload to be a CSV.
+    const csv =
+      `title,body,parentId\n` +
+      `Before ${suffix},${'x'.repeat(5_000)},\n` +
+      `In a text ${suffix},a\0b,\n` +
+      `In a key ${suffix},,a\0b\n` +
+      `After ${suffix},,\n`;
+    for (const dryRun of ['true', 'false']) {
+      const started = await importOf(csv, { dryRun });
+      const { result } = await settled(started.json<{ id: string }>().id);
+      expect(result).toMatchObject({ rows: 4, imported: 2, failed: 2 });
+      expect(result).not.toHaveProperty('stopped');
+      const report = await app.inject({
+        method: 'GET',
+        url: local(result!.errorsUrl!),
+      });
+      expect(report.body).toMatch(/\r\n2,body,.*\r\n3,parentId,/);
+    }
+    expect((await titles()).filter((title) => title.includes(suffix))).toEqual([
+      `After ${suffix}`,
+      `Before ${suffix}`,
+    ]);
+  });
+
   it("names a record whose code is unique within its parent by a path of keys: the parent's, then its own", async () => {
     const suffix = randomUUID().slice(0, 6);
     const { headers } = team.admin;

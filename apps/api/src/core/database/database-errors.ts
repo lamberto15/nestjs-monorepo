@@ -10,8 +10,10 @@
  *   DATABASE_STATEMENT_TIMEOUT_MS (57014).
  * - `read_only`: a write in a read-only transaction (25006): a frozen
  *   tenant's, or a break-glass read's (core/tenancy).
- * - `invalid_text`: a value PostgreSQL can't read as its column's type
- *   (22P02): a malformed id in a path (`/notes/abc` against a uuid).
+ * - `invalid_text`: a value PostgreSQL can't read as its column's type, or
+ *   that the type can't hold: a malformed id in a path (`/notes/abc` against
+ *   a uuid, 22P02), a NUL character in a text (22021, in jsonb 22P05), a
+ *   number (22003) or a date (22008) out of range.
  * - `deadlock`: PostgreSQL aborted one of two conflicting transactions
  *   (40P01); retryable from the start of the transaction.
  * - `serialization_failure`: a concurrent commit conflicted with this
@@ -35,6 +37,10 @@ const BY_SQLSTATE: Record<string, DatabaseErrorKind> = {
   '57014': 'statement_timeout',
   '25006': 'read_only',
   '22P02': 'invalid_text',
+  '22021': 'invalid_text',
+  '22P05': 'invalid_text',
+  '22003': 'invalid_text',
+  '22008': 'invalid_text',
   '40P01': 'deadlock',
   '40001': 'serialization_failure',
 };
