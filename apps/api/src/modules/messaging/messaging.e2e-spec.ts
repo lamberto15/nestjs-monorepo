@@ -26,6 +26,7 @@ import {
   securityAlerted,
 } from '../../iam/account/account.events.js';
 import { AccountModule } from '../../iam/account/account.module.js';
+import { MessagingLimits } from './messaging-limits.service.js';
 import { MessagingRetentionJob } from './messaging.retention.job.js';
 import { MessagingModule } from './messaging.module.js';
 import { MESSAGING } from './messaging.queue.js';
@@ -594,6 +595,18 @@ describe('push and SMS (e2e)', () => {
         counters.find((row) => row.counter === 'blocked:user_limit')?.count,
       ).toBe(2);
     });
+  });
+
+  it('caps the codes of an IPv6 network, not of each of its addresses', async () => {
+    const limits = app.get(MessagingLimits);
+    const reserve = (address: string) =>
+      app.get(Tenancy).run(tenantId, () => limits.reserveIp(address));
+    // SMS_DAILY_LIMIT_PER_IP's default.
+    for (let i = 1; i <= 20; i++) {
+      expect(await reserve(`2001:db8:5:5::${i.toString(16)}`)).toBe(true);
+    }
+    expect(await reserve('2001:db8:5:5::ffff')).toBe(false);
+    expect(await reserve('2001:db8:5:6::1')).toBe(true);
   });
 
   describe('STOP and START', () => {

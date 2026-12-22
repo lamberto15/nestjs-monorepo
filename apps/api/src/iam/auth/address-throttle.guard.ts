@@ -42,7 +42,7 @@ const ADDRESS_THROTTLE = Symbol('address-throttle');
 
 /**
  * A limit per address (or per address and email) shared by a group of
- * routes, on top of the global 600 a minute per address (core/throttling).
+ * routes, on top of the global RATE_LIMIT_PER_IP (core/throttling).
  * Counted in the same storage (Redis) under the throttler `name`; past the
  * limit, 429 `rate_limited`. RATE_LIMIT_MULTIPLIER raises it too.
  *

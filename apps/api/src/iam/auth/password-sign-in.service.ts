@@ -12,6 +12,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { t } from '@nestjs/i18n';
 import type { Redis } from 'ioredis';
 import { REDIS } from '../../core/redis/redis.js';
+import { clientNetwork } from '../../core/throttling/client-network.js';
 import {
   AUTH_EVENTS,
   type PasswordVerifiedEvent,
@@ -64,7 +65,7 @@ export class PasswordSignIn {
    * address has failed FAILURES_PER_ADDRESS times in the window.
    */
   async verify(email: string, password: string, ip: string) {
-    const failures = `sign-in-failures:${createHash('sha256').update(ip).digest('hex')}`;
+    const failures = `sign-in-failures:${createHash('sha256').update(clientNetwork(ip)).digest('hex')}`;
     await this.refuseFlood(failures);
     const found = await this.users.findActiveByEmail(email);
     const valid = await this.passwordHasher.verify(

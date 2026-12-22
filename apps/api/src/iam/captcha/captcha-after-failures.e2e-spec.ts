@@ -75,6 +75,16 @@ describe('bot protection, after failures (e2e)', () => {
     });
   });
 
+  it('counts an IPv6 network as one address', async () => {
+    const network = `2001:db8:${randomInt(65_536).toString(16)}:1`;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await signIn(`${network}::${attempt}`, email(), 'wrong');
+    }
+    expect((await signIn(`${network}::9`, email(), 'right')).statusCode).toBe(
+      403,
+    );
+  });
+
   it('gives back an attempt that succeeded: right passwords never trip the challenge', async () => {
     const address = ip();
     for (let attempt = 0; attempt < 6; attempt++) {

@@ -19,6 +19,7 @@ import { httpConfig } from '../../core/http/http.config.js';
 import type { Counter } from '@opentelemetry/api';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { REDIS } from '../../core/redis/redis.js';
+import { clientNetwork } from '../../core/throttling/client-network.js';
 import { AppAttestationService } from './app-attestation.service.js';
 import { captchaConfig } from './captcha.config.js';
 import {
@@ -383,7 +384,7 @@ export class CaptchaService {
    * browser's and the token sign-in trips the challenge on both.
    */
   private trackers({ ip, email }: Pick<CaptchaRequest, 'ip' | 'email'>) {
-    const address = ip || 'unknown';
+    const address = clientNetwork(ip) || 'unknown';
     const normalized = email?.trim().normalize('NFC').toLowerCase();
     return normalized ? [address, `${normalized}|${address}`] : [address];
   }

@@ -14,6 +14,7 @@ import type { NodeRequest as Request } from '@nestjs/platform-node';
 import type { Redis } from 'ioredis';
 import { REDIS } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { clientNetwork } from '../../core/throttling/client-network.js';
 import { API_KEY_PREFIX } from './api-keys.js';
 import { ApiKeysRepository } from './api-keys.repository.js';
 import { authConfig } from './auth.config.js';
@@ -159,7 +160,7 @@ export class ApiKeyAuth extends ApiKeyProvider<RequestPrincipal> {
   ) {
     try {
       const key = `client-ip-denied:${client.id}:${createHash('sha256')
-        .update(ip ?? '')
+        .update(clientNetwork(ip))
         .digest('hex')}`;
       const first = await this.redis.set(
         key,

@@ -365,6 +365,23 @@ describe('sign-in and the principal (e2e)', () => {
       ).toBe(200);
     });
 
+    it('counts an IPv6 network as one address: a new address of the same /64 starts no new count', async () => {
+      const guess = async (remoteAddress: string) =>
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/v1/auth/sign-in',
+            payload: { email: `${randomUUID()}@acme.dev`, password: 'wrong' },
+            remoteAddress,
+          })
+        ).statusCode;
+      for (let i = 1; i <= 30; i++) {
+        expect(await guess(`2001:db8:1:1::${i.toString(16)}`)).toBe(401);
+      }
+      expect(await guess('2001:db8:1:1:ffff::1')).toBe(429);
+      expect(await guess('2001:db8:1:2::1')).toBe(401);
+    });
+
     it('refuses a sign-in from another site’s page (CSRF)', async () => {
       const { email } = await createUser(app);
       const response = await app.inject({
@@ -581,8 +598,9 @@ describe('sign-in and the principal (e2e)', () => {
           remoteAddress,
         });
       expect((await from('203.0.113.7')).statusCode).toBe(200);
-      for (let i = 0; i < 2; i++) {
-        const refused = await from('198.51.100.7');
+      // Two addresses of one IPv6 network are one caller.
+      for (const address of ['2001:db8:7:7::1', '2001:db8:7:7::2']) {
+        const refused = await from(address);
         expect(refused.statusCode).toBe(403);
         expect(refused.json()).toMatchObject({ code: 'client_ip_not_allowed' });
       }

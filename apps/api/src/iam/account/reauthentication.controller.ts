@@ -170,8 +170,7 @@ export class ReauthenticationController {
       '`reauthentication_unavailable`: no password and no two-factor: sign in again with one of `methods`.',
   })
   @ApiTooManyRequestsResponse({
-    description:
-      'More than 5 attempts from this address, or 10 for this account, in 15 minutes.',
+    description: 'More than 10 attempts for this account in 15 minutes.',
   })
   async reauthenticate(
     @CurrentUser() user: UserPrincipal,

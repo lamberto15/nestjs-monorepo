@@ -22,8 +22,8 @@ export const schema = z.object({
   /**
    * When a challenge token (`X-Captcha-Token`) is required on the routes that
    * ask for one (sign-in, sign-up, forgot password…): `always`,
-   * `after-failures` (once an address or an account had CAPTCHA_FAILURES
-   * failed attempts in CAPTCHA_FAILURES_WINDOW_MINUTES), or `off`.
+   * `after-failures` (once an address had CAPTCHA_FAILURES failed attempts
+   * in CAPTCHA_FAILURES_WINDOW_MINUTES), or `off`.
    */
   CAPTCHA_MODE: choice(['off', 'always', 'after-failures'], 'off'),
   /**

@@ -5,6 +5,7 @@ import type { ConfigType } from '@nestjs/config';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { Counter as MetricCounter } from '@opentelemetry/api';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { clientNetwork } from '../../core/throttling/client-network.js';
 import { messagingConfig } from './messaging.config.js';
 import {
   allowedPrefix,
@@ -188,7 +189,7 @@ export class MessagingLimits {
    */
   async reserveIp(ip: string, now = new Date()): Promise<boolean> {
     const limit = this.config.sms.dailyLimitPerIp;
-    const counter = `ip:${createHash('sha256').update(ip).digest('hex').slice(0, 24)}`;
+    const counter = `ip:${createHash('sha256').update(clientNetwork(ip)).digest('hex').slice(0, 24)}`;
     try {
       await this.txHost.withTransaction(async () => {
         const count = await this.increment({
