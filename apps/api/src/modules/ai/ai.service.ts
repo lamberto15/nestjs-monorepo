@@ -26,6 +26,8 @@ import { t } from '@nestjs/i18n';
 import {
   APICallError,
   convertToModelMessages,
+  getToolName,
+  isToolUIPart,
   readUIMessageStream,
   type UIMessage,
 } from 'ai';
@@ -54,6 +56,7 @@ import { aiEnabled } from './ai.models.js';
 import { AI_TOKENS } from './ai.quota.js';
 import {
   CHAT_FILES_MAX_BYTES,
+  dataUrlBytes,
   type AiChatRequest,
   type AiMessageView,
   type AiRequest,
@@ -412,6 +415,8 @@ export class AiService {
    * When `threadId` is supplied, server-side history is loaded from Postgres
    * and the new turn is saved atomically before closing the stream; otherwise
    * the call runs statelessly. Audit logs record metadata only, never text.
+   * However it ends, what the model used is counted and audited: the steps it
+   * finished as the provider reported them, one cut short by an estimate.
    */
   async chat(
     principal: RequestPrincipal,
@@ -458,11 +463,13 @@ export class AiService {
       }));
     }
 
-    const enriched = await this.enrichActionOutcomes(ownerKey, uiMessages);
-    const modelMessages = await convertToModelMessages(
-      stripReasoningForModel(enriched),
+    const sent = stripReasoningForModel(
+      await this.enrichActionOutcomes(ownerKey, uiMessages),
     );
+    const modelMessages = await convertToModelMessages(sent);
     const toolNames = [...this.agentTools.tools.keys()];
+    // The client left meanwhile: `close` has fired already, so nothing would stop the model.
+    if (response.destroyed) return;
 
     const tier = request.model ?? 'default';
     const spent = {
@@ -472,6 +479,12 @@ export class AiService {
       steps: 0,
       model: tier === 'cheap' ? this.config.cheapModel : this.config.model,
     };
+    // What the running step reads again: the request, then the step before it.
+    let before = estimateRequest(
+      [AI_ASSISTANT_PROMPT, ...this.agentTools.tools.values()],
+      sent,
+      !!thread && Date.now() - +thread.lastMessageAt < PROMPT_CACHE_MS,
+    );
 
     const stream = this.models.streamText({
       model: tier,
@@ -488,96 +501,103 @@ export class AiService {
         spent.inputTokens += event.usage.inputTokens;
         spent.outputTokens += event.usage.outputTokens;
         spent.cachedInputTokens += event.usage.cachedInputTokens;
+        before = event.usage;
       },
     });
 
+    let gone = false;
     const recordTurn = async () => {
-      const finalResult = await stream.result.catch(() => undefined);
-      const toolsCalled = new Set<string>();
-      if (finalResult) {
-        for (const step of finalResult.steps) {
-          for (const call of step.toolCalls) {
-            toolsCalled.add(call.toolName);
-          }
-        }
+      const finished = await stream.result.then(
+        () => true,
+        () => false,
+      );
+      const assistantParts = await collectAssistantParts(stream);
+      // The thread keeps a turn of which a step finished.
+      const kept = finished || spent.steps > 0;
+      const begun = assistantParts.filter(
+        (p) => p.type === 'step-start',
+      ).length;
+      // One that failed before it answered anything was refused: it cost nothing.
+      const estimated = !finished && (gone || begun > spent.steps);
+      if (estimated) {
+        const cut = estimateStep(assistantParts, spent.steps, before);
+        spent.steps += 1;
+        spent.inputTokens += cut.inputTokens;
+        spent.outputTokens += cut.outputTokens;
+        spent.cachedInputTokens += cut.cachedInputTokens;
       }
-      let assistantParts: UIMessage['parts'] = [];
-      if (thread && (finalResult || spent.steps > 0)) {
-        assistantParts = await collectAssistantParts(stream);
-      }
-      const totalTokens = billableTokens(spent);
-      if (totalTokens > 0) {
-        await this.spend(totalTokens);
-      }
-      if (spent.steps > 0 || assistantParts.length > 0) {
+      if (spent.steps === 0) return;
+      await this.spend(billableTokens(spent));
+      if (thread && incomingUserParts && kept) {
+        const { id, title } = thread;
+        const rows = [
+          {
+            threadId: id,
+            role: 'user' as const,
+            parts: sanitizePartsForStorage(incomingUserParts),
+            model: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedInputTokens: 0,
+          },
+          ...(assistantParts.length > 0
+            ? [
+                {
+                  threadId: id,
+                  role: 'assistant' as const,
+                  parts: assistantParts,
+                  model: spent.model,
+                  inputTokens: spent.inputTokens,
+                  outputTokens: spent.outputTokens,
+                  cachedInputTokens: spent.cachedInputTokens,
+                },
+              ]
+            : []),
+        ];
+        const derivedTitle = title || deriveThreadTitle(incomingUserParts);
         await this.txHost
           .withTransaction(async () => {
-            if (thread && incomingUserParts) {
-              const now = new Date();
-              const rows = [
-                {
-                  threadId: thread.id,
-                  role: 'user' as const,
-                  parts: sanitizePartsForStorage(incomingUserParts),
-                  model: null,
-                  inputTokens: 0,
-                  outputTokens: 0,
-                  cachedInputTokens: 0,
-                },
-                ...(assistantParts.length > 0
-                  ? [
-                      {
-                        threadId: thread.id,
-                        role: 'assistant' as const,
-                        parts: assistantParts,
-                        model: spent.model,
-                        inputTokens: spent.inputTokens,
-                        outputTokens: spent.outputTokens,
-                        cachedInputTokens: spent.cachedInputTokens,
-                      },
-                    ]
-                  : []),
-              ];
-              await this.threads.appendMessages(rows);
-              const derivedTitle =
-                thread.title || deriveThreadTitle(incomingUserParts);
-              await this.threads.updateThread(thread.id, ownerKey, {
-                lastMessageAt: now,
-                ...(derivedTitle !== thread.title && { title: derivedTitle }),
-              });
-            }
-            await this.audit.record(principal, {
-              action: 'ai.chat',
-              targetType: thread ? 'ai_thread' : 'ai_chat',
-              targetId: thread?.id,
-              details: {
-                model: spent.model,
-                steps: spent.steps,
-                inputTokens: spent.inputTokens,
-                outputTokens: spent.outputTokens,
-                cachedInputTokens: spent.cachedInputTokens,
-                toolsCalled: [...toolsCalled],
-              },
-              ip,
+            await this.threads.appendMessages(rows);
+            await this.threads.updateThread(id, ownerKey, {
+              lastMessageAt: new Date(),
+              ...(derivedTitle !== title && { title: derivedTitle }),
             });
           })
           .catch((error: unknown) => {
-            this.logger.warn('Failed to persist or audit AI chat turn', {
+            this.logger.warn('Failed to persist AI chat turn', {
               error: String(error),
             });
           });
-        this.logger.log('AI chat completed', {
-          threadId: thread?.id,
-          model: spent.model,
-          steps: spent.steps,
-          inputTokens: spent.inputTokens,
-          outputTokens: spent.outputTokens,
-          cachedInputTokens: spent.cachedInputTokens,
-        });
       }
+      const { model, ...tokens } = spent;
+      // On its own: a thread deleted meanwhile takes the turn, not its entry.
+      await this.audit
+        .record(principal, {
+          action: 'ai.chat',
+          targetType: thread ? 'ai_thread' : 'ai_chat',
+          targetId: thread?.id,
+          details: {
+            model,
+            ...tokens,
+            ...(estimated && { estimated }),
+            toolsCalled: [
+              ...new Set(assistantParts.filter(isToolUIPart).map(getToolName)),
+            ],
+          },
+          ip,
+        })
+        .catch((error: unknown) => {
+          this.logger.warn('Failed to audit AI chat turn', {
+            error: String(error),
+          });
+        });
+      this.logger.log('AI chat completed', {
+        threadId: thread?.id,
+        model,
+        ...tokens,
+      });
     };
 
-    let gone = false;
     const onClose = () => {
       if (!response.writableFinished) {
         gone = true;
@@ -648,6 +668,8 @@ export class AiService {
     } catch (error) {
       stream.abort(error);
       await recordTurn();
+      // Nobody is left to answer.
+      if (gone) return;
       if (error instanceof AiModelError) {
         this.logger.warn('AI chat failed before stream opened', {
           error: String(error),
@@ -1336,6 +1358,82 @@ const messageView = (row: AiMessageRow): AiMessageView => ({
   createdAt: row.createdAt.toISOString(),
 });
 
+interface ChatUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+}
+
+/** How long a provider's prompt cache keeps what it read (Anthropic: 5 minutes). */
+const PROMPT_CACHE_MS = 5 * 60_000;
+
+/** Roughly the tokens of a text, or of a value as JSON: one for 4 bytes, in any script. */
+const roughTokens = (value: unknown) =>
+  Math.ceil(
+    Buffer.byteLength(
+      typeof value === 'string' ? value : (JSON.stringify(value) ?? ''),
+    ) / 4,
+  );
+
+function roughPartTokens(part: UIMessage['parts'][number]): number {
+  if (part.type !== 'file') return roughTokens(part);
+  // Models scale a picture down: its file's size says nothing.
+  if (part.mediaType.startsWith('image/')) return 1600;
+  // A page of a PDF is about 75 KB and 3,000 tokens; the other files are text.
+  const bytesPerToken = part.mediaType === 'application/pdf' ? 25 : 4;
+  return Math.ceil(dataUrlBytes(part.url) / bytesPerToken);
+}
+
+/**
+ * Roughly what the first step of a chat reads. The provider has a part of it
+ * in its prompt cache: what every chat repeats (the instructions, the tools)
+ * and, in a thread that was just used (`recent`), all but the last message.
+ */
+export function estimateRequest(
+  repeated: unknown,
+  messages: Pick<UIMessage, 'parts'>[],
+  recent: boolean,
+): ChatUsage {
+  const size = (some: typeof messages) =>
+    some
+      .flatMap(({ parts }) => parts)
+      .reduce((sum, part) => sum + roughPartTokens(part), 0);
+  const cachedInputTokens =
+    roughTokens(repeated) + (recent ? size(messages.slice(0, -1)) : 0);
+  return {
+    inputTokens:
+      cachedInputTokens + size(recent ? messages.slice(-1) : messages),
+    outputTokens: 0,
+    cachedInputTokens,
+  };
+}
+
+/**
+ * Roughly what the step (0-based) that was cut short used. It wrote what the
+ * answer has of it, and read what the step before it read (`before`), wrote
+ * and got from its tools.
+ * shortcut: reasoning the provider hides is not in the answer and not counted, ask the provider for the response's usage when that matters.
+ */
+export function estimateStep(
+  answer: UIMessage['parts'],
+  step: number,
+  before: ChatUsage,
+): ChatUsage {
+  const cut = { ...before, outputTokens: 0 };
+  cut.inputTokens += before.outputTokens;
+  let index = -1;
+  for (const part of answer) {
+    if (part.type === 'step-start') index += 1;
+    if (index === step - 1 && 'output' in part) {
+      cut.inputTokens += roughTokens(part.output);
+    }
+    if (index === step && ('text' in part || 'input' in part)) {
+      cut.outputTokens += roughTokens('text' in part ? part.text : part.input);
+    }
+  }
+  return cut;
+}
+
 const CACHED_INPUT_QUOTA_WEIGHT = 0.1;
 
 /**
@@ -1343,11 +1441,7 @@ const CACHED_INPUT_QUOTA_WEIGHT = 0.1;
  * 1.0x, while prompt-cache reads (`cachedInputTokens`, already included in
  * `inputTokens`) count at 0.1x to reflect provider caching discounts.
  */
-export function billableTokens(usage: {
-  inputTokens: number;
-  outputTokens: number;
-  cachedInputTokens: number;
-}): number {
+export function billableTokens(usage: ChatUsage): number {
   const input = Math.max(0, usage.inputTokens);
   const output = Math.max(0, usage.outputTokens);
   const cached = Math.min(Math.max(0, usage.cachedInputTokens), input);

@@ -21,6 +21,8 @@ import {
   AI_ERRORS,
   AiService,
   billableTokens,
+  estimateRequest,
+  estimateStep,
   threadContextStart,
 } from './ai.service.js';
 
@@ -122,6 +124,28 @@ describe('AiService', () => {
     expect(realtime.toPrincipal).toHaveBeenCalledTimes(1);
   });
 
+  const chat = (response: Writable) => {
+    const cls = ClsServiceManager.getClsService();
+    return cls.run(async () => {
+      cls.set(TENANT_SCOPE, tenantScope(tenantId));
+      await service.chat(
+        user,
+        {
+          messages: [
+            { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
+          ],
+        } as never,
+        {},
+        response as never,
+      );
+    });
+  };
+
+  it('asks the model nothing for a client that left before it was asked', async () => {
+    await chat(new Writable().destroy());
+    expect(models.streamText).not.toHaveBeenCalled();
+  });
+
   it('ends a chat whose client left while its stream was back-pressured', async () => {
     const chunks = ['start', 'a', 'b', 'c'].map((delta) =>
       new TextEncoder().encode(
@@ -155,20 +179,7 @@ describe('AiService', () => {
       return write(chunk);
     }) as typeof response.write;
 
-    const cls = ClsServiceManager.getClsService();
-    await cls.run(async () => {
-      cls.set(TENANT_SCOPE, tenantScope(tenantId));
-      await service.chat(
-        user,
-        {
-          messages: [
-            { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
-          ],
-        } as never,
-        {},
-        response as never,
-      );
-    });
+    await chat(response);
     expect(writes).toBe(2);
   });
 
@@ -176,6 +187,53 @@ describe('AiService', () => {
     expect([0, 50, 51, 52, 70, 71, 90, 91].map(threadContextStart)).toEqual([
       0, 0, 20, 20, 20, 40, 40, 60,
     ]);
+  });
+
+  it('estimates a request by its text, and a file by its kind', () => {
+    const file = (mediaType: string) => ({
+      parts: [
+        {
+          type: 'file' as const,
+          mediaType,
+          // 300,000 bytes.
+          url: `data:${mediaType};base64,${'A'.repeat(400_000)}`,
+        },
+      ],
+    });
+    const estimate = (mediaType: string) =>
+      estimateRequest('x'.repeat(400), [file(mediaType)], false);
+    expect(estimate('text/csv')).toEqual({
+      inputTokens: 75_100,
+      outputTokens: 0,
+      cachedInputTokens: 100,
+    });
+    expect(estimate('application/pdf').inputTokens).toBe(12_100);
+    expect(estimate('image/png').inputTokens).toBe(1700);
+    // A thread that was just used: its history is still in the provider's cache.
+    expect(
+      estimateRequest('', [file('text/csv'), file('image/png')], true),
+    ).toMatchObject({ inputTokens: 76_600, cachedInputTokens: 75_000 });
+  });
+
+  it('estimates a step cut short from the one before it and what the answer has', () => {
+    const answer = [
+      { type: 'step-start' },
+      { type: 'tool-find', input: { q: 'x' }, output: 'y'.repeat(400) },
+      { type: 'step-start' },
+      { type: 'text', text: 'z'.repeat(80) },
+    ] as Parameters<typeof estimateStep>[0];
+    const before = {
+      inputTokens: 1000,
+      outputTokens: 50,
+      cachedInputTokens: 900,
+    };
+    expect(estimateStep(answer, 1, before)).toEqual({
+      inputTokens: 1150,
+      outputTokens: 20,
+      cachedInputTokens: 900,
+    });
+    // Nothing of it had come yet.
+    expect(estimateStep(answer.slice(0, 2), 1, before).outputTokens).toBe(0);
   });
 
   it('weights prompt-cached input tokens at 0.1x in billableTokens()', () => {

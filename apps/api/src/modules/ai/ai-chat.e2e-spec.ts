@@ -28,6 +28,7 @@ import { invitations } from '../../iam/invitations/invitations.tables.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
 import { aiMessages } from './ai.tables.js';
 import { AiModule } from './ai.module.js';
+import { billableTokens } from './ai.service.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -320,6 +321,152 @@ describe('AI assistant chat (e2e)', () => {
     const refused = await chat(own.admin.headers, 'Over quota');
     expect(refused.statusCode).toBe(429);
     expect(refused.json().code).toBe('ai_quota_exceeded');
+  });
+
+  it('counts and audits a chat its client left: finished steps as reported, the running one by an estimate', async () => {
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    await app.listen(0, '127.0.0.1');
+    const url = `${await app.getUrl()}/v1/ai/chat`;
+    const ask = (question: string, signal?: AbortSignal) =>
+      fetch(url, {
+        method: 'POST',
+        headers: { ...own.admin.headers, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          messages: [
+            { role: 'user', parts: [{ type: 'text', text: question }] },
+          ],
+        }),
+        signal,
+      });
+    /** Asks, reads the answer until it says `three`, and hangs up. */
+    const leave = async (question: string) => {
+      const response = await ask(question);
+      expect(response.status).toBe(200);
+      let answer = '';
+      for await (const chunk of response.body!) {
+        answer += Buffer.from(chunk).toString();
+        if (answer.includes('three')) break;
+      }
+    };
+    const audited = (count: number) =>
+      vi.waitFor(
+        async () => {
+          const rows = await app
+            .get(Tenancy)
+            .run(own.tenantId, () =>
+              db
+                .select()
+                .from(auditLog)
+                .where(eq(auditLog.action, 'ai.chat'))
+                .orderBy(auditLog.at),
+            );
+          expect(rows).toHaveLength(count);
+          return rows.at(-1)!.details as unknown as Parameters<
+            typeof billableTokens
+          >[0];
+        },
+        { timeout: 10_000 },
+      );
+    const used = async () =>
+      (
+        await app.inject({ url: '/v1/ai/usage', headers: own.admin.headers })
+      ).json<{ quota: { used: number } }>().quota.used;
+    const slowly = () => ({
+      text: 'One two three four five '.repeat(100),
+      chunkDelay: 20,
+    });
+
+    // During its first step, of which the provider reported nothing yet.
+    script.push(slowly);
+    await leave('a'.repeat(4000));
+    const first = await audited(1);
+    expect(first).toMatchObject({ steps: 1, estimated: true });
+    expect(first.inputTokens).toBeGreaterThan(1000);
+    expect(first.outputTokens).toBeGreaterThan(0);
+    expect(await used()).toBe(billableTokens(first));
+
+    // During its second: it repeats the first, whose usage is known.
+    script.push(
+      () => ({
+        toolCalls: [{ name: 'whoami', input: {} }],
+        usage: {
+          inputTokens: 5000,
+          outputTokens: 20,
+          cachedInputTokens: 4000,
+        },
+      }),
+      slowly,
+    );
+    await leave('Who am I?');
+    const second = await audited(2);
+    expect(second).toMatchObject({
+      steps: 2,
+      estimated: true,
+      cachedInputTokens: 8000,
+      toolsCalled: ['whoami'],
+    });
+    expect(second.inputTokens).toBeGreaterThan(10_020);
+    expect(second.outputTokens).toBeGreaterThan(20);
+    expect(await used()).toBe(billableTokens(first) + billableTokens(second));
+
+    // Before its first word.
+    script.push(() => ({ text: 'Never read', delay: 60_000 }));
+    const hangUp = new AbortController();
+    const asked = ask('Hello', hangUp.signal);
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(4));
+    hangUp.abort();
+    await expect(asked).rejects.toThrow();
+    expect(await audited(3)).toMatchObject({
+      steps: 1,
+      estimated: true,
+      outputTokens: 0,
+    });
+
+    // The model broke off in the middle of its answer.
+    script.push(() => ({
+      text: 'Half an answer',
+      streamError: new Error('gone'),
+    }));
+    expect((await chat(own.admin.headers, 'Hello')).statusCode).toBe(200);
+    expect(await audited(4)).toMatchObject({ steps: 1, estimated: true });
+  });
+
+  it('audits a chat whose thread was deleted while it answered', async () => {
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/threads',
+      headers: own.admin.headers,
+      payload: {},
+    });
+    const { id } = created.json<{ id: string }>();
+    script.push(() => async () => {
+      const deleted = await app.inject({
+        method: 'DELETE',
+        url: `/v1/ai/threads/${id}`,
+        headers: own.admin.headers,
+      });
+      expect(deleted.statusCode).toBe(204);
+      return { text: 'Too late.' };
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: own.admin.headers,
+      payload: {
+        threadId: id,
+        messages: [{ role: 'user', parts: [{ type: 'text', text: 'Hi' }] }],
+      },
+    });
+    expect(sseText(res.body)).toBe('Too late.');
+    const entries = await app
+      .get(Tenancy)
+      .run(own.tenantId, () =>
+        db.select().from(auditLog).where(eq(auditLog.action, 'ai.chat')),
+      );
+    expect(entries).toMatchObject([{ targetId: id }]);
   });
 
   it('persists multi-turn conversation threads per owner with auto-title, tool parts, pagination, rename, and cascade delete', async () => {

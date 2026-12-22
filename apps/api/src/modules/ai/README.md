@@ -87,7 +87,10 @@ Tokens count against the quota `ai.tokensPerDay` (modules/quotas, default
 500 000 a day per tenant; operators change it per tenant or plan): uncached
 input and output tokens count at 1x while prompt-cache reads
 (`cachedInputTokens`) count at 0.1x to reflect provider caching discounts. Checked
-when a run or chat turn is asked for, counted when it ends. An identical
+when a run or chat turn is asked for, counted when it ends. A chat that ends
+early (its client leaves, the model breaks off) counts too: the steps it
+finished as the provider reported them, the one cut short by an estimate, about
+a token for 4 bytes (`estimated: true` in its audit entry). An identical
 background-run prompt is answered from Redis for `AI_CACHE_TTL_SECONDS` (no
 tokens). When `AI_PROVIDER=anthropic`, ephemeral prompt caching
 (`cacheControl: { type: 'ephemeral' }`) is enabled in `providerOptions` so

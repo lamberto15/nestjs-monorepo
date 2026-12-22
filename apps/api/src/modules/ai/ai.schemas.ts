@@ -88,7 +88,7 @@ export const CHAT_BODY_LIMIT =
   Math.ceil((CHAT_FILES_MAX_BYTES * 4) / 3) + JSON_BODY_LIMIT;
 
 /** The bytes a base64 data URL stands for. */
-const dataUrlBytes = (url: string) =>
+export const dataUrlBytes = (url: string) =>
   Buffer.byteLength(url.slice(url.indexOf(',') + 1), 'base64');
 
 const aiStoredPartSchema = z
