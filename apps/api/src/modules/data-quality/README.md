@@ -21,7 +21,7 @@ DataQualityModule.forRecord(CUSTOMER, {
 });
 ```
 
-Declare each string field of `duplicates` `.matchable()` (modules/fields) and run `pnpm --filter api db:generate`: a scan then looks its values up by an index. The generator does so for the first string field; without it every batch reads all the tenant's records.
+Declare each string field of `duplicates` `.matchable()` (modules/fields) and run `pnpm --filter api db:generate`: a scan then looks its values up by an index; without it every batch reads all the tenant's records. A generated feature has no `duplicates` rule: add yours.
 
 Its `ref` fields are always checked: one pointing at a record in the recycle bin is an **error**. A mistake in the declaration (an unknown field, a rule that does not compile or is not a bool) fails the app's start. Add the module to `app.module.ts` once (`DataQualityModule`) when the app has no feature that imports a `forRecord()`.
 

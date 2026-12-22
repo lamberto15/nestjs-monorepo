@@ -2,24 +2,20 @@ import { empty, runner } from '../../../test/schematic.js';
 
 /** What `--addons data-quality` adds to a generated feature (data-quality.addon.js). */
 describe('the data-quality add-on of the feature generator', () => {
-  it('gives the first string field an index to look duplicates up by', async () => {
-    const record = async (addons: string) =>
-      (
-        await runner.runSchematic(
-          'feature',
-          {
-            name: 'invoices',
-            fields: 'title:string,code:string',
-            addons,
-            skipImport: true,
-          },
-          empty(),
-        )
-      ).readContent('/src/features/invoices/invoice.record.ts');
+  // Its generated call has no `duplicates` rule: nothing would read them.
+  it('writes no column and index to look duplicates up by', async () => {
+    const tree = await runner.runSchematic(
+      'feature',
+      {
+        name: 'invoices',
+        fields: 'title:string',
+        addons: 'data-quality',
+        skipImport: true,
+      },
+      empty(),
+    );
     expect(
-      (await record('data-quality')).match(/\w+: field\S*\.matchable\(\)/g),
-    ).toEqual([expect.stringMatching(/^title: /)]);
-    // A column nothing reads is not written.
-    expect(await record('tags')).not.toContain('matchable');
+      tree.readContent('/src/features/invoices/invoice.record.ts'),
+    ).not.toContain('matchable');
   });
 });
