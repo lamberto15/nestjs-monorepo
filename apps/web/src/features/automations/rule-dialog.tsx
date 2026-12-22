@@ -1,5 +1,6 @@
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
 import { Button } from '@nestjs-monorepo/ui/components/button';
+import { Checkbox } from '@nestjs-monorepo/ui/components/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -77,10 +78,25 @@ const draftOf = (action?: AutomationAction): ActionDraft => ({
   userIds: Array.isArray(action?.userIds) ? action.userIds.join(', ') : '',
 });
 
-const actionOf = (draft: ActionDraft): AutomationAction => {
+/** The value as the field's type takes it: the form holds text. */
+const valueOf = (value: string, type: string | undefined) => {
+  if (type === 'bool') return value === 'true';
+  // A blank stays text: the API refuses it, and Number('') is 0.
+  if (type === 'int' && value.trim()) return Number(value);
+  return value;
+};
+
+const actionOf = (
+  draft: ActionDraft,
+  type: string | undefined,
+): AutomationAction => {
   switch (draft.type) {
     case 'setField':
-      return { type: 'setField', field: draft.field, value: draft.value };
+      return {
+        type: 'setField',
+        field: draft.field,
+        value: valueOf(draft.value, type),
+      };
     // capability:tags begin
     case 'addTag':
       return { type: 'addTag', tagId: draft.tagId };
@@ -129,8 +145,39 @@ function Choice(props: {
   );
 }
 
+/** A field's new value: the input a record's own form has for its type. */
+function Value(props: {
+  label: string;
+  type: string | undefined;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  if (props.type !== 'bool') {
+    return (
+      <Text
+        label={props.label}
+        type={props.type === 'int' ? 'number' : undefined}
+        value={props.value}
+        onChange={props.onChange}
+      />
+    );
+  }
+  return (
+    <Field orientation="horizontal">
+      <Checkbox
+        id={id}
+        checked={props.value === 'true'}
+        onCheckedChange={(checked) => props.onChange(String(checked === true))}
+      />
+      <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
+    </Field>
+  );
+}
+
 function Text(props: {
   label: string;
+  type?: string;
   value: string;
   placeholder?: string;
   readOnly?: boolean;
@@ -142,6 +189,7 @@ function Text(props: {
       <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
       <Input
         id={id}
+        type={props.type}
         value={props.value}
         placeholder={props.placeholder}
         readOnly={props.readOnly}
@@ -192,13 +240,16 @@ export function RuleDialog(props: {
   );
   // capability:tags end
 
+  const typeOf = (name: string) =>
+    chosen?.variables.find((v) => v.name === name)?.type;
+
   const body = (): RuleBody => ({
     name: name.trim(),
     subject: chosen?.subject ?? subject,
     trigger,
     field: trigger === 'updated' && field !== NO_FIELD ? field : null,
     condition: condition.trim() || null,
-    actions: actions.map(actionOf),
+    actions: actions.map((a) => actionOf(a, typeOf(a.field))),
   });
 
   const onSimulate = async () => {
@@ -325,11 +376,12 @@ export function RuleDialog(props: {
                           label: f,
                         }))}
                         onChange={(value) =>
-                          patchAction(index, { field: value })
+                          patchAction(index, { field: value, value: '' })
                         }
                       />
-                      <Text
+                      <Value
                         label={t('builder.value')}
+                        type={typeOf(action.field)}
                         value={action.value}
                         onChange={(value) => patchAction(index, { value })}
                       />

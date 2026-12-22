@@ -112,4 +112,35 @@ describe('the builder', () => {
       },
     ]);
   });
+
+  it('sets a number and a yes/no field as what they are', async () => {
+    const { calls } = useAutomationsApi({ can: ADMIN, rules: [] });
+    const user = userEvent.setup();
+    await renderApp('/automations');
+    await user.click(await screen.findByRole('button', { name: 'New rule' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Raise');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Field' }));
+    await user.click(await screen.findByRole('option', { name: 'priority' }));
+    await user.type(
+      within(dialog).getByRole('spinbutton', { name: 'Value' }),
+      '3',
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Add an action' }),
+    );
+    await user.click(
+      within(dialog).getAllByRole('combobox', { name: 'Field' })[1]!,
+    );
+    await user.click(await screen.findByRole('option', { name: 'urgent' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Value' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save the draft' }),
+    );
+    await findToast('Rule saved as a draft.');
+    expect(calls.created[0]!.actions).toEqual([
+      { type: 'setField', field: 'priority', value: 3 },
+      { type: 'setField', field: 'urgent', value: true },
+    ]);
+  });
 });

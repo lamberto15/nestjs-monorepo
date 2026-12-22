@@ -73,10 +73,12 @@ export function useAutomationsApi(options: {
           {
             subject: 'Note',
             path: 'notes',
-            fields: ['title', 'body', 'status'],
+            fields: ['title', 'body', 'status', 'priority', 'urgent'],
             variables: [
               { name: 'title', type: 'string' },
               { name: 'status', type: 'string' },
+              { name: 'priority', type: 'int' },
+              { name: 'urgent', type: 'bool' },
             ],
             actions: [{ type: 'setField' }, { type: 'notify' }],
           },
