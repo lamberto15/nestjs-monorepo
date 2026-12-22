@@ -10,9 +10,11 @@ import type { Database } from '../core/database/database.js';
 import { SharedOutboxModule } from '../core/outbox/outbox.module.js';
 import { QueuesModule } from '../core/queues/queues.module.js';
 import { Tenancy } from '../core/tenancy/tenancy.service.js';
+import { userRoles } from '../iam/access/access.tables.js';
 import { AccountModule } from '../iam/account/account.module.js';
 import { AuditModule } from '../iam/audit/audit.module.js';
 import { auditLog } from '../iam/audit/audit.tables.js';
+import { memberships } from '../iam/auth/auth.tables.js';
 import { OpsCliModule } from '../iam/ops-cli/ops-cli.module.js';
 import { CliError, type Plan } from '../iam/ops-cli/plan.js';
 import { TenantsModule } from '../iam/tenants/tenants.module.js';
@@ -127,6 +129,44 @@ describe('operator CLI (e2e)', () => {
     );
     expect(again.changed).toBe(false);
     expect(await entries(tenant.id, 'ops.admin-created')).toHaveLength(1);
+  });
+
+  it('admin:create gives access again to an administrator whose grant or membership ended', async () => {
+    const { tenantId } = await tenantWithAdmin(app);
+    const former = await member(app, tenantId, ['administrator']);
+    const administers = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/access/roles',
+          headers: former.headers,
+        })
+      ).statusCode === 200;
+    const create = async () =>
+      run(await accounts.adminCreate(former.email, { tenant: tenantId }));
+
+    await app.get(Tenancy).run(tenantId, () =>
+      db
+        .update(userRoles)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(userRoles.userId, former.id)),
+    );
+    expect(await administers()).toBe(false);
+    expect((await accounts.userList(tenantId)).members).toContainEqual(
+      expect.objectContaining({ email: former.email, roles: [] }),
+    );
+    expect(await create()).toMatchObject({ changed: true, created: false });
+    expect(await administers()).toBe(true);
+
+    await db
+      .update(memberships)
+      .set({ active: false })
+      .where(eq(memberships.userId, former.id));
+    expect(await administers()).toBe(false);
+    expect(await create()).toMatchObject({ changed: true, created: false });
+    expect(await administers()).toBe(true);
+    expect(await create()).toMatchObject({ changed: false });
+    expect(await entries(tenantId, 'ops.admin-created')).toHaveLength(2);
   });
 
   it('refuses an unknown tenant and an invalid address', async () => {

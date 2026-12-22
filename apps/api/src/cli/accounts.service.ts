@@ -9,7 +9,9 @@ import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../core/database/database.js';
 import { Tenancy } from '../core/tenancy/tenancy.service.js';
 import { type Tenant, tenants } from '../core/tenancy/tenancy.tables.js';
-import { roles, userRoles } from '../iam/access/access.tables.js';
+import { AccessService } from '../iam/access/access.service.js';
+import { liveGrant, roles, userRoles } from '../iam/access/access.tables.js';
+import { MembersService } from '../iam/access/members.service.js';
 import { SystemContext } from '../iam/access/system-context.js';
 import { AccountOperations } from '../iam/account/account.operations.js';
 import { ADMINISTRATOR_ROLE } from '../iam/access/roles.service.js';
@@ -42,6 +44,8 @@ export class Accounts {
     @InjectTransaction() private readonly db: Database,
     private readonly accountOps: AccountOperations,
     private readonly tenantsService: TenantsService,
+    private readonly access: AccessService,
+    private readonly members: MembersService,
     private readonly system: SystemContext,
     private readonly tenancy: Tenancy,
     private readonly audit: AuditService,
@@ -84,7 +88,7 @@ export class Accounts {
           })
           .from(userRoles)
           .innerJoin(roles, eq(roles.id, userRoles.roleId))
-          .where(inArray(userRoles.userId, ids));
+          .where(and(inArray(userRoles.userId, ids), liveGrant(userRoles)));
         const enrolled = await this.db
           .select({ userId: mfaAuthenticators.id })
           .from(mfaAuthenticators)
@@ -136,7 +140,8 @@ export class Accounts {
   /**
    * In the current tenant's transaction: makes `email` its administrator. A
    * new address gets a verified account with a one-time password; an
-   * existing account keeps its password. Returns what happened.
+   * existing account keeps its password, and gets back a membership or a
+   * grant that ended. Returns what happened.
    */
   private async makeAdministrator(email: string, name: string | undefined) {
     const [existing] = await this.db
@@ -163,22 +168,13 @@ export class Accounts {
         .returning({ id: users.id });
       userId = created!.id;
       password = { email, password: generated };
-    } else if (await this.isAdministrator(userId)) {
+    } else if (
+      (await this.members.withRole(ADMINISTRATOR_ROLE, [userId])).length
+    ) {
       return { userId, changed: false, created: false };
     }
     await this.tenantsService.addAdministrator(userId);
     return { userId, changed: true, created: !existing, password };
-  }
-
-  private async isAdministrator(userId: string) {
-    const [row] = await this.db
-      .select({ id: userRoles.userId })
-      .from(userRoles)
-      .innerJoin(roles, eq(roles.id, userRoles.roleId))
-      .where(
-        and(eq(userRoles.userId, userId), eq(roles.key, ADMINISTRATOR_ROLE)),
-      );
-    return Boolean(row);
   }
 
   /** A tenant and its first administrator, with a one-time password when the account is new. */
@@ -247,6 +243,7 @@ export class Accounts {
           async (system) => {
             const result = await this.makeAdministrator(email, options.name);
             if (result.changed) {
+              this.access.invalidate(tenant.id);
               await this.audit.record(system, {
                 action: 'ops.admin-created',
                 targetType: 'user',

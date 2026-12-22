@@ -406,7 +406,7 @@ export class TenantsService {
    * (sign-up). Nothing else grants Administrator without an administrator.
    */
   async addAdministrator(userId: string) {
-    await this.repository.insertMembership(userId, { ifAbsent: true });
+    await this.repository.insertMembership(userId, { orReactivate: true });
     const role = await this.repository.roleIdByKey(ADMINISTRATOR_ROLE);
     await this.repository.insertGrants(userId, [role!]);
   }

@@ -22,7 +22,7 @@ One-time passwords go to the terminal only, never the logs or audit.
 | ----------------------------------------------------------------- | ----------------------------------------------- |
 | `tenant:list`                                                     | tenants and member counts                       |
 | `tenant:create <slug> -a <email> [-n name]`                       | tenant, roles, first administrator              |
-| `admin:create <email> -t <tenant> [-n name]`                      | make an account an administrator                |
+| `admin:create <email> -t <tenant> [-n name]`                      | make an account an administrator, or again one  |
 | `user:reset-password <email>`                                     | one-time password, signed out everywhere        |
 | `user:remove-mfa <email>`                                         | no authenticator, signed out everywhere         |
 | `user:unlock <email>`                                             | clear the second-factor lockout                 |

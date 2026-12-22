@@ -223,18 +223,28 @@ export class TenantsRepository {
     return rows.map((row) => row.id);
   }
 
-  /** Makes the user a member of the current tenant, unless one already. */
-  async insertMembership(userId: string, { ifAbsent = false } = {}) {
+  /** Makes the user a member of the current tenant; with `orReactivate`, one already is active again. */
+  async insertMembership(userId: string, { orReactivate = false } = {}) {
     const insert = this.db
       .insert(memberships)
       .values({ tenantId: this.tenancy.tenantId(), userId });
-    await (ifAbsent ? insert.onConflictDoNothing() : insert);
+    await (orReactivate
+      ? insert.onConflictDoUpdate({
+          target: [memberships.tenantId, memberships.userId],
+          set: { active: true },
+        })
+      : insert);
   }
 
+  /** Grants the roles for good: also one whose grant ended (its row stays). */
   async insertGrants(userId: string, roleIds: string[]) {
     await this.db
       .insert(userRoles)
-      .values(roleIds.map((roleId) => ({ userId, roleId })));
+      .values(roleIds.map((roleId) => ({ userId, roleId })))
+      .onConflictDoUpdate({
+        target: [userRoles.userId, userRoles.roleId],
+        set: { expiresAt: null },
+      });
   }
 
   async insertUser(values: typeof users.$inferInsert) {
