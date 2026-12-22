@@ -15,7 +15,8 @@ break-glass exemptions, and SCIM 2.0 provisioning of its users and groups.
 | `/v1/auth/sso/:tenantId/:connectionId/login`, `…/oidc/callback`, `…/oauth2/callback`, `POST …/saml/acs`, `…/saml/complete`, `…/saml/metadata` | public: the browser's sign-in                 |
 | `/v1/scim/*` (ServiceProviderConfig, ResourceTypes, Users, Groups)                                                                            | an API client key with `Access.provisionScim` |
 
-A connection starts off. Turning it off or deleting it ends the browser
+A connection starts off. Turning it off or deleting it refuses a sign-in
+under way through it, and ends the browser
 sessions and the token clients' refresh families signed in through it
 (their `method` claim, `sso:<connection id>`); their access tokens live
 out their minutes, refused where SSO is required. A

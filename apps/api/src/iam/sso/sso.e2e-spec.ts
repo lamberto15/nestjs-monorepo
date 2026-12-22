@@ -473,6 +473,45 @@ describe('enterprise SSO (e2e)', () => {
       expect((await refusals())[0]).toMatch(/^token_rejected:/);
       expect((await b.get('/probe/me')).statusCode).toBe(401);
     });
+
+    it('signs nobody in through a connection turned off or deleted meanwhile', async () => {
+      const accounts = app.get(SsoAccounts);
+      const resolve = accounts.resolve.bind(accounts);
+      const change = (method: 'PATCH' | 'DELETE', payload?: object) =>
+        call(
+          method,
+          `/v1/sso/connections/${connection.id}`,
+          admin.headers,
+          payload,
+        );
+      for (const meanwhile of [
+        () => change('PATCH', { enabled: false }),
+        () => change('DELETE'),
+      ]) {
+        expect((await change('PATCH', { enabled: true })).statusCode).toBe(200);
+        const { b, location } = await start();
+        // The provider answered, and there is no session yet.
+        const resolved = vi
+          .spyOn(accounts, 'resolve')
+          .mockImplementationOnce(async (...args) => {
+            const userId = await resolve(...args);
+            expect((await meanwhile()).statusCode).toBeLessThan(300);
+            return userId;
+          });
+        const landed = await callback(
+          b,
+          idp.issue(location, {
+            sub: randomUUID(),
+            email: `${randomUUID().slice(0, 8)}@${DOMAIN}`,
+            email_verified: true,
+          }),
+        );
+        resolved.mockRestore();
+        expect(failed(landed)).toBe(true);
+        expect((await refusals())[0]).toBe('connection_off');
+        expect((await b.get('/probe/me')).statusCode).toBe(401);
+      }
+    });
   });
 
   it('matches people again once a connection points at another provider', async () => {
@@ -1499,10 +1538,24 @@ describe('enterprise SSO (e2e)', () => {
         expect.objectContaining({ refreshToken: expect.any(String) }),
       );
 
-      // Deleted: the same, SSO required or not.
+      // Deleted: the same, SSO required or not. A session that gets a new id
+      // just then (a second factor, another tenant) ends too.
       expect((await setPolicy(false)).statusCode).toBe(200);
       await setEnabled(true);
       const third = await ssoSession();
+      const sessions = app.get(SessionService);
+      const revoke = sessions.revoke.bind(sessions);
+      const revoked = vi
+        .spyOn(sessions, 'revoke')
+        .mockImplementationOnce(async (id, owner) => {
+          const session = await app
+            .get(AuthenticationStorage)
+            .sessions.getSession(id);
+          const rotated = await sessions.rotate(session!);
+          third.jar.set('__Host-sid', rotated!.token);
+          expect((await third.get('/probe/me')).statusCode).toBe(200);
+          return revoke(id, owner);
+        });
       expect(
         (
           await call(
@@ -1512,6 +1565,7 @@ describe('enterprise SSO (e2e)', () => {
           )
         ).statusCode,
       ).toBe(204);
+      revoked.mockRestore();
       expect((await third.get('/probe/me')).statusCode).toBe(401);
     });
   });

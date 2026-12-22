@@ -365,6 +365,7 @@ export class SsoAccounts {
    * Signs the browser in (the package's SignInService: the session cookie,
    * the previous session ended), in the connection's tenant, as `sso` by
    * this connection, at the IdP's authentication time when it told one.
+   * SsoRefused when the connection went while the IdP answered.
    */
   async signIn(
     connection: SsoConnection,
@@ -376,7 +377,7 @@ export class SsoAccounts {
     },
   ) {
     const method = ssoProvider(connection.id);
-    await this.signInService.signIn(userId, {
+    const { session } = await this.signInService.signIn(userId, {
       method,
       metadata: {
         ...methodMetadata(method),
@@ -384,6 +385,11 @@ export class SsoAccounts {
         authenticatedAt: (context.authenticatedAt ?? new Date()).toISOString(),
       },
     });
+    // Asked once the session is there: before that, endSessions() misses it.
+    if (!(await this.connections.findEnabled(connection.id))) {
+      await this.sessions.revoke(session.id, { userId });
+      throw new SsoRefused('connection_off');
+    }
     const user = await this.users.inTenant(userId, connection.tenantId);
     if (user) {
       // Audited (member.signed-in) and alerted as any sign-in.
@@ -408,17 +414,20 @@ export class SsoAccounts {
    * sign-out of one app does. Other sign-ins stay.
    */
   async endSessions(connectionId: string) {
-    const families = await this.repository.liveFamilies(
-      ssoProvider(connectionId),
-    );
-    // The store announces each family's end (`auth.token-session-ended`).
-    for (const { familyId } of families) {
-      await this.store.revokeRefreshTokenFamily(familyId);
-    }
-    for (const { id, userId } of await this.repository.sessionsThrough(
-      connectionId,
-    )) {
-      await this.sessions.revoke(id, { userId });
+    // Twice: what gets a new id meanwhile (a second factor, a step-up) is in the second list.
+    for (let pass = 1; pass <= 2; pass++) {
+      const families = await this.repository.liveFamilies(
+        ssoProvider(connectionId),
+      );
+      // The store announces each family's end (`auth.token-session-ended`).
+      for (const { familyId } of families) {
+        await this.store.revokeRefreshTokenFamily(familyId);
+      }
+      for (const { id, userId } of await this.repository.sessionsThrough(
+        connectionId,
+      )) {
+        await this.sessions.revoke(id, { userId });
+      }
     }
   }
 
