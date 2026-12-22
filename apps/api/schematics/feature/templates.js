@@ -729,6 +729,7 @@ export function e2e(c) {
         ...(needsUuid ? [['randomUUID', 'node:crypto']] : []),
         ...(needsRandomInt ? [['randomInt', 'node:crypto']] : []),
         ['NestNodeApplication', '@nestjs/platform-node'],
+        ...(c.grants === 'none' ? [['member', c.test + '/access.js']] : []),
         ['bootModules', c.test + '/boot.js'],
         ['recordsTenant', c.test + '/records.js'],
         ['testItemModules', c.test + '/records.js'],
@@ -853,24 +854,26 @@ export function e2e(c) {
         ')).statusCode).toBe(200);\n'
       : '') +
     '});\n' +
-    "\nit('hides it from a member without a role (404)" +
-    (c.grants === 'none'
-      ? ''
-      : '; a viewer reads it but may not change it (403)') +
-    "', async () => {\n" +
+    "\nit('hides it from a member without a role (404); one who may only read it may not create, change or delete one (403)', async () => {\n" +
     'const item = await create();\n' +
-    "expect((await call('GET', " +
+    'const url = ' +
     one +
-    ', team.nobody.headers)).statusCode).toBe(404);\n' +
+    ';\n' +
+    "expect((await call('GET', url, team.nobody.headers)).statusCode).toBe(404);\n" +
     (c.grants === 'none'
-      ? ''
-      : "expect((await call('GET', " +
-        one +
-        ', team.viewer.headers)).statusCode).toBe(200);\n' +
-        "expect((await call('PATCH', " +
-        one +
-        ', team.viewer.headers, {})).statusCode).toBe(403);\n') +
-    '});\n' +
+      ? // No seed role reads it: one of the tenant's own does.
+        "const role = await call('POST', '/v1/access/roles', team.admin.headers, { name: 'Reader', permissions: [{ subject: '" +
+        t.Singular +
+        "', action: 'read', conditions: [] }] });\n" +
+        'expect(role.statusCode, role.body).toBe(201);\n' +
+        'const reader = await member(app, team.tenantId, [role.json().id]);\n'
+      : 'const reader = team.viewer;\n') +
+    "expect((await call('GET', url, reader.headers)).statusCode).toBe(200);\n" +
+    "for (const [method, path, body] of [['POST', '" +
+    c.url +
+    "', sample()], ['PATCH', url, {}], ['DELETE', url, undefined]] as const) {\n" +
+    'const refused = await call(method, path, reader.headers, body);\n' +
+    'expect(refused.statusCode, `${method} ${refused.body}`).toBe(403);\n}\n});\n' +
     c.addons.map((name) => ADDONS[name].test(c)).join('\n') +
     '\n});\n'
   );

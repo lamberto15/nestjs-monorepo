@@ -159,9 +159,13 @@ describe('the feature schematic', () => {
     expect(record).toContain("clientAccess: 'own'");
     expect(record).toContain("grants: 'none'");
     expect(record).toContain("idempotency: 'required'");
-    expect(
-      tree.readContent('/src/features/children/children.e2e-spec.ts'),
-    ).toContain('team.admin.headers');
+    const e2e = tree.readContent('/src/features/children/children.e2e-spec.ts');
+    expect(e2e).toContain('team.admin.headers');
+    // No seed role reads it: its spec makes a reader, and sees every write refused.
+    expect(e2e).toContain(
+      "{ subject: 'Child', action: 'read', conditions: [] }",
+    );
+    expect(e2e).toContain("['DELETE', url, undefined]");
   });
 
   it('takes the unit a create names: `--unit fromRequest`', async () => {
