@@ -21,6 +21,7 @@
       "description": "Welcome back",
       "submit": "Sign in",
       "forgot": "Forgot your password?",
+      "confirmFirst": "Just signed up? First open the link we emailed you.",
       "noAccount": "Don't have an account?",
       "signUp": "Sign up",
       "orContinueWith": "Or continue with",

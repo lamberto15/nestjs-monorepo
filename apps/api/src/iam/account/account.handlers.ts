@@ -20,7 +20,7 @@ import {
   type PasswordResetLink,
 } from '@nestjs/authentication';
 import { t } from '@nestjs/i18n';
-import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
+import { MailQueue } from '../../core/mail/mail.queue.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { authTimeOf, SignInContext } from '../auth/sign-in-context.js';
@@ -33,6 +33,7 @@ import { accountConfig } from './account.config.js';
 import {
   InvitationMail,
   MagicLinkMail,
+  recipientOf,
   ResetPasswordMail,
   VerifyEmailMail,
 } from './account.mails.js';
@@ -48,19 +49,25 @@ import { PasswordHistoryService } from './password-history.service.js';
 
 /** A link mail's data for `user`, sent to `address`. */
 const linkMail = (
-  user: { name: string; timezone: string | null; locale: string | null },
+  user: Parameters<typeof recipientOf>[0] & {
+    timezone: string | null;
+    locale: string | null;
+  },
   address: string,
   link: { url: string; expiresAt: Date },
-) => ({
-  to: { name: oneLine(user.name), address },
-  data: {
-    name: user.name,
-    url: link.url,
-    expiresAt: link.expiresAt,
-    timezone: user.timezone,
-  },
-  locale: user.locale ?? undefined,
-});
+) => {
+  const { to, name } = recipientOf(user, address);
+  return {
+    to,
+    data: {
+      name,
+      url: link.url,
+      expiresAt: link.expiresAt,
+      timezone: user.timezone,
+    },
+    locale: user.locale ?? undefined,
+  };
+};
 
 /**
  * "Forgot your password?" and invitations: @nestjs/authentication creates

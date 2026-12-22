@@ -256,15 +256,19 @@ describe('sign-in and the principal (e2e)', () => {
       expect(tenant.map((entry) => entry.actor)).toEqual([`user:${user.id}`]);
     });
 
-    it('refuses an unproved address to whoever knows the password (verify first)', async () => {
+    it('refuses an unproved address (verify first), its right password as a wrong one', async () => {
       const { email } = await createUser(app, { emailVerified: false });
-      const response = await app.inject({
-        method: 'POST',
-        url: '/v1/auth/sign-in',
-        payload: { email, password: TEST_PASSWORD },
-      });
-      expect(response.statusCode).toBe(403);
-      expect(response.json()).toMatchObject({ code: 'email_unverified' });
+      const attempt = async (password: string) => {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/v1/auth/sign-in',
+          payload: { email, password },
+        });
+        return { ...response.json(), requestId: undefined };
+      };
+      const right = await attempt(TEST_PASSWORD);
+      expect(right).toMatchObject({ status: 401, code: 'unauthorized' });
+      expect(right).toEqual(await attempt('not the password'));
     });
 
     it('refuses a deactivated account, as an unknown one', async () => {

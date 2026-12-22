@@ -261,6 +261,8 @@ repository.
 - `POST /v1/auth/sign-up` answers 202 `{ accepted: true }` for every
   address (it answered 201 with the account, and 409 `email_taken` for an
   address that has one); the owner of a taken address is mailed instead.
+  Until the address is proved, a sign-in with its password is refused as a
+  wrong one (401; it was 403 `email_unverified`).
 - Web push devices are `PUT /v1/devices`; mobile devices moved to
   `/v1/messaging/devices`. Watching a record is
   `PUT /v1/subscriptions/{subject}/{recordId}`.

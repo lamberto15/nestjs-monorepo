@@ -139,7 +139,7 @@ function normalizeEmail(email: string): string {
 
 /**
  * "Send the link again" for an account with no session (a sign-up that has
- * not proved its address; sign-in answers 403 `email_unverified`):
+ * not proved its address; sign-in refuses it as a wrong password):
  * `POST /v1/auth/email/verification/resend { email }`. The API answers 202
  * whatever the address, so the confirmation is always the same neutral line.
  * The bot check (Turnstile action `resend-verification`) is shown when

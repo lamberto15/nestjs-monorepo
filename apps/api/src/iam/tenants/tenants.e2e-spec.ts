@@ -32,6 +32,7 @@ import { UsersRepository } from '../auth/users.repository.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { DomainChangeGuard } from './domain-change-guard.js';
 import { SignUpSweepJob } from './sign-up-sweep.job.js';
+import { SignUpService } from './sign-up.service.js';
 import { TenantDeletionJob } from './tenant-deletion.job.js';
 import { TenantDomainsService } from './tenant-domains.service.js';
 import { invitations } from '../invitations/invitations.tables.js';
@@ -483,6 +484,7 @@ describe('tenants (e2e)', () => {
     });
     expect(signedUp.statusCode).toBe(202);
     expect(signedUp.json()).toEqual({ accepted: true });
+    await app.get(SignUpService).settled();
 
     const [row] = await db
       .select({ tenantId: memberships.tenantId, slug: tenants.slug })
@@ -505,6 +507,7 @@ describe('tenants (e2e)', () => {
     // The same answer for a taken address, and no second tenant.
     expect(again.statusCode).toBe(202);
     expect(again.json()).toEqual({ accepted: true });
+    await app.get(SignUpService).settled();
     expect(
       await db
         .select({ tenantId: memberships.tenantId })
@@ -524,6 +527,33 @@ describe('tenants (e2e)', () => {
       .from(users)
       .where(eq(users.email, email));
     expect(account).toBeDefined();
+  });
+
+  it('answers a sign-up before the address is looked at: the time tells nothing either', async () => {
+    const repository = app.get(TenantsRepository);
+    const insertUser = repository.insertUser.bind(repository);
+    let go!: () => void;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    const held = vi
+      .spyOn(repository, 'insertUser')
+      .mockImplementationOnce(async (values) => {
+        await released;
+        return insertUser(values);
+      });
+    const signedUp = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/sign-up',
+      payload: {
+        email: `held-${randomUUID()}@acme.dev`,
+        name: 'Ada',
+        password: 'a long enough password',
+      },
+    });
+    expect(signedUp.statusCode).toBe(202);
+    go();
+    await app.get(SignUpService).settled();
+    expect(held).toHaveBeenCalledOnce();
+    held.mockRestore();
   });
 
   it('refuses a sign-up with a breached password, and makes no account', async () => {
@@ -547,6 +577,7 @@ describe('tenants (e2e)', () => {
       url: '/v1/auth/sign-up',
       payload: { email, name: 'Ada', password: 'a long enough password' },
     });
+    await app.get(SignUpService).settled();
     const [row] = await db
       .select({ tenantId: memberships.tenantId, userId: users.id })
       .from(memberships)

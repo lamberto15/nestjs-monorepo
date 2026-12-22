@@ -3,11 +3,26 @@ import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import type { Mailable, MailRenderContext } from '@nestjs/mail';
 import { EssentialMail } from '../../core/mail/mail.essential.js';
+import { oneLine } from '../../core/mail/mail.queue.js';
 import { accountConfig } from './account.config.js';
+
+/**
+ * Who an account's mail goes to: by name only once the address is proved.
+ * Until then whoever signed it up may be a stranger to it, and the name
+ * their text.
+ */
+export const recipientOf = (
+  user: { name: string; emailVerified: boolean },
+  address: string,
+) =>
+  user.emailVerified
+    ? { to: { name: oneLine(user.name), address }, name: user.name }
+    : { to: { address }, name: null };
 
 /** A link mail's data: who it goes to, the link, and its expiry in their time zone. */
 export interface AccountLink {
-  name: string;
+  /** `recipientOf()`. */
+  name: string | null;
   url: string;
   expiresAt: Date;
   /** The recipient's time zone (null: UTC): the expiry is shown in it. */
@@ -47,7 +62,7 @@ abstract class AccountLinkMail implements Mailable<AccountLink> {
       template: 'account-link',
       context: {
         url,
-        greeting: text('greeting', { name }),
+        greeting: name ? text('greeting', { name }) : text('greetingUnnamed'),
         intro: text(`${this.kind}.intro`, { app }),
         action: text(`${this.kind}.action`),
         note: text(`${this.kind}.note`),
@@ -111,7 +126,8 @@ export type SecurityAlertKind =
 export interface SecurityAlert {
   /** A change, or what is mailed only (no change, no notice): a sign-up tried with the address, a refresh token used twice. */
   kind: SecurityAlertKind | 'signUpAttempt' | 'refreshTokenReused';
-  name: string;
+  /** `recipientOf()`. */
+  name: string | null;
   /** The message's arguments: `ip`, `device`, the passkey's `name`. */
   args: Record<string, string>;
 }
@@ -143,7 +159,7 @@ export class SecurityAlertMail implements Mailable<SecurityAlert> {
       template: 'account-security-alert',
       context: {
         title,
-        greeting: text('greeting', { name }),
+        greeting: name ? text('greeting', { name }) : text('greetingUnnamed'),
         body: text(`${kind}.body`, { ...args, app }),
         footer: text('securityFooter', { app }),
       },

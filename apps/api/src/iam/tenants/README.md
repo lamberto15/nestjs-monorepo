@@ -13,7 +13,8 @@ Who a tenant is and how it lives, on top of core/tenancy (which owns the
   link). The answer is always 202 `{ accepted: true }`: an address that has an
   account is left as it is and `tenancy.sign-up-email-taken` is emitted
   instead (iam/account mails its owner), so the route tells nobody which
-  addresses have an account.
+  addresses have an account; it answers before it looks, so its timing
+  doesn't either.
 - **A user's tenants** (`GET /v1/auth/tenants`) and the **switch**
   (`POST /v1/auth/tenant`): the session is rotated into the chosen tenant;
   never while impersonating. Both answer during maintenance and under "SSO

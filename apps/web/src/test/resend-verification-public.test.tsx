@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw/http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/render-app';
 import { useSignedIn } from '@/test/signed-in';
-import { problem, server, signedInUser } from '@/test/server';
+import { allMethods, problem, server, signedInUser } from '@/test/server';
 
 const RESEND = '/v1/auth/email/verification/resend';
 const SENT =
@@ -40,11 +40,10 @@ async function signUp(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText(/Check your mailbox/);
 }
 
-// A sign-in the API refuses because the address is not proved yet.
-async function signInUnverified(user: ReturnType<typeof userEvent.setup>) {
-  server.use(
-    http.post('/v1/auth/sign-in', () => problem(403, 'email_unverified')),
-  );
+// A sign-in the API refuses: it doesn't say that the address is only not
+// proved yet, which would tell a stranger that it has an account.
+async function signInRefused(user: ReturnType<typeof userEvent.setup>) {
+  server.use(http.post('/v1/auth/sign-in', () => problem(401, 'unauthorized')));
   await renderApp('/sign-in');
   await user.type(await screen.findByLabelText('Email'), 'ada@example.com');
   await user.type(screen.getByLabelText('Password'), 'correct horse');
@@ -81,27 +80,26 @@ describe('resending the verification email without a session', () => {
     expect(seen).toEqual([{ body: { email: 'ada@example.com' }, token: null }]);
   });
 
-  it('is offered after a sign-in refused with email_unverified, for the typed address', async () => {
+  it('is offered after a refused sign-in, for the typed address', async () => {
     const seen: Seen[] = [];
     acceptResends(seen);
     const user = userEvent.setup();
-    await signInUnverified(user);
+    await signInRefused(user);
 
-    await user.click(await screen.findByRole('button', again));
+    expect(await screen.findByText(/^Just signed up\?/)).toBeVisible();
+    await user.click(screen.getByRole('button', again));
 
     expect(await screen.findByText(SENT)).toBeVisible();
     expect(seen).toEqual([{ body: { email: 'ada@example.com' }, token: null }]);
   });
 
-  it('is not offered after a refusal of another kind', async () => {
+  it('is not offered where nobody signs up', async () => {
     server.use(
-      http.post('/v1/auth/sign-in', () => problem(401, 'unauthorized')),
+      http.get('/v1/auth/methods', () =>
+        HttpResponse.json({ ...allMethods, signUp: false }),
+      ),
     );
-    const user = userEvent.setup();
-    await renderApp('/sign-in');
-    await user.type(await screen.findByLabelText('Email'), 'ada@example.com');
-    await user.type(screen.getByLabelText('Password'), 'wrong');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await signInRefused(userEvent.setup());
     await screen.findByRole('alert');
     expect(screen.queryByRole('button', again)).toBeNull();
   });
@@ -166,7 +164,7 @@ describe('resending the verification email without a session', () => {
   describe('the 429 lock', () => {
     async function lockAda(user: ReturnType<typeof userEvent.setup>) {
       server.use(http.post(RESEND, () => problem(429, 'rate_limited')));
-      await signInUnverified(user);
+      await signInRefused(user);
       await user.click(await screen.findByRole('button', again));
       await screen.findByText(LIMITED);
     }

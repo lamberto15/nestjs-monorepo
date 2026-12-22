@@ -145,7 +145,7 @@ export class EmailController {
   @ApiOperation({
     summary: 'Send the verification link again, without a session',
     description:
-      'For a sign-up whose address is not proved yet (it has no session: sign-in answers 403 `email_unverified`). Always 202, at once, whether the address has an account, a verified one or none: the answer reveals nothing. An unproved account with a password gets a new link (WEB_URL/verify-email?token=…), at most one a minute. Signed in, use POST /auth/email/verification.',
+      'For a sign-up whose address is not proved yet (it has no session: sign-in refuses its password, as a wrong one). Always 202, at once, whether the address has an account, a verified one or none: the answer reveals nothing. An unproved account with a password gets a new link (WEB_URL/verify-email?token=…), at most one a minute. Signed in, use POST /auth/email/verification.',
   })
   @ApiAcceptedResponse({ standardSchema: acceptedSchema })
   resendByEmail(

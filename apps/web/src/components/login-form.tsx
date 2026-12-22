@@ -102,9 +102,10 @@ function PasswordSignIn(props: {
   const { t } = useTranslation();
   const { data: methods } = useQuery(methodsQuery);
   const [error, setError] = useState<string>();
-  // The address of a sign-in refused with 403 `email_unverified`: the account
-  // exists but has no session until it is proved, so the resend is offered.
-  const [unverified, setUnverified] = useState<string>();
+  // The address of a refused sign-in. The API doesn't say when it is only not
+  // proved yet (that would tell anyone it has an account): the resend is
+  // offered after any refusal, where people sign up.
+  const [refused, setRefused] = useState<string>();
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const captcha = useCaptcha('sign-in');
   const form = useAppForm({
@@ -117,7 +118,7 @@ function PasswordSignIn(props: {
     },
     onSubmit: async ({ value }) => {
       setError(undefined);
-      setUnverified(undefined);
+      setRefused(undefined);
       try {
         const result = await unwrap(
           api.POST('/v1/auth/sign-in', {
@@ -131,8 +132,8 @@ function PasswordSignIn(props: {
         if (captcha.settle(caught) || applyFieldErrors(form, caught)) {
           return;
         }
-        if (isApiError(caught) && caught.code === 'email_unverified') {
-          setUnverified(value.email);
+        if (isApiError(caught) && caught.status === 401) {
+          setRefused(value.email);
         }
         setError(errorMessage(caught));
       }
@@ -236,7 +237,14 @@ function PasswordSignIn(props: {
           </>
         )}
         <FormAlert message={error} />
-        {unverified && <ResendVerificationByEmail email={unverified} />}
+        {refused && methods.signUp && (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-muted-foreground">
+              {t('auth.signIn.confirmFirst')}
+            </p>
+            <ResendVerificationByEmail email={refused} />
+          </div>
+        )}
         <form.AppField name="email">
           {(field) => (
             <field.TextField

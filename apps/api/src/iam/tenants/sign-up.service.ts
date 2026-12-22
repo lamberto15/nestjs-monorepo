@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
@@ -90,7 +91,9 @@ const ATTEMPTS = 3;
  *
  * An address that has an account gets the same answer, and nothing is
  * made (no tenant left behind): its owner is mailed instead, so the route
- * doesn't tell who has an account.
+ * doesn't tell who has an account. Nor does its timing: the account is
+ * made once the route has answered, as VerificationRequests (iam/account)
+ * works.
  */
 @Injectable()
 @SignInMethodsPart({
@@ -100,9 +103,10 @@ const ATTEMPTS = 3;
     .describe('A sign-up makes its own tenant (asks for `tenantName`).'),
 })
 export class SignUpService
-  implements OnApplicationBootstrap, SignInMethodsProvider
+  implements OnApplicationBootstrap, OnModuleDestroy, SignInMethodsProvider
 {
   private readonly logger = new Logger(SignUpService.name);
+  private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
     private readonly txHost: TransactionHost<DatabaseTransactions>,
@@ -169,6 +173,7 @@ export class SignUpService
     }
   }
 
+  /** Checks what was typed, then makes the account without being waited for. */
   async signUp(input: SignUpInput, ip?: string): Promise<void> {
     if (!this.config.signUp) {
       throw new ForbiddenException({
@@ -192,19 +197,44 @@ export class SignUpService
       timezone: input.timezone,
       passwordHash,
     };
-    const user = await this.place(
-      values,
-      input.tenantName ?? input.name,
-      ip,
-    ).catch((error: unknown) => {
-      if (
-        databaseErrorKind(error) === 'unique_violation' &&
-        !isSlugTaken(error)
-      ) {
-        return null; // the address has an account
-      }
-      throw error;
-    });
+    const work = new Promise<void>((resolve) => setImmediate(resolve))
+      .then(() => this.complete(values, input.tenantName ?? input.name, ip))
+      .catch((error: unknown) =>
+        this.logger.error(
+          'A sign-up failed',
+          error instanceof Error ? error.stack : error,
+        ),
+      );
+    this.inFlight.add(work);
+    void work.finally(() => this.inFlight.delete(work));
+  }
+
+  /** Resolves once the sign-ups started so far are done (shutdown waits on it; so can a test). */
+  async settled() {
+    await Promise.all(this.inFlight);
+  }
+
+  async onModuleDestroy() {
+    await this.settled();
+  }
+
+  /** The account and its verification link; or, for a taken address, its owner told. */
+  private async complete(
+    values: typeof users.$inferInsert,
+    tenantName: string,
+    ip?: string,
+  ) {
+    const user = await this.place(values, tenantName, ip).catch(
+      (error: unknown) => {
+        if (
+          databaseErrorKind(error) === 'unique_violation' &&
+          !isSlugTaken(error)
+        ) {
+          return null; // the address has an account
+        }
+        throw error;
+      },
+    );
     if (!user) {
       await this.emitter.emitAsync(SIGN_UP_EVENTS.emailTaken, {
         email: values.email,

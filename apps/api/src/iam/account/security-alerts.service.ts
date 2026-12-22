@@ -7,13 +7,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { MailQueue, oneLine } from '../../core/mail/mail.queue.js';
+import { MailQueue } from '../../core/mail/mail.queue.js';
 import { Events } from '../../core/outbox/events.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_EVENTS, type SignedInEvent } from '../auth/auth.events.js';
 import type { Principal } from '../auth/principal.js';
 import { securityAlerted } from './account.events.js';
 import {
+  recipientOf,
   type SecurityAlert,
   SecurityAlertMail,
   type SecurityAlertKind,
@@ -159,11 +160,12 @@ export class SecurityAlerts implements OnModuleInit, OnModuleDestroy {
       if (!user?.active) {
         return;
       }
+      const { to, name } = recipientOf(user, user.email);
       await this.mail.send(
         SecurityAlertMail,
         {
-          to: { name: oneLine(user.name), address: user.email },
-          data: { kind: alert.kind, name: user.name, args: alert.args },
+          to,
+          data: { kind: alert.kind, name, args: alert.args },
           locale: user.locale ?? undefined,
         },
         { jobId },

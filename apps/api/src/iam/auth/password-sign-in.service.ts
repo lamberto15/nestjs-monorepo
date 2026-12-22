@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import {
-  ForbiddenException,
   HttpException,
   Inject,
   Injectable,
@@ -63,6 +62,14 @@ export class PasswordSignIn {
    * password), verify() checks a dummy hash: an unknown email and a wrong
    * password take the same time and get the same answer. 429 once the
    * address has failed FAILURES_PER_ADDRESS times in the window.
+   *
+   * Verify first: a password set before its address was proved (a self
+   * sign-up) signs nobody in until the address is, else whoever signed up
+   * someone else's address would sign in as them. Refused as a wrong one:
+   * another answer would tell whoever just signed an address up that it had
+   * no account. The first administrator mid-onboarding may sign in with an
+   * address not proved yet: a mistyped replacement must not lock the only
+   * administrator out.
    */
   async verify(email: string, password: string, ip: string) {
     const failures = `sign-in-failures:${createHash('sha256').update(clientNetwork(ip)).digest('hex')}`;
@@ -72,7 +79,8 @@ export class PasswordSignIn {
       password,
       found?.passwordHash ?? undefined,
     );
-    if (!valid || !found?.passwordHash) {
+    const proved = found?.user.emailVerified || found?.user.onboarding?.email;
+    if (!valid || !found?.passwordHash || !proved) {
       // In Redis, so every instance counts the address alike; the window starts at its first failure.
       await this.redis
         .multi()
@@ -86,18 +94,6 @@ export class PasswordSignIn {
         ip,
       } satisfies SignInFailedEvent);
       throw new UnauthorizedException(t('auth.invalidCredentials'));
-    }
-    // Verify first: a password set before its address was proved (a self
-    // sign-up) signs nobody in until the address is, else whoever signed up
-    // someone else's address would sign in as them. Told only to whoever
-    // knows the password. The first administrator mid-onboarding may sign
-    // in with an address not proved yet: a mistyped replacement must not
-    // lock the only administrator out.
-    if (!found.user.emailVerified && !found.user.onboarding?.email) {
-      throw new ForbiddenException({
-        code: 'email_unverified',
-        message: t('auth.emailUnverified'),
-      });
     }
     // The cost settings changed since this hash was stored: upgrade it while we have the plaintext.
     let passwordHash = found.passwordHash;

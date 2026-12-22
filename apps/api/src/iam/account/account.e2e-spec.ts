@@ -21,6 +21,7 @@ import { AUTH_EVENTS } from '../auth/auth.events.js';
 import { sessions, users } from '../auth/auth.tables.js';
 import { DrizzleAuthenticationStore } from '../auth/drizzle-authentication.store.js';
 import { passwordSha1 } from '../auth/password-sha1.js';
+import { SignUpService } from '../tenants/sign-up.service.js';
 import { TenantsModule } from '../tenants/tenants.module.js';
 import { AccountModule } from './account.module.js';
 import { BreachedPasswordsService } from './breached-passwords.service.js';
@@ -39,6 +40,7 @@ vi.hoisted(() => {
     AUTH_MAGIC_LINK: 'on',
     WEB_URL: 'https://web.example.com',
     AUTH_SIGN_UP: 'on',
+    TENANT_SIGN_UP: 'on',
     NATIVE_REDIRECT_URIS: 'com.example.app:/auth',
     // A provider whose start needs no network (OAuth 2.0, no discovery).
     GITHUB_CLIENT_ID: 'github-client',
@@ -264,7 +266,7 @@ describe('account (e2e)', () => {
       email,
       password,
     });
-    expect(early.json().code).toBe('email_unverified');
+    expect(early.statusCode).toBe(401);
     const token = await tokenMailed(email, '/verify-email');
     const verified = await browser(app).post('/v1/auth/email/verify', {
       token,
@@ -306,15 +308,55 @@ describe('account (e2e)', () => {
     expect((await signUp()).statusCode).toBe(429);
   });
 
+  it('mails an address nobody proved nothing its sign-up typed', async () => {
+    const email = `signup-${randomUUID()}@example.com`;
+    const signUp = () =>
+      browser(app).post('/v1/auth/sign-up', {
+        email,
+        name: 'Claim your prize at evil.example',
+        password: newPassword(),
+        tenantName: 'evil.example',
+      });
+    expect((await signUp()).statusCode).toBe(202);
+    await tokenMailed(email, '/verify-email');
+    // The address is taken now: the next one tells its "owner".
+    expect((await signUp()).statusCode).toBe(202);
+    await browser(app).post('/v1/auth/password/forgot', { email });
+    await tokenMailed(email, '/reset-password');
+    await vi.waitFor(() => expect(subjectsTo(email)).toHaveLength(3), {
+      timeout: 15_000,
+    });
+    const mails = mailbox.mails.filter((mail) =>
+      mail.to.some((to) => to.address === email),
+    );
+    expect(JSON.stringify(mails)).not.toContain('evil.example');
+  });
+
   it('answers a sign-up with a taken address as any other, and mails its owner instead', async () => {
     const owner = await createUser(app);
+    const password = newPassword();
     const again = await browser(app).post('/v1/auth/sign-up', {
       email: owner.email.toUpperCase(),
       name: 'Mallory',
-      password: newPassword(),
+      password,
     });
     expect(again.statusCode, again.body).toBe(202);
     expect(again.json()).toEqual({ accepted: true });
+    // Nor does a sign-in with the password just chosen tell the two apart.
+    const free = `signup-${randomUUID()}@example.com`;
+    await browser(app).post('/v1/auth/sign-up', {
+      email: free,
+      name: 'Mallory',
+      password,
+    });
+    await app.get(SignUpService).settled();
+    const signInTo = async (email: string) => ({
+      ...(
+        await browser(app).post('/v1/auth/sign-in', { email, password })
+      ).json(),
+      requestId: undefined,
+    });
+    expect(await signInTo(free)).toEqual(await signInTo(owner.email));
     const toOwner = () =>
       mailbox.mails.filter((m) => m.to.some((a) => a.address === owner.email));
     await vi.waitFor(

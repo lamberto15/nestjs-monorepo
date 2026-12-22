@@ -957,8 +957,8 @@ const DECOY_TRANSPORTS: AuthenticatorTransportFuture[][] = [
 
 /**
  * Verify first: an account whose address was never proved
- * (a self sign-up) signs in by no method; its password is refused the
- * same way (PasswordSignIn). Registration already wants a verified
+ * (a self sign-up) signs in by no method, its password included
+ * (PasswordSignIn). Registration already wants a verified
  * address, so this holds even if one changed.
  */
 function assertVerified(user: UserPrincipal) {

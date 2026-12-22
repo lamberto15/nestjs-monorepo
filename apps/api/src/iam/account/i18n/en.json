@@ -25,6 +25,7 @@
     "identityTaken": "This identity is connected to another account.",
     "mail": {
       "greeting": "Hi {name},",
+      "greetingUnnamed": "Hello,",
       "expires": "The link works until {expiresAt}.",
       "resetPassword": {
         "subject": "Reset your password",
