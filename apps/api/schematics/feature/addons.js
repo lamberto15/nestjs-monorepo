@@ -3,7 +3,7 @@
 // what it adds to a feature (the import and its `forRecord()` in the
 // feature module, the body and response pieces of recordSchemas(), a column
 // of recordTable() and its index (`extras`), whether it looks records up by
-// their text (`matches`), files of the feature's own, what the generated e2e
+// their title (`matches`), files of the feature's own, what the generated e2e
 // spec boots and sets, and its check there; modules/records/README.md,
 // "Writing an add-on"). Deleting a module
 // (`pnpm module:remove`) takes its add-on out of the generator with nothing

@@ -14,10 +14,12 @@ others exactly; no money or JSON). Left out: the record's first string field
 alone. The list description says `capabilities.merge`.
 
 Declare the string fields of the rules `.matchable()` (modules/fields) and run
-`pnpm --filter api db:generate`: the lookup then seeks an index. The generator
-does so for the first string field; a hand-written record, and rules of your
-own, need it on each of them. One rule without an index is enough for every
-lookup to read all the tenant's records.
+`pnpm --filter api db:generate`: the lookup then seeks an index. A generated
+feature has one rule, its title (the first required string field), with that
+index, and its form sends the title to be warned (`DuplicatesWarning`). A
+hand-written record, and rules of your own, need both for each of their
+fields. One rule without an index is enough for every lookup to read all the
+tenant's records.
 
 ## Routes
 

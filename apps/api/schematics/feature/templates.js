@@ -60,12 +60,10 @@ const sorted = (c, f) =>
 
 /**
  * The field looked up without case, through its own index (`.matchable()`),
- * for an add-on that finds duplicates: the first string, as merge's default
- * rule takes (relationTitle()).
+ * for an add-on that finds duplicates: the title, as merge's rule names it.
  */
 const matched = (c, f) =>
-  f === c.fields.find((other) => other.type === 'string') &&
-  c.addons.some((name) => ADDONS[name].matches);
+  f === titleField(c.fields) && c.addons.some((name) => ADDONS[name].matches);
 
 /** A field as its declaration (modules/fields): field.money().optional(). */
 function builder(c, f) {

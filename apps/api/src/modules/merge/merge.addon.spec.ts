@@ -18,7 +18,7 @@ describe('the merge add-on of the feature generator', () => {
     ).rejects.toThrow('recycle bin');
   });
 
-  it('gives the field its default rule matches by, the first string, an index', async () => {
+  it('finds duplicates by the field its form warns by, the title, and gives it an index', async () => {
     const tree = await runner.runSchematic(
       'feature',
       {
@@ -26,12 +26,20 @@ describe('the merge add-on of the feature generator', () => {
         fields: 'note:text?,code:string?,title:string',
         addons: 'merge',
         skipImport: true,
+        webRoot: 'web',
       },
       empty(),
     );
-    const record = tree.readContent('/src/features/invoices/invoice.record.ts');
-    expect(record.match(/\w+: field\S*\.matchable\(\)/g)).toEqual([
-      expect.stringMatching(/^code: /),
-    ]);
+    const at = (file: string) =>
+      tree.readContent('/src/features/invoices/' + file);
+    expect(at('invoices.module.ts')).toContain(
+      "MergeModule.forRecord(INVOICE, { duplicates: [['title']] })",
+    );
+    expect(
+      at('invoice.record.ts').match(/\w+: field\S*\.matchable\(\)/g),
+    ).toEqual([expect.stringMatching(/^title: /)]);
+    expect(
+      tree.readContent('/web/features/invoices/invoice-form.tsx'),
+    ).toContain('values={{ title }}');
   });
 });

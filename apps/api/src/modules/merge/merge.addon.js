@@ -18,13 +18,19 @@ export default {
   },
   matches: true,
   imports: { MergeModule: 'modules/merge/merge.module.js' },
-  call: (c) => `MergeModule.forRecord(${c.R})`,
-  test: (c) => `
-it('merge: a record lists its likely duplicates', async () => {
+  call: (c) =>
+    `MergeModule.forRecord(${c.R}, { duplicates: [['${titleField(c.fields).name}']] })`,
+  comment:
+    'Business logic: the fields duplicates match by. The web form sends the same ones (DuplicatesWarning).',
+  test: (c) => {
+    const title = titleField(c.fields).name;
+    return `
+it('merge: finds a record by the ${title} a form sends', async () => {
   const item = await create();
-  const duplicates = await call('GET', \`${c.url}/\${item.id}/duplicates\`, ${c.writer});
+  const duplicates = await call('POST', '${c.url}/duplicates', ${c.writer}, { values: { ${title}: item.${title} } });
   expect(duplicates.statusCode, duplicates.body).toBe(200);
-  expect(duplicates.json().items).toBeInstanceOf(Array);
-});`,
+  expect(duplicates.json().items.map((row: { id: string }) => row.id)).toContain(item.id);
+});`;
+  },
   routes: ['duplicates', 'merge'],
 };
