@@ -110,9 +110,12 @@ export interface RecordHooks {
    * The values it keeps on a record that a merge may take from the duplicate,
    * one by one, each with the name people gave it (`{ name: 'custom.vat', label }`).
    * `name` is `<key>.<value>`: `present()` shows the values under `key`, and an
-   * update's `input` sets them there, null for none.
+   * update's `input` sets them there, null for none; `required` when none is
+   * refused.
    */
-  mergeFields?(): Promise<{ name: string; label: string }[]>;
+  mergeFields?(): Promise<
+    { name: string; label: string; required?: boolean }[]
+  >;
 
   /**
    * The keys it adds to every record shown (`tags`): `fields=` may pick

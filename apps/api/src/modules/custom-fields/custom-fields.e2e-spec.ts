@@ -792,6 +792,12 @@ describe('custom fields (e2e)', () => {
   it('names its active fields for a merge, by their labels (RecordHooks.mergeFields)', async () => {
     const team = await recordsTenant(app);
     await field(team, { key: 'vat', label: 'VAT number', type: 'text' });
+    await field(team, {
+      key: 'code',
+      label: 'Code',
+      type: 'text',
+      required: true,
+    });
     const { id } = await field(team, { key: 'old', type: 'text' });
     await call('DELETE', `/v1/custom-fields/${id}`, team.admin.headers);
     const { extensions } = app.get(Records).of('TestItem');
@@ -799,7 +805,10 @@ describe('custom fields (e2e)', () => {
     const named = await app
       .get(Tenancy)
       .run(team.tenantId, () => hooks.mergeFields!());
-    expect(named).toEqual([{ name: 'custom.vat', label: 'VAT number' }]);
+    expect(named).toEqual([
+      { name: 'custom.vat', label: 'VAT number', required: false },
+      { name: 'custom.code', label: 'Code', required: true },
+    ]);
   });
 
   describe('in lists', () => {

@@ -25,7 +25,8 @@ alone. The list description says `capabilities.merge`.
 `{id}` is the survivor; `fields` maps a field to `duplicate` to take its value
 (the rest keep the survivor's), a custom field by its list name, `custom.<key>`.
 The preview's `fields` are those you may choose, each with both values and
-whether they differ, a custom field with its `label` too. Lists are
+whether they differ, a custom field with its `label` too (not a required one
+the duplicate has no value for). Lists are
 `{ items: [{ id, matched, record }] }`, newest first, at most 20.
 
 ## Checks

@@ -308,9 +308,8 @@ export class MergeService {
       duplicate,
     ]);
     // The record's own fields, then the values its add-ons keep (RecordHooks.mergeFields).
-    const fields: { name: string; label?: string }[] = Object.keys(
-      writableFields(this.record.fields),
-    ).map((name) => ({ name }));
+    const fields: { name: string; label?: string; required?: boolean }[] =
+      Object.keys(writableFields(this.record.fields)).map((name) => ({ name }));
     for (const hooks of extensions) {
       fields.push(...((await hooks.mergeFields?.()) ?? []));
     }
@@ -371,9 +370,11 @@ export class MergeService {
     const preview: MergePreview = {
       survivor: shownSurvivor!,
       duplicate: shownDuplicate!,
-      fields: choosable.map(({ name, label }) => {
+      fields: choosable.flatMap(({ name, label, required }) => {
         const ours = valueAt(shownSurvivor!, name) ?? null;
         const theirs = valueAt(shownDuplicate!, name) ?? null;
+        // Nothing to take: the survivor's update would refuse it.
+        if (required && theirs === null) return [];
         return {
           name,
           label,

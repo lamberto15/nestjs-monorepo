@@ -123,6 +123,7 @@ class ExtrasProbe implements RecordHooks {
       { name: 'extras.tier', label: 'Tier' },
       // A name every object has.
       { name: 'extras.constructor', label: 'Builder' },
+      { name: 'extras.code', label: 'Code', required: true },
     ]);
   }
 }
@@ -428,7 +429,7 @@ describe('merging duplicates (e2e)', () => {
     const title = `Extras ${randomUUID().slice(0, 6)}`;
     const survivor = await item({ title });
     const duplicate = await item({ title });
-    extras.set(survivor.id, { tier: 'silver', constructor: 'Acme' });
+    extras.set(survivor.id, { tier: 'silver', constructor: 'Acme', code: 'A' });
     extras.set(duplicate.id, { tier: 'gold', vat: 'DE123456789' });
 
     // Nothing chosen: the survivor keeps its own, and the preview shows what would be lost.
@@ -444,6 +445,7 @@ describe('merging duplicates (e2e)', () => {
       ['extras.vat', 'VAT number', null, 'DE123456789', 'survivor'],
       ['extras.tier', 'Tier', 'silver', 'gold', 'survivor'],
       ['extras.constructor', 'Builder', 'Acme', null, 'survivor'],
+      // Not the required code: the duplicate has none to give.
     ]);
 
     // One taken, one emptied (the duplicate has none), the other as it was.
@@ -456,6 +458,7 @@ describe('merging duplicates (e2e)', () => {
     expect(preview.json().result.extras).toEqual({
       tier: 'silver',
       vat: 'DE123456789',
+      code: 'A',
     });
     const merged = await merge(survivor.id, body);
     expect(merged.statusCode, merged.body).toBe(200);

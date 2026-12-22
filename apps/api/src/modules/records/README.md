@@ -166,7 +166,7 @@ The contract:
   update): move what the add-on keeps about the duplicate `from` to the
   survivor `to`. Values to choose between it names instead, with
   `mergeFields()` (`{ name: 'custom.vat', label }`: shown under `custom`, set by
-  an update's `input.custom`, null for none), and the merge takes the chosen
+  an update's `input.custom`, null for none unless `required`), and the merge takes the chosen
   ones by that update. `input` is the request's validated body. Hooks run one
   after another in the order Nest discovers them, the feature module's
   imports (its own providers among them); a later `creating`/`updating`
