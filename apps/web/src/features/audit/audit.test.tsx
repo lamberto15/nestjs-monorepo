@@ -128,6 +128,20 @@ describe('the audit log page', () => {
     );
   });
 
+  it.each(['action=eq.note.updated', 'actor=inArray.user:u1'])(
+    'answers a filter with the entries of bulk runs too (%s)',
+    async (filter) => {
+      signedInWith({ 'Access.readAudit': true });
+      const urls = auditApi([entry('1')]);
+      await renderApp(`/audit?${filter}`);
+      expect(await screen.findByText('noah@example.com')).toBeInTheDocument();
+      expect(urls.at(-1)!.searchParams.has('filter')).toBe(true);
+      expect(urls.map((url) => url.searchParams.get('runId.isNull'))).toEqual(
+        urls.map(() => null),
+      );
+    },
+  );
+
   it('names the action for people and keeps its key as the title', async () => {
     signedInWith({ 'Access.readAudit': true });
     auditApi([
@@ -248,8 +262,9 @@ describe('the audit log page', () => {
     );
     await renderApp('/audit');
     expect(await screen.findByText('Bulk run')).toBeInTheDocument();
-    // The list leaves the run's own entries out: one line per run.
+    // The list leaves the run's own entries out, and says so.
     expect(urls.at(-1)!.searchParams.get('runId.isNull')).toBe('true');
+    expect(screen.getByText(/a bulk run is one line/)).toBeVisible();
 
     const user = userEvent.setup();
     await user.click(

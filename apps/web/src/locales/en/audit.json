@@ -3,6 +3,7 @@
     "title": "Audit log"
   },
   "title": "Audit log",
+  "subtitle": "Without a filter, a bulk run is one line. Set a filter to see its entries too.",
   "columns": {
     "at": "When",
     "actor": "Actor",
@@ -22,7 +23,7 @@
     "open": "Show the run",
     "entries": "What the run did",
     "loading": "Loading…",
-    "more": "The first {{count}} entries; filter the log by this run for the rest."
+    "more": "The first {{count}} entries. For the rest, filter the log by action and time."
   },
   "dashboard": {
     "title": "Recent activity",

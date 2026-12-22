@@ -10,6 +10,7 @@ import {
 } from '@nestjs-monorepo/ui/components/dialog';
 import { DropdownMenuItem } from '@nestjs-monorepo/ui/components/dropdown-menu';
 import type { HeaderContext } from '@tanstack/react-table';
+import { parseAsString, useQueryStates } from 'nuqs';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { actionLabel } from './action-label';
@@ -19,7 +20,7 @@ import type { AuditEntry } from '@/features/audit/api';
 import { api } from '@/lib/api';
 import type { DataTableFeatures } from '@/lib/data-table-features';
 import { useDateTimeFormat } from '@/lib/date-time';
-import type { ListColumn } from '@/lib/list-query';
+import { useListDescription, type ListColumn } from '@/lib/list-query';
 
 /** Details as text: a string as is, anything else as indented JSON. Never HTML. */
 export function detailsText(details: unknown): string {
@@ -35,23 +36,29 @@ export function detailsText(details: unknown): string {
 const isRun = (entry: AuditEntry) =>
   entry.action === 'bulk.started' && !!entry.targetId;
 
-/** The entries of a run its dialog lists at most; more: filter the list by `runId`. */
+/** The entries of a run its dialog lists at most; more: the log, filtered. */
 const RUN_ENTRIES = 100;
 
-/** Entries outside every run, and each run's start: one line per run. */
+/** Without a filter: entries outside every run, and each run's start. */
 const ONE_LINE_PER_RUN = { 'runId.isNull': 'true' };
 
 /**
  * The audit log (`GET /v1/access/audit`) on the generic list page: filters
  * (the actor by name or address included), sorts and paging come from
  * GET /v1/lists/Audit; the details of an entry open from its row's menu.
- * A bulk run is one line (its start); its dialog lists the run's entries,
- * one per record.
+ * Until a filter is set, a bulk run is one line (its start); its dialog lists
+ * the run's entries, one per record.
  */
 export function AuditPage() {
   const { t } = useTranslation('audit');
   const format = useDateTimeFormat();
   const [shown, setShown] = useState<AuditEntry>();
+  // The list keeps each filter in the URL, under its field's name.
+  const fields = useListDescription('Audit').data?.fields ?? [];
+  const [filters] = useQueryStates(
+    Object.fromEntries(fields.map(({ name }) => [name, parseAsString])),
+  );
+  const filtered = Object.values(filters).some((value) => value !== null);
 
   // Cells and headers only: filters and sorts come from the list's metadata.
   const columns = useMemo<ListColumn<AuditEntry>[]>(() => {
@@ -144,9 +151,10 @@ export function AuditPage() {
         subject="Audit"
         path="/v1/access/audit"
         title={t('title')}
+        subtitle={t('subtitle')}
         columns={columns}
         rowActions={rowActions}
-        query={ONE_LINE_PER_RUN}
+        query={filtered ? undefined : ONE_LINE_PER_RUN}
       />
       <Dialog
         open={!!shown}
