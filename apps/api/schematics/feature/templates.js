@@ -724,7 +724,10 @@ export function e2e(c) {
     { SCHEDULER: 'off', IDEMPOTENCY: 'optional' },
     ...c.addons.map((name) => ADDONS[name].env ?? {}),
   );
-  const needsUuid = sampled.some((f) => f.unique && f.type === 'string');
+  // A create without an Idempotency-Key is then refused, whatever IDEMPOTENCY says.
+  const keyed = c.idempotency === 'required';
+  const needsUuid =
+    keyed || sampled.some((f) => f.unique && f.type === 'string');
   const needsRandomInt = sampled.some((f) => f.unique && f.type === 'int');
   const who = c.grants === 'none' ? 'admin' : 'editor';
   const h = 'team.' + who + '.headers';
@@ -770,7 +773,9 @@ export function e2e(c) {
     ].join(', ') +
     ');\n' +
     'team = await recordsTenant(app);\n});\n\nafterAll(async () => {\nawait app?.close();\n});\n\n' +
-    "const call = (\nmethod: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',\nurl: string,\nheaders: Record<string, string>,\npayload?: object,\n) => app.inject({ method, url, headers, ...(payload && { payload }) });\n\n" +
+    "const call = (\nmethod: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',\nurl: string,\nheaders: Record<string, string>,\npayload?: object,\n) => app.inject({ method, url, headers" +
+    (keyed ? ": { 'idempotency-key': randomUUID(), ...headers }" : '') +
+    ', ...(payload && { payload }) });\n\n' +
     '/** A valid create body. */\nconst sample = () => ({\n' +
     sampled.map((f) => f.name + ': ' + SAMPLES[f.type](f) + ',').join('\n') +
     '\n});\n\n' +

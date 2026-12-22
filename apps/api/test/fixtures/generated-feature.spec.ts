@@ -166,6 +166,8 @@ describe('the feature schematic', () => {
       "{ subject: 'Child', action: 'read', conditions: [] }",
     );
     expect(e2e).toContain("['DELETE', url, undefined]");
+    // Its create refuses a request without a key.
+    expect(e2e).toContain("'idempotency-key': randomUUID()");
   });
 
   it('takes the unit a create names: `--unit fromRequest`', async () => {
