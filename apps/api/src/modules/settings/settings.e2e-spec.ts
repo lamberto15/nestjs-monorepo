@@ -576,6 +576,22 @@ describe('settings (e2e)', () => {
     await call('DELETE', url, admin.headers);
   });
 
+  it('reads a secret that was saved empty, and every other setting beside it', async () => {
+    const url = `/v1/settings/${TOKEN.key}`;
+    const set = await call('PUT', url, admin.headers, { value: '' });
+    expect(set.statusCode).toBe(200);
+    expect(await view(admin.headers, TOKEN.key)).toMatchObject({
+      value: null,
+      source: 'tenant',
+    });
+    expect(
+      await app
+        .get(Tenancy)
+        .run(tenantId, () => app.get(SettingsService).get(TOKEN)),
+    ).toBe('');
+    expect((await call('DELETE', url, admin.headers)).statusCode).toBe(204);
+  });
+
   it("forgets a tenant's values when another instance announces a change", async () => {
     const settings = app.get(SettingsService);
     const read = () =>

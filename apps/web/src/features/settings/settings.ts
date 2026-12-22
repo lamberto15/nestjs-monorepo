@@ -122,6 +122,13 @@ export function fromDraft(spec: ValueSpec, draft: Draft): Parsed {
   }
 }
 
+/**
+ * What an editor saves: the draft's value, but never an empty secret. A
+ * stored secret is not shown, so an empty input is one nobody typed in.
+ */
+export const toSave = (setting: Setting, draft: Draft): Parsed =>
+  setting.secret && draft === '' ? refuse('string') : fromDraft(setting, draft);
+
 /** `notes.publishDelay` belongs to the group `notes`. */
 export function groupOf(key: string): string {
   return key.split('.')[0] ?? key;

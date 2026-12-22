@@ -25,12 +25,12 @@ import { usePeopleNames, useUnitNames } from '@/lib/people';
 import { PlatformEditor } from './platform-editor';
 import { RulesEditor } from './rules-editor';
 import {
-  fromDraft,
   overrideBody,
   overridesQuery,
   rolesQuery,
   settingsQuery,
   toDraft,
+  toSave,
   type Draft,
   type Override,
   type Rule,
@@ -191,7 +191,7 @@ export function OverrideEditor({ setting }: { setting: Setting }) {
     onSubmit: async ({ value }) => {
       setError(undefined);
       const rollout = value.mode === 'rollout' && value.scope === 'tenant';
-      const parsed = fromDraft(setting, value.draft);
+      const parsed = toSave(setting, value.draft);
       const percent = Number(value.rollout);
       if (rollout && !(percent >= 0 && percent <= 100)) {
         setError(t('invalid.rollout'));

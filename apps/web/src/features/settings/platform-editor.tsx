@@ -30,9 +30,9 @@ import { FormAlert, useDescribedBy } from '@/lib/form';
 import { featuresQuery } from '@/lib/session';
 import { useStaleDraftSession } from '@/lib/form';
 import {
-  fromDraft,
   settingsQuery,
   toDraft,
+  toSave,
   type Draft,
   type Rule,
   type Setting,
@@ -153,7 +153,7 @@ export function PlatformEditor({ setting }: { setting: Setting }) {
       setError(t('invalid.rollout'));
       return;
     }
-    const parsed = fromDraft(setting, draft);
+    const parsed = toSave(setting, draft);
     if (!rolling && !parsed.ok) {
       setError(invalidText(parsed.invalid, t));
       return;

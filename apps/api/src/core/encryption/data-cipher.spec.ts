@@ -81,6 +81,26 @@ describe('DataCipher', () => {
     );
   });
 
+  it('opens an empty value, whose ciphertext is empty, and no value that lacks another part', () => {
+    const cipher = new DataCipher([key()]);
+    const stored = cipher.encrypt('', binding);
+    expect(cipher.decrypt(stored, binding)).toBe('');
+    expect(cipher.isCurrent(stored)).toBe(true);
+    for (const missing of [0, 1, 2, 4]) {
+      const parts = stored.split('.');
+      parts[missing] = '';
+      expect(reasonOf(() => cipher.decrypt(parts.join('.'), binding))).toBe(
+        'malformed',
+      );
+    }
+    // A value that lost its ciphertext is no empty one.
+    const cut = cipher.encrypt('secret', binding).split('.');
+    cut[3] = '';
+    expect(reasonOf(() => cipher.decrypt(cut.join('.'), binding))).toBe(
+      'authentication_failed',
+    );
+  });
+
   it('says what an unknown key may mean: keys rotated out, or another deployment on the same database', () => {
     const stored = new DataCipher([key()]).encrypt('secret', binding);
     expect(() => new DataCipher([key()]).decrypt(stored, binding)).toThrow(

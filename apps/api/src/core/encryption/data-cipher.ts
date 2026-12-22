@@ -120,10 +120,11 @@ export class DecryptionError extends Error {
 /** The parts of a stored value, or undefined when it isn't one. */
 export function parseEncrypted(stored: string) {
   const parts = stored.split('.');
-  if (parts.length !== 5 || parts.some((part) => part === '')) {
+  const [format, keyId, iv, ciphertext, tag] = parts;
+  // An empty value has an empty ciphertext, and every other part.
+  if (parts.length !== 5 || !format || !keyId || !iv || !tag) {
     return undefined;
   }
-  const [format, keyId, iv, ciphertext, tag] = parts;
   return { format, keyId, iv, ciphertext, tag };
 }
 

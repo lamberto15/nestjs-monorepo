@@ -463,6 +463,45 @@ describe('admin settings', () => {
     await waitFor(() => expect(body).toEqual({ scope: 'tenant', value: '5m' }));
   });
 
+  it('saves no secret nobody typed: the stored one is not shown', async () => {
+    api(admin, [
+      setting({
+        key: 'mail.token',
+        label: 'Mail token',
+        type: 'string',
+        secret: true,
+        source: 'tenant',
+        canEditPlatform: true,
+      }),
+    ]);
+    const saved: unknown[] = [];
+    const save = async ({ request }: { request: Request }) => {
+      saved.push(await request.json());
+      return HttpResponse.json({});
+    };
+    server.use(
+      http.put('/v1/settings/:key', save),
+      http.put('/v1/settings/:key/platform', save),
+    );
+    const { user, dialog } = await open('Mail token');
+    const button = (name: string) =>
+      within(dialog).getByRole('button', { name });
+    await user.click(button('Save'));
+    await user.click(button('Save for all tenants'));
+    expect(await within(dialog).findAllByText('Enter a value.')).toHaveLength(
+      2,
+    );
+    expect(saved).toEqual([]);
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Value' }),
+      's3cret',
+    );
+    await user.click(button('Save'));
+    await waitFor(() =>
+      expect(saved).toEqual([{ scope: 'tenant', value: 's3cret' }]),
+    );
+  });
+
   it('searches members, never the principals, for whoever only manages settings', async () => {
     const settingsOnly = {
       ...signedInUser,
