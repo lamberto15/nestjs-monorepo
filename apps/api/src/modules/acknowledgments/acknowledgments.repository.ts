@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
 import {
   acknowledgmentVersions as versions,
   recordAcknowledgments as acks,
@@ -234,7 +235,15 @@ export class AcknowledgmentsRepository {
     return this.db.select().from(acks).where(eq(acks.recipient, recipient));
   }
 
+  /** What was asked of the person, but of a record under a legal hold (iam/holds). */
   async deleteOfPerson(recipient: string) {
-    await this.db.delete(acks).where(eq(acks.recipient, recipient));
+    await this.db
+      .delete(acks)
+      .where(
+        and(
+          eq(acks.recipient, recipient),
+          notHeld(acks.subject, acks.recordId),
+        ),
+      );
   }
 }

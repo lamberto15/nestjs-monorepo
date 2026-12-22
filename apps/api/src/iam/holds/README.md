@@ -26,13 +26,14 @@ held what and why. `legal_holds` is a tenant table.
   retention job (modules/retention) and the recycle bin's purge
   (modules/records) do.
 - **A change to its comments** (modules/comments): an edit or a removal is the
-  same 409.
+  same 409. So is withdrawing a request to acknowledge it
+  (modules/acknowledgments).
 - **The erasure of a deleted person from what hangs on it:** a module's
   `@PersonalData()` section puts `notHeld()` in its SQL as well, so the
-  comments of a held record stay as they are. The active holds note whose
-  account was deleted (`erased_user_ids`); the night after one is released,
-  the deletion job (iam/personal-data) runs that person's erasure again and
-  takes what no other hold keeps.
+  comments and acknowledgments of a held record stay as they are. The active
+  holds note whose account was deleted (`erased_user_ids`); the night after
+  one is released, the deletion job (iam/personal-data) runs that person's
+  erasure again and takes what no other hold keeps.
 - **An account deletion:** a hold with subject `User` and the person's id.
   The deletion job (iam/personal-data) asks `heldAmong('User', [id])` and
   keeps the account while one is active.

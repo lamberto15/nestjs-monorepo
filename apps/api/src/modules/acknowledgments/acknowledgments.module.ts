@@ -34,6 +34,7 @@ import {
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import type { Principal } from '../../iam/auth/principal.js';
+import { HoldsModule } from '../../iam/holds/holds.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { aNoun, type RecordDeclaration } from '../records/record.js';
 import {
@@ -128,6 +129,7 @@ export class MyAcknowledgmentsController {
   imports: [
     AccessModule,
     AuditModule,
+    HoldsModule,
     NotificationsModule,
     NotificationsModule.forFeature(ACKNOWLEDGMENT_NOTIFICATIONS),
     RecordsModule,
@@ -287,14 +289,14 @@ function acknowledgmentRoutes(record: RecordDeclaration): Type {
     @ApiOperation({
       summary: 'Withdraw a request',
       description:
-        'Whoever may change the record. Only one nobody has answered; an answer stays. Audited.',
+        'Whoever may change the record. Only one nobody has answered; an answer stays, and so does every request while the record is under a legal hold. Audited.',
     })
     @ApiNoContentResponse()
     @ApiForbiddenResponse({
       description: `You may not change the ${record.noun}.`,
     })
     @ApiConflictResponse({
-      description: 'Already acknowledged (acknowledgment_answered).',
+      description: `Already acknowledged (acknowledgment_answered), or the ${record.noun} is under a legal hold (legal_hold).`,
     })
     async withdraw(
       @CurrentUser() user: Principal,

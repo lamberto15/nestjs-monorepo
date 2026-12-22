@@ -255,6 +255,34 @@ describe('acknowledgments of test items (e2e)', () => {
     ).toBe(204);
   });
 
+  it('withdraws no request of a record under a legal hold, until it is released', async () => {
+    const item = await createTestItem(app, team.editor.headers);
+    const [asked] = (await ask(item.id, [key(team.viewer)])).json<Ack[]>();
+    const hold = await call('POST', '/v1/legal-holds', team.admin.headers, {
+      subject: 'TestItem',
+      recordId: item.id,
+      reason: 'Case 12',
+    });
+    expect(hold.statusCode, hold.body).toBe(201);
+    const withdraw = () =>
+      call(
+        'DELETE',
+        `/v1/test-items/${item.id}/acknowledgments/${asked!.id}`,
+        team.editor.headers,
+      );
+    const refused = await withdraw();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe('legal_hold');
+
+    await call(
+      'POST',
+      `/v1/legal-holds/${hold.json().id}/release`,
+      team.admin.headers,
+      {},
+    );
+    expect((await withdraw()).statusCode).toBe(204);
+  });
+
   it('names the record by its title only to who may read it', async () => {
     const reader = await readerWithoutTitles(app, team);
     const item = await createTestItem(app, team.editor.headers, {

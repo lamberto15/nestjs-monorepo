@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { AcknowledgmentsPersonalData } from './acknowledgments.personal-data.js';
 import { AcknowledgmentsRepository } from './acknowledgments.repository.js';
 import { recordAcknowledgments } from './acknowledgments.tables.js';
@@ -41,6 +42,29 @@ personalDataSection(
         c.db.select().from(recordAcknowledgments),
       );
       expect(rows.map((r) => r.recipient)).toEqual([c.b.key]);
+    },
+    held: async (c, recordId) => {
+      const base = {
+        subject: 'TestItem',
+        recordId,
+        version: 1,
+        requestedBy: c.b.key,
+      };
+      await c.db.insert(recordAcknowledgments).values([
+        { ...base, recipient: c.a.key, acknowledgedAt: new Date() },
+        { ...base, recipient: c.b.key },
+      ]);
+      return {
+        rows: async () =>
+          (
+            await c.db
+              .select()
+              .from(recordAcknowledgments)
+              .where(eq(recordAcknowledgments.recordId, recordId))
+              .orderBy(recordAcknowledgments.id)
+          ).map((r) => [r.recipient, r.acknowledgedAt !== null]),
+        erased: [[c.b.key, false]],
+      };
     },
   },
 );

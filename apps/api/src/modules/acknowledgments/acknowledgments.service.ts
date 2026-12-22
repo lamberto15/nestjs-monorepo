@@ -15,6 +15,7 @@ import {
   principalKey,
   type UserPrincipal,
 } from '../../iam/auth/principal.js';
+import { LegalHoldsService } from '../../iam/holds/holds.service.js';
 import {
   RecordNotices,
   recordName,
@@ -55,6 +56,7 @@ export class AcknowledgmentsService {
     private readonly records: Records,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly holds: LegalHoldsService,
     private readonly notices: RecordNotices,
     private readonly i18n: I18nService,
   ) {}
@@ -279,7 +281,7 @@ export class AcknowledgmentsService {
     return { reminded: due.length, skipped: open.length - due.length };
   }
 
-  /** Withdraws a request nobody has answered; an answer stays. */
+  /** Withdraws a request nobody has answered; an answer stays, and so does any request of a record under a legal hold. */
   @Transactional()
   async withdraw(
     principal: Principal,
@@ -296,6 +298,7 @@ export class AcknowledgmentsService {
         message: this.text('answered'),
       });
     }
+    await this.holds.assertNotHeld(subject, [row.id]);
     await this.repository.delete(id);
     await this.audit.record(principal, {
       action: 'acknowledgment.withdrawn',
