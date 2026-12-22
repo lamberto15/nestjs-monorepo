@@ -393,24 +393,22 @@ export class DataTransferProcessor extends TenantWorkerHost<
     const tell = () => progress().catch(() => undefined);
     const flush = async () => {
       if (!pending.length) return;
-      for await (const saved of this.transfers.write(
-        principal,
-        registration,
-        pending.splice(0),
-        {
-          matchOn,
-          childMode,
-          committing: async (to) => {
-            // Taken for lost, it was already told as failed: it saves no more.
-            lost = !(await job.extendLock(
-              token,
-              this.worker.opts.lockDuration!,
-            ));
-            if (lost) throw new Error('The import lost its lock.');
-            await progress(to);
-          },
-        },
-      )) {
+      const groups = pending.splice(0);
+      for await (const saved of dryRun
+        ? [this.transfers.check(principal, registration, groups, matchOn)]
+        : this.transfers.write(principal, registration, groups, {
+            matchOn,
+            childMode,
+            committing: async (to) => {
+              // Taken for lost, it was already told as failed: it saves no more.
+              lost = !(await job.extendLock(
+                token,
+                this.worker.opts.lockDuration!,
+              ));
+              if (lost) throw new Error('The import lost its lock.');
+              await progress(to);
+            },
+          })) {
         imported += saved.written;
         childrenImported += saved.childrenWritten;
         savedTo = saved.to;
@@ -424,11 +422,6 @@ export class DataTransferProcessor extends TenantWorkerHost<
       active = null;
       if (closing.failed) {
         refuse(closing.errors);
-        return;
-      }
-      if (dryRun) {
-        imported++;
-        childrenImported += closing.totalChildren;
         return;
       }
       pending.push({
@@ -599,8 +592,6 @@ export class DataTransferProcessor extends TenantWorkerHost<
           const validated = await validateParent(row, record);
           if (validated.errors.length) {
             refuse(validated.errors);
-          } else if (dryRun) {
-            imported++;
           } else {
             pending.push({
               row,

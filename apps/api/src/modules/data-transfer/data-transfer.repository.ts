@@ -21,6 +21,7 @@ import type { Database } from '../../core/database/database.js';
 import { afterKey, pagingKey } from '../../core/tenancy/table-paging.js';
 import { apiClients, memberships, users } from '../../iam/auth/auth.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
+import type { RecordRow } from '../records/record.js';
 import type { RecordKey } from '../records/record-relations.js';
 import { importMappings } from './import-mappings.tables.js';
 
@@ -146,14 +147,14 @@ export class DataTransferRepository {
   }
 
   /** The live record whose `column` is `value` that `allowed` lets through. */
-  async idWhere(
+  async recordWhere(
     table: AnyTable,
     column: string,
     value: string,
     allowed: SQL | undefined,
   ) {
     const [row] = await this.db
-      .select({ id: table.id! })
+      .select()
       .from(table as unknown as PgTable)
       .where(
         and(
@@ -163,7 +164,7 @@ export class DataTransferRepository {
         ),
       )
       .limit(1);
-    return row as { id: string } | undefined;
+    return row as RecordRow | undefined;
   }
 
   /**

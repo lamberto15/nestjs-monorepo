@@ -271,7 +271,7 @@ describe('exporting from a list', () => {
 });
 
 describe('matched imports', () => {
-  it('sends only the match key the user selected', async () => {
+  it('keeps the match key the user selected, file after file', async () => {
     useSignedIn(ALL);
     const calls = useTransferApi({
       catalog: {
@@ -288,22 +288,30 @@ describe('matched imports', () => {
     await user.click(
       await screen.findByRole('option', { name: 'Update matching id' }),
     );
-    const input = document.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
-    await user.upload(
-      input,
+    const send = async (file: File) => {
+      await user.upload(
+        document.querySelector('input[type="file"]') as HTMLInputElement,
+        file,
+      );
+      await user.click(screen.getByRole('button', { name: 'Check the file' }));
+    };
+    // It has both keys: the file alone doesn't tell which one is meant.
+    await send(
       new File(
-        ['id,title\n00000000-0000-4000-8000-000000000001,A\n'],
+        ['id,number,title\n00000000-0000-4000-8000-000000000001,1,A\n'],
         'notes.csv',
         { type: 'text/csv' },
       ),
     );
-    await user.click(
-      await screen.findByRole('button', { name: 'Check the file' }),
-    );
     await waitFor(() => expect(calls.imports).toHaveLength(1));
-    expect(calls.imports[0]).toMatchObject({ matchOn: 'id' });
+    // The page can't read a workbook's columns at all.
+    await user.click(screen.getByRole('button', { name: 'Remove the file' }));
+    await send(new File(['PK'], 'notes.xlsx'));
+    await waitFor(() => expect(calls.imports).toHaveLength(2));
+    expect(calls.imports).toMatchObject([
+      { file: 'notes.csv', matchOn: 'id' },
+      { file: 'notes.xlsx', matchOn: 'id' },
+    ]);
   });
 });
 
@@ -449,6 +457,8 @@ describe('importing a file', () => {
           result: {
             rows: 3,
             imported: 2,
+            created: 2,
+            updated: 0,
             failed: 1,
             dryRun: true,
             errorsUrl: 'https://files.test/errors.csv',
@@ -481,7 +491,7 @@ describe('importing a file', () => {
 
     expect(
       await screen.findByText(
-        'Checked 3 rows: 2 valid, 1 refused. Nothing was written.',
+        'Checked 3 rows: 2 would be created, 0 updated, 1 refused. Nothing was written.',
       ),
     ).toBeVisible();
     const refused = await screen.findByRole('table', { name: 'Refused rows' });
@@ -907,6 +917,8 @@ describe('embedded child table transfers', () => {
           result: {
             rows: 2,
             imported: 2,
+            created: 0,
+            updated: 2,
             childrenImported: 5,
             failed: 0,
             dryRun: true,
@@ -978,7 +990,7 @@ describe('embedded child table transfers', () => {
 
     expect(
       await screen.findByText(
-        'Checked 2 rows: 2 valid (5 child rows), 0 refused. Nothing was written.',
+        'Checked 2 rows: 0 would be created, 2 updated (5 child rows), 0 refused. Nothing was written.',
       ),
     ).toBeVisible();
   });

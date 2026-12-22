@@ -163,27 +163,28 @@ function ImportReport(props: { transfer: Transfer }) {
   const { t } = useTranslation('transfer');
   const { result } = props.transfer;
   const stopped = result?.stopped;
-  // The row it stopped at counts as failed in the API; here it is told apart.
-  const failed = (result?.failed ?? 0) - (stopped ? 1 : 0);
-  const children = result?.childrenImported;
-  const hasChildren = children !== undefined && children > 0;
+  const children = result?.childrenImported ?? 0;
+  const hasChildren = children > 0;
+  const counts = {
+    rows: result?.rows ?? 0,
+    created: result?.created ?? 0,
+    updated: result?.updated ?? 0,
+    children,
+    // The row it stopped at is one of the API's failed ones: told apart here.
+    failed: (result?.failed ?? 0) - (stopped ? 1 : 0),
+  };
   return (
     <div className="flex flex-col gap-3">
       <p role="status" className="text-sm font-medium">
         {result?.dryRun
-          ? t(hasChildren ? 'import.checkedWithChildren' : 'import.checked', {
-              rows: result.rows,
-              valid: result.imported ?? 0,
-              ...(hasChildren && { children }),
-              failed,
-            })
-          : t(hasChildren ? 'import.importedWithChildren' : 'import.imported', {
-              rows: result?.rows ?? 0,
-              created: result?.created ?? 0,
-              updated: result?.updated ?? 0,
-              ...(hasChildren && { children }),
-              failed,
-            })}
+          ? t(
+              hasChildren ? 'import.checkedWithChildren' : 'import.checked',
+              counts,
+            )
+          : t(
+              hasChildren ? 'import.importedWithChildren' : 'import.imported',
+              counts,
+            )}
       </p>
       {stopped && (
         <Alert variant="destructive" role="alert">

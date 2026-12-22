@@ -1,5 +1,8 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { AuthorizationService } from '@nestjs/authorization';
+import {
+  AuthorizationError,
+  AuthorizationService,
+} from '@nestjs/authorization';
 import {
   BadRequestException,
   HttpException,
@@ -939,6 +942,47 @@ export class RecordTransfers implements OnModuleInit {
     for (const group of groups) yield await save([group]);
   }
 
+  /**
+   * What `write()` would save of these groups, as far as reading tells: with
+   * `matchOn`, each row's record is found and its update allowed. What only
+   * writing finds (an add-on's hook, a value taken) is not known.
+   */
+  async check(
+    principal: Principal,
+    registration: RecordRegistration,
+    groups: readonly ImportGroup[],
+    matchOn?: string,
+  ): Promise<SavedRows> {
+    const checked: SavedRows = {
+      to: groups.at(-1)!.to,
+      written: 0,
+      childrenWritten: 0,
+      errors: [],
+    };
+    // In one transaction: alone, each query would open its own.
+    await this.txHost.withTransaction(async () => {
+      for (const { row, body, match, children } of groups) {
+        try {
+          if (matchOn) {
+            await this.assertMayUpdate(
+              principal,
+              registration,
+              body,
+              await this.matched(principal, registration, matchOn, match!),
+            );
+          }
+          checked.written++;
+          checked.childrenWritten += [...children.values()].flat().length;
+        } catch (error) {
+          const refused = refusal(error, row);
+          if (!refused) throw error;
+          checked.errors.push(...refused);
+        }
+      }
+    });
+    return checked;
+  }
+
   private async writeOneGroup(
     principal: Principal,
     registration: RecordRegistration,
@@ -1073,22 +1117,13 @@ export class RecordTransfers implements OnModuleInit {
               recordValues(childDecl, item.body),
               {
                 input: item.body,
-                check: async (current) => {
-                  await this.authorization.authorize(
-                    feature.policy as never,
-                    'update' as never,
+                check: (current) =>
+                  this.assertMayUpdate(
                     principal,
-                    current,
-                  );
-                  await assertWritableFields(
-                    this.access,
-                    principal,
-                    'update',
-                    childDecl,
+                    embed.child,
                     item.body,
                     current,
-                  );
-                },
+                  ),
               },
             );
           } else {
@@ -1136,10 +1171,11 @@ export class RecordTransfers implements OnModuleInit {
 
   private async writeOne(
     principal: Principal,
-    { declaration, store, feature }: RecordRegistration,
+    registration: RecordRegistration,
     { body, match }: ImportGroup,
     matchOn?: string,
   ): Promise<RecordRow> {
+    const { declaration, store } = registration;
     if (!matchOn) {
       await assertWritableFields(
         this.access,
@@ -1152,32 +1188,34 @@ export class RecordTransfers implements OnModuleInit {
         input: body,
       });
     }
-    const found = await this.matched(
-      principal,
-      feature.table,
-      declaration.subject,
-      matchOn,
-      match!,
-    );
+    const found = await this.matched(principal, registration, matchOn, match!);
     return store.update(principal, found.id, recordValues(declaration, body), {
       input: body,
-      check: async (row) => {
-        await this.authorization.authorize(
-          feature.policy as never,
-          'update' as never,
-          principal,
-          row,
-        );
-        await assertWritableFields(
-          this.access,
-          principal,
-          'update',
-          declaration,
-          body,
-          row,
-        );
-      },
+      check: (row) => this.assertMayUpdate(principal, registration, body, row),
     });
+  }
+
+  /** The record's PATCH as this principal: its policy on the row as it is, then the fields. */
+  private async assertMayUpdate(
+    principal: Principal,
+    { declaration, feature }: RecordRegistration,
+    body: Record<string, unknown>,
+    row: RecordRow,
+  ) {
+    await this.authorization.authorize(
+      feature.policy as never,
+      'update' as never,
+      principal,
+      row,
+    );
+    await assertWritableFields(
+      this.access,
+      principal,
+      'update',
+      declaration,
+      body,
+      row,
+    );
   }
 
   /**
@@ -1187,24 +1225,23 @@ export class RecordTransfers implements OnModuleInit {
    */
   private async matched(
     principal: Principal,
-    table: RecordRegistration['feature']['table'],
-    subject: string,
+    { declaration, feature }: RecordRegistration,
     matchOn: string,
     value: string,
   ): Promise<RecordRow> {
     const valid = matchOn !== 'id' || UUID.test(value);
     const row = valid
-      ? await this.repository.idWhere(
-          table,
+      ? await this.repository.recordWhere(
+          feature.table,
           matchOn,
           value,
-          await this.access.sqlFilter(principal, subject, 'read'),
+          await this.access.sqlFilter(principal, declaration.subject, 'read'),
         )
       : undefined;
     if (!row) {
       throw new NotFoundException(`No record whose ${matchOn} is "${value}".`);
     }
-    return row as RecordRow;
+    return row;
   }
 }
 
@@ -1242,6 +1279,10 @@ export function refusal(
       ...issue,
       path: issue.path ? `${error.prefix}.${issue.path}` : error.prefix,
     }));
+  }
+  // A policy's denial: its 403 is made by the HTTP layer, not here.
+  if (error instanceof AuthorizationError) {
+    return [{ row, path: '', message: 'You may not change this record.' }];
   }
   if (!(error instanceof HttpException) || error.getStatus() >= 500) {
     return undefined;

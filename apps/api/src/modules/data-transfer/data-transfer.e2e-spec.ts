@@ -382,6 +382,30 @@ describe('data transfer (e2e)', () => {
     expect(theirs.result).toMatchObject({ imported: 0, failed: 1 });
   });
 
+  it('counts in a dry run the records a match key would update, as the import then does', async () => {
+    const { code } = await createTestItem(app, team.editor.headers, {
+      code: `D-${randomUUID().slice(0, 6)}`,
+    });
+    const counts = async (dryRun: string, headers = team.editor.headers) => {
+      const started = await importOf(
+        `code,title\n${String(code)},New\nmissing,Other\n`,
+        { matchOn: 'code', dryRun },
+        headers,
+      );
+      return settled(started.json<{ id: string }>().id, headers);
+    };
+    // Who reads every record but changes only their own updates none.
+    const reader = await member(app, team.tenantId, ['editor', 'viewer']);
+    for (const dryRun of ['true', 'false']) {
+      expect(await counts(dryRun)).toMatchObject({
+        result: { rows: 2, created: 0, updated: 1, failed: 1 },
+      });
+      expect(await counts(dryRun, reader.headers)).toMatchObject({
+        result: { rows: 2, created: 0, updated: 0, failed: 2 },
+      });
+    }
+  });
+
   it("names a reference by its record's key: written in exports, taken in imports", async () => {
     const suffix = randomUUID().slice(0, 6);
     const parent = await createTestItem(app, team.editor.headers, {

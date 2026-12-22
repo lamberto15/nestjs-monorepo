@@ -47,7 +47,10 @@ has a frozen header and date cells.
 `POST /v1/data/imports` is multipart, with these fields:
 
 - `name` and `file`;
-- `dryRun`;
+- `dryRun`: nothing is written, and `created` and `updated` say how many
+  records the import would make or change. With `matchOn`, each record is
+  looked up and the caller's right to change it checked. What only writing
+  finds (an add-on's hook, a value already taken) is not known;
 - `matchOn`: the id or a unique field. A row then updates the record that
   key finds among the caller's readable ones.
 - `childMode`: with `matchOn`, `merge` (default; upserts matching embedded child rows and keeps unlisted ones) or `replace` (removes omitted child rows, diffing by child id or `unique({ within })` key when declared). Blank or unmapped child columns leave existing children untouched.

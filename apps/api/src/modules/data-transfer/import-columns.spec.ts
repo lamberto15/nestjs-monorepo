@@ -1,3 +1,4 @@
+import { AuthorizationError } from '@nestjs/authorization';
 import {
   BadRequestException,
   ConflictException,
@@ -203,6 +204,12 @@ describe('a row as a write route sees it', () => {
     ).toEqual([{ row: 4, path: 'body', message: 'You may not set: body.' }]);
     expect(refusal(new ConflictException('Taken.'), 5)).toEqual([
       { row: 5, path: '', message: 'Taken.' },
+    ]);
+    // A policy's denial, which only the HTTP layer makes a 403.
+    expect(
+      refusal(new AuthorizationError('forbidden', 'ItemPolicy', 'update'), 6),
+    ).toEqual([
+      { row: 6, path: '', message: 'You may not change this record.' },
     ]);
   });
 

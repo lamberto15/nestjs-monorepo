@@ -67,7 +67,9 @@ export function ImportPage(props: { name?: string }) {
   const [samples, setSamples] = useState<string[]>([]);
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [dryRun, setDryRun] = useState(true);
-  const [matchOn, setMatchOn] = useState('');
+  // The person's choice, kept for the next file too: back at "insert only",
+  // that file would add a copy of each record they meant to update.
+  const [chosenMatch, setChosenMatch] = useState<string>();
   const [childMode, setChildMode] = useState<ChildImportMode>('merge');
   const [childDelimiter, setChildDelimiter] = useState<ChildDelimiter | ''>('');
   const [percent, setPercent] = useState<number>();
@@ -93,7 +95,6 @@ export function ImportPage(props: { name?: string }) {
         setFileHeaders([]);
         setSamples([]);
         setMapping({});
-        setMatchOn('');
         setChildMode('merge');
         setChildDelimiter('');
       }
@@ -115,6 +116,9 @@ export function ImportPage(props: { name?: string }) {
   const { maxBytes, maxRows } = importLimits;
   const importer = imports.find((i) => i.name === (chosen ?? imports[0]?.name));
   const matchKeys = importer?.matchKeys ?? [];
+  const keysInFile = matchKeys.filter((key) => fileHeaders.includes(key));
+  const matchOn =
+    chosenMatch ?? (keysInFile.length === 1 ? keysInFile[0]! : '');
   const file = files[0];
   // The headers as the server will read them, the mapping applied.
   const mappedHeaders = fileHeaders.flatMap((header) =>
@@ -184,7 +188,7 @@ export function ImportPage(props: { name?: string }) {
               onValueChange={(value) => {
                 setChosen(value ?? undefined);
                 setMapping({});
-                setMatchOn('');
+                setChosenMatch(undefined);
                 setChildMode('merge');
                 setChildDelimiter('');
                 setJobId(undefined);
@@ -211,7 +215,7 @@ export function ImportPage(props: { name?: string }) {
               <Select
                 value={matchOn || '__insert'}
                 onValueChange={(value) =>
-                  setMatchOn(value === '__insert' ? '' : (value ?? ''))
+                  setChosenMatch(value === '__insert' ? '' : (value ?? ''))
                 }
               >
                 <SelectTrigger id="import-match-on" className="w-full">
@@ -311,7 +315,6 @@ export function ImportPage(props: { name?: string }) {
               setFileHeaders([]);
               setSamples([]);
               setMapping({});
-              setMatchOn('');
               setChildMode('merge');
               setChildDelimiter('');
               setJobId(undefined);
@@ -320,10 +323,6 @@ export function ImportPage(props: { name?: string }) {
                 void fileProfile(chosenFile).then(({ headers, sample }) => {
                   setFileHeaders(headers);
                   setSamples(sample);
-                  const matches = matchKeys.filter((key) =>
-                    headers.includes(key),
-                  );
-                  if (matches.length === 1) setMatchOn(matches[0]!);
                 });
               }
             }}
