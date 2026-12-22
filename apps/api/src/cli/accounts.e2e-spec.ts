@@ -161,9 +161,14 @@ describe('operator CLI (e2e)', () => {
     ).rejects.toBeInstanceOf(CliError);
   });
 
-  it('user:remove-mfa and user:unlock are audited', async () => {
+  it('user:remove-mfa signs the account out; it and user:unlock are audited', async () => {
     const user = await createUser(app);
+    const { headers } = await signIn(app, user.email, user.password);
     await run(await accounts.removeMfa(user.email));
+    expect(
+      (await app.inject({ method: 'GET', url: '/v1/auth/sessions', headers }))
+        .statusCode,
+    ).toBe(401);
     expect(await entries(null, 'ops.mfa-removed')).toHaveLength(1);
     const unlocked = await run(await accounts.unlock(user.email));
     expect(unlocked).toEqual({ email: user.email, failures: 0 });

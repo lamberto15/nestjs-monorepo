@@ -24,7 +24,8 @@ One-time passwords go to the terminal only, never the logs or audit.
 | `tenant:create <slug> -a <email> [-n name]`                       | tenant, roles, first administrator              |
 | `admin:create <email> -t <tenant> [-n name]`                      | make an account an administrator                |
 | `user:reset-password <email>`                                     | one-time password, signed out everywhere        |
-| `user:remove-mfa <email>`, `user:unlock <email>`                  | no authenticator; clear the lockout             |
+| `user:remove-mfa <email>`                                         | no authenticator, signed out everywhere         |
+| `user:unlock <email>`                                             | clear the second-factor lockout                 |
 | `queue:list`, `queue:pause\|resume\|retry-failed <name>`          | queues (modules/ops)                            |
 | `dead-letter:list`, `dead-letter:retry\|discard [ids...] [--all]` | outbox dead letters                             |
 | `user:list <tenant>`                                              | a tenant's users, roles, two-factor             |

@@ -303,14 +303,14 @@ export class Accounts {
     };
   }
 
-  /** Removes the authenticator and recovery codes, and ends the tokens that claim the second factor. */
+  /** Removes the authenticator and recovery codes, and ends every sign-in: one may be whoever found the lost device. */
   async removeMfa(emailInput: string): Promise<Plan<{ email: string }>> {
     const email = this.opsCli.email(emailInput);
     const user = await this.opsCli.userByEmail(email);
     return {
       summary: [
-        `Remove the authenticator and the recovery codes of ${email}, and revoke its tokens.`,
-        'Sessions stay: sign-in then asks for the password only.',
+        `Remove the authenticator and the recovery codes of ${email}, and sign it out everywhere.`,
+        'Sign-in then asks for the password only.',
       ],
       apply: async (operator) => {
         const alert = await this.system.run(
@@ -320,6 +320,7 @@ export class Accounts {
           },
           { tenantId: null },
         );
+        await this.sessions.revokeAll(user.id);
         await this.tokens.revokeAll(user.id);
         await this.accountOps.tell(alert);
         return { email };
