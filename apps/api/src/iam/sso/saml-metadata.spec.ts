@@ -80,6 +80,9 @@ describe('parseIdpMetadata', () => {
     expect(reason(metadata(['bm90IGEgY2VydA==']))).toBe('invalid_certificate');
     expect(reason('<html/>')).toBe('no_entity_descriptor');
     expect(reason('<md:EntityDescriptor')).toBe('not_xml');
+    expect(reason('<a>'.repeat(5_000) + '</a>'.repeat(5_000))).toBe(
+      'too_large',
+    );
     expect(reason(`<!DOCTYPE x [<!ENTITY e "boom">]>${metadata([a])}`)).toBe(
       'doctype_not_allowed',
     );

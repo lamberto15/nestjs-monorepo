@@ -4,6 +4,8 @@ import { parse } from './saml-algorithms.js';
 const MD = 'urn:oasis:names:tc:SAML:2.0:metadata';
 const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
 const REDIRECT = 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect';
+/** An ADFS's that fills 512 KiB has fewer; the parser's time grows with the square of nested ones. */
+const MAX_TAGS = 10_000;
 
 /** What a connection takes from an IdP's metadata (the schema's `saml` fields). */
 export interface IdpMetadata {
@@ -38,9 +40,10 @@ const pem = (base64: string) =>
  * (`generateServiceProviderMetadata`) and has no parser for an IdP's, so
  * this reads it with the namespace-aware, strict xmldom parser
  * `saml-algorithms.ts` already uses (no pattern matching on XML text).
- * Refused: a DOCTYPE (entity expansion), metadata past its `validUntil`,
- * several entities (which one?), no HTTP-Redirect sign-on service, an
- * expired or unparsable certificate, more than two signing certificates.
+ * Refused: a DOCTYPE (entity expansion), more tags than any IdP's (slow to
+ * parse), metadata past its `validUntil`, several entities (which one?), no
+ * HTTP-Redirect sign-on service, an expired or unparsable certificate, more
+ * than two signing certificates.
  * The metadata's own signature is not checked: its trust is the https
  * origin the administrator named, as for the certificates typed by hand;
  * the connection's signed assertions are still verified against them.
@@ -51,6 +54,9 @@ export function parseIdpMetadata(
 ): IdpMetadataResult {
   if (/<!DOCTYPE/i.test(xml)) {
     return fail('doctype_not_allowed');
+  }
+  if (xml.split('<').length > MAX_TAGS) {
+    return fail('too_large');
   }
   let root: Element;
   try {
