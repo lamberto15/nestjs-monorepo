@@ -263,6 +263,9 @@ export class TenantAuthPolicies implements AuthPolicySource {
     if (platform?.requireMfa) return true;
     if ((await this.get(user.tenantId)).requireMfa) return true;
     return this.tenancy.run(user.tenantId, async () => {
+      // Asked first, on every request: few tenants have such a unit, and
+      // without one the member's units and those above are not read.
+      if (!(await this.repository.anyUnitRequiresMfa())) return false;
       const units = (
         await this.organization.ancestry(
           await this.organization.unitsOf(user.id),

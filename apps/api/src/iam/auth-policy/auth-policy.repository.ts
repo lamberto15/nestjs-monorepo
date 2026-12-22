@@ -58,14 +58,14 @@ export class AuthPolicyRepository {
       .where(eq(authPolicyUnits.unitId, unitId));
   }
 
-  /** Whether one of these units requires two-factor. */
-  async anyUnitRequiresMfa(unitIds: string[]) {
+  /** Whether one of these units (any of the tenant's, without) requires two-factor. */
+  async anyUnitRequiresMfa(unitIds?: string[]) {
     const [row] = await this.db
       .select({ unitId: authPolicyUnits.unitId })
       .from(authPolicyUnits)
       .where(
         and(
-          inArray(authPolicyUnits.unitId, unitIds),
+          unitIds && inArray(authPolicyUnits.unitId, unitIds),
           eq(authPolicyUnits.requireMfa, true),
         ),
       )

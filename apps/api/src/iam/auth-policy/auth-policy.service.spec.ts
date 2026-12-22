@@ -120,9 +120,17 @@ describe('TenantAuthPolicies', () => {
     organization.ancestry.mockResolvedValue([['team'], ['division']]);
     repository.anyUnitRequiresMfa.mockResolvedValue(true);
     await expect(policies.requireMfa(user)).resolves.toBe(true);
-    expect(repository.anyUnitRequiresMfa).toHaveBeenCalledWith([
+    expect(repository.anyUnitRequiresMfa).toHaveBeenLastCalledWith([
       'team',
       'division',
     ]);
+  });
+
+  it('reads no unit of the member where no unit requires two-factor', async () => {
+    repository.findPlatformPolicy.mockResolvedValue(undefined);
+    repository.findTenantPolicy.mockResolvedValue(undefined);
+    repository.anyUnitRequiresMfa.mockResolvedValue(false);
+    await expect(policies.requireMfa(user)).resolves.toBe(false);
+    expect(organization.unitsOf).not.toHaveBeenCalled();
   });
 });
