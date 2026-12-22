@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import type { StockQuota } from './quota.js';
 import { quotaLocks, quotaPlans, tenantQuotas } from './quotas.tables.js';
 
@@ -103,6 +104,16 @@ export class QuotasRepository {
         target: [quotaLocks.tenantId, quotaLocks.key],
         set: { key },
       });
+  }
+
+  /** The active tenants, from any scope (the table is global). */
+  async activeTenantIds() {
+    const active = await this.db
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.active, true))
+      .orderBy(tenants.id);
+    return active.map(({ id }) => id);
   }
 
   /** What the tenant has of a stock quota, counted by the quota's owner. */

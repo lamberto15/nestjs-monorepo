@@ -33,4 +33,4 @@ Remove: `pnpm module:remove quotas` ([removing-a-module](../../../../../docs/rem
 
 ## Metrics
 
-When a module registers a stock quota with the key `storageBytes` (attachments does), core/metrics reports `tenant_storage_bytes{tenant}` (the quota's count, per active tenant slug) and `tenant_storage_limit_bytes{tenant}` (only tenants with a limit), each tenant read in its own scope and cached for 30 seconds.
+When a module registers a stock quota with the key `storageBytes` (attachments does), core/metrics reports `tenant_storage_bytes{tenant}` (the quota's count, per active tenant slug) and `tenant_storage_limit_bytes{tenant}` (only tenants with a limit), each tenant read in its own scope. A reading takes 500 tenants at most, one reading at a time and 30 seconds apart: with more, the tenants take turns (after a restart too, so the last of 2,000 is back after four readings) and each keeps its last value until then. A collection reports what is known and does not wait for a slow reading, but for the first.
