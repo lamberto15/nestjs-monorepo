@@ -943,7 +943,11 @@ export function readme(c) {
     '',
     'Tests: `' +
       t.plural +
-      '.e2e-spec.ts`. Remove: delete this folder and its line in `app.module.ts`, then generate the migration that drops its table.',
+      '.e2e-spec.ts`. Remove: `pnpm module:remove features/' +
+      t.plural +
+      ' --apply` takes this folder, its line in `app.module.ts` and its web pages (without `--apply` it only lists them); then `pnpm --filter api db:generate --name remove-' +
+      t.plural +
+      '` writes the migration that drops its table, with its data.',
     '',
   );
   return lines.join('\n');
