@@ -585,4 +585,33 @@ describe('invitations (e2e)', () => {
         .statusCode,
     ).toBe(404);
   });
+
+  it('limits the links one person mails, invited and sent again counted together', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const invite = (headers: Headers, send = true) =>
+      call('POST', '/v1/access/users', headers, { email: emailOf(), send });
+    const { id } = (await invite(admin.headers)).json();
+    const again = (route: 'send' | 'resend') =>
+      call('POST', `/v1/access/invitations/${id}/${route}`, admin.headers);
+    // The first one above, then 29.
+    const mailed = [
+      ...Array.from({ length: 14 }, () => () => invite(admin.headers)),
+      ...Array.from({ length: 14 }, () => () => again('send')),
+      () => again('resend'),
+    ];
+    for (const mail of mailed) expect((await mail()).statusCode).toBe(202);
+
+    for (const refused of [
+      await invite(admin.headers),
+      await again('send'),
+      await again('resend'),
+    ]) {
+      expect(refused.statusCode).toBe(429);
+      expect(refused.json().code).toBe('rate_limited');
+    }
+    // Preparing mails nobody, and another administrator has a count of their own.
+    expect((await invite(admin.headers, false)).statusCode).toBe(202);
+    const colleague = await member(app, tenantId, ['administrator']);
+    expect((await invite(colleague.headers)).statusCode).toBe(202);
+  });
 });

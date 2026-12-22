@@ -16,6 +16,9 @@ person (no sign-in needed for a new address).
   SHA-256 stored; it works once, until `INVITATION_TTL_HOURS`; sending
   again makes a new one and the old stops; a new address withdraws it.
   Every refusal of a link is the same 400 `invitation_invalid`.
+- **Limit:** one person mails at most 30 links in 15 minutes, new
+  invitations and those sent again counted together (429 `rate_limited`).
+  Preparing a member mails nobody and isn't counted.
 - **No account is revealed:** inviting reads nothing of accounts and answers
   the same for any address; nobody sets another person's password. A new
   address chooses its password with the link (the link proves the mailbox:

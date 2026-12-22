@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type ExecutionContext,
   Inject,
@@ -6,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
+import type { NodeRequest as Request } from '@nestjs/platform-node';
 import {
   InjectThrottlerOptions,
   InjectThrottlerStorage,
@@ -25,10 +27,14 @@ import { principalKey, type RequestPrincipal } from './principal.js';
 const SKIPPED = ['THROTTLER:SKIPdefault', 'THROTTLER:SKIPuser'];
 
 export interface UserThrottleOptions {
+  /** Routes of the same name draw from one count; without it, a route has its own. */
+  name?: string;
   /** Requests per `ttl` from one signed-in caller. */
   limit: number;
   /** The window, in milliseconds (`minutes(15)`). */
   ttl: number;
+  /** Only the requests this holds for; the others keep the default. */
+  when?: (request: Request) => boolean;
 }
 
 const USER_THROTTLE = Symbol('user-throttle');
@@ -52,9 +58,9 @@ export const UserThrottle = (options: UserThrottleOptions) =>
  * that instead of the default, so a bulk import is sized for it alone; a
  * route's `@UserThrottle()` still wins. A delegated principal is counted
  * on its own, at the default. Global, registered after the principal's
- * guard (AuthModule). Counted per route in the same storage (Redis), under
- * the throttler name `user`; past the limit, 429 `rate_limited` with
- * `Retry-After` (and `Retry-After-user`). `@SkipThrottle()` skips it too.
+ * guard (AuthModule). Counted per route (or per `name`) in the same storage
+ * (Redis), under the throttler name `user`; past the limit, 429 `rate_limited`
+ * with `Retry-After` (and `Retry-After-user`). `@SkipThrottle()` skips it too.
  *
  * Custom: the throttler's own guard runs before authentication, when the
  * request has no user yet. RATE_LIMIT_MULTIPLIER raises it too
@@ -104,12 +110,13 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
     if (!caller) {
       return true; // nobody signed in: the address's limit is the one
     }
-    const options = this.reflector.getAllAndOverride<
+    const own = this.reflector.getAllAndOverride<
       UserThrottleOptions | undefined
-    >(USER_THROTTLE, targets) ?? {
-      limit: this.defaultLimitOf(caller),
-      ttl: minutes(1),
-    };
+    >(USER_THROTTLE, targets);
+    const options: UserThrottleOptions =
+      own && (own.when?.(req as unknown as Request) ?? true)
+        ? own
+        : { limit: this.defaultLimitOf(caller), ttl: minutes(1) };
     return this.handleRequest({
       context,
       limit: options.limit,
@@ -117,7 +124,12 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
       blockDuration: options.ttl,
       throttler: { name: 'user', limit: options.limit, ttl: options.ttl },
       getTracker: async () => principalKey(caller),
-      generateKey: (ctx, tracker, name) => this.generateKey(ctx, tracker, name),
+      generateKey: (ctx, tracker, name) =>
+        options.name
+          ? createHash('sha256')
+              .update(`user:${options.name}:${tracker}`)
+              .digest('hex')
+          : this.generateKey(ctx, tracker, name),
     });
   }
 }

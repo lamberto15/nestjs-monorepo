@@ -23,6 +23,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { minutes } from '@nestjs/throttler';
@@ -46,6 +47,17 @@ import {
   updateInvitationSchema,
 } from './invitations.schemas.js';
 import { InvitationsService } from './invitations.service.js';
+
+/** Each one mails an address: inviting, sending and sending again draw from one count per person. */
+const MAILED_LINKS = {
+  name: 'invitation-links',
+  limit: 30,
+  ttl: minutes(15),
+};
+const TOO_MANY_LINKS = {
+  description:
+    '`rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together.',
+};
 
 /**
  * Inviting and preparing members, and managing the invitations pending
@@ -72,6 +84,12 @@ export class InvitationsController {
       return Array.isArray(sent?.roleIds) && sent.roleIds.length > 0;
     },
   })
+  // Preparing (`send: false`) mails nobody.
+  @UserThrottle({
+    ...MAILED_LINKS,
+    when: ({ body }) =>
+      (body as { send?: unknown } | undefined)?.send !== false,
+  })
   @HttpCode(202)
   @ApiOperation({
     summary: 'Invite or prepare a member of this tenant',
@@ -79,6 +97,7 @@ export class InvitationsController {
       "An invitation with the membership's roles and units. `send: true` (invite, the default): the address is emailed a link (WEB_URL/accept-invitation?token=…, valid INVITATION_TTL_HOURS). `send: false` (prepare): no link and no access until POST /access/invitations/{id}/send; the address may come later (PATCH /access/invitations/{id}). A new address chooses its password with the link; an existing account accepts while signed in (POST /auth/invitations/accept). The membership comes then. The answer is the same whether or not the address has an account; nobody sets another person's password. 400 `email_required`: sending without an address.",
   })
   @ApiAcceptedResponse({ standardSchema: invitationSchema })
+  @ApiTooManyRequestsResponse(TOO_MANY_LINKS)
   invite(
     @CurrentUser() user: UserPrincipal,
     @Body({ schema: inviteSchema }) body: z.infer<typeof inviteSchema>,
@@ -125,8 +144,7 @@ export class InvitationsController {
   @Can(AccessPolicy, 'manageUsers')
   // A new link that hands out the invitation's roles: as inviting with roles.
   @RecentAuthentication()
-  // Each one mails an address.
-  @UserThrottle({ limit: 30, ttl: minutes(15) })
+  @UserThrottle(MAILED_LINKS)
   @HttpCode(202)
   @ApiOperation({
     summary: 'Send a pending invitation: its link, or a new one',
@@ -135,6 +153,7 @@ export class InvitationsController {
   })
   @ApiAcceptedResponse({ standardSchema: invitationSchema })
   @ApiNotFoundResponse({ description: 'No pending invitation of this id.' })
+  @ApiTooManyRequestsResponse(TOO_MANY_LINKS)
   send(
     @CurrentUser() user: UserPrincipal,
     @Param('id', ParseUUIDPipe) id: string,
@@ -143,8 +162,8 @@ export class InvitationsController {
     return this.invitations.send(user, id, ip);
   }
 
-  // The earlier name of `send`: the same limits (a recent sign-in, thirty a
-  // quarter hour), the same audit entry (`invitation.resent`).
+  // The earlier name of `send`: a recent sign-in, the same count of links, the
+  // same audit entry (`invitation.resent`).
   @Post('invitations/:id/resend')
   @Deprecated({
     since: '2026-10-28',
@@ -152,11 +171,12 @@ export class InvitationsController {
   })
   @Can(AccessPolicy, 'manageUsers')
   @RecentAuthentication()
-  @UserThrottle({ limit: 30, ttl: minutes(15) })
+  @UserThrottle(MAILED_LINKS)
   @HttpCode(202)
   @ApiOperation({ summary: 'Send a pending invitation again (use `…/send`)' })
   @ApiAcceptedResponse({ standardSchema: invitationSchema })
   @ApiNotFoundResponse({ description: 'No pending invitation of this id.' })
+  @ApiTooManyRequestsResponse(TOO_MANY_LINKS)
   resend(
     @CurrentUser() user: UserPrincipal,
     @Param('id', ParseUUIDPipe) id: string,
