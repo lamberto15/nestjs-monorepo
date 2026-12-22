@@ -9,6 +9,7 @@ import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
 import { WebhookEndpoints } from '@nestjs/webhooks';
+import { PostgresWebhookStore } from '@nestjs/webhooks/postgres';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { inject } from 'vitest';
 import { accessModules, tenantWithAdmin } from '../../../test/access.js';
@@ -493,6 +494,19 @@ describe('tenant move (e2e)', () => {
         .set({ updatedAt })
         .where(eq(tenantItems.name, 'child')),
     );
+    // The same for a module's rows outside the tables.
+    const here = (await endpoints.get(hook.id))!;
+    const store = app.get(PostgresWebhookStore);
+    const address = (url: string) =>
+      store.updateEndpoint(hook.id, { url }, here.updatedAt);
+    await address('https://hooks.example.com/acmE');
+    await expect(moves().import(actor(), archive, keyText)).rejects.toThrow(
+      'webhook_endpoints: the content here differs',
+    );
+    await address(here.url);
+    expect(await moves().import(actor(), archive, keyText)).toMatchObject({
+      alreadyHere: true,
+    });
     // Its people sign in with the passwords they had (no session came along).
     await signIn(app, admin.email);
     await signIn(app, shared.email);

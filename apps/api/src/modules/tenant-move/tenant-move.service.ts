@@ -654,7 +654,7 @@ export class TenantMoveService {
     const files = await this.placeFiles(dir, key, manifest);
     const differs = [
       ...(await this.countDifferences(manifest, resolved)),
-      ...(await this.storeDifferences(manifest)),
+      ...(await this.storeDifferences(dir, key, manifest)),
       ...files.differs,
     ];
     if (differs.length > 0) {
@@ -974,17 +974,28 @@ export class TenantMoveService {
     return differs;
   }
 
-  /** The same for the modules' rows outside their tables, once restoreStores() has run. */
-  private async storeDifferences(manifest: Manifest) {
+  /** The same for the modules' rows outside their tables, once restoreStores() has run; their content too. */
+  private async storeDifferences(dir: string, key: Buffer, manifest: Manifest) {
     const { id } = manifest.tenant;
     const differs: string[] = [];
     for (const entry of manifest.tables.filter((t) => t.kind === 'store')) {
-      const rows = await this.tenancy.run(id, () =>
-        this.stores().get(entry.name)!.count(id),
-      );
-      if (rows !== entry.rows) {
+      const rows = (await this.tenancy.run(id, () =>
+        this.stores().get(entry.name)!.rows(id),
+      )) as Record<string, unknown>[];
+      let sum = 0n;
+      for await (const line of readLines(dir, entry.path, key)) {
+        sum += hashOf(line);
+      }
+      for (const row of rows) {
+        sum -= hashOf(Buffer.from(encodeRow(row).slice(0, -1)));
+      }
+      if (rows.length !== entry.rows) {
         differs.push(
-          `${entry.name}: ${rows} row(s) here, ${entry.rows} in the archive.`,
+          `${entry.name}: ${rows.length} row(s) here, ${entry.rows} in the archive.`,
+        );
+      } else if (sum !== 0n) {
+        differs.push(
+          `${entry.name}: the content here differs from the archive.`,
         );
       }
     }

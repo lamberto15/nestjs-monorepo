@@ -32,7 +32,7 @@ stay). No routes: its `pnpm ops` commands drive it (`tenant:freeze <tenant>`,
 - **A module's rows outside its tables,** through the module: a provider
   marked `@TenantStore('<name>')` (core/tenancy/tenant-stores.ts) gives the
   tenant's rows on export, writes them back on import (once the tables are
-  in, refusing a row that isn't the tenant's) and counts them for the
+  in, refusing a row that isn't the tenant's) and gives them again for the
   check. The webhooks module moves its API clients' **outgoing endpoints**
   this way (`webhook_endpoints`, from the package's `nest_webhooks`
   store): same ids and state, and the current signing secret, held in the
@@ -104,8 +104,10 @@ export refuses a tenant that is not frozen; the command freezes it first
   each read back and checked; then every table's count. Before the rows are
   committed, each table's, as PostgreSQL returned them from their insert and
   encoded as the export encodes them, are compared with the archive's (in any
-  order: collations differ); a difference writes nothing. The rows outside the tables are checked by count
-  only. Every completed import is audited `tenant.imported` in no tenant; the
+  order: collations differ); a difference writes nothing. The rows outside
+  the tables are compared the same way once written: a difference fails the
+  import, though the tables' rows are in by then. Every completed import is
+  audited `tenant.imported` in no tenant; the
   first also publishes the `tenant.imported` domain event
   (`tenantImported`, tenant-move.events.ts: `{ tenantId, slug }`),
   for a module to set the arrived tenant up. Run again it inserts nothing: a tenant

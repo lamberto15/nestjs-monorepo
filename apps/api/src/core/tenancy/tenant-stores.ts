@@ -15,7 +15,10 @@ import { DiscoveryService } from '@nestjs/core';
  * ```
  */
 export interface TenantStoreRows {
-  /** The tenant's rows on this server. */
+  /**
+   * The tenant's rows on this server. The import compares them with the
+   * archive's: a restored row reads back as it was.
+   */
   rows(tenantId: string): Promise<object[]>;
   /**
    * Writes the archive's rows on this server, once the tenant's tables are
@@ -23,8 +26,6 @@ export interface TenantStoreRows {
    * tenant's is refused (an Error).
    */
   restore(tenantId: string, rows: unknown[]): Promise<void>;
-  /** How many of the tenant's rows this server holds: the import's check. */
-  count(tenantId: string): Promise<number>;
 }
 
 /** Marks the provider of a tenant's rows outside its tables, by its name in the archive. */

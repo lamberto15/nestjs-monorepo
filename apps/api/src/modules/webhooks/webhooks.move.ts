@@ -62,14 +62,6 @@ export class WebhookEndpointsMove implements TenantStoreRows {
     }
   }
 
-  async count() {
-    let total = 0;
-    for (const clientId of await this.repository.clientIds()) {
-      total += (await this.of(clientId)).length;
-    }
-    return total;
-  }
-
   /** Every endpoint of a client, a page at a time. */
   private async of(clientId: string) {
     const all: WebhookEndpoint[] = [];
