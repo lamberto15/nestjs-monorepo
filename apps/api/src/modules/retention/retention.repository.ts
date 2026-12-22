@@ -5,16 +5,26 @@ import {
   asc,
   count,
   eq,
+  exists,
+  getColumns,
   inArray,
   isNull,
   lt,
   not,
   notInArray,
   or,
+  sql,
   type SQL,
 } from 'drizzle-orm';
-import type { PgTable } from 'drizzle-orm/pg-core';
+import {
+  alias,
+  getTableConfig,
+  type PgColumn,
+  type PgTable,
+  QueryBuilder,
+} from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { tenantTables } from '../../core/tenancy/tenant-tables.js';
 import { notHeld } from '../../iam/holds/holds.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
 import type { RetentionRule } from './retention.rules.js';
@@ -51,11 +61,59 @@ const due = (rule: RetentionRule, cutoff: Date, scope?: RetentionUnitScope) => {
   );
 };
 
+/** `table`'s own column: a key declared in its extra config names a copy of it. */
+const columnOf = (table: PgTable, { name }: PgColumn) =>
+  Object.values(getColumns(table)).find((column) => column.name === name)!;
+
+/**
+ * The conditions of a row a purge can't delete because another one needs it,
+ * one per foreign key that refuses the delete: `restrict`, or a required
+ * reference. An optional one is not among them: RecordPurges empties it first.
+ *
+ * shortcut: only keys to the row itself, follow the `cascade` ones too when a row that goes with a record is needed elsewhere
+ */
+const needs = (rule: RetentionRule): SQL[] =>
+  tenantTables().flatMap(({ table }) =>
+    getTableConfig(table).foreignKeys.flatMap((key) => {
+      const { columns, foreignTable, foreignColumns } = key.reference();
+      if (rule.action !== 'purge' || foreignTable !== rule.table) return [];
+      // Named apart: a row may refer to another of its own table.
+      const other = alias(table, 'needing');
+      const refuses =
+        key.onDelete === 'restrict' ||
+        ((key.onDelete ?? 'no action') === 'no action' &&
+          columns.every((column) => columnOf(other, column).notNull));
+      if (!refuses) return [];
+      return exists(
+        new QueryBuilder()
+          .select({ one: sql`1` })
+          .from(other)
+          .where(
+            and(
+              ...columns.map((column, i) =>
+                eq(
+                  columnOf(other, column),
+                  columnOf(rule.table, foreignColumns[i]!),
+                ),
+              ),
+            ),
+          ),
+      );
+    }),
+  );
+
+/** The rows a run may take: not under a legal hold, and needed by no other. */
+const free = (rule: RetentionRule) =>
+  and(
+    notHeld(rule.subject, rule.table.id),
+    ...needs(rule).map((need) => not(need)),
+  );
+
 /**
  * Retention's queries: the tenant's policies, per-unit overrides, and a rule's
  * due rows in the table it declares, in the caller's tenant and transaction
- * (`@InjectTransaction()`). A row under a legal hold is never due
- * (`notHeld`).
+ * (`@InjectTransaction()`). A row under a legal hold (`notHeld`), or that
+ * another row needs, is never taken.
  */
 @Injectable()
 export class RetentionRepository {
@@ -192,7 +250,10 @@ export class RetentionRepository {
     return Boolean(row);
   }
 
-  /** The due rows of a rule: those a run takes (`due`) and those a hold keeps (`held`). */
+  /**
+   * The due rows of a rule, each counted once: those a run takes (`due`),
+   * those a hold keeps (`held`) and those another row needs (`referenced`).
+   */
   async countDue(
     rule: RetentionRule,
     cutoff: Date,
@@ -200,24 +261,26 @@ export class RetentionRepository {
   ) {
     const table: PgTable = rule.table;
     const condition = due(rule, cutoff, scope);
-    const [free, held] = await Promise.all(
+    const unheld = notHeld(rule.subject, rule.table.id);
+    const [taken, held, referenced] = await Promise.all(
       [
-        notHeld(rule.subject, rule.table.id),
-        not(notHeld(rule.subject, rule.table.id)),
-      ].map((kept) =>
+        free(rule),
+        not(unheld),
+        and(unheld, or(...needs(rule)) ?? sql`false`),
+      ].map((which) =>
         this.db
           .select({ count: count() })
           .from(table)
-          .where(and(condition, kept))
+          .where(and(condition, which))
           .then((rows) => rows[0]?.count ?? 0),
       ),
     );
-    return { due: free, held };
+    return { due: taken!, held: held!, referenced: referenced! };
   }
 
   /**
-   * The ids of up to `limit` due rows not held, locked (and checked for
-   * holds) in the same statement; rows another batch holds are skipped.
+   * The ids of up to `limit` due rows nothing keeps, locked (and checked) in
+   * the same statement; rows another batch holds are skipped.
    */
   async lockDue(
     rule: RetentionRule,
@@ -229,7 +292,7 @@ export class RetentionRepository {
     const rows = await this.db
       .select({ id })
       .from(rule.table as PgTable)
-      .where(and(due(rule, cutoff, scope), notHeld(rule.subject, id)))
+      .where(and(due(rule, cutoff, scope), free(rule)))
       .orderBy(asc(id))
       .limit(limit)
       .for('update', { skipLocked: true });

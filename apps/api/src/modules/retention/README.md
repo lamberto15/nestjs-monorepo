@@ -23,7 +23,9 @@ RetentionModule.forFeature({
 
 - `purge` deletes the rows, after `RecordPurges.forget()` has asked every
   provider marked `@RecordPurge({ subject? })` to remove what refers to
-  them (comments, tags: tables without a foreign key to the record).
+  them (comments, tags: tables without a foreign key to the record). A row
+  that another one requires (a foreign key that is `restrict`, or not null
+  without `cascade`) stays until that one is gone; the others go.
 - `anonymise` keeps the rows and overwrites what identifies a person:
   `anonymise: { set: { email: null }, pending: isNotNull(t.email) }`.
   `pending` is the condition of a row not yet anonymised, so each row is
@@ -53,7 +55,7 @@ at startup (`RetentionRules`); a duplicate name, an anonymising rule without
 
 ### A record's rule
 
-`RetentionModule.forRecord(RECORD, table, { defaultDays, minDays?, label?, ageColumn?, where? })` declares a purging rule named by the record's path, dated by `createdAt` unless `ageColumn` says otherwise. The records module's purge removes what the record's add-ons keep (their `purged` hook) and empties references; never a held record. Retention takes the declaration only structurally (`{ subject, path }`): records already import this module.
+`RetentionModule.forRecord(RECORD, table, { defaultDays, minDays?, label?, ageColumn?, where? })` declares a purging rule named by the record's path, dated by `createdAt` unless `ageColumn` says otherwise. The records module's purge removes what the record's add-ons keep (their `purged` hook) and empties optional references; never a held record, nor one that another record requires (a `ref` field that isn't optional). Retention takes the declaration only structurally (`{ subject, path }`): records already import this module.
 
 ## Routes (`Access.manageRetention`)
 
@@ -66,7 +68,8 @@ at startup (`RetentionRules`); a duplicate name, an anonymising rule without
   per-unit overrides on rules declaring `unitColumn`; audited
   `retention.unit-policy-changed` and `retention.unit-policy-removed`.
 - `GET /v1/retention/rules/{name}/preview?days=&unitId=`: a dry run. How many
-  records a run would take now, and how many a legal hold keeps. Changes nothing.
+  records a run would take now (`due`), how many a legal hold keeps (`held`)
+  and how many another record requires (`referenced`). Changes nothing.
 
 ## The job
 
@@ -76,14 +79,15 @@ queues a job on the `retention` queue. `RetentionProcessor` handles one batch
 of 500 rows in the tenant's scope as `system:retention` and queues the next
 while a batch comes back full:
 
-- the batch's SQL leaves out held records (`notHeld()`), and the rows are
-  locked (`FOR UPDATE SKIP LOCKED`);
+- the batch's SQL leaves out held records (`notHeld()`) and those another
+  row requires (read from the tables' foreign keys), and the rows are locked
+  (`FOR UPDATE SKIP LOCKED`);
 - each batch is one transaction with its audit entry, `retention.purged` or
   `retention.anonymised` (`rule`, `ids`, `retentionDays`), in the tenant's log;
 - resumable: a handled row leaves the rule's condition, so a job that dies is
   retried and the next night finds what is left;
-- the policy keeps `lastRunAt` and `lastCount`; when a hold keeps due rows
-  the first batch logs how many;
+- the policy keeps `lastRunAt` and `lastCount`; when a hold or another
+  record keeps due rows the first batch logs how many;
 - a batch's job id is its tenant, rule, night (UTC day) and place in the run
   (`onceJob()`): the scheduler run again that night, or a batch retried after
   it queued its next, queues nothing new.

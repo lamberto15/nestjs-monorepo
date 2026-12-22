@@ -26,6 +26,7 @@ import { formatDateTime } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useDescribedBy, useStaleDraftSession } from '@/lib/form';
 import {
+  retentionPreviewQuery,
   retentionRulesQuery,
   useSetRetention,
   type RetentionRule,
@@ -78,6 +79,12 @@ function RuleCard({ rule }: { rule: RetentionRule }) {
   const [days, setDays] = useState(String(rule.days));
   const [error, setError] = useState<string>();
   const staleDraftSession = useStaleDraftSession();
+  const preview = useQuery({
+    ...retentionPreviewQuery(rule.name),
+    enabled: rule.enabled && rule.action === 'purge',
+    meta: { errorToast: false },
+  });
+  const referenced = preview.data?.referenced ?? 0;
 
   const parsed = Number(days);
   const dirty = enabled !== rule.enabled || days !== String(rule.days);
@@ -161,6 +168,11 @@ function RuleCard({ rule }: { rule: RetentionRule }) {
                 })
               : t('neverRun')}
           </p>
+          {referenced > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {t('referenced', { count: referenced })}
+            </p>
+          )}
           <div>
             <Button type="submit" disabled={!dirty || save.isPending}>
               {t('save')}

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { nav, visibleGroups } from '@/nav';
 import { renderApp } from '@/test/render-app';
 import { findToast } from '@/test/toast';
-import { useRetentionApi } from './test/retention-api';
+import { rule, useRetentionApi } from './test/retention-api';
 
 const ADMIN = ['Access.manageRetention'];
 
@@ -44,6 +44,20 @@ describe('the rules', () => {
     expect(screen.getByLabelText('Days to keep Contacts')).toHaveValue(365);
     expect(screen.getByText(/12 handled/)).toBeVisible();
     expect(screen.getByText('Has not run yet.')).toBeVisible();
+  });
+
+  it('says how many old records a purge keeps because others need them', async () => {
+    useRetentionApi({
+      can: ADMIN,
+      rules: [rule({ enabled: true })],
+      referenced: 3,
+    });
+    await renderApp('/retention');
+    expect(
+      await screen.findByText(
+        '3 old records are kept: other records need them.',
+      ),
+    ).toBeVisible();
   });
 
   it('turns a rule on and sends the days', async () => {

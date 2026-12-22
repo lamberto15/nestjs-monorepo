@@ -65,6 +65,8 @@ export interface RetentionBatch {
   count: number;
   /** Due rows left alone because of a legal hold (first batch only). */
   held?: number;
+  /** Due rows left alone because another row needs them (first batch only). */
+  referenced?: number;
   /** Another batch is due. */
   more: boolean;
 }
@@ -78,6 +80,7 @@ export interface RetentionBatch {
  *
  * - **Legal holds win:** a held record is left out of the batch's SQL
  *   (`notHeld`), and checked again, locked, inside the batch's transaction.
+ *   So is a record a purge can't delete, because another one requires it.
  * - **Resumable:** a purged or anonymised row leaves the rule's condition,
  *   so a job that dies is retried and the next night finds what is left.
  * - **Audited:** each batch's transaction writes `retention.purged` or
@@ -278,8 +281,8 @@ export class RetentionService {
 
   /**
    * A dry run: what a run would purge or anonymise in this tenant (or in
-   * `unitId`) now, and what a legal hold would keep. `days` tries other days
-   * than the ones in force. Changes nothing.
+   * `unitId`) now, and what a legal hold or another record would keep. `days`
+   * tries other days than the ones in force. Changes nothing.
    */
   async preview(name: string, days?: number, unitId?: string) {
     const rule = this.find(name);
@@ -366,8 +369,8 @@ export class RetentionService {
 
   /**
    * One batch of `rule` in the current tenant (or one `unitId`), as `system`:
-   * the due rows (older than the policy's days, not held, still pending)
-   * purged or anonymised in one transaction with their audit entry. Does
+   * the due rows (older than the policy's days, still pending, kept by
+   * nothing) purged or anonymised in one transaction with their audit entry. Does
    * nothing for a policy turned off since it was queued.
    */
   async batch(
@@ -388,12 +391,12 @@ export class RetentionService {
         ? { excludeUnitIds: await this.repository.overriddenUnitIds(rule.name) }
         : undefined;
     const cutoff = new Date(Date.now() - policy.days * DAY);
-    // Counted before the first batch only: how many due rows a hold keeps.
-    const held = first
-      ? (await this.repository.countDue(rule, cutoff, scope)).held
-      : undefined;
+    // Counted before the first batch only: how many due rows stay, and why.
+    const { held, referenced }: Omit<RetentionBatch, 'count' | 'more'> = first
+      ? await this.repository.countDue(rule, cutoff, scope)
+      : {};
     const done = await this.txHost.withTransaction(async () => {
-      // Locked, and checked for holds in the same statement.
+      // Locked, and checked for what keeps them in the same statement.
       const ids = await this.repository.lockDue(
         rule,
         cutoff,
@@ -425,15 +428,16 @@ export class RetentionService {
       });
       return { count: ids.length, more: ids.length === RETENTION_BATCH };
     });
-    if ((held ?? 0) > 0) {
-      this.logger.warn('Records kept by a legal hold', {
+    if (held || referenced) {
+      this.logger.warn('Old records kept', {
         rule: rule.name,
         ...(unitId && { unitId }),
         tenant: requireTenantId(),
         held,
+        referenced,
       });
     }
-    return { ...done, held };
+    return { ...done, held, referenced };
   }
 
   /**

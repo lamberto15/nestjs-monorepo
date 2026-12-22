@@ -73,7 +73,7 @@ export class RetentionController {
   @ApiOperation({
     summary: 'A dry run: what the rule would purge or anonymise now',
     description:
-      'Counts the due records and those a legal hold keeps, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.',
+      'Counts the due records, those a legal hold keeps and those another record requires, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.',
   })
   @ApiOkResponse({ standardSchema: retentionPreviewSchema })
   @ApiBadRequestResponse({

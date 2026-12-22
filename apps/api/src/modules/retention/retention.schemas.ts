@@ -88,5 +88,10 @@ export const retentionPreviewSchema = z
     held: z
       .int()
       .describe('Due records a legal hold keeps, which a run leaves alone.'),
+    referenced: z
+      .int()
+      .describe(
+        'Due records that another record requires: a run leaves them until that one goes.',
+      ),
   })
   .meta({ id: 'RetentionPreview' });

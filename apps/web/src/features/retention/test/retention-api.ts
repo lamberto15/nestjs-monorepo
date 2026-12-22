@@ -24,6 +24,8 @@ export const rule = (over: Partial<RetentionRule> = {}): RetentionRule => ({
 export function useRetentionApi(options: {
   can: string[];
   rules?: RetentionRule[];
+  /** How many old records each rule keeps because another one needs them. */
+  referenced?: number;
 }) {
   let rules = options.rules ?? [
     rule(),
@@ -48,6 +50,16 @@ export function useRetentionApi(options: {
       calls.reads += 1;
       return HttpResponse.json({ items: rules, nextCursor: null });
     }),
+    http.get('/v1/retention/rules/:name/preview', ({ params }) =>
+      HttpResponse.json({
+        name: params.name,
+        days: 730,
+        before: '2024-12-22T00:00:00.000Z',
+        due: 0,
+        held: 0,
+        referenced: options.referenced ?? 0,
+      }),
+    ),
     http.put('/v1/retention/rules/:name', async ({ params, request }) => {
       const body = (await request.json()) as {
         enabled: boolean;

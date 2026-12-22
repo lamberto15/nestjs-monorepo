@@ -22,6 +22,18 @@ export const retentionRulesQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/v1/retention/rules')),
 });
 
+/** What a run of the rule would take now, and what it would leave. */
+export const retentionPreviewQuery = (name: string) =>
+  queryOptions({
+    queryKey: ['retention', 'preview', name],
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/retention/rules/{name}/preview', {
+          params: { path: { name } },
+        }),
+      ),
+  });
+
 export function useSetRetention() {
   const queryClient = useQueryClient();
   return useMutation({
