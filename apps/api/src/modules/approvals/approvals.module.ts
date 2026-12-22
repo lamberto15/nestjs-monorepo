@@ -267,7 +267,7 @@ function actionRoute(
       description: 'Waiting for the approvers: GET /v1/approvals/{approvalId}.',
     })
     @ApiForbiddenResponse({
-      description: `You may not change the ${record.noun}.`,
+      description: `You may not change the ${record.noun}, or it needs an approval and you are acting as another user (not_while_impersonating).`,
     })
     @ApiNotFoundResponse({ description: `No such ${record.noun}.` })
     @ApiConflictResponse({

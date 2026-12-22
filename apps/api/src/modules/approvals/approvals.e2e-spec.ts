@@ -1,6 +1,7 @@
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
+import { actingAs } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { recordMetrics } from '../../../test/metrics.js';
 import {
@@ -22,6 +23,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { SharedWorkflowsModule } from '../../core/workflows/workflows.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { ApprovalMetrics } from './approvals.metrics.js';
 import { ApprovalsModule } from './approvals.module.js';
 
@@ -31,6 +33,7 @@ vi.hoisted(() => {
     IDEMPOTENCY: 'optional',
     MAIL_TRANSPORT: 'memory',
     APP_ROLE: 'all',
+    IMPERSONATION: 'on',
     REDIS_PREFIX: `test-approvals-${process.pid}-${Date.now()}`,
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
   });
@@ -69,6 +72,7 @@ describe('approvals on test items (e2e)', () => {
       QueuesModule,
       MetricsModule,
       SharedWorkflowsModule,
+      ImpersonationModule,
       testItemsModule({
         imports: [
           ApprovalsModule.forRecord(TEST_ITEM, {
@@ -414,6 +418,20 @@ describe('approvals on test items (e2e)', () => {
     expect(later.statusCode, later.body).toBe(202);
     // Only those who may update the item ask.
     expect((await call('POST', url, team.viewer.headers)).statusCode).toBe(403);
+  });
+
+  it('takes no request from an administrator acting as someone else', async () => {
+    const record = await createTestItem(app, team.editor.headers);
+    const as = await actingAs(app, team.admin, team.editor.id);
+    const url = `/v1/test-items/${record.id}`;
+    const asked = await call('POST', `${url}/publish`, as);
+    expect(asked.statusCode, asked.body).toBe(403);
+    expect(asked.json().code).toBe('not_while_impersonating');
+    const made = await call('GET', '/v1/approvals', team.admin.headers);
+    expect(made.json().items).toEqual([]);
+    // An action that needs no approval is a write like any other.
+    const now = await call('POST', `${url}/archive`, as);
+    expect(now.json()).toEqual({ status: 'applied', approvalId: null });
   });
 
   it('lets administrators change a policy, and refuses a wrong one by its path', async () => {

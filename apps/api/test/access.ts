@@ -10,7 +10,13 @@ import { roles, userRoles } from '../src/iam/access/access.tables.js';
 import { RolesService } from '../src/iam/access/roles.service.js';
 import { memberships, users } from '../src/iam/auth/auth.tables.js';
 import { OrganizationModule } from '../src/iam/organization/organization.module.js';
-import { accessTokenFor, authModules, createUser } from './auth.js';
+import {
+  accessTokenFor,
+  authModules,
+  cookieOf,
+  createUser,
+  signIn,
+} from './auth.js';
 
 /**
  * What an e2e test boots to have permissions: the principals (authModules),
@@ -98,6 +104,24 @@ export async function tenantWithAdmin(app: NestNodeApplication) {
     tenantId: tenant.id,
     admin: await member(app, tenant.id, ['administrator']),
   };
+}
+
+/**
+ * An administrator acting as a member, as the headers to pass: boot
+ * ImpersonationModule and set IMPERSONATION=on in the test.
+ */
+export async function actingAs(
+  app: NestNodeApplication,
+  administrator: { email: string },
+  memberId: string,
+) {
+  const started = await app.inject({
+    method: 'POST',
+    url: `/v1/access/users/${memberId}/impersonate`,
+    headers: (await signIn(app, administrator.email)).headers,
+  });
+  if (started.statusCode !== 204) throw new Error(started.body);
+  return { cookie: cookieOf(started.headers['set-cookie']) };
 }
 
 /** The first administrator the seed made (ADMIN_EMAIL), with an access token in its tenant. */

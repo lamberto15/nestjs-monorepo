@@ -105,7 +105,8 @@ export class ApprovalsService {
    * requester, or the policy's `when` doesn't hold); otherwise a request
    * is made, and its workflow starts in the same transaction. A 409
    * `approval_pending` while one is open for this action on the record; a
-   * 422 `approval_no_approvers` when a stage would find too few approvers.
+   * 422 `approval_no_approvers` when a stage would find too few approvers;
+   * a 403 `not_while_impersonating` for a request made as someone else.
    */
   async act(
     by: RequestPrincipal,
@@ -142,6 +143,8 @@ export class ApprovalsService {
         if (!needed || !holds(policy.when, payload)) {
           return { status: 'applied', approvalId: null };
         }
+        // An administrator asking as someone else could then approve it as themself.
+        notWhileImpersonating(by);
         await this.assertNoneOpen(subject, recordId, action);
         const draft = {
           subject,
