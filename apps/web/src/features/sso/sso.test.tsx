@@ -6,7 +6,14 @@ import { nav, visibleGroups } from '@/nav';
 import { renderApp } from '@/test/render-app';
 import { server } from '@/test/server';
 import { findToast } from '@/test/toast';
-import { MEMBER_ID, ROLE_ID, oauth2, oidc, useSsoApi } from './test/sso-api';
+import {
+  MEMBER_ID,
+  ROLE_ID,
+  oauth2,
+  oidc,
+  saml,
+  useSsoApi,
+} from './test/sso-api';
 
 const ADMIN = ['Access.manageSso'];
 
@@ -193,6 +200,60 @@ describe('connections', () => {
       issuer: 'https://acme.okta.com',
       clientId: 'abc',
     });
+  });
+
+  it('adds the next SAML certificate beside the one in use', async () => {
+    const { calls } = useSsoApi({ can: ADMIN });
+    const user = userEvent.setup();
+    await renderApp('/sso');
+    await screen.findByText('Entra');
+    const save = async (secondCertificate?: string) => {
+      await user.click(screen.getAllByRole('button', { name: 'Edit' })[1]!);
+      const dialog = await screen.findByRole('dialog');
+      if (secondCertificate) {
+        await user.type(
+          within(dialog).getByLabelText('Second certificate (optional)'),
+          secondCertificate,
+        );
+      }
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      return calls.patched.at(-1)!.body;
+    };
+    // Untouched, they aren't sent: the API replaces them all.
+    expect(await save()).not.toHaveProperty('idpCertificates');
+    expect(await save('PEM-B')).toMatchObject({
+      idpCertificates: ['PEM-A', 'PEM-B'],
+    });
+  });
+
+  it('ends a SAML key change by clearing the old certificate', async () => {
+    const entra = saml().saml!;
+    const [inUse] = entra.idpCertificates;
+    const { calls } = useSsoApi({
+      can: ADMIN,
+      connections: [
+        saml({
+          saml: {
+            ...entra,
+            idpCertificates: [
+              inUse!,
+              { ...inUse!, pem: 'PEM-B', fingerprint256: 'CC:DD' },
+            ],
+          },
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    await renderApp('/sso');
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.clear(
+      within(dialog).getByLabelText('Signing certificate (PEM)'),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.patched).toHaveLength(1));
+    expect(calls.patched[0]!.body.idpCertificates).toEqual(['PEM-B']);
   });
 
   it('fetches the metadata again, links a test sign-in and deletes after confirming', async () => {

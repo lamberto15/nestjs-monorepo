@@ -224,7 +224,11 @@ export const updateConnectionSchema = z.object({
   clientSecret: oidcFields.clientSecret.optional(),
   idpEntityId: samlFields.idpEntityId.optional(),
   idpSsoUrl: samlFields.idpSsoUrl.optional(),
-  idpCertificates: samlFields.idpCertificates.optional(),
+  idpCertificates: samlFields.idpCertificates
+    .optional()
+    .describe(
+      'Replaces them all: to add the next one beside the one in use, send both (`saml.idpCertificates` holds the PEM of those stored).',
+    ),
   allowIdpInitiated: z.boolean().optional(),
   requireEncryptedAssertions: z.boolean().optional(),
   authorizationEndpoint: oauth2Fields.authorizationEndpoint,
@@ -238,6 +242,13 @@ export const updateConnectionSchema = z.object({
   ...roleFields,
 });
 export type UpdateConnection = z.infer<typeof updateConnectionSchema>;
+
+const certificateViewSchema = z.object({
+  pem: z.string(),
+  subject: z.string(),
+  notAfter: z.iso.datetime(),
+  fingerprint256: z.string(),
+});
 
 export const connectionSchema = z.object({
   id: z.uuid(),
@@ -268,22 +279,10 @@ export const connectionSchema = z.object({
     .object({
       idpEntityId: z.string(),
       idpSsoUrl: z.string(),
-      idpCertificates: z.array(
-        z.object({
-          subject: z.string(),
-          notAfter: z.iso.datetime(),
-          fingerprint256: z.string(),
-        }),
-      ),
+      idpCertificates: z.array(certificateViewSchema),
       allowIdpInitiated: z.boolean(),
       requireEncryptedAssertions: z.boolean(),
-      spCertificate: z
-        .object({
-          pem: z.string(),
-          subject: z.string(),
-          notAfter: z.iso.datetime(),
-          fingerprint256: z.string(),
-        })
+      spCertificate: certificateViewSchema
         .nullable()
         .describe(
           'Ours: it signs our AuthnRequests and the IdP encrypts assertions to it (also in our metadata).',

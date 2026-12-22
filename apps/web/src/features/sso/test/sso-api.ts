@@ -85,6 +85,7 @@ export const saml = (over: Partial<Connection> = {}): Connection => ({
     idpSsoUrl: 'https://sts.example.com/sso',
     idpCertificates: [
       {
+        pem: 'PEM-A',
         subject: 'CN=idp',
         notAfter: '2030-01-01T00:00:00.000Z',
         fingerprint256: 'AA:BB',

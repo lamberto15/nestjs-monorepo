@@ -743,10 +743,7 @@ export class SsoConnectionsService {
               allowIdpInitiated: row.allowIdpInitiated,
               requireEncryptedAssertions: row.requireEncryptedAssertions,
               spCertificate: row.spCertificate
-                ? {
-                    pem: row.spCertificate,
-                    ...describeCertificate(row.spCertificate),
-                  }
+                ? describeCertificate(row.spCertificate)
                 : null,
               spEntityId: urls.samlMetadata,
               acsUrl: urls.samlAcs,

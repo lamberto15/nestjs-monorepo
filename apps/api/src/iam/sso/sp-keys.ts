@@ -31,6 +31,7 @@ export async function newSpKeyPair(commonName: string) {
 export function describeCertificate(pem: string) {
   const certificate = new X509Certificate(pem);
   return {
+    pem,
     subject: certificate.subject,
     notAfter: new Date(certificate.validTo).toISOString(),
     fingerprint256: certificate.fingerprint256,

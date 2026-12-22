@@ -59,9 +59,8 @@ function isUrl(value: string) {
 /**
  * Add a connection (OIDC, SAML or OAuth 2.0), or change one
  * (apps/api/src/iam/sso/README.md). A new connection starts off unless switched
- * on here. The OIDC client secret (OAuth 2.0 too) and the SAML certificates are
- * never answered: left empty when editing they stay as they are. The protocol
- * of a connection can't change.
+ * on here. The client secret (OIDC, OAuth 2.0) is never answered: left empty
+ * when editing it stays as it is. The protocol of a connection can't change.
  */
 export function ConnectionDialog(props: {
   /** The connection to change; none: a new one. */
@@ -76,6 +75,9 @@ export function ConnectionDialog(props: {
   const [metadataUrl, setMetadataUrl] = useState('');
   const [error, setError] = useState<string>();
 
+  const stored =
+    connection?.saml?.idpCertificates.map(({ pem }) => pem.trim()) ?? [];
+
   const form = useAppForm({
     defaultValues: {
       protocol: connection?.protocol ?? 'oidc',
@@ -87,8 +89,8 @@ export function ConnectionDialog(props: {
       clientSecret: '',
       idpEntityId: connection?.saml?.idpEntityId ?? '',
       idpSsoUrl: connection?.saml?.idpSsoUrl ?? '',
-      certificate: '',
-      nextCertificate: '',
+      certificate: stored[0] ?? '',
+      nextCertificate: stored[1] ?? '',
       allowIdpInitiated: connection?.saml?.allowIdpInitiated ?? false,
       ...valuesOf(connection),
       // The OAuth 2.0 client id is the OIDC one's field.
@@ -124,7 +126,10 @@ export function ConnectionDialog(props: {
             changes.idpEntityId = value.idpEntityId.trim();
             changes.idpSsoUrl = value.idpSsoUrl.trim();
             changes.allowIdpInitiated = value.allowIdpInitiated;
-            if (certificates.length > 0) changes.idpCertificates = certificates;
+            // The API replaces them all: sent only when edited here.
+            if (certificates.join() !== stored.join()) {
+              changes.idpCertificates = certificates;
+            }
           }
           await update.mutateAsync({ id: connection.id, changes });
           toast.success(t('connections.updated', { name }));
@@ -641,18 +646,19 @@ export function ConnectionDialog(props: {
                     </form.AppField>
                     <form.AppField
                       name="certificate"
-                      validators={
-                        connection ? undefined : required(t('form.required'))
-                      }
+                      validators={{
+                        // Either one: clearing the old one ends a key change.
+                        onSubmit: ({ value, fieldApi }) =>
+                          value.trim() ||
+                          fieldApi.form.getFieldValue('nextCertificate').trim()
+                            ? undefined
+                            : { message: t('form.required') },
+                      }}
                     >
                       {(f) => (
                         <f.TextAreaField
                           label={t('form.certificate')}
-                          description={
-                            connection
-                              ? t('form.certificateKeep')
-                              : t('form.certificateHint')
-                          }
+                          description={t('form.certificateHint')}
                           rows={5}
                         />
                       )}

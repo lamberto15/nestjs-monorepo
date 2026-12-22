@@ -806,6 +806,36 @@ describe('enterprise SSO (e2e)', () => {
       }
     });
 
+    it('shows its certificates, so the next one goes beside the one in use', async () => {
+      const url = `/v1/sso/connections/${connection.id}`;
+      const next = samlIdp();
+      const { saml } = (await call('GET', url, admin.headers)).json<{
+        saml: { idpCertificates: { pem: string }[] };
+      }>();
+      const both = await call('PATCH', url, admin.headers, {
+        idpCertificates: [
+          ...saml.idpCertificates.map(({ pem }) => pem),
+          next.cert,
+        ],
+      });
+      expect(both.statusCode, both.body).toBe(200);
+      try {
+        // While the IdP changes keys, an answer signed by either signs in.
+        for (const signWith of [idp, next]) {
+          const { b, requestId } = await start();
+          expect(
+            failed(
+              await post(b, samlResponse(idp, valid(requestId, { signWith }))),
+            ),
+          ).toBe(false);
+        }
+      } finally {
+        await call('PATCH', url, admin.headers, {
+          idpCertificates: [idp.cert],
+        });
+      }
+    });
+
     it('refuses a Response that is not signed itself', async () => {
       const { b, requestId } = await start();
       expect(
