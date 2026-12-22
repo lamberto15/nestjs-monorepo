@@ -128,10 +128,14 @@ export class MembersRepository {
 
   /** The grants of these users still running. */
   liveGrantsOf(userIds: string[]) {
-    return this.db
-      .select()
-      .from(userRoles)
-      .where(and(inArray(userRoles.userId, userIds), liveGrant(userRoles)));
+    return (
+      this.db
+        .select()
+        .from(userRoles)
+        .where(and(inArray(userRoles.userId, userIds), liveGrant(userRoles)))
+        // A stable order: a member's ETag is over their grants.
+        .orderBy(userRoles.roleId)
+    );
   }
 
   /** Of these accounts, the ones that are active members of the current tenant. */

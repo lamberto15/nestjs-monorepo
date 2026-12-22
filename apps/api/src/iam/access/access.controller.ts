@@ -205,10 +205,14 @@ export class AccessController {
   }
 
   @Get('users/:id')
+  @Etag()
   @Can(AccessPolicy, 'open')
   @ApiOperation({
     summary: 'One member of this tenant, with their role grants and units',
+    description:
+      'Its `ETag` covers the membership (`active` and `roles`): send it as `If-Match` with PATCH.',
   })
+  @ApiHeader(ifNoneMatchHeader())
   @ApiOkResponse({ standardSchema: userViewSchema })
   @ApiNotFoundResponse({ description: 'Not a member of this tenant.' })
   user(@Param('id', ParseUUIDPipe) id: string) {
@@ -252,19 +256,24 @@ export class AccessController {
     description:
       "Its activation and roles in this tenant: never the account (its name, its password), which is its owner's. A deactivated member is refused from their next request in this tenant. The last active administrator stays.",
   })
+  @ApiHeader(ifMatchHeader())
   @ApiNoContentResponse()
   @ApiNotFoundResponse()
   @ApiConflictResponse({
     description: 'Deactivating yourself, or removing the last administrator.',
+  })
+  @ApiPreconditionFailedResponse({
+    description: 'It changed since you read it (precondition_failed).',
   })
   async updateUser(
     @CurrentUser() user: UserPrincipal,
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: updateMemberSchema })
     body: z.infer<typeof updateMemberSchema>,
+    @Headers('if-match') ifMatch: string | undefined,
     @Ip() ip: string,
   ) {
-    await this.members.update(user, id, body, ip);
+    await this.members.update(user, id, body, ip, ifMatch);
   }
 
   /**

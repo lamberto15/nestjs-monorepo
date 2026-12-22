@@ -1,4 +1,5 @@
 import { UserAvatar } from '@/components/user-avatar';
+import { isApiError } from '@nestjs-monorepo/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
@@ -58,7 +59,8 @@ export function MemberSheet(props: {
     ...memberQuery(props.memberId ?? ''),
     enabled: props.memberId !== undefined,
   });
-  const member = props.memberId === undefined ? undefined : read.data;
+  const data = props.memberId === undefined ? undefined : read.data;
+  const member = data?.member;
   return (
     <Sheet
       open={props.memberId !== undefined}
@@ -78,9 +80,10 @@ export function MemberSheet(props: {
             </SheetHeader>
             <div className="flex flex-col gap-6 px-4 pb-6">
               <MemberDetail
-                // A new member, a fresh draft.
-                key={member.id + member.updatedAt}
+                // A new member, or one changed since: a fresh draft.
+                key={member.id + member.updatedAt + data.etag}
                 member={member}
+                etag={data.etag}
                 onDone={props.onClose}
               />
             </div>
@@ -104,7 +107,11 @@ export function MemberSheet(props: {
   );
 }
 
-function MemberDetail(props: { member: Member; onDone: () => void }) {
+function MemberDetail(props: {
+  member: Member;
+  etag?: string;
+  onDone: () => void;
+}) {
   const { t } = useTranslation('access');
   const { member } = props;
   const me = useMe();
@@ -119,9 +126,17 @@ function MemberDetail(props: { member: Member; onDone: () => void }) {
   const [grants, setGrants] = useState<GrantDraft>(() => draftOf(member.roles));
   const [error, setError] = useState<string>();
   const change = useMutation({
-    mutationFn: (body: MemberChanges) => updateMember(member.id, body),
+    // Roles are saved whole, so only over the ones shown (412 otherwise).
+    mutationFn: (body: MemberChanges) =>
+      updateMember(member.id, body, body.roleIds && props.etag),
     meta: { errorToast: false },
     onSuccess: () => invalidateAccess(queryClient),
+    onError: (caught) => {
+      if (!isApiError(caught) || caught.status !== 412) return;
+      // A toast: the sheet starts over with the roles as they are now.
+      toast.error(t('users.rolesChanged'));
+      void invalidateAccess(queryClient);
+    },
   });
   const run = async (body: MemberChanges, done: string) => {
     setError(undefined);

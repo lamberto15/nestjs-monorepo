@@ -832,6 +832,43 @@ describe('users: roles of a member', () => {
     });
   });
 
+  it('saves over the roles it showed only; changed since, shows them as they are', async () => {
+    signedInWith(everything);
+    let version = 1;
+    const ifMatch: (string | null)[] = [];
+    server.use(
+      http.get('/v1/access/users/:id', () =>
+        HttpResponse.json(
+          version === 1 ? bob : { ...bob, roleIds: [], roles: [] },
+          { headers: { ETag: `"v${version}"` } },
+        ),
+      ),
+      http.patch('/v1/access/users/:id', ({ request }) => {
+        ifMatch.push(request.headers.get('If-Match'));
+        return problem(412, 'precondition_failed');
+      }),
+    );
+    await renderApp('/access/users');
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: /Bob Builder/ }),
+    );
+    const sheet = await screen.findByRole('dialog');
+    const editor = () =>
+      within(sheet).getByRole('checkbox', { name: /Editor/ });
+    await waitFor(() => expect(editor()).toBeChecked());
+    // Another administrator takes the role away meanwhile.
+    version = 2;
+    await user.click(
+      within(sheet).getByRole('checkbox', { name: /Administrator/ }),
+    );
+    await user.click(within(sheet).getByRole('button', { name: 'Save roles' }));
+
+    await findToast(/Someone else changed this member/);
+    expect(ifMatch).toEqual(['"v1"']);
+    await waitFor(() => expect(editor()).not.toBeChecked());
+  });
+
   it('removes a member from the tenant (deactivates the membership)', async () => {
     signedInWith(everything);
     const changed = capture('patch', '/v1/access/users/:id');

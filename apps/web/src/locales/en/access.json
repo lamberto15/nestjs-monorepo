@@ -31,6 +31,7 @@
     "unitsOnUnits": "Units are changed on the Organization structure pages, where a membership has its role and dates.",
     "saveRoles": "Save roles",
     "rolesSaved": "Roles saved.",
+    "rolesChanged": "Someone else changed this member’s roles. They are shown as they are now: make your change again.",
     "reactivate": "Restore access",
     "reactivated": "Access restored.",
     "remove": {

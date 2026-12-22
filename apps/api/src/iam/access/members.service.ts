@@ -10,6 +10,7 @@ import { DiscoveryService } from '@nestjs/core';
 import { z } from 'zod';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { assertUnchanged, untagged } from '../../core/http/etag.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -96,7 +97,13 @@ export class MembersService implements OnModuleInit {
 
   /** One member of the tenant, as the list shows them; anyone else is a 404. */
   async get(id: string) {
-    return (await this.withGrants([await this.find(id)]))[0]!;
+    const member = (await this.withGrants([await this.find(id)]))[0]!;
+    // The ETag is the membership's (`active`, `roles`), so that a changed
+    // name or a re-signed picture doesn't make an `If-Match` stale.
+    return untagged(
+      member,
+      Object.keys(member).filter((key) => !['active', 'roles'].includes(key)),
+    );
   }
 
   /** A member of the tenant (name and address), or a 404. */
@@ -120,6 +127,7 @@ export class MembersService implements OnModuleInit {
     id: string,
     changes: MemberChanges,
     ip?: string,
+    ifMatch?: string,
   ) {
     const tenantId = this.tenancy.tenantId();
     const before = await this.find(id);
@@ -158,6 +166,8 @@ export class MembersService implements OnModuleInit {
     await this.txHost.withTransaction(async () => {
       // One change to the membership at a time.
       const membership = await this.repository.lockMembership(id);
+      // Under the lock: of two saves from the same read, one is refused.
+      if (ifMatch) assertUnchanged(ifMatch, await this.get(id));
       await this.roles.keepingAnAdministrator(async () => {
         if (changes.active !== undefined) {
           await this.repository.setActive(id, changes.active);

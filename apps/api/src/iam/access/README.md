@@ -75,6 +75,11 @@ users/:id` (`Access.manageUsers` to change); `GET users/:id/explanation`
 (why a member may or may not: `manageRoles` or `manageUsers`); `GET principals` (users
 and API clients as principal keys).
 
+`GET users/:id` has an `ETag` over the membership (`active`, `roles`): sent as
+`If-Match` with `PATCH`, a membership changed since is a 412
+`precondition_failed`, so a stale save gives back nothing another
+administrator took away. The web app sends it when saving roles.
+
 ## First start
 
 `AccessSeeder`, on a deployment's first start: the first tenant

@@ -99,12 +99,22 @@ export const invitationsQuery = queryOptions({
   queryFn: async () => (await unwrap(api.GET('/v1/access/invitations'))).items,
 });
 
-/** One member, with their role grants and units (404: not in this tenant). */
+/**
+ * One member, with their role grants and units (404: not in this tenant), and
+ * the ETag they came with: the `If-Match` of a save of their roles.
+ */
 export function memberQuery(id: string) {
   return queryOptions({
     queryKey: [...accessKeys.members, 'one', id],
-    queryFn: () =>
-      unwrap(api.GET('/v1/access/users/{id}', { params: { path: { id } } })),
+    queryFn: async () => {
+      const result = await api.GET('/v1/access/users/{id}', {
+        params: { path: { id } },
+      });
+      return {
+        member: await unwrap(Promise.resolve(result)),
+        etag: etagOf(result),
+      };
+    },
   });
 }
 
@@ -162,9 +172,13 @@ export async function deleteRole(id: string) {
  */
 export type MemberChanges = JsonBody<paths['/v1/access/users/{id}']['patch']>;
 
-export async function updateMember(id: string, body: MemberChanges) {
+export async function updateMember(
+  id: string,
+  body: MemberChanges,
+  etag?: string,
+) {
   await api.PATCH('/v1/access/users/{id}', {
-    params: { path: { id } },
+    params: { path: { id }, header: etag ? { 'If-Match': etag } : {} },
     body,
   });
 }

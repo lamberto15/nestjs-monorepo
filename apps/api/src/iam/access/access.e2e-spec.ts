@@ -127,6 +127,29 @@ describe('access control (e2e)', () => {
     ).toBe(200);
   });
 
+  it('refuses a member’s roles saved from a stale read: 412 with If-Match', async () => {
+    const created = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `gone-${randomUUID().slice(0, 8)}`,
+      permissions: [],
+    });
+    const roleId = created.json().id as string;
+    const target = await member(app, admin.tenantId, [roleId]);
+    const url = `/v1/access/users/${target.id}`;
+    const etag = (await call('GET', url, admin.headers)).headers.etag as string;
+    const save = (roleIds: string[]) =>
+      call('PATCH', url, { ...admin.headers, 'if-match': etag }, { roleIds });
+
+    // Another administrator takes the role away.
+    await call('PATCH', url, admin.headers, { roleIds: [] });
+    const stale = await save([roleId]);
+    expect(stale.statusCode).toBe(412);
+    expect(stale.json().code).toBe('precondition_failed');
+    expect((await call('GET', url, admin.headers)).json().roleIds).toEqual([]);
+
+    await call('PATCH', url, admin.headers, { roleIds: [roleId] });
+    expect((await save([])).statusCode).toBe(204);
+  });
+
   it('refuses a role save or delete from a stale read: 412 with If-Match', async () => {
     const role = {
       name: `auditor-${randomUUID().slice(0, 8)}`,
