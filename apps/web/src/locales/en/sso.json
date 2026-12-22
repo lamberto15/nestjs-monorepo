@@ -38,6 +38,7 @@
     "removeDescription": "Nobody can sign in through it any more. Accounts stay; their SSO link to this connection is removed.",
     "removed": "Deleted {{name}}.",
     "created": "Added {{name}}. It is off until you turn it on.",
+    "createdOn": "Added {{name}}. People can sign in through it now.",
     "updated": "Saved {{name}}.",
     "turnedOn": "{{name}} is on.",
     "turnedOff": "{{name}} is off.",

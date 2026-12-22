@@ -66,7 +66,11 @@ export function ConnectionDialog(props: {
           toast.success(t('connections.updated', { name }));
         } else {
           await create.mutateAsync(createConnectionBody(value));
-          toast.success(t('connections.created', { name }));
+          toast.success(
+            t(value.enabled ? 'connections.createdOn' : 'connections.created', {
+              name,
+            }),
+          );
         }
         props.onOpenChange(false);
       } catch (caught) {

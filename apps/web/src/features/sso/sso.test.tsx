@@ -105,6 +105,7 @@ describe('connections', () => {
       ]),
     );
     expect(await screen.findByText('Okta')).toBeVisible();
+    expect(await findToast(/^Added Okta\. It is off/)).toBeVisible();
   });
 
   it('adds a SAML connection', async () => {
@@ -132,11 +133,14 @@ describe('connections', () => {
       within(dialog).getByLabelText('Signing certificate (PEM)'),
       'PEM1',
     );
+    await user.click(within(dialog).getByRole('switch', { name: 'On' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.created).toHaveLength(1));
+    expect(await findToast(/^Added Entra\. People can sign in/)).toBeVisible();
     expect(calls.created[0]).toMatchObject({
       protocol: 'saml',
       name: 'Entra',
+      enabled: true,
       idpEntityId: 'https://sts.example.com/idp',
       idpSsoUrl: 'https://sts.example.com/sso',
       idpCertificates: ['PEM1'],
