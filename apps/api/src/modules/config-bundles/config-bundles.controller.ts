@@ -19,13 +19,16 @@ import {
   ApiOperation,
   ApiPayloadTooLargeResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { minutes } from '@nestjs/throttler';
 import type { z } from 'zod';
 import { JsonBodyLimit } from '../../core/http/body-limit.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { RecentAuthentication } from '../../iam/auth/recent-authentication.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
+import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
 import { ConfigBundlePolicy } from './config-bundles.policy.js';
 import {
   appliedSchema,
@@ -39,13 +42,18 @@ import { ConfigBundlesService } from './config-bundles.service.js';
 /**
  * A route that takes a bundle. The 100 KB of every other route hold about
  * fifteen full roles. A bundle's 200, of 100 permissions each, are some 2 MB:
- * the rest is for the settings, and for a file sent as it was indented.
+ * the rest is for the settings, and for a file sent as it was indented. One
+ * of 4 MB takes up to half a second to check, hence the limit.
  */
 const TakesBundle = () =>
   applyDecorators(
     JsonBodyLimit('4mb'),
+    UserThrottle({ limit: 10, ttl: minutes(1) }),
     ApiPayloadTooLargeResponse({
       description: 'payload_too_large: the body is over 4 MB.',
+    }),
+    ApiTooManyRequestsResponse({
+      description: 'rate_limited: more than 10 a minute from one user.',
     }),
   );
 

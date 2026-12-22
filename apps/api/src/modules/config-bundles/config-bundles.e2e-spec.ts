@@ -418,6 +418,18 @@ describe('config bundles (e2e)', () => {
     ).toBe('9m');
   });
 
+  it('checks 10 a minute for one person', async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push(
+        (await call('POST', '/v1/config-bundles/preview', admin.headers, {}))
+          .statusCode,
+      );
+    }
+    expect(statuses).toEqual([...Array<number>(10).fill(400), 429]);
+  });
+
   it('is for who may export and apply', async () => {
     const t = await tenantWithAdmin(app);
     const plain = await member(app, t.tenantId, []);

@@ -23,7 +23,8 @@ contents }`; `contents` has one section per module, by stable references
 A newer format, a damaged checksum, a section this deployment doesn't have or
 an item its module refuses stops the whole bundle. Both routes take a body of
 up to 4 MB (the 200 roles a bundle may hold, of 100 permissions each, are
-about 2 MB); past it, 413 `payload_too_large`.
+about 2 MB); past it, 413 `payload_too_large`. A person may call each 10 times
+a minute (429 `rate_limited`).
 
 `ConfigBundle.apply` writes every section: give it only to people who hold the
 permissions of them all (administrators do).
