@@ -30,6 +30,7 @@ export const SCIM_SCHEMA = {
 /** RFC 7644 §3.12's `scimType` values this API answers. */
 export type ScimType =
   | 'invalidFilter'
+  | 'tooMany'
   | 'uniqueness'
   | 'mutability'
   | 'invalidSyntax'

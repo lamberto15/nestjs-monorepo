@@ -506,6 +506,17 @@ describe('SCIM provisioning (e2e)', () => {
       Resources: [{ id: group.id }],
     });
     expect(found.json().Resources[0].members).toBeUndefined();
+    // As Microsoft Entra ID asks for one: its members left out.
+    const bare = await send(
+      'GET',
+      `/Groups/${group.id}?excludedAttributes=members`,
+      scim,
+    );
+    expect(bare.json()).toMatchObject({
+      id: group.id,
+      displayName: 'Platform',
+    });
+    expect(bare.json().members).toBeUndefined();
     expect((await send('DELETE', `/Groups/${group.id}`, scim)).statusCode).toBe(
       204,
     );

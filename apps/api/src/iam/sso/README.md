@@ -89,6 +89,10 @@ Filters: `eq` joined by `and` (scim2-parse-filter). PATCH by scim-patch,
 but a group's members by their ids: a removal takes those named in its
 `value` (as Microsoft Entra ID sends it) or in `members[value eq "<id>"]`,
 nobody with an empty list, everybody with neither.
+`excludedAttributes=members` leaves the members out of one group or a list,
+as Microsoft Entra ID asks. A list whose groups hold over 50,000 members
+together is a 400 `tooMany`, never a shorter page: Okta finds its next page
+by adding its `count`, whatever came back.
 
 ## What is checked
 

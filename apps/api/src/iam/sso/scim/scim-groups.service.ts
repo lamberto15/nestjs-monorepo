@@ -28,6 +28,20 @@ const membersSchema = z
   .array(z.looseObject({ value: z.string().max(100).toLowerCase() }))
   .max(10_000);
 
+/**
+ * Members one list answers at most, all its groups together (about 10 MB).
+ * Past it a 400 `tooMany` (RFC 7644 §3.4.2), never a shorter page, though
+ * the RFC allows one: Okta finds its next page by adding its `count`,
+ * whatever came back, and would skip the groups left out. Microsoft Entra
+ * ID asks for no members at all.
+ * shortcut: Okta can't import groups past it, stream the list when a tenant has that many
+ */
+const LIST_MEMBERS = 50_000;
+
+/** Whether `excludedAttributes` (RFC 7644 §3.9) names the members. */
+const excludesMembers = (excludedAttributes = '') =>
+  /(^|,)\s*members\s*(,|$)/i.test(excludedAttributes);
+
 /** A SCIM Group as an IdP writes it (RFC 7643 §4.2): its name, and members by user id. */
 export const scimGroupSchema = z.looseObject({
   schemas: z.array(z.string()).optional(),
@@ -82,16 +96,13 @@ export class ScimGroupsService implements ScimUnits {
   }) {
     const where = scimFilter(query.filter, SCIM_GROUP_FILTER);
     const page = scimPage(query.startIndex, query.count);
-    const withMembers = !/(^|,)\s*members\s*(,|$)/i.test(
-      query.excludedAttributes ?? '',
-    );
     const [rows, total] = await Promise.all([
       page.limit ? this.repository.list(where, page) : Promise.resolve([]),
       this.repository.count(where),
     ]);
-    const members = withMembers
-      ? await this.membersOf(rows.map((row) => row.unitId))
-      : undefined;
+    const members = excludesMembers(query.excludedAttributes)
+      ? undefined
+      : await this.membersOf(rows.map((row) => row.unitId));
     return {
       schemas: [SCIM_SCHEMA.list],
       totalResults: total,
@@ -103,8 +114,9 @@ export class ScimGroupsService implements ScimUnits {
     };
   }
 
-  async get(id: string) {
+  async get(id: string, query: { excludedAttributes?: string } = {}) {
     const row = await this.find(id);
+    if (excludesMembers(query.excludedAttributes)) return this.resource(row);
     const members = await this.membersOf([id]);
     return this.resource(row, members.get(id) ?? []);
   }
@@ -322,7 +334,14 @@ export class ScimGroupsService implements ScimUnits {
     if (!unitIds.length) {
       return byUnit;
     }
-    const rows = await this.repository.membersOf(unitIds);
+    const rows = await this.repository.membersOf(unitIds, LIST_MEMBERS + 1);
+    if (rows.length > LIST_MEMBERS) {
+      throw new ScimException(
+        400,
+        `These groups hold over ${LIST_MEMBERS.toLocaleString('en')} members together: ask for fewer groups at once (count), or leave the members out (excludedAttributes=members).`,
+        'tooMany',
+      );
+    }
     for (const row of rows) {
       const list = byUnit.get(row.unitId) ?? [];
       list.push({ value: row.userId, display: row.email });

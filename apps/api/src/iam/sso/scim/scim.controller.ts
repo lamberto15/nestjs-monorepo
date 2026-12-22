@@ -66,6 +66,8 @@ const listQuerySchema = z.object({
 });
 type ListQuery = z.infer<typeof listQuerySchema>;
 
+const groupQuerySchema = listQuerySchema.pick({ excludedAttributes: true });
+
 const SCIM_JSON = `${SCIM_CONTENT_TYPE}; charset=utf-8`;
 
 const patchBody = {
@@ -264,7 +266,7 @@ export class ScimController {
   @ApiOperation({
     summary: 'The groups (organizational units) made over SCIM',
     description:
-      'Filter: `eq` on `displayName`, `externalId` or `id`, joined with `and`. `excludedAttributes=members` leaves the members out.',
+      'Filter: `eq` on `displayName`, `externalId` or `id`, joined with `and`. `excludedAttributes=members` leaves the members out. 400 `tooMany`: the groups asked for hold over 50,000 members together.',
   })
   listGroups(@Query({ schema: listQuerySchema }) query: ListQuery) {
     return this.groups.list(query);
@@ -273,9 +275,16 @@ export class ScimController {
   @Get('Groups/:id')
   @Header('Content-Type', SCIM_JSON)
   @ApiOkResponse(answer(groupResource))
-  @ApiOperation({ summary: 'One group, with its members' })
-  getGroup(@Param('id') id: string) {
-    return this.groups.get(id);
+  @ApiOperation({
+    summary: 'One group, with its members',
+    description: '`excludedAttributes=members` leaves them out.',
+  })
+  getGroup(
+    @Param('id') id: string,
+    @Query({ schema: groupQuerySchema })
+    query: z.infer<typeof groupQuerySchema>,
+  ) {
+    return this.groups.get(id, query);
   }
 
   @Post('Groups')

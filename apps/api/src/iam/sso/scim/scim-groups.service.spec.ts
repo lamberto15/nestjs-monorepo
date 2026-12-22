@@ -13,10 +13,13 @@ const uuid = (n: number) =>
 const GROUP = uuid(0);
 const [ADA, BOB, CYD, DEE] = [uuid(1), uuid(2), uuid(3), uuid(4)];
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
+const at = { createdAt: new Date(0), updatedAt: new Date(0) };
 
-/** ScimGroupsService's PATCH of a group's members on a stubbed repository: no database. */
+/** ScimGroupsService's list, and its PATCH of a group's members, on a stubbed repository: no database. */
 describe('ScimGroupsService', () => {
   const repository = {
+    list: vi.fn(),
+    count: vi.fn(),
     lock: vi.fn(),
     findById: vi.fn(),
     findByExternalId: vi.fn(),
@@ -58,8 +61,7 @@ describe('ScimGroupsService', () => {
       unitId: GROUP,
       externalId: null,
       name: 'Sales',
-      createdAt: new Date(0),
-      updatedAt: new Date(0),
+      ...at,
     });
     repository.membersOf.mockResolvedValue(
       members.map((userId) => ({
@@ -134,6 +136,29 @@ describe('ScimGroupsService', () => {
     expect(
       await patch([ADA], { op: 'Replace', path: 'members', value: named(BOB) }),
     ).toEqual({ added: [BOB], removed: [ADA] });
+  });
+
+  it('refuses a list whose groups hold too many members together, unless it leaves them out', async () => {
+    const group = { externalId: null, name: 'Sales', ...at };
+    repository.list.mockResolvedValue([{ unitId: GROUP, ...group }]);
+    repository.count.mockResolvedValue(1);
+    // As many as are asked for: more than one answer may hold.
+    repository.membersOf.mockImplementation(
+      async (_: string[], limit: number) =>
+        Array.from({ length: limit }, () => ({
+          unitId: GROUP,
+          userId: ADA,
+          email: 'ada@example.com',
+        })),
+    );
+    await expect(service.list({})).rejects.toMatchObject({
+      status: 400,
+      response: { scimType: 'tooMany' },
+    });
+    const { Resources } = await service.list({ excludedAttributes: 'members' });
+    expect(Resources).toEqual([
+      expect.not.objectContaining({ members: expect.anything() }),
+    ]);
   });
 
   it('removes and adds thousands at once', async () => {

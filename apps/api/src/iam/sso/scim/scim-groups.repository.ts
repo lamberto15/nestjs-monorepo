@@ -170,7 +170,7 @@ export class ScimGroupsRepository {
    * The current members of these units, with their address, by address: the
    * users the IdP provisioned, so one it deleted is never in the way.
    */
-  membersOf(unitIds: string[]) {
+  membersOf(unitIds: string[], limit: number) {
     const member = organizationalUnitMemberships;
     return this.db
       .select({
@@ -182,7 +182,8 @@ export class ScimGroupsRepository {
       .innerJoin(scimUsers, eq(scimUsers.userId, member.userId))
       .innerJoin(users, eq(users.id, member.userId))
       .where(and(inArray(member.unitId, unitIds), currentMembership()))
-      .orderBy(asc(users.email));
+      .orderBy(asc(users.email))
+      .limit(limit);
   }
 
   private select(where?: SQL) {
