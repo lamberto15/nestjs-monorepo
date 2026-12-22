@@ -630,7 +630,8 @@ export class ScimUsersService implements ScimMembers {
   private resource(row: Row) {
     const base = this.http.appUrl;
     return {
-      ...row.attributes,
+      // Filtered again: an instance of an earlier release kept the password.
+      ...attributesOf(row.attributes),
       schemas: [
         SCIM_SCHEMA.user,
         ...(row.attributes[SCIM_SCHEMA.enterpriseUser]
@@ -651,7 +652,7 @@ export class ScimUsersService implements ScimMembers {
   }
 }
 
-const attributesOf = (input: ScimUserInput) =>
+const attributesOf = (input: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(input).filter(
       ([key, value]) =>

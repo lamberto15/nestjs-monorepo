@@ -362,6 +362,17 @@ describe('SCIM provisioning (e2e)', () => {
     );
     expect(row!.attributes).toMatchObject({ title: 'Engineer' });
     expect(JSON.stringify(row)).not.toContain(password);
+
+    // Nor one that an instance of an earlier release wrote meanwhile.
+    await inTenant(tenantId, () =>
+      db()
+        .update(scimUsers)
+        .set({ attributes: { ...row!.attributes, password } })
+        .where(eq(scimUsers.userId, id)),
+    );
+    const read = await send('GET', `/Users/${id}`, scim);
+    expect(read.json()).toMatchObject({ title: 'Engineer' });
+    expect(read.body).not.toContain(password);
   });
 
   it('refuses a new userName outside the verified domains, by PUT and PATCH alike', async () => {
