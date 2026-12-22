@@ -507,7 +507,7 @@ describe('importing a file', () => {
           format: 'csv',
           status: 'completed',
           progress: { processed: 2 },
-          result: { rows: 2, imported: 2, failed: 0 },
+          result: { rows: 2, imported: 2, created: 2, updated: 0, failed: 0 },
         },
       },
     });
@@ -525,7 +525,7 @@ describe('importing a file', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     expect(
-      await screen.findByText('2 rows read: 2 imported, 0 refused.'),
+      await screen.findByText('2 rows read: 2 created, 0 updated, 0 refused.'),
     ).toBeVisible();
     expect(calls.imports).toEqual([
       { name: 'test-items', dryRun: 'false', file: 'test-items.csv' },

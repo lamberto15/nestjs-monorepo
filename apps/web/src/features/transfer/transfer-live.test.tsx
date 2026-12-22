@@ -118,7 +118,7 @@ describe('an export or import on screen', () => {
     expect(calls.get).toBe(2);
   });
 
-  it('finishes on data.import-finished', async () => {
+  it('finishes on data.import-finished, with what it saved and where it stopped', async () => {
     const state: State = { i: running('i', 'import') };
     useTransfers(state);
     await mountStatus(['i']);
@@ -126,23 +126,33 @@ describe('an export or import on screen', () => {
     connect(fake);
     expect(await screen.findByText(/Working… 40 rows/)).toBeVisible();
 
+    // The row it stopped at is among the API's failed ones.
+    const counts = {
+      rows: 10,
+      imported: 9,
+      created: 9,
+      updated: 0,
+      failed: 2,
+      stopped: { row: 11, message: 'The database went away.' },
+    };
     state.i = {
       ...running('i', 'import'),
       status: 'completed',
-      result: { rows: 10, imported: 9, failed: 1, dryRun: false },
+      result: { ...counts, dryRun: false },
     };
     act(() =>
       fake.emit('data.import-finished', {
         id: 'i',
         name: 'test-items',
-        rows: 10,
-        imported: 9,
-        failed: 1,
+        ...counts,
       }),
     );
     expect(
-      await screen.findByText('10 rows read: 9 imported, 1 refused.'),
+      await screen.findByText('10 rows read: 9 created, 0 updated, 1 refused.'),
     ).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Stopped at row 11: The database went away.',
+    );
   });
 
   it('does not poll while the socket is connected', async () => {

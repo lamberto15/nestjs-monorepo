@@ -33,6 +33,7 @@ import {
   type ChildImportMode,
   type ImportColumn,
   type ImportLimits as Limits,
+  type ImportProgress,
   TRANSFER_FORMATS,
   type TransferFormat,
   type TransferJob,
@@ -89,6 +90,41 @@ export const publicReason = (reason: string | undefined) =>
   reason && SHOWN_REASON.test(reason)
     ? reason.replace(SHOWN_REASON, '')
     : 'The transfer failed. Check the file, or ask an administrator (the transfer id is in the logs).';
+
+/**
+ * Why a transfer failed, for people, and what an import had saved by then:
+ * those rows stay, so the whole file imported again would save them twice.
+ */
+export function failureOf(
+  { data, progress }: Pick<Job<TransferJob>, 'data' | 'progress'>,
+  reason: string | undefined,
+) {
+  const parts = [publicReason(reason)];
+  if (data.kind === 'import' && !data.dryRun) {
+    const {
+      imported,
+      savedTo = 0,
+      savingTo,
+    } = progress as Partial<ImportProgress>;
+    if (imported && savedTo) {
+      parts.push(
+        `The rows of the file up to row ${savedTo} are done (${imported} ${data.matchOn ? 'updated' : 'created'}): import only the ones after it.`,
+      );
+    }
+    if (savingTo) {
+      parts.push(
+        `Rows ${savedTo + 1} to ${savingTo} were being saved when it failed: check whether they are there before you import them.`,
+      );
+    }
+  }
+  return parts.join(' ');
+}
+
+/** The records an import's rows made: each created or, with `matchOn`, each updated. */
+export const createdOrUpdated = (imported: number, matchOn?: string) => ({
+  created: matchOn ? 0 : imported,
+  updated: matchOn ? imported : 0,
+});
 
 const notFound = (kind: 'export' | 'import', name: string) =>
   new NotFoundException(`Nothing to ${kind} named "${name}".`);
@@ -567,7 +603,7 @@ export class DataTransferService {
           : { processed: 0 },
     };
     if (state === 'failed') {
-      return { ...base, error: publicReason(job.failedReason) };
+      return { ...base, error: failureOf(job, job.failedReason) };
     }
     if (state !== 'completed') return base;
     const result = job.returnvalue;
@@ -585,12 +621,17 @@ export class DataTransferService {
       result: {
         rows: result.rows,
         imported: result.imported,
+        ...createdOrUpdated(
+          result.imported,
+          job.data.kind === 'import' ? job.data.matchOn : undefined,
+        ),
         ...(result.childrenImported !== undefined && {
           childrenImported: result.childrenImported,
         }),
         failed: result.failed,
         dryRun: result.dryRun,
         ...(errorsUrl && { errorsUrl }),
+        ...(result.stopped && { stopped: result.stopped }),
       },
     };
   }

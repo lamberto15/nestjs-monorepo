@@ -32,16 +32,19 @@ export const dataExportReady = defineRealtimeEvent(
   'An export is ready: url is a signed link to the file.',
 );
 
-/** To whoever started the import: how many rows went in and how many were refused. */
+/** To whoever started the import: how many rows went in, how many were refused, and where it stopped. */
 export const dataImportFinished = defineRealtimeEvent(
   'data.import-finished',
   z.object({
     ...transfer,
     rows: z.int(),
     imported: z.int(),
+    created: z.int(),
+    updated: z.int(),
     failed: z.int(),
+    stopped: z.object({ row: z.int(), message: z.string() }).optional(),
   }),
-  'An import ended: how many rows were imported and how many refused.',
+  'An import ended: how many rows were imported (created or updated) and how many refused; stopped when it ended before the end of the file, at the first row not imported.',
 );
 
 /** An export at most once a second, an import every PROGRESS_EVERY rows. */

@@ -76,6 +76,14 @@ are written in groups of 200, each group in one transaction. A refused group
 is retried row by row. Every refused row lands in an errors CSV (row, field,
 message). The upload is deleted when the import ends.
 
+An import that breaks part-way (the database goes away, a row the code did
+not expect) writes nothing more. The groups already saved stay, so it
+finishes with their counts, and `stopped` says why and from which row of the
+file to go on. When it had saved nothing, or cannot finish (its worker was
+lost), it fails, and `error` says how many rows are saved, if any, and which
+were being saved at that moment. A job that had saved rows is refused when it
+is run again (a retry at `/v1/ops/queues`), so no row is written twice.
+
 `GET /v1/data/imports/{name}/template` gives a file to fill. The Excel
 template has a guide sheet, Text (`@`) formatting on text columns, and dropdowns. Saved mappings live under
 `/v1/data/imports/{name}/mappings`, at most 50 per import.
@@ -115,8 +123,9 @@ tenant settings `dataTransfer.importMaxMiB` and `dataTransfer.importMaxRows`
 may only lower them. The limits are resolved when the upload arrives and
 kept with the job. An import that reaches the row limit, or more than 10,000
 refused rows, stops reading there and finishes: what was written stays and is
-counted, and the errors CSV's last line says where and why it stopped. A file
-of more than 1,000 columns, counted to its last named one, is refused.
+counted, and `stopped` and the errors CSV's last line name the first row not
+read and why. A file of more than 1,000 columns, counted to its last named
+one, is refused.
 
 ## Status
 

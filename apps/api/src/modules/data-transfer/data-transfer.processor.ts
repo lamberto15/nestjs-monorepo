@@ -6,6 +6,7 @@ import { Logger } from '@nestjs/common';
 import { StorageDisk } from '@nestjs/storage';
 import type { Job } from 'bullmq';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { reportError } from '../../core/observability/report-error.js';
 import { Events } from '../../core/outbox/events.js';
 import { inTenantOf, TenantWorkerHost } from '../../core/tenancy/tenant-job.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
@@ -30,13 +31,16 @@ import {
   splitRowByPrefixes,
 } from './child-grouping.js';
 import {
+  createdOrUpdated,
   DATA_TRANSFERS,
+  failureOf,
   publicReason,
   shownReason,
   TransferRefused,
   transferKey,
 } from './data-transfer.service.js';
 import type {
+  ImportProgress,
   ImportRowError,
   TransferColumn,
   TransferFormat,
@@ -60,9 +64,9 @@ import { TRANSFER_LINK_TTL_MS } from './transfer-retention.js';
 import { bodyOf, importSchema } from './record-transfer.js';
 import {
   type EmbeddedChild,
+  ImportBroke,
   type ImportChildRow,
   type ImportGroup,
-  type ImportRow,
   RecordTransfers,
 } from './record-transfers.js';
 
@@ -85,6 +89,7 @@ interface ChildImportContext {
 
 interface ActiveParentGroup {
   row: number;
+  to: number;
   match?: string;
   rawParent: Record<string, unknown>;
   body?: Record<string, unknown>;
@@ -107,6 +112,14 @@ const GROUP = 200;
 /** Errors kept in an import's report: past it, the import is stopped as unusable. */
 const MAX_ERRORS = 10_000;
 
+/** What people may read of an error is marked; the rest stays in the logs. */
+const marked = (error: unknown) =>
+  error instanceof TransferRefused ||
+  error instanceof FormatError ||
+  error instanceof MappingError
+    ? new Error(shownReason(error.message))
+    : error;
+
 /**
  * Runs exports and imports on the workers, in the tenant the job was
  * started in (TenantWorkerHost). The principal is looked up again first: a
@@ -117,7 +130,7 @@ const MAX_ERRORS = 10_000;
  */
 // maxStalledCount 0: an import whose worker was lost (a redeploy mid-way)
 // fails instead of starting over from row 1 and creating its committed
-// groups again; onFailed then reports it.
+// groups again; onFailed then reports it, with what its progress says it saved.
 @Processor(DATA_TRANSFERS, { concurrency: 2, maxStalledCount: 0 })
 export class DataTransferProcessor extends TenantWorkerHost<
   TransferJob,
@@ -138,7 +151,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
     super();
   }
 
-  async handle(job: Job<TransferJob>): Promise<TransferResult> {
+  async handle(job: Job<TransferJob>, token?: string): Promise<TransferResult> {
     let result: TransferResult;
     try {
       const { kind, id, tenantId } = job.data.principal;
@@ -154,17 +167,9 @@ export class DataTransferProcessor extends TenantWorkerHost<
       result =
         job.data.kind === 'export'
           ? await this.export(job as Job<ExportJob>, principal)
-          : await this.import(job as Job<ImportJob>, principal);
+          : await this.import(job as Job<ImportJob>, principal, token!);
     } catch (error) {
-      // What people may read is marked; the rest stays in the logs.
-      if (
-        error instanceof TransferRefused ||
-        error instanceof FormatError ||
-        error instanceof MappingError
-      ) {
-        throw new Error(shownReason(error.message));
-      }
-      throw error;
+      throw marked(error);
     }
     await this.finished({
       id: job.id!,
@@ -181,18 +186,19 @@ export class DataTransferProcessor extends TenantWorkerHost<
     if (!job) return;
     this.logger.warn('A transfer failed', { id: job.id, error: error.message });
     await inTenantOf(job.data, async () => {
+      // After the queue marked it failed, so a refetch says `failed`; before
+      // the event, whose database may be what failed.
+      this.realtime.toPrincipal(job.data.principal, dataFailed, {
+        id: job.id!,
+        name: job.data.name,
+        kind: job.data.kind,
+        error: failureOf(job, error.message),
+      });
       await this.finished({
         id: job.id!,
         job: job.data,
         status: 'failed',
         error: error.message,
-      });
-      // After the queue marked it failed, so a refetch says `failed`.
-      this.realtime.toPrincipal(job.data.principal, dataFailed, {
-        id: job.id!,
-        name: job.data.name,
-        kind: job.data.kind,
-        error: publicReason(error.message),
       });
     }).catch((failure: unknown) =>
       this.logger.error('A failed transfer could not be announced', {
@@ -285,6 +291,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
   private async import(
     job: Job<ImportJob>,
     principal: RequestPrincipal,
+    token: string,
   ): Promise<TransferResult> {
     const {
       name,
@@ -358,56 +365,58 @@ export class DataTransferProcessor extends TenantWorkerHost<
       }
     }
     const action = matchOn ? 'update' : 'create';
-    const errors: ImportRowError[] = [];
-    const flatGroup: ImportRow[] = [];
-    const parentGroups: ImportGroup[] = [];
+    let errors: ImportRowError[] = [];
+    const pending: ImportGroup[] = [];
     const seen = new Set<string>();
     let rows = 0;
     let imported = 0;
     let childrenImported = 0;
+    let savedTo = 0;
+    let lost = false;
     let usesChildren: boolean | undefined;
     let active: ActiveParentGroup | null = null;
-    // Why reading stopped early (a limit). Not a failure: groups already
-    // written stay, so the import finishes and its result and errors file
-    // say what went in, rather than a bare failure inviting a re-import.
+    // Why it ended before the end of the file (a limit, or it broke). Not a
+    // failure: groups already written stay, so the import finishes and its
+    // result and errors file say what went in, rather than a bare failure
+    // inviting a re-import.
     let stopped: ImportRowError | undefined;
-    const refuse = (refused: ImportRowError[]) => {
-      errors.push(...refused);
-      if (errors.length > MAX_ERRORS && !stopped && refused.length) {
-        stopped = {
-          row: refused[0]!.row,
-          path: '',
-          message: `More than ${MAX_ERRORS} errors: the rows after this one were not read. Check the file's format and columns.`,
-        };
+    const refuse = (refused: ImportRowError[]) => errors.push(...refused);
+    const progress = (savingTo?: number) =>
+      job.updateProgress({
+        processed: rows,
+        imported,
+        failed: errors.length,
+        savedTo,
+        savingTo,
+      } satisfies ImportProgress);
+    // Never what ends an import: its next commit needs Redis to answer anyway.
+    const tell = () => progress().catch(() => undefined);
+    const flush = async () => {
+      if (!pending.length) return;
+      for await (const saved of this.transfers.write(
+        principal,
+        registration,
+        pending.splice(0),
+        {
+          matchOn,
+          childMode,
+          committing: async (to) => {
+            // Taken for lost, it was already told as failed: it saves no more.
+            lost = !(await job.extendLock(
+              token,
+              this.worker.opts.lockDuration!,
+            ));
+            if (lost) throw new Error('The import lost its lock.');
+            await progress(to);
+          },
+        },
+      )) {
+        imported += saved.written;
+        childrenImported += saved.childrenWritten;
+        savedTo = saved.to;
+        refuse(saved.errors);
+        await tell();
       }
-    };
-    const flushFlat = async () => {
-      if (!flatGroup.length) return;
-      const { written, errors: refused } = await this.transfers.write(
-        principal,
-        registration,
-        flatGroup.splice(0),
-        matchOn,
-      );
-      imported += written;
-      refuse(refused);
-    };
-    const flushGrouped = async () => {
-      if (!parentGroups.length) return;
-      const {
-        written,
-        childrenWritten,
-        errors: refused,
-      } = await this.transfers.writeGroups(
-        principal,
-        registration,
-        parentGroups.splice(0),
-        matchOn,
-        childMode,
-      );
-      imported += written;
-      childrenImported += childrenWritten;
-      refuse(refused);
     };
     const finalizeActive = async () => {
       if (!active) return;
@@ -422,13 +431,14 @@ export class DataTransferProcessor extends TenantWorkerHost<
         childrenImported += closing.totalChildren;
         return;
       }
-      parentGroups.push({
+      pending.push({
         row: closing.row,
+        to: closing.to,
         body: closing.body!,
         match: closing.match,
         children: closing.children,
       });
-      if (parentGroups.length >= GROUP) await flushGrouped();
+      if (pending.length >= GROUP) await flush();
     };
     const validateParent = async (
       row: number,
@@ -486,6 +496,12 @@ export class DataTransferProcessor extends TenantWorkerHost<
       );
     };
     try {
+      const before = job.progress as Partial<ImportProgress>;
+      if (!dryRun && (before.imported || before.savingTo)) {
+        throw new TransferRefused(
+          'This import was already run: it is not run again.',
+        );
+      }
       const { body } = await this.disk.get(key);
       // The job's size limit, on the bytes read (the upload was refused past it already).
       let size = 0;
@@ -509,7 +525,6 @@ export class DataTransferProcessor extends TenantWorkerHost<
         mapping,
         repeatablePrefixes: new Set(childContexts.keys()),
       })) {
-        if (stopped) break;
         if (row === 1) {
           if (matchOn && !Object.hasOwn(record, matchOn)) {
             throw new TransferRefused(
@@ -523,7 +538,13 @@ export class DataTransferProcessor extends TenantWorkerHost<
               return dot > 0 && allPrefixes.has(header.slice(0, dot));
             });
         }
-        if (row > limits.maxRows) {
+        const limit =
+          row > limits.maxRows
+            ? `${limits.maxRows} row limit`
+            : errors.length > MAX_ERRORS
+              ? `${MAX_ERRORS} error limit`
+              : undefined;
+        if (limit) {
           if (usesChildren && active) {
             const { parentRecord } = splitRowByPrefixes(record, allPrefixes);
             if (continuesGroup(active, parentRecord)) {
@@ -533,7 +554,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
                 {
                   row: discarded.row,
                   path: '',
-                  message: `The parent group spans past the ${limits.maxRows} row limit and was not imported.`,
+                  message: `The parent group spans past the ${limit} and was not imported.`,
                 },
               ]);
             } else {
@@ -543,7 +564,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
           stopped = {
             row,
             path: '',
-            message: `The file has more than the ${limits.maxRows} row limit: this row and the ones after it were not read.`,
+            message: `The file has more than the ${limit}: this row and the ones after it were not read.`,
           };
           break;
         }
@@ -581,8 +602,14 @@ export class DataTransferProcessor extends TenantWorkerHost<
           } else if (dryRun) {
             imported++;
           } else {
-            flatGroup.push({ row, body: validated.body!, match });
-            if (flatGroup.length >= GROUP) await flushFlat();
+            pending.push({
+              row,
+              to: row,
+              body: validated.body!,
+              match,
+              children: new Map(),
+            });
+            if (pending.length >= GROUP) await flush();
           }
         } else {
           const { parentRecord, childrenByPrefix } = splitRowByPrefixes(
@@ -590,6 +617,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
             allPrefixes,
           );
           if (active && continuesGroup(active, parentRecord)) {
+            active.to = row;
             if (parentHasData(parentRecord, declaration, matchOn)) {
               const conflicts = parentFieldConflicts(
                 active.rawParent,
@@ -622,6 +650,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
             const hasParent = parentHasData(parentRecord, declaration, matchOn);
             const nextGroup: ActiveParentGroup = {
               row,
+              to: row,
               match,
               rawParent: parentRecord,
               failed: false,
@@ -832,11 +861,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
           }
         }
         if (row % PROGRESS_EVERY === 0) {
-          await job.updateProgress({
-            processed: rows,
-            imported,
-            failed: errors.length,
-          });
+          await tell();
           this.realtime.toPrincipal(principal, dataProgress, {
             id: job.id!,
             name,
@@ -848,13 +873,30 @@ export class DataTransferProcessor extends TenantWorkerHost<
         }
       }
       await finalizeActive();
-      await flushFlat();
-      await flushGrouped();
-      if (stopped) errors.push(stopped);
+      await flush();
+    } catch (error) {
+      const { row, cause, inDoubt } =
+        error instanceof ImportBroke ? error : new ImportBroke(rows, error);
+      // Nothing is saved, or it is not known here what is: it fails.
+      if (dryRun || !imported || inDoubt || lost) throw cause;
+      rows = savedTo;
+      errors = errors.filter((refused) => refused.row <= savedTo);
+      stopped = {
+        row: savedTo + 1,
+        path: '',
+        message: `${publicReason((marked(cause) as Error).message)} It got as far as row ${row}: the rows from row ${savedTo + 1} on are left to import.`,
+      };
+      this.logger.warn('An import stopped part-way', {
+        id: job.id,
+        row,
+        error: String(cause),
+      });
+      reportError(cause);
     } finally {
       // The upload was only a means: it goes, whatever happened.
       await this.disk.delete(key).catch(() => undefined);
     }
+    if (stopped) errors.push(stopped);
     let errorsKey: string | undefined;
     if (errors.length) {
       errorsKey = transferKey(tenantId, `${job.id}-errors.csv`);
@@ -866,18 +908,23 @@ export class DataTransferProcessor extends TenantWorkerHost<
       );
     }
     const failed = new Set(errors.map((error) => error.row)).size;
-    this.realtime.toPrincipal(principal, dataImportFinished, {
-      id: job.id!,
-      name,
-      rows,
-      imported,
-      failed,
-    });
+    const ended = stopped && {
+      stopped: { row: stopped.row, message: stopped.message },
+    };
     await this.audit.record(principal, {
       action: dryRun ? 'data.import-checked' : 'data.imported',
       targetType: 'data-transfer',
       targetId: job.id,
       details: { name, format, rows, imported, failed, action },
+    });
+    this.realtime.toPrincipal(principal, dataImportFinished, {
+      id: job.id!,
+      name,
+      rows,
+      imported,
+      ...createdOrUpdated(imported, matchOn),
+      failed,
+      ...ended,
     });
     return {
       kind: 'import',
@@ -887,6 +934,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       failed,
       dryRun,
       errorsKey,
+      ...ended,
     };
   }
 

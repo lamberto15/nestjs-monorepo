@@ -33,6 +33,7 @@ import { recordPermissions } from '../records/record.permissions.js';
 import { RecordPolicy } from '../records/record.policy.js';
 import { recordSchemas } from '../records/record.schemas.js';
 import { RecordsModule } from '../records/records.module.js';
+import { Records } from '../records/records.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { DataTransferModule } from './data-transfer.module.js';
 import { DATA_TRANSFERS } from './data-transfer.service.js';
@@ -127,6 +128,7 @@ type Transfer = {
     failed?: number;
     dryRun?: boolean;
     errorsUrl?: string;
+    stopped?: { row: number; message: string };
   };
 };
 
@@ -591,6 +593,35 @@ describe('embedded child table data transfer (e2e)', () => {
     ).body;
     expect(capErr).toMatch(/^19,,.*20 row limit/m);
     expect(capErr).toMatch(/^21,,.*20 row limit/m);
+  });
+
+  it('goes on after the last child row of what it saved when it breaks', async () => {
+    await resetTables();
+    const { store } = app.get(Records).of('TestItem');
+    const create = store.create.bind(store);
+    vi.spyOn(store, 'create').mockImplementation((by, values, options) =>
+      (values as { title?: string }).title === 'Broken'
+        ? Promise.reject(new Error('Connection terminated unexpectedly'))
+        : create(by, values, options),
+    );
+    const broken = await importCsv(
+      [
+        'code,title,stages.code',
+        'ONE,First,S-1',
+        'TWO,Second,S-1',
+        // Refused by the unique code: each parent is then written alone.
+        'ONE,Taken,S-1',
+        'FOUR,Fourth,S-1',
+        ',,S-2',
+        'FIVE,Broken,S-1',
+      ].join('\r\n'),
+    );
+    vi.restoreAllMocks();
+    expect(broken).toMatchObject({
+      status: 'completed',
+      result: { rows: 5, imported: 3, childrenImported: 4, failed: 2 },
+    });
+    expect(broken.result?.stopped?.row).toBe(6);
   });
 
   it('expands multi-column mappings and childDelimiter for single-field child tables', async () => {

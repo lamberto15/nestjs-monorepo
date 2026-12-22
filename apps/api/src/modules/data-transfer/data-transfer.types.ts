@@ -116,4 +116,23 @@ export type TransferResult =
       dryRun: boolean;
       /** The error report (CSV), when some rows failed. */
       errorsKey?: string;
+      /** Where it ended before the end of its file, and why: this row and the ones after it are not in. */
+      stopped?: { row: number; message: string };
     };
+
+/**
+ * An import's progress, kept with its job: all that is left to tell what it
+ * saved when it fails or its worker is lost, and that it did when it is run
+ * again.
+ */
+export interface ImportProgress {
+  /** Rows read. */
+  processed: number;
+  /** Rows saved. */
+  imported: number;
+  failed: number;
+  /** The row of the file up to which every row is saved or refused. */
+  savedTo: number;
+  /** While a transaction commits: the last row it saves. */
+  savingTo?: number;
+}

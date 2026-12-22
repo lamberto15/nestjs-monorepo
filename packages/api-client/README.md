@@ -196,7 +196,7 @@ function that removes it.
 | `notification.removed`       | `{ id }`                                                                                                                         |
 | `notifications.unread-count` | `{ unread }`                                                                                                                     |
 | `data.export-ready`          | `{ id, name, rows, url }`                                                                                                        |
-| `data.import-finished`       | `{ id, name, rows, imported, failed }`                                                                                           |
+| `data.import-finished`       | `{ id, name, rows, imported, created, updated, failed, stopped? }`                                                               |
 | `data.progress`              | `{ id, name, kind, processed }` (an import also `imported`, `failed`), throttled                                                 |
 | `data.failed`                | `{ id, name, kind, error }`: an export or import failed for good                                                                 |
 | `bulk.progress`              | `{ id, name, action, processed, done, failed }`, every few hundred items                                                         |

@@ -459,7 +459,7 @@ async function* csvRecords(
     }
   } catch (error) {
     throw error instanceof CsvError
-      ? new FormatError(`The file is not valid CSV: ${error.message}`)
+      ? new FormatError(`The file is not valid CSV: ${error.message}.`)
       : error;
   }
 }

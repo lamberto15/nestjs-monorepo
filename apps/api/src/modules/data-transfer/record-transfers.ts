@@ -59,13 +59,6 @@ import {
   uniqueWithinKey,
 } from './record-transfer.js';
 
-/** One valid row of an import, ready to write: its body, and the value it is matched by. */
-export interface ImportRow {
-  row: number;
-  body: Record<string, unknown>;
-  match?: string;
-}
-
 /** An embedded child relation discovered from `DataTransferModule.forRecord(..., { embedIn })`. */
 export interface EmbeddedChild {
   readonly child: RecordRegistration;
@@ -83,12 +76,40 @@ export interface ImportChildRow {
   body: Record<string, unknown>;
 }
 
-/** One parent import group with its valid child rows packed by embed prefix. */
+/**
+ * One valid row of an import, ready to write: its body, the value it is
+ * matched by, and its valid child rows packed by embed prefix (none in a
+ * file without child columns), which end at the file's row `to`.
+ */
 export interface ImportGroup {
   row: number;
+  to: number;
   body: Record<string, unknown>;
   match?: string;
   children: Map<string, ImportChildRow[]>;
+}
+
+/** What one transaction of an import saved, up to which row of the file, and the rows it refused. */
+export interface SavedRows {
+  to: number;
+  written: number;
+  childrenWritten: number;
+  errors: ImportRowError[];
+}
+
+/**
+ * What no refusal explains (the database gone, a row the code did not
+ * expect) ended an import while it wrote `row`: that transaction is rolled
+ * back, or `inDoubt` when it was the commit that failed.
+ */
+export class ImportBroke extends Error {
+  constructor(
+    readonly row: number,
+    override readonly cause: unknown,
+    readonly inDoubt = false,
+  ) {
+    super();
+  }
 }
 
 const VALID_PREFIX = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -860,101 +881,62 @@ export class RecordTransfers implements OnModuleInit {
   }
 
   /**
-   * Writes a group of valid rows in one transaction, each as the record's
-   * POST (or, matched, its PATCH) would: the field-level permissions, then
-   * the store, whose add-ons' hooks, audit entry and event go with it. A
-   * row's 4xx rolls the group back; each row is then written alone, so one
-   * bad row is reported alone. Anything else fails the import. Returns the
-   * rows written and the refusals.
+   * Writes valid groups in one transaction, each row as the record's POST
+   * (or, matched, its PATCH) would: the field-level permissions, then the
+   * store, whose add-ons' hooks, audit entry and event go with it. A 4xx
+   * rolls it back; each group is then written alone, so one bad row is
+   * reported alone, a parent and its children staying atomic together.
+   * Anything else is an ImportBroke, and nothing more is written. Yields
+   * what each transaction saved once it is committed, so that is known when
+   * a later one breaks. `committing` runs last in each transaction.
    */
-  async write(
-    principal: Principal,
-    registration: RecordRegistration,
-    rows: readonly ImportRow[],
-    matchOn?: string,
-  ): Promise<{ written: number; errors: ImportRowError[] }> {
-    try {
-      await this.txHost.withTransaction(async () => {
-        for (const row of rows) {
-          await this.writeOne(principal, registration, row, matchOn);
-        }
-      });
-      return { written: rows.length, errors: [] };
-    } catch (error) {
-      if (!refusal(error, 0)) throw error;
-    }
-    let written = 0;
-    const errors: ImportRowError[] = [];
-    for (const row of rows) {
-      try {
-        await this.txHost.withTransaction(() =>
-          this.writeOne(principal, registration, row, matchOn),
-        );
-        written++;
-      } catch (error) {
-        const refused = refusal(error, row.row);
-        if (!refused) throw error;
-        errors.push(...refused);
-      }
-    }
-    return { written, errors };
-  }
-
-  /**
-   * Writes a batch of parent+child groups in one transaction; any 4xx rolls
-   * back the batch and retries one parent group at a time so each parent +
-   * all its children stay atomic together.
-   */
-  async writeGroups(
+  async *write(
     principal: Principal,
     registration: RecordRegistration,
     groups: readonly ImportGroup[],
-    matchOn?: string,
-    childMode: ChildImportMode = 'merge',
-  ): Promise<{
-    written: number;
-    childrenWritten: number;
-    errors: ImportRowError[];
-  }> {
-    try {
+    {
+      matchOn,
+      childMode,
+      committing,
+    }: {
+      matchOn?: string;
+      childMode: ChildImportMode;
+      committing: (to: number) => Promise<void>;
+    },
+  ): AsyncGenerator<SavedRows> {
+    const save = async (batch: readonly ImportGroup[]): Promise<SavedRows> => {
+      const { to } = batch.at(-1)!;
+      let { row } = batch[0]!;
       let childrenWritten = 0;
-      await this.txHost.withTransaction(async () => {
-        for (const group of groups) {
-          childrenWritten += await this.writeOneGroup(
-            principal,
-            registration,
-            group,
-            matchOn,
-            childMode,
-          );
-        }
-      });
-      return { written: groups.length, childrenWritten, errors: [] };
-    } catch (error) {
-      if (!refusal(error, 0)) throw error;
-    }
-    let written = 0;
-    let childrenWritten = 0;
-    const errors: ImportRowError[] = [];
-    for (const group of groups) {
+      let atCommit = false;
       try {
-        childrenWritten += await this.txHost.withTransaction(() =>
-          this.writeOneGroup(
-            principal,
-            registration,
-            group,
-            matchOn,
-            childMode,
-          ),
-        );
-        written++;
+        await this.txHost.withTransaction(async () => {
+          for (const group of batch) {
+            ({ row } = group);
+            childrenWritten += await this.writeOneGroup(
+              principal,
+              registration,
+              group,
+              matchOn,
+              childMode,
+            );
+          }
+          await committing(to);
+          atCommit = true;
+        });
       } catch (error) {
-        const refused = refusal(error, group.row);
-        if (!refused) throw error;
-        errors.push(...refused);
+        const errors = atCommit ? undefined : refusal(error, row);
+        if (!errors) throw new ImportBroke(row, error, atCommit);
+        return { to, written: 0, childrenWritten: 0, errors };
       }
+      return { to, written: batch.length, childrenWritten, errors: [] };
+    };
+    const all = await save(groups);
+    if (all.written) {
+      yield all;
+      return;
     }
-    return { written, childrenWritten, errors };
+    for (const group of groups) yield await save([group]);
   }
 
   private async writeOneGroup(
@@ -967,7 +949,7 @@ export class RecordTransfers implements OnModuleInit {
     const parentRow = await this.writeOne(
       principal,
       registration,
-      { row: group.row, body: group.body, match: group.match },
+      group,
       matchOn,
     );
     const embeds = new Map(
@@ -1155,7 +1137,7 @@ export class RecordTransfers implements OnModuleInit {
   private async writeOne(
     principal: Principal,
     { declaration, store, feature }: RecordRegistration,
-    { body, match }: ImportRow,
+    { body, match }: ImportGroup,
     matchOn?: string,
   ): Promise<RecordRow> {
     if (!matchOn) {

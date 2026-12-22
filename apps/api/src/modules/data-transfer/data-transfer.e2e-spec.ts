@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
-import type { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { Job, type Queue } from 'bullmq';
+import { eq, like } from 'drizzle-orm';
 import { readXlsx } from 'turbosheet';
 import { member } from '../../../test/access.js';
 import { accessTokenFor } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import {
   createTestItem,
   unitWithLead,
@@ -20,11 +23,14 @@ import {
 } from '../../../test/records.js';
 import type { Database } from '../../core/database/database.js';
 import { SharedLocksModule } from '../../core/locks/locks.module.js';
+import { Events } from '../../core/outbox/events.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { userRoles } from '../../iam/access/access.tables.js';
 import { AccessService } from '../../iam/access/access.service.js';
+import { AuditService } from '../../iam/audit/audit.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
+import { Records } from '../records/records.service.js';
 import { PeopleModule } from '../people/people.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { TestStagesModule } from '../../../test/fixtures/stages/test-stages.module.js';
@@ -34,8 +40,10 @@ import {
   dataFailed,
   dataImportFinished,
   dataProgress,
+  transferFinished,
 } from './data-transfer.events.js';
 import { DATA_TRANSFERS, transferKey } from './data-transfer.service.js';
+import { ImportLimits } from './import-limits.js';
 import { TransferFilesSweep } from './transfer-files.sweep.js';
 import { TRANSFER_KEPT_MS } from './transfer-retention.js';
 
@@ -89,8 +97,11 @@ type Transfer = {
     rows: number;
     url?: string;
     imported?: number;
+    created?: number;
+    updated?: number;
     failed?: number;
     errorsUrl?: string;
+    stopped?: { row: number; message: string };
   };
 };
 
@@ -584,7 +595,12 @@ describe('data transfer (e2e)', () => {
     // The limit is 20 here: the first 20 are written, the 21st is the report's.
     expect(tooMany).toMatchObject({
       status: 'completed',
-      result: { rows: 20, imported: 20, failed: 1 },
+      result: {
+        rows: 20,
+        imported: 20,
+        failed: 1,
+        stopped: { row: 21, message: expect.stringContaining('row limit') },
+      },
     });
     const report = (
       await app.inject({
@@ -676,6 +692,8 @@ describe('data transfer (e2e)', () => {
       name: 'test-items',
       rows: 1,
       imported: 1,
+      created: 1,
+      updated: 0,
       failed: 0,
     });
 
@@ -792,5 +810,206 @@ describe('data transfer (e2e)', () => {
     expect(await disk.exists(old)).toBe(false);
     expect(await disk.exists(fresh)).toBe(true);
     expect(await disk.exists(other)).toBe(true);
+  });
+
+  describe('an import that breaks part-way', () => {
+    const gone = new Error('Connection terminated unexpectedly');
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const allowRows = (maxRows: number) =>
+      vi
+        .spyOn(app.get(ImportLimits), 'for')
+        .mockResolvedValue({ maxBytes: 1_000_000, maxRows });
+
+    /** Starts an import of `count` rows titled `<name> 1`, `<name> 2`…, and its file. */
+    const start = async (name: string, count: number) => {
+      const file = ['title']
+        .concat(Array.from({ length: count }, (_, i) => `${name} ${i + 1}`))
+        .join('\n');
+      const started = await importOf(file);
+      expect(started.statusCode).toBe(202);
+      return { id: started.json<{ id: string }>().id, file };
+    };
+
+    /** How many records there are of that name. */
+    const saved = (name: string) =>
+      app.get(Tenancy).run(team.tenantId, async () => {
+        const rows = await app
+          .get<Database>(getDrizzleToken())
+          .select({ id: testItems.id })
+          .from(testItems)
+          .where(like(testItems.title, `${name} %`));
+        return rows.length;
+      });
+
+    it('says how many rows are in and from which one to go on', async () => {
+      allowRows(1_000);
+      const push = vi.spyOn(app.get(Realtime), 'toPrincipal');
+      // A row that fails as no refusal does, in the second group of 200.
+      const { store } = app.get(Records).of('TestItem');
+      const create = store.create.bind(store);
+      vi.spyOn(store, 'create').mockImplementation((by, values, options) =>
+        (values as { title?: string }).title === 'Part 203'
+          ? Promise.reject(gone)
+          : create(by, values, options),
+      );
+      const broken = await settled((await start('Part', 210)).id);
+      const counts = {
+        rows: 200,
+        imported: 200,
+        created: 200,
+        updated: 0,
+        failed: 1,
+        stopped: {
+          row: 201,
+          message: expect.stringContaining('as far as row 203'),
+        },
+      };
+      expect(broken).toMatchObject({ status: 'completed', result: counts });
+      expect(await saved('Part')).toBe(200);
+      expect(push).toHaveBeenCalledWith(expect.anything(), dataImportFinished, {
+        id: broken.id,
+        name: 'test-items',
+        ...counts,
+      });
+      const report = await app.inject({
+        method: 'GET',
+        url: local(broken.result!.errorsUrl!),
+      });
+      expect(report.body).toMatch(/^201,,.*from row 201 on are left/m);
+    });
+
+    it('says from which row to go on when its file cannot be read to the end', async () => {
+      allowRows(1_000);
+      const disk = app.get(StorageDisk);
+      const get = disk.get.bind(disk);
+      vi.spyOn(disk, 'get').mockImplementationOnce(async (key) => {
+        const file = await get(key);
+        const cut = async function* () {
+          yield* file.body;
+          throw gone;
+        };
+        return { ...file, body: Readable.from(cut()) };
+      });
+      const broken = await settled((await start('Cut', 210)).id);
+      expect(broken).toMatchObject({
+        status: 'completed',
+        result: { created: 200, stopped: { row: 201 } },
+      });
+      expect(await saved('Cut')).toBe(200);
+    });
+
+    it('stops after too many errors at the first row it did not save', async () => {
+      allowRows(20_000);
+      await createTestItem(app, team.editor.headers, {
+        title: 'Has the code',
+        code: 'TOO-MANY',
+      });
+      const file = [
+        'title,code',
+        // No title: 10,000 refused rows, as many as a report holds.
+        ...Array.from({ length: 10_000 }, () => ',X'),
+        // Then a group of 200 whose first the store refuses: the rest is saved.
+        'Taken,TOO-MANY',
+        ...Array.from({ length: 199 }, (_, i) => `Many ${i},`),
+        'Unread,',
+      ].join('\n');
+      const started = await importOf(file);
+      expect(await settled(started.json<{ id: string }>().id)).toMatchObject({
+        status: 'completed',
+        result: { rows: 10_200, created: 199, stopped: { row: 10_201 } },
+      });
+      expect(await saved('Many')).toBe(199);
+    });
+
+    it('fails with what it had saved when it cannot write its report', async () => {
+      // The database goes away after the last row: no audit entry, no event of its end.
+      vi.spyOn(app.get(AuditService), 'record').mockImplementation(
+        (_by, entry) =>
+          entry.action === 'data.imported'
+            ? Promise.reject(gone)
+            : Promise.resolve(),
+      );
+      vi.spyOn(app.get(Events), 'publish').mockImplementation((event) =>
+        (event as unknown) === transferFinished
+          ? Promise.reject(gone)
+          : Promise.resolve(undefined),
+      );
+      const push = vi.spyOn(app.get(Realtime), 'toPrincipal');
+      const failed = await settled((await start('Gone', 2)).id);
+      const error = expect.stringContaining('up to row 2 are done (2 created)');
+      expect(failed).toMatchObject({ status: 'failed', error });
+      await vi.waitFor(() =>
+        expect(push).toHaveBeenCalledWith(expect.anything(), dataFailed, {
+          id: failed.id,
+          name: 'test-items',
+          kind: 'import',
+          error,
+        }),
+      );
+    });
+
+    it('says what it had saved when its worker was lost, and saves nothing twice when run again', async () => {
+      const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+      const { id, file } = await start('Lost', 3);
+      await settled(id);
+      // As a worker lost before the end leaves it: the upload still there,
+      // the job failed by the next worker (BullMQ's mark of a stalled job).
+      const job = (await queue.getJob(id))!;
+      await app
+        .get(StorageDisk)
+        .put((job.data as { key: string }).key, Buffer.from(file));
+      const redis = await queue.getBackend().client;
+      await redis.hset(queue.toKey(id), {
+        defa: 'job stalled more than allowable limit',
+      });
+      await job.retry('completed');
+      const done = 'up to row 3 are done (3 created)';
+      expect(await settled(id)).toMatchObject({
+        status: 'failed',
+        error: expect.stringContaining(done),
+      });
+
+      // An operator puts the failed jobs back.
+      await job.retry('failed');
+      expect(await settled(id)).toMatchObject({
+        status: 'failed',
+        error: expect.stringMatching(/not run again.*up to row 3 are done/),
+      });
+      expect(await saved('Lost')).toBe(3);
+    });
+
+    it('writes no row again when a commit failed, and says which rows are in doubt', async () => {
+      const { store } = app.get(Records).of('TestItem');
+      const create = vi.spyOn(store, 'create');
+      const host = app.get(TransactionHost);
+      const run = host.withTransaction.bind(host) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      vi.spyOn(host, 'withTransaction').mockImplementation(
+        async (...args: unknown[]) => {
+          const before = create.mock.calls.length;
+          const result = await run(...args);
+          // The rows' own transaction: in, but the answer never came.
+          if (create.mock.calls.length === before + 2) throw gone;
+          return result as never;
+        },
+      );
+      const failed = await settled((await start('Doubt', 2)).id);
+      expect(failed).toMatchObject({
+        status: 'failed',
+        error: expect.stringContaining('Rows 1 to 2 were being saved'),
+      });
+      expect(await saved('Doubt')).toBe(2);
+    });
+
+    it('saves nothing more once another worker gave it up as lost', async () => {
+      vi.spyOn(Job.prototype, 'extendLock').mockResolvedValue(0);
+      const failed = await settled((await start('Late', 2)).id);
+      expect(failed.status).toBe('failed');
+      expect(await saved('Late')).toBe(0);
+    });
   });
 });

@@ -162,7 +162,9 @@ function ExportDone(props: { transfer: Transfer }) {
 function ImportReport(props: { transfer: Transfer }) {
   const { t } = useTranslation('transfer');
   const { result } = props.transfer;
-  const failed = result?.failed ?? 0;
+  const stopped = result?.stopped;
+  // The row it stopped at counts as failed in the API; here it is told apart.
+  const failed = (result?.failed ?? 0) - (stopped ? 1 : 0);
   const children = result?.childrenImported;
   const hasChildren = children !== undefined && children > 0;
   return (
@@ -177,11 +179,18 @@ function ImportReport(props: { transfer: Transfer }) {
             })
           : t(hasChildren ? 'import.importedWithChildren' : 'import.imported', {
               rows: result?.rows ?? 0,
-              imported: result?.imported ?? 0,
+              created: result?.created ?? 0,
+              updated: result?.updated ?? 0,
               ...(hasChildren && { children }),
               failed,
             })}
       </p>
+      {stopped && (
+        <Alert variant="destructive" role="alert">
+          <CircleAlertIcon />
+          <AlertDescription>{t('import.stopped', stopped)}</AlertDescription>
+        </Alert>
+      )}
       {result?.errorsUrl && (
         <RowErrors url={result.errorsUrl} id={props.transfer.id} />
       )}

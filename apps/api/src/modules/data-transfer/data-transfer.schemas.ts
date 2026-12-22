@@ -230,14 +230,35 @@ export const statusSchema = z.object({
           `The file, for ${TRANSFER_LINK_TTL_MS / 60_000} minutes at most and never past \`expiresAt\`. Absent once the transfer has expired, or when you no longer hold the right it was started with.`,
         ),
       imported: z.number().optional(),
+      created: z
+        .number()
+        .optional()
+        .describe(
+          'Of the imported rows, those that made a new record (in a dry run, would make).',
+        ),
+      updated: z
+        .number()
+        .optional()
+        .describe(
+          'Of the imported rows, those that changed the record their match key names (in a dry run, would change).',
+        ),
       childrenImported: z.number().optional(),
-      failed: z.number().optional(),
+      failed: z
+        .number()
+        .optional()
+        .describe('Rows refused, and the one it stopped at.'),
       dryRun: z.boolean().optional(),
       errorsUrl: z
         .url()
         .optional()
         .describe(
           'A CSV of the refused rows: row, field, message. Absent when `url` would be.',
+        ),
+      stopped: z
+        .object({ row: z.number(), message: z.string() })
+        .optional()
+        .describe(
+          'Set when the import ended before the end of its file, and why: this row and the ones after it are not imported.',
         ),
     })
     .optional(),
