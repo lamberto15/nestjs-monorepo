@@ -9,6 +9,20 @@ export interface RowError {
   message: string;
 }
 
+/**
+ * A file's text as the import reads it: UTF-8, or Windows-1252 (Excel's plain
+ * "CSV") when it is not. `cut`: the bytes may end inside a character.
+ */
+export function decodeText(bytes: ArrayBuffer, cut: boolean): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes, {
+      stream: cut,
+    });
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];

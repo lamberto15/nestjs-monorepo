@@ -1,7 +1,13 @@
 import { Readable } from 'node:stream';
 import { readXlsx, Workbook, writeXlsx } from 'turbosheet';
 import type { TransferFormat } from './data-transfer.types.js';
-import { createWriter, FormatError, readRecords } from './formats.js';
+import {
+  CONTENT_TYPES,
+  createWriter,
+  detectTextFormat,
+  FormatError,
+  readRecords,
+} from './formats.js';
 import { MappingError } from './import-mapping.js';
 import { instantOf, localDateTime } from './zoned-time.js';
 
@@ -266,6 +272,40 @@ describe('readRecords with a column mapping', () => {
     await expect(
       read('csv', 'title,Name\nA,B\n', { mapping: { Name: 'title' } }),
     ).rejects.toThrow(MappingError);
+  });
+});
+
+describe('the encoding of a CSV', () => {
+  const text = 'name,city\nJosé “Pepe” €5,Málaga\n';
+  // What Excel's plain "CSV" is: one byte a character, these three not Latin-1's.
+  const windows1252 = Buffer.from(
+    text.replace('“', '\x93').replace('”', '\x94').replace('€', '\x80'),
+    'latin1',
+  );
+
+  it.each([
+    ['UTF-8', Buffer.from(text)],
+    ['UTF-8 with a byte-order mark', Buffer.from(`\uFEFF${text}`)],
+    ['Windows-1252', windows1252],
+  ])('%s is taken, its characters kept', async (_encoding, file) => {
+    expect(detectTextFormat(file)).toBe(CONTENT_TYPES.csv);
+    const records = [];
+    for await (const { record } of readRecords('csv', Readable.from([file]))) {
+      records.push(record);
+    }
+    expect(records).toEqual([{ name: 'José “Pepe” €5', city: 'Málaga' }]);
+  });
+
+  it('is told from first bytes that end inside a character', () => {
+    const cut = Buffer.from('name\nJosé').subarray(0, -1);
+    expect(detectTextFormat(cut)).toBe(CONTENT_TYPES.csv);
+  });
+
+  it.each([
+    ['a control character', [0x61, 0x00, 0xe9, 0x62]],
+    ['a byte Windows-1252 leaves out', [0x61, 0xe9, 0x62, 0x81]],
+  ])('is not told from %s', (_what, bytes) => {
+    expect(detectTextFormat(Buffer.from(bytes))).toBeUndefined();
   });
 });
 

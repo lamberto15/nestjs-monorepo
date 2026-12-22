@@ -66,13 +66,15 @@ it is while names differ.
 
 A file may have `custom.<key>` columns: they are put in the row's `custom` and checked by the record's own write (a bad value is that row's error); a dry run, which writes nothing, checks them the same way (the add-on's `importCheck()`).
 
-The upload streams to the disk under the tenant's prefix. Each row is the
-record's create body: it is validated by the field schemas and the field
-permissions, then written through `RecordStore.create()` or `update()`, so
-hooks, audit and events run. Rows are written in groups of 200, each group
-in one transaction. A refused group is retried row by row. Every refused row
-lands in an errors CSV (row, field, message). The upload is deleted when the
-import ends.
+The upload streams to the disk under the tenant's prefix. A CSV is read as
+UTF-8, or as Windows-1252 (Excel's plain "CSV") when it is not valid UTF-8;
+UTF-16 is refused, and any other one-byte code page is taken for
+Windows-1252. Each row is the record's create body: it is validated by the
+field schemas and the field permissions, then written through
+`RecordStore.create()` or `update()`, so hooks, audit and events run. Rows
+are written in groups of 200, each group in one transaction. A refused group
+is retried row by row. Every refused row lands in an errors CSV (row, field,
+message). The upload is deleted when the import ends.
 
 `GET /v1/data/imports/{name}/template` gives a file to fill. The Excel
 template has a guide sheet, Text (`@`) formatting on text columns, and dropdowns. Saved mappings live under

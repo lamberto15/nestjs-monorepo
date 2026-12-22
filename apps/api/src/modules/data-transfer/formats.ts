@@ -437,7 +437,11 @@ async function* csvRecords(
   let headers: (string | null)[] | undefined;
   let row = 0;
   try {
-    for await (const cells of csvRows(input as AsyncIterable<Uint8Array>)) {
+    // A byte-order mark's encoding, else UTF-8, else Windows-1252 (Excel's plain "CSV").
+    // shortcut: any other one-byte code page is read as Windows-1252, let the upload name its encoding when such files come.
+    for await (const cells of csvRows(input as AsyncIterable<Uint8Array>, {
+      encoding: 'auto',
+    })) {
       if (!headers) {
         headers = readHeaders(cells, mapping, repeatablePrefixes);
         continue;
@@ -612,17 +616,30 @@ function cellText(value: unknown): string {
 
 /**
  * Recognizes an upload by its first bytes: Excel by the zip signature, CSV
- * as plain text (no control characters but tabs and line breaks).
+ * as plain text (no control characters but tabs and line breaks), in the
+ * encodings csvRecords() reads.
  */
 export function detectTextFormat(bytes: Buffer): string | undefined {
   if (bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
     return CONTENT_TYPES.xlsx;
   }
-  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  // oxlint-disable-next-line no-control-regex
-  return /[\u{0}-\u{8}\u{b}\u{c}\u{e}-\u{1f}\u{fffd}]/u.test(text)
-    ? undefined
-    : CONTENT_TYPES.csv;
+  return isText(bytes) ? CONTENT_TYPES.csv : undefined;
+}
+
+function isText(bytes: Buffer) {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, {
+      stream: true, // The first bytes may end inside a character.
+    });
+    // oxlint-disable-next-line no-control-regex
+    return !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text);
+  } catch {
+    // Not UTF-8: Windows-1252, unless it has one of the five bytes that has no character.
+    // oxlint-disable-next-line no-control-regex
+    return !/[\x00-\x08\x0b\x0c\x0e-\x1f\x81\x8d\x8f\x90\x9d]/.test(
+      bytes.toString('latin1'),
+    );
+  }
 }
 
 /** The format of a stored upload, from the type the storage detected. */

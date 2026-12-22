@@ -48,7 +48,7 @@ import {
   type TransferFormat,
 } from './api';
 import { ColumnMapping } from './column-mapping';
-import { parseCsv } from './csv';
+import { decodeText, parseCsv } from './csv';
 import { TransferStatus } from './transfer-status';
 
 /**
@@ -508,7 +508,8 @@ async function fileProfile(
   // upload from being copied wholesale to JS memory.
   const text = await file
     .slice(0, 1024 * 1024)
-    .text()
+    .arrayBuffer()
+    .then((start) => decodeText(start, start.byteLength < file.size))
     .catch(() => '');
   if (file.name.toLowerCase().endsWith('.json')) {
     try {

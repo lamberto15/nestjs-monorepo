@@ -146,7 +146,7 @@ describe('data transfer (e2e)', () => {
   };
 
   const importOf = async (
-    csv: string,
+    csv: Buffer | string,
     fields: Record<string, string> = {},
     headers = team.editor.headers,
   ) => {
@@ -610,6 +610,25 @@ describe('data transfer (e2e)', () => {
     });
     expect(binary.statusCode).toBeGreaterThanOrEqual(400);
     expect(binary.statusCode).toBeLessThan(500);
+  });
+
+  it('takes a CSV as Excel saves it, and one whose first bytes end inside a character', async () => {
+    const windows1252 = Buffer.from('title\nJosé Núñez\n', 'latin1');
+    // The type is told from the first 4096 bytes: here, half of the é.
+    const start = 'title,body\nZoë,';
+    const utf8 = start.padEnd(4095 - 1, 'x') + 'é\n';
+    expect(Buffer.from(utf8).subarray(4095, 4097).toString()).toBe('é');
+    for (const file of [windows1252, utf8]) {
+      const started = await importOf(file);
+      expect(started.statusCode).toBe(202);
+      expect(await settled(started.json<{ id: string }>().id)).toMatchObject({
+        status: 'completed',
+        result: { rows: 1, imported: 1, failed: 0 },
+      });
+    }
+    expect(await titles()).toEqual(
+      expect.arrayContaining(['José Núñez', 'Zoë']),
+    );
   });
 
   it('gives a template to fill', async () => {
