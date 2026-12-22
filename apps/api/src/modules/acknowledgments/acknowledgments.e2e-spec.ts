@@ -1,6 +1,7 @@
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
+import { actingAs } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -15,6 +16,7 @@ import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { notifications } from '../notifications/notifications.tables.js';
 import { RecycleBinPurgeJob } from '../records/recycle-bin.job.js';
 import { AcknowledgmentsModule } from './acknowledgments.module.js';
@@ -26,6 +28,7 @@ vi.hoisted(() => {
     IDEMPOTENCY: 'optional',
     MAIL_TRANSPORT: 'memory',
     APP_ROLE: 'all',
+    IMPERSONATION: 'on',
     REDIS_PREFIX: `test-acknowledgments-${process.pid}-${Date.now()}`,
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
   });
@@ -48,6 +51,7 @@ describe('acknowledgments of test items (e2e)', () => {
     app = await bootModules(
       ...testItemModules(),
       QueuesModule,
+      ImpersonationModule,
       testItemsModule({
         imports: [AcknowledgmentsModule.forRecord(TEST_ITEM)],
       }),
@@ -135,6 +139,15 @@ describe('acknowledgments of test items (e2e)', () => {
         },
       ],
     });
+
+    // Nobody else says "I have read this" for them.
+    const acting = await call(
+      'POST',
+      `/v1/test-items/${item.id}/acknowledge`,
+      await actingAs(app, team.admin, team.viewer.id),
+    );
+    expect(acting.statusCode, acting.body).toBe(403);
+    expect(acting.json().code).toBe('not_while_impersonating');
 
     const done = await call(
       'POST',

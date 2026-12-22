@@ -75,7 +75,7 @@ Answers are not encrypted at rest: don't collect secrets in a form.
 
 ## Public forms
 
-Only a member with `Form.edit` makes a link (an API client gets 403), at most
+Only a member with `Form.edit` makes a link (403 to an API client, and while impersonating), at most
 5 working per form, until `expiresAt` (30 days by default, 365 at most), its
 revocation or its `maxSubmissions` (1000 by default). The token is
 `frm_<tenant id>_<32 random bytes>`, kept as a SHA-256 hash: the tenant comes

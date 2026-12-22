@@ -76,7 +76,7 @@ export class FormPublicLinksController {
   @ApiOperation({
     summary: 'Publish a form to anyone holding a link',
     description:
-      'A new link (at most 5 working at once), its token and URL shown this once. Anyone holding it fills in the published version without an account, until `expiresAt` (30 days by default, 365 at most), its revocation or its `maxSubmissions` (1000 by default). Members only: an API client gets 403. Audited (`form.link-created`).',
+      'A new link (at most 5 working at once), its token and URL shown this once. Anyone holding it fills in the published version without an account, until `expiresAt` (30 days by default, 365 at most), its revocation or its `maxSubmissions` (1000 by default). Members only: an API client gets 403, and so does an administrator acting as a member (`not_while_impersonating`). Audited (`form.link-created`).',
   })
   @ApiCreatedResponse({ standardSchema: createdPublicLinkSchema })
   @ApiBadRequestResponse({

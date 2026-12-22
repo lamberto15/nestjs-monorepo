@@ -9,6 +9,7 @@ import { I18nService } from '@nestjs/i18n';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import {
   type Principal,
   principalKey,
@@ -189,7 +190,7 @@ export class AcknowledgmentsService {
   /**
    * Records that the caller acknowledged the record's current version;
    * again changes nothing. A 404 for anyone nobody asked (as for a record
-   * they may not read).
+   * they may not read), a 403 `not_while_impersonating` acting as them.
    */
   @Transactional()
   async acknowledge(
@@ -197,6 +198,7 @@ export class AcknowledgmentsService {
     record: AcknowledgedRecord,
     ip?: string,
   ) {
+    notWhileImpersonating(principal);
     const { subject, row } = record;
     const version = await this.versionOf(subject, row.id);
     const mine = await this.repository.lockOfRecipient(

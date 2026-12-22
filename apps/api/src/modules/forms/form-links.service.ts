@@ -13,6 +13,7 @@ import type { DatabaseTransactions } from '../../core/database/database.js';
 import { httpConfig } from '../../core/http/http.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import {
   principalKey,
   type RequestPrincipal,
@@ -120,6 +121,8 @@ export class FormPublicLinksService {
       // A link is someone's decision: an API client makes none.
       throw new ForbiddenException('Only a member makes a public link.');
     }
+    // It would stay open, as theirs, once the impersonation ended.
+    notWhileImpersonating(principal);
     const form = await this.forms.editable(principal, formId);
     if (form.publishedVersion !== null) {
       const current = await this.forms.currentVersion(form);

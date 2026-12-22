@@ -312,6 +312,9 @@ function acknowledgmentRoutes(record: RecordDeclaration): Type {
       description: `The person asked, for the ${record.noun}'s current version; acknowledging again changes nothing. A 404 for anyone nobody asked. Audited (\`acknowledgment.acknowledged\`).`,
     })
     @ApiOkResponse({ standardSchema: acknowledgmentSchema })
+    @ApiForbiddenResponse({
+      description: 'Acting as another user (not_while_impersonating).',
+    })
     async acknowledge(
       @CurrentUser() user: Principal,
       @Param('id', ParseUUIDPipe) id: string,
