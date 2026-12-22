@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ATTENDED_MS } from '@/lib/attended';
 import { nav, visibleGroups } from '@/nav';
 import { renderApp } from '@/test/render-app';
 import { allFeatures, problem, server, signedInUser } from '@/test/server';
@@ -604,5 +605,38 @@ describe('gating', () => {
     expect(paths({ 'Access.viewOps': true }, true)).toContain('/ops');
     expect(paths({ 'Access.viewOps': true }, false)).not.toContain('/ops');
     expect(paths({}, true)).not.toContain('/ops');
+  });
+});
+
+describe('the operations page left alone', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stops asking, and resumes at the next input', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    const state = api();
+    await renderApp('/ops');
+    await screen.findByText('mail');
+    const later = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await later(ATTENDED_MS + 1000);
+    expect(
+      screen.getByText('Updates are paused: click or press a key to resume.'),
+    ).toBeVisible();
+    const asked = state.asked;
+    await later(60_000);
+    expect(state.asked).toBe(asked);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    });
+    await later(11_000);
+    expect(state.asked).toBeGreaterThan(asked);
   });
 });

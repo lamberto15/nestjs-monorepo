@@ -7,6 +7,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Page, PageHeader } from '@/components/page-header';
+import { useAttended } from '@/lib/attended';
 import { BacklogPanel } from './backlog-panel';
 import { DiagnosticsPanel } from './diagnostics-panel';
 import { EventsPanel } from './events-panel';
@@ -25,9 +26,13 @@ type Tab = (typeof tabs)[number];
 export function OpsPage() {
   const { t } = useTranslation('ops');
   const [tab, setTab] = useState<Tab>('queues');
+  const attended = useAttended();
   return (
     <Page>
       <PageHeader title={t('title')} description={t('description')} />
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+        {!attended && t('paused')}
+      </p>
       <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
         <TabsList>
           {tabs.map((name) => (

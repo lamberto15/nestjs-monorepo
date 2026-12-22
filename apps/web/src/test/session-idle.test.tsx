@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ATTENDED_MS } from '@/lib/attended';
 import { renderApp } from '@/test/render-app';
 import { server, signedInUser } from '@/test/server';
 
@@ -68,10 +69,16 @@ describe('the idle timeout warning', () => {
     });
     await screen.findByRole('alertdialog');
 
-    // Zero: the page asks, the session is still there, the dialog goes.
+    // Zero: not asked yet, as asking is itself activity.
     const before = asked;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2 * 60_000);
+    });
+    expect(asked).toBe(before);
+    // Once no page's poll can be what keeps it: the session is still there,
+    // the dialog goes.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ATTENDED_MS + 5000);
     });
     await waitFor(() => expect(asked).toBeGreaterThan(before));
     await waitFor(() =>

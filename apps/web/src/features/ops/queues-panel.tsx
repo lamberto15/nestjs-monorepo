@@ -9,6 +9,7 @@ import {
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
 import { useQuery } from '@tanstack/react-query';
+import { useAttended } from '@/lib/attended';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
@@ -18,6 +19,7 @@ import { useCan } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
 import {
   opsFailedJobsQuery,
+  REFRESH_MS,
   opsQueuesQuery,
   usePauseQueue,
   useRetryFailed,
@@ -35,7 +37,11 @@ const states = [
 /** The background job queues: counts by state, the latest failures, retry. */
 export function QueuesPanel() {
   const { t } = useTranslation('ops');
-  const queues = useQuery(opsQueuesQuery);
+  const attended = useAttended();
+  const queues = useQuery({
+    ...opsQueuesQuery,
+    refetchInterval: attended && REFRESH_MS,
+  });
   const retry = useRetryFailed();
   const pause = usePauseQueue();
   const canManage = useCan('Access.retryJobs');
@@ -157,7 +163,11 @@ export function QueuesPanel() {
 /** The latest failed jobs of one queue (asked only for a queue that has some). */
 function FailedJobs({ name }: { name: string }) {
   const { t } = useTranslation('ops');
-  const jobs = useQuery(opsFailedJobsQuery(name));
+  const attended = useAttended();
+  const jobs = useQuery({
+    ...opsFailedJobsQuery(name),
+    refetchInterval: attended && REFRESH_MS,
+  });
   if (!jobs.data || jobs.data.items.length === 0) {
     return null;
   }

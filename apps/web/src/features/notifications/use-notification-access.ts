@@ -1,3 +1,4 @@
+import { useAttended } from '@/lib/attended';
 import { useFeature, useMe } from '@/lib/features';
 import { pollInterval } from '@/lib/realtime';
 
@@ -11,9 +12,10 @@ import { pollInterval } from '@/lib/realtime';
 export function useNotificationAccess() {
   const realtime = useFeature('realtime');
   const me = useMe();
+  const attended = useAttended();
   return {
     realtime,
-    poll: realtime ? (false as const) : pollInterval,
+    poll: !realtime && attended && pollInterval,
     canChange: !me?.user.impersonator,
   };
 }

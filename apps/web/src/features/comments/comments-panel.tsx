@@ -14,6 +14,7 @@ import { ConfirmButton } from '@/components/confirm-button';
 import { PersonAvatar, UserAvatar } from '@/components/user-avatar';
 import { RelativeTime } from '@/features/notifications/relative-time';
 import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
+import { useAttended } from '@/lib/attended';
 import { useMe } from '@/lib/features';
 import { useRealtime } from '@/lib/realtime';
 import {
@@ -314,11 +315,12 @@ export function CommentsPanel(props: {
   const { t } = useTranslation('comments');
   const queryClient = useQueryClient();
   const live = useRealtime() !== undefined;
+  const attended = useAttended();
   const key = commentKeys(props.base, props.id);
   const query = useQuery({
     queryKey: key,
     queryFn: () => listComments(props.base, props.id),
-    refetchInterval: live ? false : 30_000,
+    refetchInterval: !live && attended && 30_000,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
   const add = useMutation({

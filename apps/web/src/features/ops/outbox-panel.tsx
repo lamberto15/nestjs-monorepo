@@ -14,6 +14,7 @@ import {
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
 import { useQuery } from '@tanstack/react-query';
+import { useAttended } from '@/lib/attended';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
@@ -23,6 +24,7 @@ import { useCan } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
 import {
   opsDeadLettersQuery,
+  REFRESH_MS,
   opsOutboxQuery,
   usePurgeDeadLetters,
   useRequeueDeadLetters,
@@ -39,8 +41,10 @@ export function formatLag(ms: number): string {
 /** The outbox: its counters, and the dead letters (requeue, purge). */
 export function OutboxPanel() {
   const { t } = useTranslation('ops');
-  const outbox = useQuery(opsOutboxQuery);
-  const letters = useQuery(opsDeadLettersQuery);
+  const attended = useAttended();
+  const refetchInterval = attended && REFRESH_MS;
+  const outbox = useQuery({ ...opsOutboxQuery, refetchInterval });
+  const letters = useQuery({ ...opsDeadLettersQuery, refetchInterval });
   const requeue = useRequeueDeadLetters();
   const purge = usePurgeDeadLetters();
   const canManage = useCan('Access.retryJobs');

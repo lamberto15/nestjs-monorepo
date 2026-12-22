@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Page, PageHeader } from '@/components/page-header';
 import { useDateTimeFormat } from '@/lib/date-time';
 import { useFeature } from '@/lib/features';
+import { useAttended } from '@/lib/attended';
 import { pollInterval } from '@/lib/realtime';
 import { inboxQuery, tabs, type ApprovalItem, type Tab } from './api';
 import { ApprovalActions } from './actions';
@@ -23,8 +24,9 @@ export function InboxPage(props: { tab: Tab }) {
   const { t } = useTranslation('approvals');
   const navigate = useNavigate();
   const realtime = useFeature('realtime');
+  const attended = useAttended();
   const list = useInfiniteQuery(
-    inboxQuery(props.tab, realtime ? false : pollInterval),
+    inboxQuery(props.tab, !realtime && attended && pollInterval),
   );
   const [delegating, setDelegating] = useState(false);
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];

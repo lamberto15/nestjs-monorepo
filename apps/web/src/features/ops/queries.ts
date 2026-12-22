@@ -19,8 +19,8 @@ export type QueueCounts = QueueOverview['counts'];
 export type OpsEventData =
   operations['OpsController_eventStream_v1']['responses'][200]['content']['text/event-stream'];
 
-/** How often the counters are read again while the page is open. */
-const REFRESH_MS = 10_000;
+/** How often the counters are read again while the page is used (useAttended). */
+export const REFRESH_MS = 10_000;
 
 /**
  * Who sees the operations page: the API answers `/v1/ops/*` to users acting
@@ -34,7 +34,6 @@ export function canViewOps(me: Me | null | undefined): boolean {
 export const opsOutboxQuery = queryOptions({
   queryKey: ['ops', 'outbox'],
   queryFn: () => unwrap(api.GET('/v1/ops/outbox')),
-  refetchInterval: REFRESH_MS,
   retry: false,
   // The panel shows the error itself.
   meta: { errorToast: false },
@@ -43,7 +42,6 @@ export const opsOutboxQuery = queryOptions({
 export const opsDeadLettersQuery = queryOptions({
   queryKey: ['ops', 'dead-letters'],
   queryFn: () => unwrap(api.GET('/v1/ops/dead-letters')),
-  refetchInterval: REFRESH_MS,
   retry: false,
   // The panel shows the error itself.
   meta: { errorToast: false },
@@ -59,7 +57,6 @@ export const opsFailedJobsQuery = (name: string) =>
           params: { path: { name }, query: { state: 'failed', limit: 5 } },
         }),
       ),
-    refetchInterval: REFRESH_MS,
     retry: false,
     meta: { errorToast: false },
   });
@@ -67,7 +64,6 @@ export const opsFailedJobsQuery = (name: string) =>
 export const opsQueuesQuery = queryOptions({
   queryKey: ['ops', 'queues'],
   queryFn: () => unwrap(api.GET('/v1/ops/queues')),
-  refetchInterval: REFRESH_MS,
   retry: false,
   // The panel shows the error itself.
   meta: { errorToast: false },

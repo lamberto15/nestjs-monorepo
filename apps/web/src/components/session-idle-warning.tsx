@@ -11,6 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ATTENDED_MS } from '@/lib/attended';
 import { useMe } from '@/lib/features';
 import { INPUT_EVENTS } from '@/lib/refresh-on-input';
 import { meQuery } from '@/lib/session';
@@ -28,8 +29,8 @@ const PING_EVERY_MS = 60_000;
  * keys, scrolling) and passes it on by asking for `me` at most once a minute
  * (a request is what the server counts); with no input for
  * `idleMinutes - 2`, a dialog counts down. "Stay signed in" is such a
- * request. At zero the session is over: `me` answers 401 and the route
- * guard goes to sign-in. If it answers instead (another tab or a background
+ * request. After zero (and the time pages still poll, lib/attended.ts) the
+ * session is over: `me` answers 401 and the route guard goes to sign-in. If it answers instead (another tab or a background
  * request kept the session alive), the count starts again.
  */
 export function SessionIdleWarning() {
@@ -70,7 +71,10 @@ export function SessionIdleWarning() {
         return;
       }
       setRemaining(Math.max(0, left));
-      if (left <= 0 && !asking) {
+      // Ask only once the pages' polls, which stop ATTENDED_MS after the
+      // last input, can no longer be what keeps the session: asked at zero,
+      // this request itself would renew it.
+      if (left <= -(ATTENDED_MS + 5000) && !asking) {
         // Over: ask again. A 401 clears `me` and the guard signs out. An
         // answer means the session lives on (another tab or a background
         // request kept it alive): count from now, or this page would never

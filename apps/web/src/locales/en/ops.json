@@ -1,6 +1,7 @@
 {
   "nav": "Operations",
   "title": "Operations",
+  "paused": "Updates are paused: click or press a key to resume.",
   "description": "What runs in the background, for every tenant together: the job queues, the outbox and its dead letters, and a live log of the engines.",
   "tabs": {
     "queues": "Queues",
