@@ -32,7 +32,7 @@ import { i18nConfig } from '../../core/i18n/i18n.config.js';
 import { pageQuerySchema, type PageQuery } from '../../core/http/pagination.js';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 import { UserThrottle } from '../../iam/auth/user-throttle.guard.js';
-import { type RecordDeclaration } from '../records/record.js';
+import type { RecordDeclaration, RecordRow } from '../records/record.js';
 import {
   InjectRecord,
   RecordController,
@@ -50,8 +50,9 @@ import { PdfRenderer } from './pdf-renderer.js';
 /**
  * What PDFs add to a record: `POST /<path>/{id}/pdf` and
  * `GET /<path>/{id}/documents` (documentRoutes), `capabilities.pdf` and
- * `documentTemplates` in its list's description, and, before the record
- * is deleted for good, the removal of its documents and files.
+ * `documentTemplates` in its list's description; its documents move with it
+ * when it is merged into another, and go with their files before it is
+ * deleted for good.
  */
 @RecordExtension()
 @Injectable()
@@ -84,6 +85,10 @@ export class DocumentsExtension implements RecordHooks {
 
   async purged({ ids }: { ids: readonly string[] }) {
     await this.documents.forget(this.record.subject, ids);
+  }
+
+  async merged({ from, to }: { from: RecordRow; to: RecordRow }) {
+    await this.documents.merge(this.record.subject, from.id, to.id);
   }
 }
 

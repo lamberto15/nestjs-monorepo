@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -12,6 +13,7 @@ import { testItemsModule } from '../../../test/fixtures/test-items/test-items.mo
 import {
   createTestItem,
   type Headers,
+  mergeTestItems,
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
@@ -29,6 +31,7 @@ import {
 } from '../records/recycle-bin.job.js';
 import { Records } from '../records/records.service.js';
 import { AttachmentsModule } from '../attachments/attachments.module.js';
+import { AttachmentsService } from '../attachments/attachments.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { DocumentClaimLost, DocumentsService } from './documents.service.js';
 import { DocumentsModule } from './documents.module.js';
@@ -655,6 +658,85 @@ describe('documents (e2e)', () => {
     );
   });
 
+  // modules/merge calls the hook; its test of every hook is its own.
+  it('moves to the record its own is merged into, one being rendered too: they outlive the duplicate (RecordHooks.merged)', async () => {
+    const { headers } = team.other;
+    const [survivor, duplicate, earlier, gone] = [
+      await createTestItem(app, headers, { title: 'Acme' }),
+      await createTestItem(app, headers, { title: 'Acme Ltd' }),
+      await createTestItem(app, headers, { title: 'Acme Inc' }),
+      await createTestItem(app, headers, { title: 'Gone' }),
+    ];
+    const issue = async (recordId: string) => {
+      const { id } = (await ask(headers, recordId)).json<{ id: string }>();
+      await done(headers, id);
+      return id;
+    };
+    const issued = await issue(duplicate.id);
+    const behind = await issue(earlier.id);
+    const control = await issue(gone.id);
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/test-items/${duplicate.id}`,
+      headers,
+      payload: { title: 'Acme Limited' },
+    });
+    gotenberg.state.answers.push('slow');
+    const rendering = (await ask(headers, duplicate.id)).json().id as string;
+    await vi.waitFor(() => expect(pageOf(rendering)).toBeTruthy());
+
+    // As a merge left it before documents moved too: only its attachment did.
+    await inTenant(() =>
+      app.get(AttachmentsService).merge('TestItem', earlier.id, survivor.id),
+    );
+    await mergeTestItems(app, team.tenantId, duplicate.id, survivor.id);
+    for (const { id } of [duplicate, earlier, gone]) {
+      const deleted = await app.inject({
+        method: 'DELETE',
+        url: `/v1/test-items/${id}`,
+        headers,
+      });
+      expect(deleted.statusCode).toBe(204);
+    }
+    const of = async (what: 'documents' | 'attachments') =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/test-items/${survivor.id}/${what}`,
+          headers,
+        })
+      ).json<{ items: { id: string; status?: string }[] }>().items;
+    await vi.waitFor(
+      async () =>
+        expect(await of('documents')).toMatchObject([
+          { id: rendering, status: 'completed' },
+          { id: issued, status: 'completed' },
+        ]),
+      { timeout: 10_000 },
+    );
+
+    await app
+      .get(RecycleBinPurgeJob)
+      .run(new Date(Date.now() + 31 * 86_400_000));
+    // One release for the whole purge: once this file went, so did every other of it.
+    await vi.waitFor(async () => expect(await files(control)).toEqual([]), {
+      timeout: 10_000,
+    });
+    expect(await of('attachments')).toHaveLength(3);
+    for (const id of [issued, rendering]) {
+      expect((await download(headers, id)).statusCode).toBe(200);
+    }
+    expect(await files(behind)).toHaveLength(1);
+    // Neither is the survivor as it is now, even had both records been written at once.
+    const versions = await inTenant(() =>
+      db
+        .select({ of: documents.recordUpdatedAt })
+        .from(documents)
+        .where(eq(documents.recordId, survivor.id)),
+    );
+    expect(versions).toEqual([{ of: null }, { of: null }]);
+  });
+
   it("keeps a purged record's documents and files when the purge's transaction rolls back", async () => {
     const record = await createTestItem(app, team.editor.headers);
     const asked = await ask(team.editor.headers, record.id);
@@ -680,13 +762,13 @@ describe('documents (e2e)', () => {
     expect(await files(asked.json().id)).toHaveLength(1);
   });
 
-  describe('a job run twice, and a failure told twice', () => {
-    /** A queued document of a record, as a request would leave it. */
-    async function queued() {
-      const record = await createTestItem(app, team.editor.headers);
+  describe('a job run twice, a failure told twice, a merge meanwhile', () => {
+    /** A queued document of a record (a new one), as a request would leave it. */
+    async function queued(recordId?: string, by = team.editor) {
+      recordId ??= (await createTestItem(app, team.editor.headers)).id;
       const principal = (await app
         .get(UsersRepository)
-        .inTenant(team.editor.id, team.tenantId))!;
+        .inTenant(by.id, team.tenantId))!;
       const [row] = await inTenant(() =>
         db
           .insert(documents)
@@ -694,11 +776,11 @@ describe('documents (e2e)', () => {
             source: 'test-items',
             template: 'pdf-record',
             subject: 'TestItem',
-            recordId: record.id,
+            recordId,
             locale: 'en',
             timezone: 'UTC',
             status: 'queued',
-            requestedBy: `user:${team.editor.id}`,
+            requestedBy: `user:${by.id}`,
           })
           .returning(),
       );
@@ -728,6 +810,60 @@ describe('documents (e2e)', () => {
       expect(issued!.status).toBe('completed');
       // The loser deleted its own file: one PDF, the winner's.
       expect(await files(row.id)).toEqual([issued!.fileKey]);
+    });
+
+    it("renders a merged duplicate's queued document of the survivor, once per requester", async () => {
+      const { headers } = team.editor;
+      const survivor = await createTestItem(app, headers, { title: 'Kept' });
+      const duplicate = await createTestItem(app, headers);
+      const kept = await queued(survivor.id);
+      const same = await queued(duplicate.id);
+      const moved = await queued(duplicate.id, team.viewer);
+      await mergeTestItems(app, team.tenantId, duplicate.id, survivor.id);
+      const recordOf = async ({ row }: { row: { id: string } }) =>
+        (
+          await inTenant(() =>
+            db.select().from(documents).where(eq(documents.id, row.id)),
+          )
+        )[0]!.recordId;
+      expect(await recordOf(kept)).toBe(survivor.id);
+      // The editor waits for the survivor's already.
+      expect(await recordOf(same)).toBe(duplicate.id);
+      expect(await recordOf(moved)).toBe(survivor.id);
+
+      const issued = await inTenant(() =>
+        app
+          .get(DocumentsService)
+          .issue(moved.job, moved.principal, { final: true }),
+      );
+      expect(issued.fileName).toBe('Kept.pdf');
+    });
+
+    it('takes along the PDF of a render that completes while its record is merged', async () => {
+      const { headers } = team.editor;
+      const survivor = await createTestItem(app, headers);
+      const { row, principal, job } = await queued();
+      const service = app.get(DocumentsService);
+      // Bound here, outside the merge's transaction: a worker's run has its own.
+      const complete = AsyncResource.bind(() =>
+        inTenant(() => service.issue(job, principal, { final: true })),
+      );
+      await inTenant(() =>
+        app.get(TransactionHost).withTransaction(async () => {
+          await app
+            .get(AttachmentsService)
+            .merge('TestItem', row.recordId, survivor.id);
+          await complete();
+          await service.merge('TestItem', row.recordId, survivor.id);
+        }),
+      );
+
+      const attached = await app.inject({
+        method: 'GET',
+        url: `/v1/test-items/${survivor.id}/attachments`,
+        headers,
+      });
+      expect(attached.json().items).toHaveLength(1);
     });
 
     it('fails a document once: a second fail() changes, audits and tells nothing', async () => {

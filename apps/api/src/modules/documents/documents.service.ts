@@ -31,7 +31,6 @@ import { Realtime } from '../realtime/realtime.service.js';
 import { type RecordDeclaration, recordView } from '../records/record.js';
 import { Records } from '../records/records.service.js';
 import { tenantFileKey } from '../storage/storage.keys.js';
-import { StoredFiles } from '../storage/storage.release.js';
 import { DocumentTemplates } from './document-templates.js';
 import { documentFailed, documentReady } from './documents.events.js';
 import { documentsConfig } from './documents.config.js';
@@ -119,7 +118,6 @@ export class DocumentsService {
     private readonly branding: BrandingService,
     private readonly renderer: PdfRenderer,
     private readonly disk: StorageDisk,
-    private readonly files: StoredFiles,
     private readonly audit: AuditService,
     private readonly attachments: AttachmentsService,
     private readonly people: PeopleService,
@@ -449,13 +447,22 @@ export class DocumentsService {
       await this.disk.put(key, pdf, { contentType: 'application/pdf' });
       const fields = [...content.fields].sort();
       const fileName = `${fileNameOf(content.title)}.pdf`;
-      const record = { subject: row.subject, recordId: row.recordId };
       const issued = await this.txHost.withTransaction(async () => {
+        // Locked first, for the record it is of now: a merge may have moved
+        // it since its page was filled, and one about to waits for this.
+        const held = await this.repository.updateIn(
+          row.id,
+          ['rendering'],
+          { runToken: token },
+          token,
+        );
+        if (!held) throw new ClaimLost(row.id);
+        const { recordId } = held;
         // The PDF becomes a locked attachment of the record, in the same
         // transaction: a lost claim rolls it back with the rest.
         const attachment = await this.attachments.attachStored(
           principal,
-          record,
+          { subject: row.subject, recordId },
           {
             key,
             name: fileName,
@@ -476,12 +483,12 @@ export class DocumentsService {
             fields,
             issuedAt,
             brand,
-            recordUpdatedAt: content.updatedAt,
+            recordUpdatedAt:
+              recordId === row.recordId ? content.updatedAt : null,
             error: null,
           },
           token,
         );
-        if (!issued) throw new ClaimLost(row.id);
         await this.audit.record(principal, {
           action: 'document.issued',
           targetType: 'document',
@@ -489,16 +496,16 @@ export class DocumentsService {
           details: {
             source: row.source,
             subject: row.subject,
-            recordId: row.recordId,
+            recordId,
             fields,
             size: pdf.length,
           },
         });
-        return issued;
+        return issued!;
       });
       this.attachments.changed(
         principal,
-        record,
+        { subject: issued.subject, recordId: issued.recordId },
         issued.attachmentId!,
         'added',
         fields,
@@ -589,14 +596,27 @@ export class DocumentsService {
   }
 
   /**
+   * A record is merged into another (DocumentsExtension.merged): its
+   * documents move with it in the merge's transaction, those not issued yet
+   * too (issue() reads the record a document is of when it needs it). Then
+   * the attachments once more: a render completing meanwhile, which the move
+   * waited for, may have attached its PDF after their own hook ran.
+   */
+  async merge(subject: string, from: string, to: string) {
+    await this.repository.moveRecord(subject, from, to, OPEN);
+    await this.attachments.merge(subject, from, to);
+  }
+
+  /**
    * Records are going for good (DocumentsExtension.purged): their documents
-   * go with them, in the purge's transaction, and their files once it
-   * commits (StoredFiles); a rollback keeps both.
+   * go with them, in the purge's transaction. A PDF's file is its
+   * attachment's and goes with that, never with the document alone: an
+   * attachment merged into another record before this one's hook existed
+   * still needs it.
    */
   async forget(subject: string, ids: readonly string[]) {
-    await this.files.release(
-      await this.repository.deleteOfRecords(subject, ids),
-    );
+    await this.repository.deleteOfRecords(subject, ids);
+    await this.attachments.forget(subject, ids);
   }
 }
 

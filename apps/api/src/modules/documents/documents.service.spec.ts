@@ -8,7 +8,6 @@ import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { Records } from '../records/records.service.js';
-import { StoredFiles } from '../storage/storage.release.js';
 import { DocumentsRepository } from './documents.repository.js';
 import {
   DOCUMENT_ERRORS,
@@ -26,8 +25,7 @@ describe('DocumentsService', () => {
   const audit = { record: vi.fn() };
   const realtime = { toPrincipal: vi.fn() };
   const store = { findOne: vi.fn() };
-  const attachments = { showsFields: vi.fn() };
-  const files = { release: vi.fn() };
+  const attachments = { showsFields: vi.fn(), forget: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const job = { id: 'd1', principal: user, tenantId: 't1' };
   const document = {
@@ -55,7 +53,6 @@ describe('DocumentsService', () => {
         { provide: Realtime, useValue: realtime },
         { provide: Records, useValue: { of: () => ({ store }) } },
         { provide: AttachmentsService, useValue: attachments },
-        { provide: StoredFiles, useValue: files },
         { provide: getQueueToken(DOCUMENTS), useValue: {} },
         {
           provide: TransactionHost,
@@ -119,9 +116,9 @@ describe('DocumentsService', () => {
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
 
-  it("releases the files of forgotten records' documents", async () => {
-    repository.deleteOfRecords.mockResolvedValue(['k1']);
+  it("leaves the files of forgotten records' documents to their attachments", async () => {
     await service.forget('Note', ['r1']);
-    expect(files.release).toHaveBeenCalledWith(['k1']);
+    expect(repository.deleteOfRecords).toHaveBeenCalledWith('Note', ['r1']);
+    expect(attachments.forget).toHaveBeenCalledWith('Note', ['r1']);
   });
 });

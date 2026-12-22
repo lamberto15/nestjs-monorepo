@@ -1,6 +1,16 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  lt,
+  notExists,
+  notInArray,
+  or,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
 import {
   afterCursor,
@@ -11,6 +21,8 @@ import {
 import { type DocumentStatus, documents } from './documents.tables.js';
 
 type NewDocument = typeof documents.$inferInsert;
+
+const other = alias(documents, 'other');
 
 /** The documents' queries, in the caller's transaction and tenant. */
 @Injectable()
@@ -126,18 +138,56 @@ export class DocumentsRepository {
     return row;
   }
 
-  /** Deletes the records' documents, and returns their files' keys. */
+  /**
+   * Moves a record's documents to the one it is merged into. None shows
+   * that one as it is now, so a request reuses none (`record_updated_at`
+   * emptied). One in `open` stays when its requester has another there in
+   * the same language: one at a time (documents_pending_idx).
+   */
+  async moveRecord(
+    subject: string,
+    from: string,
+    to: string,
+    open: readonly DocumentStatus[],
+  ) {
+    await this.db
+      .update(documents)
+      .set({ recordId: to, recordUpdatedAt: null })
+      .where(
+        and(
+          eq(documents.subject, subject),
+          eq(documents.recordId, from),
+          or(
+            notInArray(documents.status, [...open]),
+            notExists(
+              this.db
+                .select({ id: other.id })
+                .from(other)
+                .where(
+                  and(
+                    eq(other.source, documents.source),
+                    eq(other.recordId, to),
+                    eq(other.requestedBy, documents.requestedBy),
+                    eq(other.locale, documents.locale),
+                    inArray(other.status, [...open]),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      );
+  }
+
+  /** Deletes the records' documents. */
   async deleteOfRecords(subject: string, ids: readonly string[]) {
-    const gone = await this.db
+    await this.db
       .delete(documents)
       .where(
         and(
           eq(documents.subject, subject),
           inArray(documents.recordId, [...ids]),
         ),
-      )
-      .returning({ fileKey: documents.fileKey });
-    return gone.flatMap((row) => (row.fileKey ? [row.fileKey] : []));
+      );
   }
 
   /** A page of the requester's documents, newest first, before `cursor`. */

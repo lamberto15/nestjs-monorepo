@@ -37,9 +37,12 @@ The issued PDF is also a locked attachment of the record (modules/attachments: `
 `document.issued`, `document.failed`. A render claims the document with a
 token and its own file key, so a job run twice issues one PDF. Transient
 failures are retried (`DOCUMENTS_RENDER_ATTEMPTS`); a refused page or an
-inactive requester fails at once. A record deleted for good takes its
-documents with it, and their files once the purge commits (modules/storage's
-`StoredFiles`). A person's documents are in their data export (`documents`) and stay
+inactive requester fails at once. A record merged into another
+gives it its documents, those not issued yet too: a queued
+one shows the survivor. Only one whose requester already waits for the
+survivor's stays, and fails. A record deleted for good takes its
+documents with it, and their attachments, whose files go once the purge
+commits (modules/storage's `StoredFiles`). A person's documents are in their data export (`documents`) and stay
 with their records, asked for by nobody, when their account is deleted.
 `GET /v1/features` reports `documents` (whether GOTENBERG_URL is set).
 

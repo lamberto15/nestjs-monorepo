@@ -49,9 +49,9 @@ record's store (their hooks, audit entries, events); each add-on's
 
 ## How other add-ons take part
 
-A record's add-on (tags, comments, attachments, watchers, favorites) moves its
-rows in the merge's transaction with the `merged({ from, to, by })` hook of
-`RecordHooks` (modules/records). A module that is not one of the record's
+A record's add-on (tags, comments, attachments, documents, watchers,
+favorites) moves its rows in the merge's transaction with the
+`merged({ from, to, by })` hook of `RecordHooks` (modules/records). A module that is not one of the record's
 add-ons listens to the domain event `<item>.merged`
 `{ subject, id (survivor), duplicateId, by }`, published in the transaction
 (`mergeEvents(record).merged`, core/outbox) and delivered after the commit,

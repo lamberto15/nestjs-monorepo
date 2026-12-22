@@ -201,7 +201,7 @@ Which hook each kind of add-on uses:
 | computed fields                       | `present` computes them on each read (not stored), `shows`                                    |
 | custom fields                         | `created`, `updating` validate `input.custom` and store it; `present`, `listFields`, `purged` |
 | approvals                             | `updating` (and `deleting`) throw while one is pending                                        |
-| tags, comments, attachments, watchers | routes, `present`, `filters`, `deleting`/`purged`, `merged` (and favorites)                   |
+| tags, comments, attachments, watchers | routes, `present`, `filters`, `deleting`/`purged`, `merged` (and favorites, documents)        |
 | revisions                             | `created`, `updated`, `restored` write a snapshot; `purged`                                   |
 | webhooks, automations, notifications  | `@OnDomainEvent` on `recordEvents()`                                                          |
 

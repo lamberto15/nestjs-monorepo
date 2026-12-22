@@ -15,7 +15,7 @@ without takes no body (413).
   (import `StoredFilesModule`). It publishes `storage.files-released` through the
   outbox, and the worker deletes the files once the transaction commits; a
   rollback keeps them. Deleting is idempotent and a failure is retried.
-  Attachments, documents and branding use it.
+  Attachments (issued documents among them) and branding use it.
 - **Erasure** (`storage.erasure.ts`): every file under `tenants/<id>/` goes
   with the tenant (`tenancy.tenant-erasing`, in TenantsService.purge()'s
   transaction: the operator's deletion and the sign-up sweep), and every
