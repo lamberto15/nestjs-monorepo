@@ -58,6 +58,7 @@
     "toolRunning": "Checking {{name}}…",
     "toolDone": "Checked {{name}}",
     "toolFailed": "Failed to check {{name}}",
+    "toolStopped": "Stopped checking {{name}}",
     "usage": {
       "label": "AI usage & quota",
       "dailyQuota": "Daily workspace quota",

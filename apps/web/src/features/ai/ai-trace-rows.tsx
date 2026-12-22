@@ -39,9 +39,16 @@ export type ReasoningPart = Extract<
   { type: 'reasoning' }
 >;
 
-export function ReasoningTraceRow({ part }: { part: ReasoningPart }) {
+/** `streaming`: whether its message is still being written (else a stopped part keeps its last state). */
+export function ReasoningTraceRow({
+  part,
+  streaming,
+}: {
+  part: ReasoningPart;
+  streaming: boolean;
+}) {
   const { t } = useTranslation('ai');
-  const running = part.state === 'streaming';
+  const running = streaming && part.state === 'streaming';
   const text = part.text.trim();
 
   const line = (
@@ -69,11 +76,19 @@ export function ReasoningTraceRow({ part }: { part: ReasoningPart }) {
   );
 }
 
-export function ToolTraceRow({ part }: { part: ToolPart }) {
+/** `streaming`: as ReasoningTraceRow's. */
+export function ToolTraceRow({
+  part,
+  streaming,
+}: {
+  part: ToolPart;
+  streaming: boolean;
+}) {
   const { t } = useTranslation('ai');
   const label = formatToolLabel(getToolName(part as never));
-  const running =
+  const unfinished =
     part.state === 'input-streaming' || part.state === 'input-available';
+  const running = streaming && unfinished;
   const isError = part.state === 'output-error';
   const hasOutput =
     part.state === 'output-available' || part.state === 'output-error';
@@ -86,9 +101,11 @@ export function ToolTraceRow({ part }: { part: ToolPart }) {
       <TraceTitle>
         {running
           ? t('assistant.toolRunning', { name: label })
-          : isError
-            ? t('assistant.toolFailed', { name: label })
-            : t('assistant.toolDone', { name: label })}
+          : unfinished
+            ? t('assistant.toolStopped', { name: label })
+            : isError
+              ? t('assistant.toolFailed', { name: label })
+              : t('assistant.toolDone', { name: label })}
       </TraceTitle>
     </TraceLine>
   );

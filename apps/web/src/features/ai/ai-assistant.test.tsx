@@ -995,6 +995,39 @@ describe('AiAssistant', () => {
     });
   });
 
+  it('says that a tool call was stopped in a thread opened again', async () => {
+    mockAiSetting(true);
+    mockThreads(
+      [THREAD_1],
+      [
+        MSG_1,
+        {
+          ...MSG_2,
+          parts: [
+            {
+              type: 'tool-list_roles',
+              toolCallId: 'call-1',
+              state: 'input-available',
+              input: {},
+            },
+          ],
+        } as never,
+      ],
+    );
+    const user = userEvent.setup();
+    await renderComponent(<AiAssistant />, { features: aiOn });
+    await user.click(
+      await screen.findByRole('button', { name: 'Open AI assistant' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'History' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Workspace roles check' }),
+    );
+    expect(
+      await screen.findByText('Stopped checking list roles'),
+    ).toBeVisible();
+  });
+
   it('shows clear notices for ai_disabled, ai_unavailable, and ai_quota_exceeded', async () => {
     const cases = [
       {

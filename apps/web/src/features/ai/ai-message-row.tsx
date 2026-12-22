@@ -238,9 +238,17 @@ export function ChatMessageRow({
             <Trace key={group.key}>
               {group.entries.map((entry) =>
                 entry.kind === 'reasoning' ? (
-                  <ReasoningTraceRow key={entry.key} part={entry.part} />
+                  <ReasoningTraceRow
+                    key={entry.key}
+                    part={entry.part}
+                    streaming={streaming}
+                  />
                 ) : (
-                  <ToolTraceRow key={entry.key} part={entry.part} />
+                  <ToolTraceRow
+                    key={entry.key}
+                    part={entry.part}
+                    streaming={streaming}
+                  />
                 ),
               )}
             </Trace>
