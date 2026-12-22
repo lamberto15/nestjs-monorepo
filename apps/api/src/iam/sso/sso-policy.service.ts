@@ -320,7 +320,6 @@ export class SsoPolicyService implements SignInGateProvider {
     authentication: CredentialAuthentication | null,
   ): Promise<'free' | 'sso' | 'exempt' | false> {
     return this.tenancy.run(tenantId, async () => {
-      // Its own row: a holding's scope may read its subsidiaries' too.
       const policy = await this.repository.findPolicy(tenantId);
       if (!policy?.requireSso) {
         return 'free';

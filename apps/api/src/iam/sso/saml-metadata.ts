@@ -32,9 +32,8 @@ const pem = (base64: string) =>
   `-----BEGIN CERTIFICATE-----\n${base64.match(/.{1,64}/g)?.join('\n') ?? ''}\n-----END CERTIFICATE-----\n`;
 
 /**
- * Reads a SAML 2.0 IdP's metadata (README.md, "Importing an
- * IdP's metadata"): the entity id, the HTTP-Redirect single sign-on URL and the
- * signing certificates. Pure: no network.
+ * Reads a SAML 2.0 IdP's metadata: the entity id, the HTTP-Redirect single
+ * sign-on URL and the signing certificates. Pure: no network.
  *
  * Custom: @node-saml/node-saml only *generates* service provider metadata
  * (`generateServiceProviderMetadata`) and has no parser for an IdP's, so

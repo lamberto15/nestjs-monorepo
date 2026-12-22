@@ -160,8 +160,8 @@ by adding its `count`, whatever came back.
   (core/encryption: `DATA_ENCRYPTION_KEYS` is required at boot once this module is loaded), never
   answered. Requests' PKCE verifiers and bindings live ten minutes;
   bindings are stored as their SHA-256.
-- **The ACS** is a cross-site form POST by design: it must be exempt from
-  the CSRF check (`http-setup.ts`, see Integration), signs nobody in, and hands over to `GET
+- **The ACS** is a cross-site form POST by design: it is exempt from
+  the CSRF check (see "How it plugs in"), signs nobody in, and hands over to `GET
 …/saml/complete` (same site, the same browser's binding, two minutes,
   once), which does.
 

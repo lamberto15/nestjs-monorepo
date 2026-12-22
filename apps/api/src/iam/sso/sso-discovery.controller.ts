@@ -24,8 +24,8 @@ const discoveredSchema = z.object({
 });
 
 /**
- * The sign-in page's "Continue with SSO" (README.md, "Finding the
- * connection by address"): from an address, the login URL of the SSO
+ * The sign-in page's "Continue with SSO" (README.md, "Routes"): from an
+ * address, the login URL of the SSO
  * connection its domain's tenant set up. Public, before any sign-in, so it
  * tells nothing about accounts: only the domain is read (never the local
  * part, never `users`), the answer is the same for every address of a

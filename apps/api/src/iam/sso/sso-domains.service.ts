@@ -35,8 +35,8 @@ const VALUE_PREFIX = 'sso-verification=';
 type Domain = typeof ssoDomains.$inferSelect;
 
 /**
- * The email domains a tenant proved it controls (README.md, "Verified
- * domains"): a TXT record `_sso-verification.<domain>` holding the value
+ * The email domains a tenant proved it controls (README.md, "Routes"): a
+ * TXT record `_sso-verification.<domain>` holding the value
  * the tenant was given. The lookup runs on the queue (SsoProcessor), never
  * in the request. An SSO connection may assert, and SCIM provision, only
  * addresses of these domains.

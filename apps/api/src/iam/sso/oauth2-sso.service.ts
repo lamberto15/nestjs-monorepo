@@ -19,8 +19,8 @@ import { openCodeRequest, takeCodeRequest } from './sso-requests.js';
 import { SsoRequestsRepository } from './sso-requests.repository.js';
 
 /**
- * Sign-in through a tenant's plain OAuth 2.0 provider (README.md, "OAuth
- * 2.0 connections"): no discovery, no ID token, the person read from the
+ * Sign-in through a tenant's plain OAuth 2.0 provider (README.md, "What
+ * is checked"): no discovery, no ID token, the person read from the
  * provider's user-info endpoint and mapped by the connection's declarative
  * `mapping` (oauth2-mapping.ts). Lark/Feishu is the worked example.
  *

@@ -7,8 +7,7 @@ import { ssoExemptions, ssoPolicies } from './sso.tables.js';
 
 /**
  * The queries of "SSO required": a tenant's policy and its exemptions, in
- * the ambient transaction (`@InjectTransaction()`). Each says its tenant:
- * a holding's scope may read its subsidiaries' rows too.
+ * the ambient transaction (`@InjectTransaction()`).
  */
 @Injectable()
 export class SsoPolicyRepository {

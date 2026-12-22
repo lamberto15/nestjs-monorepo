@@ -4,8 +4,8 @@ import { addressAllowed } from '../../core/http/safe-fetch.js';
 import { SsoRefused } from './sso-refused.js';
 
 /**
- * A plain OAuth 2.0 connection's mapping (README.md, "OAuth 2.0
- * connections"): where the provider's user-info answer holds the person.
+ * A plain OAuth 2.0 connection's mapping (README.md, "What is checked"):
+ * where the provider's user-info answer holds the person.
  * Declarative, stored on the connection, so a provider needs no code of
  * its own.
  *

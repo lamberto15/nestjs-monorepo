@@ -68,7 +68,7 @@ const MEMBERS_PATH =
  * organization module's tables and its UnitTree: OrganizationService's
  * writes take a user and their authority over the unit, which the IdP's
  * client has not. Administrators can't change these units
- * (`unit_managed_by_scim`, README.md "Integration").
+ * (`unit_managed_by_scim`, README.md "How it plugs in").
  */
 @Injectable()
 @ScimUnits()

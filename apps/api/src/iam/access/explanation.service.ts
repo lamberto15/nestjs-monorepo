@@ -18,7 +18,7 @@ import { RolesRepository } from './roles.repository.js';
 
 /**
  * Why a member may or may not act on a subject or one of its records
- * (README.md, "Explaining access"): AccessService.explain() does the
+ * (`GET /v1/access/users/:id/explanation`): AccessService.explain() does the
  * checking with the engine's own code; this adds who, which roles, and
  * keeps it to what the asker may see. The record is looked up as the
  * asker (one they may not read is a 404, as on its own routes), and an

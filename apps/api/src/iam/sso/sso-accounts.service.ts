@@ -212,7 +212,7 @@ export class SsoAccounts {
   }
 
   /**
-   * The roles the connection gives (README.md, "Roles from the IdP"), in
+   * The roles the connection gives (README.md, "Routes"), in
    * the sign-in's transaction; whether any grant changed.
    *
    * - A member it just provisioned gets its default roles (`group` null),

@@ -833,16 +833,16 @@ describe('enterprise SSO (e2e)', () => {
       );
       return { b, requestId: authnRequestId(login.headers.location as string) };
     };
-    /**
-     * The IdP's form post, then the hand-over: where it landed. Sent
-     * without the browser's cross-site headers: core/http's CSRF check
-     * doesn't exclude the ACS yet (README.md, "Integration").
-     */
+    /** The IdP's form post, from its own site, then the hand-over: where it landed. */
     const post = async (b: ReturnType<typeof browser>, response: string) => {
       const acs = await b.send({
         method: 'POST',
         url: local(connection.saml.acsUrl),
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          origin: 'https://idp.acme.test',
+          'sec-fetch-site': 'cross-site',
+        },
         payload: new URLSearchParams({ SAMLResponse: response }).toString(),
       });
       expect(acs.statusCode).toBe(303);

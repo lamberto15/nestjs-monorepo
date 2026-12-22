@@ -152,7 +152,7 @@ export class SsoController {
   @RecentAuthentication()
   @HttpCode(204)
   @ApiOperation({
-    summary: 'Delete a connection (the identities it linked stay)',
+    summary: 'Delete a connection (the accounts it linked stay)',
   })
   @ApiNoContentResponse()
   @ApiConflictResponse({

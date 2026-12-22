@@ -17,7 +17,7 @@ const FETCH_MAX_BYTES = 512 * 1024;
 
 /**
  * Fetches a SAML IdP's metadata from the URL an administrator gives
- * (README.md, "Importing an IdP's metadata"). Server-side request
+ * (`POST /v1/sso/saml/metadata`). Server-side request
  * forgery guarded by the same `safeFetch` as the OpenID Connect issuer
  * (https only, every resolved address checked in the socket's lookup,
  * private and metadata ranges refused, no redirects, 10 s, 512 KiB).
