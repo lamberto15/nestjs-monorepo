@@ -235,7 +235,12 @@ Run several API instances and several workers freely. What they share:
   `DATABASE_POOL_MAX` connections (10), and a worker with
   `DATABASE_MAINTENANCE_URL` up to `DATABASE_MAINTENANCE_POOL_MAX` more (3)
   as the maintenance role: replicas times both must stay under PostgreSQL's
-  `max_connections`.
+  `max_connections`. A pooler in front of it works in transaction mode
+  (PgBouncer): point the API and the workers at it, and the migration at the
+  server itself, as it holds a lock for its whole session. PgBouncer refuses a
+  connection that brings its own timeouts, so it needs
+  `ignore_startup_parameters = statement_timeout,idle_in_transaction_session_timeout`;
+  set the two on the app's role instead (`ALTER ROLE … SET`).
 - **Keys.** Secrets the app makes for itself (the access tokens' signing key,
   the cursor key, the idempotency and signed-URL keys, and others) are kept
   once in the database (`app_secrets`), so every instance reads the same
