@@ -217,28 +217,7 @@ describe('the bell and realtime', () => {
     await waitFor(() => expect(state.unreadCalls).toBe(2));
   });
 
-  it('closes the socket and opens another when the session is re-authenticated', async () => {
-    api();
-    const { queryClient } = await renderApp('/');
-    await bell();
-    // A re-authentication (step-up) re-issues the cookie: the same identity,
-    // so the session watcher (lib/errors.ts) resets nothing, but realtime
-    // keys it too (`connectionKey` includes `authenticatedAt`) and reopens.
-    act(() => {
-      queryClient.setQueryData(['auth', 'me'], {
-        ...signedInUser,
-        authentication: {
-          ...signedInUser.authentication!,
-          authenticatedAt: '2026-10-17T10:00:00.000Z',
-        },
-      });
-    });
-    await waitFor(() => expect(connections).toHaveLength(2));
-    expect(connections[0]!.closed).toBe(true);
-    expect(connections[1]!.closed).toBe(false);
-  });
-
-  it('tries a refused or ended socket again when `me` is read anew, never by itself', async () => {
+  it('tries a refused or ended socket again as soon as `me` is read anew', async () => {
     api();
     const { queryClient } = await renderApp('/account/profile');
     await bellWith(2);
@@ -247,7 +226,14 @@ describe('the bell and realtime', () => {
     const readMe = () =>
       act(() => queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }));
 
-    act(() => socket.emit('connect_error', new Error('unauthorized')));
+    act(() =>
+      socket.emit(
+        'connect_error',
+        Object.assign(new Error('unauthorized'), {
+          data: { code: 'unauthorized' },
+        }),
+      ),
+    );
     expect(socket.connects).toBe(1);
     await readMe();
     await waitFor(() => expect(socket.connects).toBe(2));

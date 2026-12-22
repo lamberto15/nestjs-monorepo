@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useFeature } from '@/lib/features';
-import { meQuery, type Me } from '@/lib/session';
+import { meQuery, sessionIdentity } from '@/lib/session';
 
 /** Refetched on every reconnect, besides the notifications and the panels. */
 const reconnectKeys = [
@@ -40,34 +40,34 @@ const hasEnded = (data: unknown) => {
 const RealtimeContext = createContext<Realtime | undefined>(undefined);
 
 /**
- * The connection's identity: who, in which tenant, acting as whom, and since
- * when. A tenant switch, a re-authentication and an impersonation start or
- * stop each change one of these (the session reset refetches `me`), so the
- * socket, which carries the old session's cookie, is closed and opened anew.
+ * The longest base of a pause between two tries. A connection that held for
+ * longer than this was a good one: the next pause is short again.
  */
-export function connectionKey(me: Me) {
-  return [
-    me.user.id,
-    me.tenant?.id ?? '',
-    me.user.impersonator?.id ?? '',
-    me.authentication?.authenticatedAt ?? '',
-  ].join('|');
+const LONGEST_PAUSE = 60_000;
+
+/** Unless it is connected, connecting, or socket.io tries again by itself. */
+function connect({ socket }: Realtime) {
+  if (!socket.active) {
+    socket.connect();
+  }
 }
 
 /**
- * One socket per signed-in session (apps/api/src/modules/realtime/README.md,
+ * One socket per session identity (apps/api/src/modules/realtime/README.md,
  * "Connecting"), only when the deployment has `realtime` on. Mounted inside
- * the `_app` layout, so it ends with the session. On every reconnect the
- * notifications and the record panels' queries are refetched: events sent
- * while offline are lost.
+ * the `_app` layout, so it ends with the session. The API ends a socket with
+ * the cookie that opened it: a re-authentication or a new password, here or in
+ * another tab, makes a new one, and the socket connects again with that. On
+ * every reconnect the notifications and the record panels' queries are
+ * refetched: events sent while offline are lost.
  * Other features read the socket with `useRealtime` / `useRealtimeEvent`.
  */
 export function RealtimeProvider(props: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const enabled = useFeature('realtime');
   const { data: me, dataUpdatedAt: meReadAt } = useQuery(meQuery);
-  const key = me ? connectionKey(me) : undefined;
-  const active = enabled && key !== undefined;
+  const identity = sessionIdentity(me);
+  const active = enabled && identity !== null;
   // Made (not yet connected) per session identity; the effect connects it.
   const realtime = useMemo(
     () =>
@@ -78,18 +78,43 @@ export function RealtimeProvider(props: { children: ReactNode }) {
             socket: { autoConnect: false },
           })
         : undefined,
-    // `key` is the identity this socket belongs to.
+    // The identity this socket belongs to.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [active, key],
+    [active, identity],
   );
 
   useEffect(() => {
     if (!realtime) {
       return;
     }
-    let connectedOnce = false;
+    const { socket } = realtime;
+    let connectedAt = 0;
+    let tries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // socket.io leaves alone what the API ended or refused (`active`).
+    const tryLater = () => {
+      const pause = Math.min(1_000 * 2 ** tries, LONGEST_PAUSE);
+      tries += 1;
+      clearTimeout(retry);
+      // At random up to twice that: not every browser at the same moment.
+      retry = setTimeout(() => connect(realtime), pause * (1 + Math.random()));
+    };
+    const onDisconnect = (reason: string) => {
+      if (reason === 'io server disconnect') {
+        if (Date.now() - connectedAt > LONGEST_PAUSE) {
+          tries = 0;
+        }
+        tryLater();
+      }
+    };
+    const onRefused = (error: Error & { data?: { code?: string } }) => {
+      // "unauthorized" is an answer: nobody is signed in, or see below.
+      if (!socket.active && error.data?.code !== 'unauthorized') {
+        tryLater();
+      }
+    };
     const onConnect = () => {
-      if (connectedOnce) {
+      if (connectedAt > 0) {
         void queryClient.invalidateQueries({ queryKey: ['notifications'] });
         // components/records/panels (panelKeys): their comments and files.
         void queryClient.invalidateQueries({ queryKey: ['panels'] });
@@ -115,21 +140,26 @@ export function RealtimeProvider(props: { children: ReactNode }) {
           });
         }
       }
-      connectedOnce = true;
+      connectedAt = Date.now();
     };
-    realtime.socket.on('connect', onConnect);
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onRefused);
     return () => {
-      realtime.socket.off('connect', onConnect);
+      clearTimeout(retry);
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onRefused);
       realtime.close();
     };
   }, [realtime, queryClient]);
 
-  // socket.io never retries a socket the API refused or ended (`active`). A
-  // user who must do something first (set two-factor up) keeps the session,
-  // and has done it when `me` is read anew: one more try then, not a loop.
+  // The first try, and one more each time `me` is read anew: a user who must
+  // do something first (set two-factor up) keeps the session, is refused as
+  // "unauthorized" until then, and has done it when `me` is read again.
   useEffect(() => {
-    if (realtime && !realtime.socket.active) {
-      realtime.socket.connect();
+    if (realtime) {
+      connect(realtime);
     }
   }, [realtime, meReadAt]);
 

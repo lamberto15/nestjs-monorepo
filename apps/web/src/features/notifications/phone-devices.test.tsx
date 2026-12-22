@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from '@/test/render-app';
 import { allFeatures, problem, server, signedInUser } from '@/test/server';
 import { findToast } from '@/test/toast';
+import { rememberDevice } from './web-push';
 
 /** The messaging routes as the API serves them; writes change what a read brings. */
 function messagingApi(
@@ -270,6 +271,27 @@ describe('push on this browser', () => {
     expect(state.removedDevices).toEqual(['d2']);
     expect(
       await screen.findByRole('button', { name: 'Enable on this browser' }),
+    ).toBeVisible();
+  });
+
+  it('is off once the API has forgotten this browser, and can be turned on again', async () => {
+    const state = messagingApi({ publicKey: 'BKey' });
+    const push = fakeBrowserPush();
+    // Turned on under a sign-in that has ended since: its device went with it.
+    await push.pushManager.subscribe();
+    rememberDevice('gone');
+    const user = userEvent.setup();
+    await renderApp('/account/notifications');
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable on this browser' }),
+    );
+    await findToast('Push notifications are on for this browser.');
+    // The old subscription first: with another key it would refuse the new one.
+    expect(push.subscription.unsubscribe).toHaveBeenCalledOnce();
+    expect(state.registered).toHaveLength(1);
+    expect(
+      await screen.findByRole('button', { name: 'Disable on this browser' }),
     ).toBeVisible();
   });
 

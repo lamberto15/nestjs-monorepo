@@ -22,6 +22,7 @@ import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
 import {
   browserName,
+  dropSubscription,
   pushRegistration,
   rememberDevice,
   rememberedDevice,
@@ -78,12 +79,15 @@ const subscriptionQuery = queryOptions({
  * Push on this browser: asks for permission, subscribes with the API's VAPID
  * key and registers the subscription as a `web` device. Shown only when Web
  * Push is on (the key) and this browser can (a service worker, the Push API).
+ * On while the browser is subscribed and the API has its device: that one goes
+ * with the sign-in that registered it, the subscription stays.
  */
 function WebPushToggle() {
   const { t } = useTranslation('notifications');
   const queryClient = useQueryClient();
   const key = useQuery(webPushQuery);
   const subscription = useQuery(subscriptionQuery);
+  const devices = useQuery(devicesQuery);
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: devicesQuery.queryKey }),
@@ -94,6 +98,8 @@ function WebPushToggle() {
       if ((await Notification.requestPermission()) !== 'granted') {
         return false;
       }
+      // One left behind may have another key: the browser then refuses this one.
+      await dropSubscription();
       const registration = (await pushRegistration())!;
       const subscribed = await registration.pushManager.subscribe({
         userVisibleOnly: true,
@@ -132,12 +138,15 @@ function WebPushToggle() {
   const publicKey = key.data?.publicKey;
   if (
     !publicKey ||
+    !devices.data ||
     subscription.data === undefined ||
     subscription.data === false
   ) {
     return null;
   }
-  return subscription.data ? (
+  const device = rememberedDevice();
+  return subscription.data &&
+    devices.data.items.some(({ id }) => id === device) ? (
     <Button
       variant="outline"
       className="self-start"

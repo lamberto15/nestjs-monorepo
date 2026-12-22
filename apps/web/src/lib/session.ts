@@ -38,9 +38,7 @@ export const meQuery = queryOptions({
  * means the cookie was re-issued for another context (a sign-in, `POST
  * /v1/auth/tenant`, an impersonation started or stopped), and nothing cached
  * belongs to it any more (the session watcher, lib/errors.ts). Realtime's
- * socket keys the same three parts plus `authenticatedAt` (`connectionKey`,
- * lib/realtime.tsx): it reopens per re-issued cookie, whatever the identity;
- * the session's part in those three alone decides the cached data's context.
+ * socket is one per identity too (lib/realtime.tsx).
  */
 export function sessionIdentity(me: Me | null | undefined): string | null {
   if (!me) {
