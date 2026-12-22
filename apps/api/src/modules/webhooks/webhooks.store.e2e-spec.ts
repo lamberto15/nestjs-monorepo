@@ -10,6 +10,7 @@ import { webhookDeliveryStoreContract } from '@nestjs/webhooks/testing';
 import { tenantWithAdmin } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
+import { recordMetrics } from '../../../test/metrics.js';
 import { webhookModules, webhookReceiver } from '../../../test/webhooks.js';
 import type { Database } from '../../core/database/database.js';
 import { storeDeliveries, storeMessages } from './webhook-store.view.js';
@@ -104,6 +105,27 @@ describe('the webhook store and its worker (e2e)', () => {
   })) {
     it(contract.name, () => contract.run());
   }
+
+  it('measures the lag over deliveries never tried, not retries', async () => {
+    const recorded = recordMetrics();
+    try {
+      const lag = async () =>
+        (await recorded.read('webhook_delivery_lag_seconds'))[0]!.value;
+      const id = await endpoint();
+      // Tried and due again for an hour: an endpoint that doesn't answer.
+      await due(id, 1, 3_600_000);
+      await app
+        .get<Database>(getDrizzleToken())
+        .update(storeDeliveries)
+        .set({ attempts: 3 });
+      expect(await lag()).toBe(0);
+      await due(id, 1, 120_000);
+      expect(await lag()).toBeGreaterThanOrEqual(120);
+      expect(await lag()).toBeLessThan(3000);
+    } finally {
+      await recorded.stop();
+    }
+  });
 
   it('claims at most two deliveries of an endpoint, those of every worker counted, however long its backlog', async () => {
     const backlog = await due(await endpoint(), BATCH + 10, 2 * LEASE);

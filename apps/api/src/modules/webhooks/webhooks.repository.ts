@@ -1,7 +1,17 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import type { WebhookEndpointRecord } from '@nestjs/webhooks';
-import { and, asc, eq, gt, inArray, notExists, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  lte,
+  min,
+  notExists,
+  sql,
+} from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
@@ -34,6 +44,21 @@ import {
 @Injectable()
 export class WebhooksRepository {
   constructor(@InjectTransaction() private readonly db: Database) {}
+
+  /** When the longest-waiting delivery never yet tried fell due (epoch ms), or null. */
+  async oldestUntriedDueAt(now: number) {
+    const [row] = await this.db
+      .select({ at: min(storeDeliveries.nextAttemptAt) })
+      .from(storeDeliveries)
+      .where(
+        and(
+          eq(storeDeliveries.status, 'pending'),
+          eq(storeDeliveries.attempts, 0),
+          lte(storeDeliveries.nextAttemptAt, now),
+        ),
+      );
+    return row?.at ?? null;
+  }
 
   async findClient(id: string) {
     const [client] = await this.db
