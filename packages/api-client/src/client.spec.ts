@@ -125,6 +125,96 @@ describe('createApiClient', () => {
     ).toEqual(['key-1', 'key-2', 'mine', null]);
   });
 
+  describe('a POST that got no answer', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const note = { title: 'Hello', body: 'World' };
+    const lost = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const created = () => json({ id: '1' }, { status: 201 });
+
+    /** A client whose requests get these answers in turn, and the keys it sent. */
+    const clientOf = (...answers: (() => Response)[]) => {
+      const { fetch, requests } = fakeFetch(() =>
+        answers[requests.length - 1](),
+      );
+      return {
+        api: createApiClient({ baseUrl: BASE, fetch }),
+        key: (n: number) => requests[n].headers.get('idempotency-key'),
+      };
+    };
+
+    it('is sent again with the same key, until an answer comes', async () => {
+      const cutOff = () => new Response('{"id":', { status: 201 });
+      const { api, key } = clientOf(lost, cutOff, created, created);
+      const post = () => api.POST('/v1/notes', { body: { ...note } });
+      await expect(post()).rejects.toThrow('Failed to fetch');
+      await expect(post()).rejects.toThrow(SyntaxError);
+      await post();
+      await post();
+      expect([key(1), key(2)]).toEqual([key(0), key(0)]);
+      expect(key(3)).not.toBe(key(0));
+    });
+
+    it.each([
+      [400, 'validation_failed', 'a new key'],
+      [429, 'rate_limited', 'a new key'],
+      // Nobody said what became of the first try.
+      [409, 'IDEMPOTENCY_KEY_IN_USE', 'the same key'],
+      [504, undefined, 'the same key'],
+    ])('after a %i %s it takes %s', async (status, code, next) => {
+      const { api, key } = clientOf(
+        () => json({ status, code }, { status }),
+        created,
+      );
+      const post = () => api.POST('/v1/notes', { body: note });
+      await expect(post()).rejects.toMatchObject({ status });
+      await post();
+      expect(key(1) === key(0)).toBe(next === 'the same key');
+    });
+
+    it('keeps the key for that call alone, one for each in flight', async () => {
+      const { api, key } = clientOf(...Array(3).fill(lost), created, created);
+      const post = (title: string) =>
+        api.POST('/v1/notes', { body: { ...note, title } });
+      await Promise.allSettled([post('a'), post('a')]);
+      await expect(post('b')).rejects.toThrow();
+      expect(new Set([key(0), key(1), key(2)]).size).toBe(3);
+      await Promise.all([post('a'), post('a')]);
+      expect([key(3), key(4)]).toEqual([key(0), key(1)]);
+    });
+
+    it('leaves a form and a key of the caller alone', async () => {
+      const { api, key } = clientOf(...Array(3).fill(lost), created);
+      const file = () => {
+        const body = new FormData();
+        body.set('file', new Blob(['a']), 'a.csv');
+        return api.POST('/v1/notes', { body: body as never });
+      };
+      await expect(file()).rejects.toThrow();
+      await expect(file()).rejects.toThrow();
+      expect(key(1)).not.toBe(key(0));
+      const mine = { header: { 'Idempotency-Key': 'mine' } };
+      await expect(
+        api.POST('/v1/notes', { body: note, params: mine }),
+      ).rejects.toThrow();
+      await api.POST('/v1/notes', { body: note });
+      expect(key(2)).toBe('mine');
+      expect(key(3)).not.toBe('mine');
+    });
+
+    it('is a new call an hour later', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { api, key } = clientOf(lost, created);
+      const post = () => api.POST('/v1/notes', { body: note });
+      await expect(post()).rejects.toThrow();
+      vi.setSystemTime(Date.now() + 61 * 60_000);
+      await post();
+      expect(key(1)).not.toBe(key(0));
+    });
+  });
+
   describe('fetch', () => {
     afterEach(() => vi.unstubAllGlobals());
 

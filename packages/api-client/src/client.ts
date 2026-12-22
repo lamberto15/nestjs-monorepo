@@ -1,5 +1,10 @@
-import createClient, { type Client, type Middleware } from 'openapi-fetch';
-import { ApiError } from './problem.js';
+import createClient, {
+  mergeHeaders,
+  type Client,
+  type HeadersOptions,
+  type Middleware,
+} from 'openapi-fetch';
+import { ApiError, isApiError } from './problem.js';
 import type { paths } from './schema.js';
 
 /**
@@ -103,13 +108,15 @@ export async function authorizationFor(
   return `Bearer ${token}`;
 }
 
+const newKey = (options: ApiClientOptions) =>
+  options.idempotencyKey?.() ?? crypto.randomUUID();
+
 /**
  * The conventions every request follows: credentials, language, a fresh
  * `Idempotency-Key` on every POST that sets none, and problem details
  * thrown as ApiError.
  */
 export function conventionsMiddleware(options: ApiClientOptions): Middleware {
-  const newKey = options.idempotencyKey ?? (() => crypto.randomUUID());
   return {
     async onRequest({ request }) {
       const authorization = await authorizationFor(options.credentials);
@@ -124,12 +131,13 @@ export function conventionsMiddleware(options: ApiClientOptions): Middleware {
       }
       // Every POST: the routes that take a key (`@Idempotent()`) run it once,
       // the others ignore it. A retry of the same operation must send the same
-      // key: pass `params: { header: { 'Idempotency-Key': key } }` then.
+      // key: the client does for a call that got no answer (`repeatablePost`),
+      // for one of your own pass `params: { header: { 'Idempotency-Key': key } }`.
       if (
         request.method === 'POST' &&
         !request.headers.has('idempotency-key')
       ) {
-        request.headers.set('idempotency-key', newKey());
+        request.headers.set('idempotency-key', newKey(options));
       }
       return request;
     },
@@ -143,6 +151,97 @@ export function conventionsMiddleware(options: ApiClientOptions): Middleware {
   };
 }
 
+/**
+ * How long a POST that got no answer keeps its key. By then a person is online
+ * again and has pressed Save once more; later the same call is meant as a new
+ * one. The API keeps a key for 24 hours.
+ */
+const UNANSWERED_MS = 60 * 60_000;
+
+/** Only the newest are kept: a script whose server is down must not fill the memory. */
+const UNANSWERED_MAX = 100;
+
+/**
+ * Whether an error is the API's answer to the call. Not a 5xx: a gateway's
+ * says nothing of it, and the API stores none, so the same key runs it again.
+ * Nor that the first try is still running.
+ */
+const isAnswer = (error: unknown) =>
+  isApiError(error) &&
+  error.status < 500 &&
+  error.code !== 'IDEMPOTENCY_KEY_IN_USE';
+
+type Post = (
+  path: string,
+  init?: {
+    baseUrl?: string;
+    headers?: HeadersOptions;
+    params?: {
+      header?: Record<string, string>;
+      path?: unknown;
+      query?: unknown;
+    };
+    body?: unknown;
+    bodySerializer?: unknown;
+  },
+) => Promise<unknown>;
+
+/**
+ * `POST` that keeps the `Idempotency-Key` of a call without an answer (the
+ * connection dropped, a timeout) for the same call made again: Save pressed
+ * twice on a bad connection is one record. Around the whole call, since a
+ * middleware is not told of a body cut off, nor of a request that another
+ * middleware sent. The API keeps keys apart by caller, so one left behind by
+ * whoever was signed in before does nothing for the next.
+ */
+function repeatablePost(post: Post, options: ApiClientOptions): Post {
+  let unanswered: { call: string; key: string; at: number }[] = [];
+  return async (path, init = {}) => {
+    const { baseUrl, headers, params, body, bodySerializer } = init;
+    if (
+      // Takes no key, and a password must not stay in memory.
+      path.startsWith('/v1/auth/') ||
+      // The caller's own key is theirs to send again.
+      mergeHeaders(headers, params?.header).has('idempotency-key') ||
+      // Two files can't be told apart here, nor by the API.
+      body instanceof FormData ||
+      bodySerializer
+    ) {
+      return post(path, init);
+    }
+    const call = JSON.stringify([
+      baseUrl,
+      path,
+      params?.path,
+      params?.query,
+      body,
+    ]);
+    const recent = unanswered.filter(
+      ({ at }) => Date.now() - at < UNANSWERED_MS,
+    );
+    const lost = recent.find((one) => one.call === call);
+    // Taken: the same call at the same time is another one, with its own key.
+    unanswered = recent.filter((one) => one !== lost);
+    const key = lost?.key ?? newKey(options);
+    try {
+      return await post(path, {
+        ...init,
+        params: {
+          ...params,
+          header: { ...params?.header, 'Idempotency-Key': key },
+        },
+      });
+    } catch (error) {
+      if (!isAnswer(error)) {
+        unanswered = [...unanswered, { call, key, at: Date.now() }].slice(
+          -UNANSWERED_MAX,
+        );
+      }
+      throw error;
+    }
+  };
+}
+
 /** `globalThis.fetch`, looked up at each call rather than when the client is made. */
 const lateBoundFetch: typeof globalThis.fetch = (input, init) =>
   globalThis.fetch(input, init);
@@ -152,7 +251,8 @@ const lateBoundFetch: typeof globalThis.fetch = (input, init) =>
  *
  * Calls return openapi-fetch's `{ data, response }`; an answer that isn't
  * 2xx or 304 is thrown as an {@link ApiError} (the problem details), so
- * `error` is never set. `unwrap()` turns a call into its data.
+ * `error` is never set. `unwrap()` turns a call into its data. A POST that got
+ * no answer may be called again: the API runs it once ({@link repeatablePost}).
  *
  *   const api = createApiClient({ baseUrl, credentials: { apiKey } });
  *   const note = await unwrap(api.POST('/v1/notes', { body: { title, body } }));
@@ -191,7 +291,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     }
   }
 
-  return Object.assign(client, { pages, items }) as unknown as ApiClient;
+  return Object.assign(client, {
+    pages,
+    items,
+    POST: repeatablePost(client.POST as unknown as Post, options),
+  }) as unknown as ApiClient;
 }
 
 /**

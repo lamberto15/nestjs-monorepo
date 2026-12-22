@@ -122,6 +122,19 @@ describe('the global error handler', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('says in plain words that the first try is still running', () => {
+    expect(
+      errorMessage(
+        new ApiError({
+          status: 409,
+          code: 'IDEMPOTENCY_KEY_IN_USE',
+          detail:
+            'A request with this idempotency key is still being processed.',
+        }),
+      ),
+    ).toBe('The first try is still running. Wait a moment, then try again.');
+  });
+
   it('toasts any other problem with its detail', () => {
     const queryClient = createQueryClient(() => target());
     handleApiError(
@@ -309,36 +322,38 @@ describe('step-up (reauthentication_required)', () => {
     return api;
   };
 
-  it('asks the user, then sends the same request again with a new key', async () => {
+  it('asks the user, then sends the same request again, with one key until it is answered', async () => {
     const keys: (string | null)[] = [];
     const bodies: unknown[] = [];
-    let calls = 0;
     server.use(
-      http.post('/v1/auth/password/change', async ({ request }) => {
+      http.post('/v1/tenants/:id/export', async ({ request }) => {
         keys.push(request.headers.get('idempotency-key'));
         bodies.push(await request.json());
-        calls += 1;
-        return calls === 1
-          ? problem(403, 'reauthentication_required', { methods: ['password'] })
-          : new HttpResponse(null, { status: 204 });
+        return [
+          problem(403, 'reauthentication_required', { methods: ['password'] }),
+          HttpResponse.error(),
+          HttpResponse.json({ id: 'x-1' }, { status: 202 }),
+        ][keys.length - 1];
       }),
     );
     const ask = vi.fn(async () => true);
-    const { response } = await client(ask).POST('/v1/auth/password/change', {
-      body: { newPassword: 'a long new password' },
-    });
-    expect(ask).toHaveBeenCalledWith(
+    const api = client(ask);
+    const start = () =>
+      api.POST('/v1/tenants/{id}/export', {
+        params: { path: { id: 'acme' } },
+        body: { format: 'csv' },
+      });
+    // The answer to the request the dialog sent again got lost.
+    await expect(start()).rejects.toThrow(TypeError);
+    expect(ask).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         code: 'reauthentication_required',
         methods: ['password'],
       }),
     );
-    expect(response.status).toBe(204);
-    expect(bodies).toEqual([
-      { newPassword: 'a long new password' },
-      { newPassword: 'a long new password' },
-    ]);
-    expect(keys[0]).not.toBe(keys[1]);
+    expect((await start()).response.status).toBe(202);
+    expect(bodies).toEqual(Array(3).fill({ format: 'csv' }));
+    expect(keys).toEqual(Array(3).fill(keys[0]));
   });
 
   it('keeps an Idempotency-Key the caller set', async () => {

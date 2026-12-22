@@ -302,6 +302,7 @@
   },
   "errors": {
     "unexpected": "Something went wrong.",
+    "stillRunning": "The first try is still running. Wait a moment, then try again.",
     "reportId": "Report ID: {{id}}",
     "requestId": "Request ID: {{id}}"
   },

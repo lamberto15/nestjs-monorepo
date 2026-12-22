@@ -15,22 +15,17 @@ type Middleware = Parameters<ApiClient['use']>[0];
 export function reauthenticationMiddleware(
   ask: (problem: ReauthProblem) => Promise<boolean> = requestReauthentication,
 ): Middleware {
-  // The body of a sent Request is spent: keep a copy to send again, and
-  // whether its Idempotency-Key was the caller's.
-  const copies = new Map<string, { request: Request; callerKey: boolean }>();
+  // The body of a sent Request is spent: keep a copy to send again.
+  const copies = new Map<string, Request>();
   return {
-    onRequest({ request, id, params }) {
-      const header = (params as { header?: Record<string, unknown> }).header;
-      const callerKey = Object.keys(header ?? {}).some(
-        (name) => name.toLowerCase() === 'idempotency-key',
-      );
-      copies.set(id, { request: request.clone(), callerKey });
+    onRequest({ request, id }) {
+      copies.set(id, request.clone());
       return undefined;
     },
     async onResponse({ response, id, options }) {
-      const saved = copies.get(id);
+      const copy = copies.get(id);
       copies.delete(id);
-      if (response.status !== 403 || !saved) {
+      if (response.status !== 403 || !copy) {
         return undefined;
       }
       const problem = (await response
@@ -43,16 +38,9 @@ export function reauthenticationMiddleware(
       if (!(await ask({ ...problem, status: 403 }))) {
         return undefined;
       }
-      // The API refuses step-up in a guard, before its idempotency layer:
-      // nothing was stored under the key, so the retry may reuse it. A key
-      // the caller set (`params.header['Idempotency-Key']`) is theirs and is
-      // kept; the one the client made up for this call is replaced, as the
-      // retry is a new attempt of the client's own.
-      const headers = new Headers(saved.request.headers);
-      if (!saved.callerKey && headers.has('idempotency-key')) {
-        headers.set('idempotency-key', crypto.randomUUID());
-      }
-      return options.fetch(new Request(saved.request, { headers }));
+      // Under the same Idempotency-Key: the API refuses step-up in a guard,
+      // before its idempotency layer, so nothing is stored under it yet.
+      return options.fetch(copy);
     },
     onError({ id }) {
       copies.delete(id);

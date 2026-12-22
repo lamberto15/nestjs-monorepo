@@ -155,6 +155,11 @@ export function handleApiError(
 /** What to tell the user about an error. */
 export function errorMessage(error: unknown): string {
   if (isApiError(error)) {
+    // The same call again while the first is still running: the API's words
+    // are for whoever wrote the client.
+    if (error.code === 'IDEMPOTENCY_KEY_IN_USE') {
+      return i18n.t('errors.stillRunning');
+    }
     // The field errors no field of the form showed (applyFieldErrors): what
     // the form-level alert says, not the problem's generic `detail`.
     return unplaced.get(error)?.join('; ') ?? error.detail;

@@ -14,7 +14,7 @@
 //                                               differs from the document there
 //
 // One change on the way: `Idempotency-Key` is optional in the types, because
-// createApiClient() sends a fresh key on every POST that doesn't set one.
+// createApiClient() sends a key on every POST that doesn't set one.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
