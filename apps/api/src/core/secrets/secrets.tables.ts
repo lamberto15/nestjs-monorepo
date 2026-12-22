@@ -17,7 +17,5 @@ export const appSecrets = pgTable('app_secrets', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
-// Declared, not listed with @EncryptedColumns: encryption here is optional
-// (the boot check would demand DATA_ENCRYPTION_KEYS), and Secrets moves a
-// value to the current key itself when it reads it.
-encrypted(appSecrets.value);
+// An app without DATA_ENCRYPTION_KEYS keeps its secrets too, in the clear.
+encrypted(appSecrets.value, { withoutKeys: 'clear' });

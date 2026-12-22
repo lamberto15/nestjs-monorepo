@@ -26,7 +26,8 @@ export class KeyGenerateCommand extends CommandRunner {
 
 @Command({
   name: 'keys:status',
-  description: 'Which encrypted rows are still on an old key',
+  description:
+    'Which encrypted rows are still on an old key, and whether the old keys may leave',
 })
 @Injectable()
 export class KeyStatusCommand extends CommandRunner {
@@ -38,15 +39,19 @@ export class KeyStatusCommand extends CommandRunner {
     console.log(
       `data key ${status.dataKeyId ?? '-'}, index key ${status.indexKeyId ?? '-'}`,
     );
-    for (const column of status.columns) {
+    for (const { column, staleRows, clearRows, waitsFor } of status.columns) {
       console.log(
-        `${column.column.padEnd(40)} ${column.staleRows} on an old key`,
+        `${column.padEnd(40)} ${staleRows} on an old key` +
+          (staleRows > 0 && waitsFor ? `, waiting for ${waitsFor}` : '') +
+          (clearRows > 0 ? `, ${clearRows} in the clear, to seal` : ''),
       );
     }
     console.log(
       status.upToDate
         ? 'Up to date: the old keys may leave.'
-        : 'Not up to date: run keys:reencrypt.',
+        : status.columns.some((entry) => entry.staleRows > 0 && !entry.waitsFor)
+          ? 'Not up to date: run keys:reencrypt, and keep the old keys.'
+          : 'Not yet: keep the old keys until the rows that wait are gone.',
     );
   }
 }
@@ -71,7 +76,7 @@ export class KeyReencryptCommand extends CommandRunner {
       this.confirmer,
       {
         summary: [
-          'Rewrite every encrypted row still on an old key under the current keys.',
+          'Rewrite every encrypted row still on an old key under the current keys (keys:status then says whether the old ones may leave).',
         ],
         apply: () => this.encryption.runNow(),
       },

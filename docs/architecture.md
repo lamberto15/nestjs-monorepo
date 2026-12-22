@@ -81,6 +81,7 @@ sibling) module implements it.
 | `@ProcessRole(name)`                    | `core/queues/process-role.ts`                       | An APP_ROLE value of its own.                        |
 | `@Feature(shape)`                       | `core/http/feature.ts`                              | A switch of `GET /v1/features`.                      |
 | `@EncryptedColumns()`                   | `core/encryption/encrypted-columns.ts`              | The encrypted columns it owns.                       |
+| `@SealedStore(where)`                   | `core/encryption/sealed-stores.ts`                  | What a package stores under the data keys.           |
 | `@MailBrand()`                          | `core/mail/mail-brand.ts`                           | The tenant's mail brand.                             |
 | `@MailDeliveryPolicy()`                 | `core/mail/mail-delivery.ts`                        | Mail delivery mode and daily budget.                 |
 | `@MailSuppressionList()`                | `core/mail/mail-suppression.ts`                     | Which addresses mail must skip.                      |

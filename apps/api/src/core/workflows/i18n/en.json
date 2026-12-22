@@ -1,0 +1,5 @@
+{
+  "workflows": {
+    "payloadsWaitFor": "their workflows to finish and then be deleted (WORKFLOWS_RETENTION_DAYS), or their schedule to be saved again"
+  }
+}

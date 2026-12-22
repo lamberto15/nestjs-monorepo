@@ -15,6 +15,7 @@ const key = await secrets.loadOrCreate('jwt-signing-key', () =>
 The first caller's value wins (insert on conflict do nothing, then read).
 With `DATA_ENCRYPTION_KEYS` set, values are encrypted with core/encryption;
 one stored in plaintext or under an older key is rewritten under the current
-key when read. A secret set in the environment always wins over this table.
+key when read, and by the re-encryption that follows a key rotation. A secret
+set in the environment always wins over this table.
 
 Tests: `secrets.e2e-spec.ts`.

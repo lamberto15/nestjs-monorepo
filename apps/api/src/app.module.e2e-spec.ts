@@ -1,5 +1,5 @@
 import { globSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   ApplicationConfig,
   DiscoveryService,
@@ -7,8 +7,12 @@ import {
 } from '@nestjs/core';
 import { METHOD_METADATA } from '@nestjs/common/constants.js';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import { getColumns, is } from 'drizzle-orm';
+import { PgTable } from 'drizzle-orm/pg-core';
 import { signedInUser } from '../test/auth.js';
 import { bootModules } from '../test/boot.js';
+import { encryptedColumn } from './core/encryption/encrypted-columns.js';
+import { EncryptionService } from './core/encryption/encryption.service.js';
 import { ApiCatalogService } from './core/http/api-catalog.service.js';
 import { buildOpenApiDocument } from './core/http/openapi.js';
 import { PermissionCatalog } from './iam/access/permission-catalog.js';
@@ -109,6 +113,47 @@ describe('the whole app (e2e)', () => {
   it('has a text for every permission and system job of every module', () => {
     const catalog = app.get(PermissionCatalog, { strict: false });
     expect(() => [catalog.view(), catalog.systemJobsView()]).not.toThrow();
+  });
+
+  // What a key rotation doesn't know of, it doesn't move, and then says the
+  // old key may leave while something still needs it.
+  it('has a key rotation know everything stored under the data keys, once', async () => {
+    const root = import.meta.dirname;
+    const encryption = app.get(EncryptionService, { strict: false });
+    const declared = new Set<string>();
+    for (const file of globSync('**/*.tables.ts', { cwd: root })) {
+      const tables = Object.values((await import(join(root, file))) as object);
+      for (const table of tables.filter((value) => is(value, PgTable))) {
+        for (const column of Object.values(getColumns(table))) {
+          try {
+            declared.add(encryptedColumn(column).name);
+          } catch {
+            // Not an encrypted column.
+          }
+        }
+      }
+    }
+    expect(
+      encryption
+        .columns()
+        .map(({ name }) => name)
+        .sort(),
+    ).toEqual([...declared].sort());
+
+    // A folder that hands the keys to a package says what the package stores.
+    const files = globSync('**/*.ts', { cwd: root }).filter(
+      (file) =>
+        !file.startsWith('core/encryption/') && !file.endsWith('spec.ts'),
+    );
+    const foldersWith = (code: RegExp) =>
+      files
+        .filter((file) => code.test(readFileSync(join(root, file), 'utf8')))
+        .map(dirname);
+    const stores = foldersWith(/^@SealedStore\(/m);
+    expect(encryption.stores()).toHaveLength(stores.length);
+    expect(
+      foldersWith(/\.dataKeys/).filter((folder) => !stores.includes(folder)),
+    ).toEqual([]);
   });
 
   // @nestjs/authorization refuses a route that declares nothing, at run

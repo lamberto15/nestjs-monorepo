@@ -1,6 +1,7 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, notExists } from 'drizzle-orm';
+import type { WebhookEndpointRecord } from '@nestjs/webhooks';
+import { and, asc, eq, gt, inArray, notExists, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
@@ -138,6 +139,39 @@ export class WebhooksRepository {
       .from(webhookDeliveryRequests)
       .where(eq(webhookDeliveryRequests.deliveryId, deliveryId));
     return request;
+  }
+
+  /**
+   * The endpoints, of every tenant, with a secret that does not start with
+   * `prefix`, in id order after `after`: what is not under the current key.
+   */
+  endpointsNotUnder(prefix: string, after: string, limit: number) {
+    return this.db
+      .select({ id: storeEndpoints.id, secrets: storeEndpoints.secrets })
+      .from(storeEndpoints)
+      .where(
+        and(
+          gt(storeEndpoints.id, after),
+          sql`jsonb_path_exists(${storeEndpoints.secrets}, '$[*].secret ? (!(@ starts with $prefix))', jsonb_build_object('prefix', ${prefix}::text))`,
+        ),
+      )
+      .orderBy(asc(storeEndpoints.id))
+      .limit(limit);
+  }
+
+  /** Writes an endpoint's secrets where they still are the ones read: a rotation in between wins. Whether it wrote. */
+  async replaceSecrets(
+    { id, secrets }: Pick<WebhookEndpointRecord, 'id' | 'secrets'>,
+    next: WebhookEndpointRecord['secrets'],
+  ) {
+    const written = await this.db
+      .update(storeEndpoints)
+      .set({ secrets: next })
+      .where(
+        and(eq(storeEndpoints.id, id), eq(storeEndpoints.secrets, secrets)),
+      )
+      .returning({ id: storeEndpoints.id });
+    return written.length === 1;
   }
 
   /** The recorded requests whose delivery the package pruned (of every tenant, across tenants): how many went. */

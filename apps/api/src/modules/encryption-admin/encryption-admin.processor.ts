@@ -11,10 +11,10 @@ import {
 } from './encryption-admin.service.js';
 
 /**
- * Runs one pass of the re-encryption in the job's tenant (none for the
- * tables of no tenant): the stale rows of every encrypted column, rewritten
- * under the current keys. One at a time per worker: background work that
- * may take its time.
+ * Runs one pass of the re-encryption in the job's tenant (none for what
+ * belongs to no tenant): the stale rows of every encrypted column and
+ * package's store, rewritten under the current keys. One at a time per
+ * worker: background work that may take its time.
  */
 @Processor(REENCRYPTION_QUEUE, { concurrency: 1 })
 export class EncryptionAdminProcessor extends TenantWorkerHost<
@@ -28,7 +28,7 @@ export class EncryptionAdminProcessor extends TenantWorkerHost<
   }
 
   async handle(job: Job<object & TenantEnvelope>) {
-    const result = await this.admin.pass();
+    const result = await this.admin.pass(job.data.tenantId);
     this.logger.log('Re-encryption pass', {
       tenant: job.data.tenantId,
       ...result,

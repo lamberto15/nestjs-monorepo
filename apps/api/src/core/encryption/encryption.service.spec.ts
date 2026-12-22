@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import type { DiscoveryService } from '@nestjs/core';
-import { PgDialect, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import {
+  type PgColumn,
+  PgDialect,
+  pgTable,
+  text,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { normalizers } from './data-cipher.js';
 import {
   blindIndexText,
@@ -27,6 +33,14 @@ encrypted(customers.taxNumber, {
   normalize: normalizers.exact,
 });
 encrypted(settings.apiSecret);
+/** What an app without keys may have, in the clear or not at all. */
+const optional = pgTable('spec_optional', {
+  id: uuid('id').primaryKey(),
+  value: encryptedText('value').notNull(),
+  secret: encryptedText('secret'),
+});
+encrypted(optional.value, { withoutKeys: 'clear' });
+encrypted(optional.secret, { withoutKeys: 'empty' });
 
 const TENANT = '0190f5d6-6d5a-7000-8000-000000000001';
 const OTHER = '0190f5d6-6d5a-7000-8000-000000000002';
@@ -35,7 +49,7 @@ const key = () => randomBytes(32).toString('base64');
 /** A service whose discovery finds one provider listing `columns`. */
 const service = (
   keys: { dataKeys?: string[]; indexKeys?: string[] },
-  columns = [customers.taxNumber, settings.apiSecret],
+  columns: PgColumn[] = [customers.taxNumber, settings.apiSecret],
 ) =>
   new EncryptionService({ dataKeys: [], indexKeys: [], ...keys }, {
     getProviders: () => [{}],
@@ -71,12 +85,13 @@ describe('encrypted(): the declaration', () => {
 });
 
 describe('EncryptionService', () => {
-  it('finds the columns of the providers that list them', () => {
+  it('finds the columns of the providers that list them, once each', () => {
+    const { taxNumber } = customers;
     expect(
-      service({})
+      service({}, [taxNumber, settings.apiSecret, taxNumber])
         .columns()
-        .map((c) => c.bindingTable),
-    ).toEqual(['spec_customers', 'spec_settings']);
+        .map((c) => c.name),
+    ).toEqual(['spec_customers.tax_number', 'spec_settings.api_secret']);
   });
 
   it('refuses to boot without keys once a column is encrypted or indexed', () => {
@@ -90,6 +105,16 @@ describe('EncryptionService', () => {
       service({ dataKeys: [key()], indexKeys: [key()] }).onModuleInit(),
     ).not.toThrow();
     expect(() => service({}, []).onModuleInit()).not.toThrow();
+  });
+
+  it('asks no keys for a column that may do without them, nor hides its property everywhere', () => {
+    const encryption = service({}, [optional.value, optional.secret]);
+    expect(() => encryption.onModuleInit()).not.toThrow();
+    expect(encryption.columns()).toHaveLength(2);
+    expect(encryption.withoutEncrypted({ value: 1, secret: 2 })).toEqual({
+      value: 1,
+      secret: 2,
+    });
   });
 
   it('refuses the same key for data and indexes', () => {
@@ -183,6 +208,19 @@ describe('EncryptionService', () => {
       false,
     );
     expect(afterData.isStale(entry, null)).toBe(false);
+  });
+
+  it('seals a value in the clear only where the column may hold one, and never a damaged one', () => {
+    const encryption = service({ dataKeys: [key()] });
+    const value = encryptedColumn(optional.value);
+    const sealed = encryption.rewrite(value, 'in the clear', null).value;
+    expect(encryption.decrypt(optional.value, sealed)).toBe('in the clear');
+    expect(() => encryption.rewrite(value, sealed.slice(0, -30), null)).toThrow(
+      /did not open/,
+    );
+    expect(() =>
+      encryption.rewrite(encryptedColumn(optional.secret), 'planted', null),
+    ).toThrow(/malformed/);
   });
 
   it('knows the encrypted properties and strips them at any depth', () => {

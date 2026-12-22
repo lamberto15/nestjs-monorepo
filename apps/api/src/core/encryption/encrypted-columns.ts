@@ -46,12 +46,22 @@ export interface EncryptedColumnOptions {
    * name here, or they no longer open (until re-encrypted under the new one).
    */
   aad?: `${string}.${string}`;
+  /**
+   * What the column holds while DATA_ENCRYPTION_KEYS is not set, for one
+   * that must not keep such an app from starting: nothing (`empty`), or its
+   * values in the clear (`clear`), which the first re-encryption under a key
+   * seals. Without it, the app refuses to start. For a platform table: the
+   * property's name is then not kept out of payloads (`properties()`).
+   */
+  withoutKeys?: 'empty' | 'clear';
 }
 
 /** One declared encrypted column. */
 export interface EncryptedColumn {
   readonly table: PgTable;
   readonly column: PgColumn;
+  /** Where it is (`customers.tax_number`); the binding may name another column (`aad`). */
+  readonly name: string;
   /** The column's property in the table's rows (camelCase). */
   readonly key: string;
   /** The table's and column's names the values are bound to. */
@@ -66,6 +76,7 @@ export interface EncryptedColumn {
     readonly key: string;
     readonly normalize: Normalizer;
   };
+  readonly withoutKeys?: 'empty' | 'clear';
 }
 
 /** What `encrypted()` declared, by Drizzle column: a lookup, not a list to walk. */
@@ -123,6 +134,7 @@ export function encrypted(
   const entry: EncryptedColumn = {
     table,
     column,
+    name: where,
     key,
     bindingTable,
     bindingColumn,
@@ -135,6 +147,7 @@ export function encrypted(
           normalize: options.normalize as Normalizer,
         }
       : undefined,
+    withoutKeys: options.withoutKeys,
   };
   declarations.set(column, entry);
   return entry;

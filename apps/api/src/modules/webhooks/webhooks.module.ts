@@ -49,6 +49,7 @@ import { WebhookPolicy } from './webhooks.policy.js';
 import { WebhooksErasure } from './webhooks.erasure.js';
 import { WebhooksRepository } from './webhooks.repository.js';
 import { WebhookEndpointsMove } from './webhooks.move.js';
+import { WebhookEndpointSecrets } from './webhooks.secrets.js';
 import { WebhooksService } from './webhooks.service.js';
 import { WebhooksAgentTools } from './webhooks.tools.js';
 
@@ -152,6 +153,7 @@ import { WebhooksAgentTools } from './webhooks.tools.js';
     SecurityWebhooks,
     WebhooksAgentTools,
     WebhookEndpointsMove,
+    WebhookEndpointSecrets,
     switchFeature(
       'webhooks',
       'Webhook endpoints and their deliveries (`/v1/webhook-endpoints`).',

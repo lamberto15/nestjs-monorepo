@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import {
   currentTenantScope,
@@ -89,6 +90,7 @@ const invalid = (
  * default, or what the operators set for every tenant (`setPlatform()`).
  * Precedence for a principal: README.md.
  */
+@EncryptedColumns([settingOverrides.secret, platformSettingValues.secret])
 @Injectable()
 export class SettingsService {
   /** Deployment limits on values (`restrict()`), by key. */

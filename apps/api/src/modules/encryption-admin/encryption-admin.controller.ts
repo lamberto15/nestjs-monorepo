@@ -27,7 +27,7 @@ import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
  * The state of the encryption keys and the re-encryption job, for the
  * operators (`@OperatorOnly()`, `Access.manageEncryption`): after adding a
  * key in front of DATA_ENCRYPTION_KEYS, the old one may leave once
- * `upToDate` is true. Key ids only, never a key.
+ * `upToDate` is true, not before. Key ids only, never a key.
  */
 @ApiTags('encryption')
 @ApiCookieAuth('user-session')
@@ -50,9 +50,9 @@ export class EncryptionAdminController {
   @Can(EncryptionAdminPolicy, 'manageEncryption')
   @ApiOperation({
     summary:
-      'The current key ids and the rows still on an older key, per encrypted column',
+      'The current key ids and the rows still on an older key, wherever encrypted values are kept',
     description:
-      "Counts every tenant's rows, so it reads each tenant in turn: not for a dashboard's polling.",
+      "An old key may leave the environment only once `upToDate` is true. Counts every tenant's rows, so it reads each tenant in turn: not for a dashboard's polling.",
   })
   @ApiOkResponse({ standardSchema: encryptionStatusSchema })
   status() {
@@ -66,7 +66,7 @@ export class EncryptionAdminController {
   @ApiOperation({
     summary: 'Queue the re-encryption of the rows on an old key now',
     description:
-      'The hourly schedule does the same: this is for not waiting. One job per tenant with stale rows; idempotent. Audited.',
+      'The hourly schedule does the same: this is for not waiting. One job per tenant with rows to rewrite; idempotent. Audited.',
   })
   @ApiOkResponse({ standardSchema: reencryptionQueuedSchema })
   async reencrypt(@CurrentUser() user: UserPrincipal, @Ip() ip: string) {

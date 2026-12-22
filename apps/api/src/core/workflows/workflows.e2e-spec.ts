@@ -7,6 +7,7 @@ import {
   type WorkflowContext,
   type WorkflowRunner,
 } from '@nestjs/workflows';
+import { PayloadCodecs } from '@nestjs/workflows/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { bootModules } from '../../../test/boot.js';
 import {
@@ -20,6 +21,8 @@ import { Tenancy } from '../tenancy/tenancy.service.js';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
 import { withTenant } from '../tenancy/tenant-job.js';
 import { TenantWorkflow } from './tenant-workflow.js';
+import { workflowPayloadCodec } from './workflow-payload.codec.js';
+import { WorkflowPayloadsRepository } from './workflow-payloads.repository.js';
 import { SharedWorkflowsModule } from './workflows.module.js';
 import { WorkflowsRetentionJob } from './workflows-retention.job.js';
 
@@ -137,5 +140,41 @@ describe('workflows (e2e)', () => {
     expect(await client.getStatus(old)).toBeNull();
     expect((await client.getStatus(recent))?.status).toBe('completed');
     expect((await client.getStatus(waiting))?.status).toBe('suspended');
+  });
+
+  it('counts every payload an instance may still read under a key that is not the current one', async () => {
+    const db = app.get<Database>(getDrizzleToken());
+    const payloads = app.get(WorkflowPayloadsRepository);
+    const id = `done-count-${Date.now()}`;
+    await app
+      .get(WorkflowClient)
+      .startAndWait(DoneWorkflow, {}, { id }, { timeout: '20s' });
+    expect(await payloads.count()).toEqual({ stale: 0, clear: 0 });
+
+    const old = JSON.stringify(
+      new PayloadCodecs([workflowPayloadCodec(['o'.repeat(44)])!]).encode(1, {
+        field: 'input',
+      }),
+    );
+    // One in each place that holds payloads.
+    await db.execute(
+      sql`update nest_workflows.instances set output = ${old}::jsonb where id = ${id}`,
+    );
+    await db.execute(
+      sql`update nest_workflows.journal set entry = entry || jsonb_build_object('more', jsonb_build_array(${old}::jsonb)) where instance_id = ${id}`,
+    );
+    await db.execute(
+      sql`insert into nest_workflows.signals (name, payload, created_at) values ('e2e.old', ${old}::jsonb, 0)`,
+    );
+    await db.execute(
+      sql`insert into nest_workflows.schedules (id, workflow, declared, spec, input, paused, state, revision, created_at, updated_at) values ('e2e-old', 'e2e-done', false, '{}', ${old}::jsonb, true, '{}', 1, 0, 0)`,
+    );
+    expect((await payloads.count()).stale).toBe(4);
+
+    // No instance is left that started before the signal: none can take it, though the purge keeps the newest.
+    await db.execute(
+      sql`update nest_workflows.instances set signal_cursor = (select max(id) from nest_workflows.signals)`,
+    );
+    expect((await payloads.count()).stale).toBe(3);
   });
 });

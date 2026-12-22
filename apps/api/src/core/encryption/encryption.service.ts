@@ -21,6 +21,7 @@ import {
   encryptedColumn,
 } from './encrypted-columns.js';
 import { encryptionConfig } from './encryption.config.js';
+import { SealedStore, type SealedStoreRows } from './sealed-stores.js';
 
 /**
  * The tenant seam. Rows of a tenant table are bound to their tenant; the
@@ -69,9 +70,10 @@ export class EncryptionService implements OnModuleInit {
   /**
    * Boot is refused when a column is declared encrypted (or indexed) and
    * its keys are missing: a write would fail later, or a read find nothing.
+   * Not for one declared to do without (`withoutKeys`).
    */
   onModuleInit() {
-    const columns = this.columns();
+    const columns = this.required();
     if (columns.length > 0 && !this.cipher.configured) {
       throw new Error(
         `DATA_ENCRYPTION_KEYS is not set, and ${columns.length} column(s) are encrypted (${describe(columns)}).`,
@@ -91,31 +93,53 @@ export class EncryptionService implements OnModuleInit {
   }
 
   /**
-   * Every column a provider declared with `@EncryptedColumns`, wherever in
-   * the app that provider is: how the boot check and the re-encryption find
-   * a module's columns without a central list.
+   * Every column a provider declared with `@EncryptedColumns`, once,
+   * wherever in the app that provider is: how the boot check and the
+   * re-encryption find a module's columns without a central list.
    */
   columns(): readonly EncryptedColumn[] {
-    this.discovered ??= this.discovery
-      .getProviders({ metadataKey: EncryptedColumns.KEY })
-      .flatMap(
-        (wrapper) =>
-          this.discovery.getMetadataByDecorator(EncryptedColumns, wrapper) ??
-          [],
-      )
-      .map(encryptedColumn);
+    this.discovered ??= [
+      ...new Set(
+        this.discovery
+          .getProviders({ metadataKey: EncryptedColumns.KEY })
+          .flatMap(
+            (wrapper) =>
+              this.discovery.getMetadataByDecorator(
+                EncryptedColumns,
+                wrapper,
+              ) ?? [],
+          ),
+      ),
+    ].map(encryptedColumn);
     return this.discovered;
+  }
+
+  /** What modules keep under the data keys outside their columns (`@SealedStore()`), by where it is. */
+  stores(): { name: string; rows: SealedStoreRows }[] {
+    return this.discovery
+      .getProviders({ metadataKey: SealedStore.KEY })
+      .map((wrapper) => ({
+        name: this.discovery.getMetadataByDecorator(SealedStore, wrapper)!,
+        rows: wrapper.instance as SealedStoreRows,
+      }));
+  }
+
+  /** The columns every deployment encrypts: not those that may do without keys. */
+  private required() {
+    return this.columns().filter((entry) => !entry.withoutKeys);
   }
 
   /**
    * The row properties holding an encrypted value or a blind index, in any
    * module: what must never reach a revision, an audit entry, an export or a
    * webhook payload in the clear, nor a log line (by property name, so a
-   * view built from a row, with no table at hand, is covered too).
+   * view built from a row, with no table at hand, is covered too). Without
+   * the columns that may do without keys: `app_secrets.value` would take
+   * every property named `value` along.
    */
   properties(): ReadonlySet<string> {
     return new Set(
-      this.columns().flatMap((entry) => [
+      this.required().flatMap((entry) => [
         entry.key,
         ...(entry.blindIndex ? [entry.blindIndex.key] : []),
       ]),
@@ -245,7 +269,8 @@ export class EncryptionService implements OnModuleInit {
   }
 
   /**
-   * A stored value (and its index) rewritten under the current keys. A
+   * A stored value (and its index) rewritten under the current keys, one in
+   * the clear only where the column may hold it (`withoutKeys: 'clear'`). A
    * DecryptionError when it doesn't open (a key removed too early, a value
    * moved by hand).
    */
@@ -254,7 +279,11 @@ export class EncryptionService implements OnModuleInit {
     stored: string,
     tenantId: string | null,
   ): { value: string; index?: string } {
-    const plaintext = this.decrypt(entry.column, stored, tenantId);
+    const clear =
+      entry.withoutKeys === 'clear' && !stored.startsWith(`${FORMAT}.`);
+    const plaintext = clear
+      ? stored
+      : this.decrypt(entry.column, stored, tenantId);
     return {
       value: this.encrypt(entry.column, plaintext, tenantId),
       index: entry.blindIndex

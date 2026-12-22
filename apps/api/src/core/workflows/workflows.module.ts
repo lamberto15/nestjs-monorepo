@@ -7,6 +7,7 @@ import type { Database } from '../database/database.js';
 import { encryptionConfig } from '../encryption/encryption.config.js';
 import { queuesConfig, runsWorkers } from '../queues/queues.config.js';
 import { workflowPayloadCodec } from './workflow-payload.codec.js';
+import { WorkflowPayloadsRepository } from './workflow-payloads.repository.js';
 import { workflowsConfig } from './workflows.config.js';
 import { WorkflowsRetentionJob } from './workflows-retention.job.js';
 
@@ -22,6 +23,7 @@ import { WorkflowsRetentionJob } from './workflows-retention.job.js';
 @Module({
   imports: [
     ConfigModule.forFeature(workflowsConfig),
+    ConfigModule.forFeature(encryptionConfig),
     WorkflowsModule.forRootAsync({
       imports: [
         ConfigModule.forFeature(workflowsConfig),
@@ -56,6 +58,7 @@ import { WorkflowsRetentionJob } from './workflows-retention.job.js';
         ),
     },
     WorkflowsRetentionJob,
+    WorkflowPayloadsRepository,
   ],
 })
 export class SharedWorkflowsModule {}

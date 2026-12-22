@@ -119,9 +119,9 @@ from the transaction that wrote its rows.
 - Steps run at least once: pass each step's `idempotencyKey` to its side
   effects.
 - Inputs, outputs, step results, signal payloads and error messages are
-  encrypted when `DATA_ENCRYPTION_KEYS` is set. Keep an old key listed while a
-  workflow started under it may still run: `keys:reencrypt` does not rewrite
-  workflow payloads.
+  encrypted when `DATA_ENCRYPTION_KEYS` is set. `keys:reencrypt` does not
+  rewrite them: an old key must stay listed until the workflows started under
+  it are finished and deleted, which `keys:status` tells.
 - `WORKFLOWS_WORKER=off` keeps a worker from running steps. Operators see and
   retry workflows at `/v1/ops/workflows`.
 - A nightly job removes finished instances (`WORKFLOWS_RETENTION_DAYS`). How

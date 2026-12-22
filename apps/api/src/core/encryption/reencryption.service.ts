@@ -7,13 +7,14 @@ import {
   gt,
   isNotNull,
   isNull,
+  not,
   notLike,
   or,
 } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { Database } from '../database/database.js';
-import { DecryptionError } from './data-cipher.js';
+import { DecryptionError, FORMAT } from './data-cipher.js';
 import type { EncryptedColumn } from './encrypted-columns.js';
 import { EncryptionService } from './encryption.service.js';
 
@@ -24,12 +25,12 @@ const literal = (prefix: string) => prefix.replace(/[\\%_]/g, '\\$&');
 
 /**
  * Moves rows over to the current keys after a rotation: every column found
- * by EncryptionService (`@EncryptedColumns`), in id order, 500 rows at a
- * time. A row is written back only where it still holds the value read, so a
- * request's write in between is never overwritten; a value that doesn't open
- * is reported, never changed. Idempotent: run it as often as wanted. Which
- * database it runs on (a tenant's, under RLS) and when (a schedule, a queue)
- * is the caller's: this only does the work.
+ * by EncryptionService (`@EncryptedColumns`), or those given, in id order,
+ * 500 rows at a time. A row is written back only where it still holds the
+ * value read, so a request's write in between is never overwritten; a value
+ * that doesn't open is reported, never changed. Idempotent: run it as often
+ * as wanted. Which database it runs on (a tenant's, under RLS) and when (a
+ * schedule, a queue) is the caller's: this only does the work.
  */
 @Injectable()
 export class ReencryptionService {
@@ -37,9 +38,9 @@ export class ReencryptionService {
 
   constructor(private readonly encryption: EncryptionService) {}
 
-  async run(db: Database) {
+  async run(db: Database, columns = this.encryption.columns()) {
     const result = { rewritten: 0, failed: 0 };
-    for (const entry of this.encryption.columns()) {
+    for (const entry of columns) {
       const done = await this.column(db, entry);
       result.rewritten += done.rewritten;
       result.failed += done.failed;
@@ -48,8 +49,20 @@ export class ReencryptionService {
   }
 
   /** How many rows of `entry` are still on an old key or format. */
-  async stale(db: Database, entry: EncryptedColumn) {
-    const where = this.staleWhere(entry);
+  stale(db: Database, entry: EncryptedColumn) {
+    return this.count(db, entry, this.staleWhere(entry));
+  }
+
+  /** How many rows of `entry` are in the clear, from before there were keys: they need none. */
+  clear(db: Database, entry: EncryptedColumn) {
+    return this.count(db, entry, this.clearWhere(entry));
+  }
+
+  private async count(
+    db: Database,
+    entry: EncryptedColumn,
+    where: SQL | undefined,
+  ) {
     if (!where) return 0;
     // Counted by the database: the hourly schedule asks it of every column in every tenant.
     const [row] = await db
@@ -61,7 +74,6 @@ export class ReencryptionService {
 
   private async column(db: Database, entry: EncryptedColumn) {
     const result = { rewritten: 0, failed: 0 };
-    const where = `${entry.bindingTable}.${entry.bindingColumn}`;
     let after: string | undefined;
     for (;;) {
       const rows = await this.page(db, entry, after, BATCH);
@@ -83,7 +95,7 @@ export class ReencryptionService {
             throw error;
           }
           result.failed += 1;
-          this.logger.warn(`${where} row ${row.id}: ${error.reason}`);
+          this.logger.warn(`${entry.name} row ${row.id}: ${error.reason}`);
         }
       }
       if (rows.length < BATCH) {
@@ -107,17 +119,25 @@ export class ReencryptionService {
         notLike(entry.blindIndex.column, `${literal(indexPrefix)}%`),
       );
     }
-    return and(isNotNull(entry.column), or(...stale));
+    const clear = this.clearWhere(entry);
+    return and(isNotNull(entry.column), or(...stale), clear && not(clear));
   }
 
-  /** The stale rows of `entry` after id `after`, in id order. */
+  /** The rows of `entry` in the clear, where it may hold some; undefined elsewhere, and without keys. */
+  private clearWhere(entry: EncryptedColumn) {
+    return entry.withoutKeys === 'clear' && this.encryption.currentPrefix()
+      ? notLike(entry.column, `${FORMAT}.%`)
+      : undefined;
+  }
+
+  /** The rows of `entry` to rewrite after id `after`, in id order. */
   private async page(
     db: Database,
     entry: EncryptedColumn,
     after: string | undefined,
     limit: number,
   ) {
-    const where = this.staleWhere(entry);
+    const where = or(this.staleWhere(entry), this.clearWhere(entry));
     if (!where) {
       return [];
     }

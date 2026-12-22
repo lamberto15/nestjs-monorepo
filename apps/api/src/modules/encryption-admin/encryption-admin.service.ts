@@ -1,10 +1,12 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable, Logger } from '@nestjs/common';
+import { I18nService } from '@nestjs/i18n';
 import type { Queue } from 'bullmq';
 import type { Database } from '../../core/database/database.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { ReencryptionService } from '../../core/encryption/reencryption.service.js';
+import type { SealedStoreRows } from '../../core/encryption/sealed-stores.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 
 /** The queue of the re-encryption jobs. */
@@ -12,12 +14,23 @@ export const REENCRYPTION_QUEUE = 'reencryption';
 
 const JOB = 'reencryption';
 
+/** Where values are kept under the data keys: an encrypted column, or a package's store. */
+interface Place {
+  /** In the database: `webhook_senders.secret`. */
+  name: string;
+  /** Whether its rows are only seen in their tenant's scope. */
+  inTenants: boolean;
+  blindIndex: boolean;
+  rows: SealedStoreRows;
+}
+
 /**
  * Where the keys stand and the work that moves rows to the current ones.
- * core/encryption does the rewriting (ReencryptionService); this decides
- * where and when: one pass per tenant (a tenant's rows are only seen in its
- * scope) and one outside every tenant for the tables of none, each pass a
- * job on the queue.
+ * core/encryption finds what is under them (`@EncryptedColumns()`,
+ * `@SealedStore()`) and rewrites the columns (ReencryptionService); this
+ * decides where and when: one pass per tenant (a tenant's rows are only seen
+ * in its scope) and one outside every tenant for what belongs to none, each
+ * pass a job on the queue.
  */
 @Injectable()
 export class EncryptionAdminService {
@@ -28,30 +41,48 @@ export class EncryptionAdminService {
     private readonly encryption: EncryptionService,
     private readonly reencryption: ReencryptionService,
     private readonly tenancy: Tenancy,
+    private readonly i18n: I18nService,
     @InjectQueue(REENCRYPTION_QUEUE) private readonly queue: Queue,
   ) {}
 
-  /**
-   * Stale rows per column in the current scope: a tenant's columns in each
-   * tenant's, the tables of no tenant outside every one (they would
-   * otherwise be counted once per tenant).
-   */
-  private async staleHere(tenantId: string | null) {
-    const stale = new Map<string, number>();
-    for (const entry of this.encryption.columns()) {
-      if ((entry.tenantColumn !== undefined) !== (tenantId !== null)) {
-        continue;
-      }
-      stale.set(
-        `${entry.bindingTable}.${entry.bindingColumn}`,
-        await this.reencryption.stale(this.db, entry),
-      );
-    }
-    return stale;
+  private places(): Place[] {
+    return [
+      ...this.encryption.columns().map((entry) => ({
+        name: entry.name,
+        inTenants: entry.tenantColumn !== undefined,
+        blindIndex: entry.blindIndex !== undefined,
+        rows: {
+          count: async () => ({
+            stale: await this.reencryption.stale(this.db, entry),
+            clear: await this.reencryption.clear(this.db, entry),
+          }),
+          reseal: () => this.reencryption.run(this.db, [entry]),
+        },
+      })),
+      ...this.encryption
+        .stores()
+        .map((store) => ({ ...store, inTenants: false, blindIndex: false })),
+    ];
   }
 
-  /** Runs `work` once outside every tenant, then once in each tenant (deactivated ones too: their rows still hold the old key). */
+  /**
+   * What the current scope's pass is for: a tenant's columns in each
+   * tenant's, the rest outside every one (it would otherwise be counted
+   * once per tenant).
+   */
+  private placesOf(tenantId: string | null) {
+    return this.places().filter(
+      (place) => place.inTenants === (tenantId !== null),
+    );
+  }
+
+  /**
+   * Runs `work` once outside every tenant, then once in each tenant
+   * (deactivated ones too: their rows still hold the old key). Not at all
+   * without keys: nothing is under one.
+   */
   private async eachScope<T>(work: (tenantId: string | null) => Promise<T>) {
+    if (!this.encryption.currentKeyId) return [];
     const results = [await this.tenancy.run(null, () => work(null))];
     const perTenant = await this.tenancy.forEachTenant(
       JOB,
@@ -61,44 +92,43 @@ export class EncryptionAdminService {
     return [...results, ...perTenant.values()];
   }
 
-  /** The current keys and, per encrypted column, the rows still on an older one in every tenant. */
+  /** The current keys and, wherever values are under them, the rows still on an older one in every tenant. */
   async status() {
-    const columns = this.encryption.columns();
-    const totals = new Map<string, number>();
-    for (const scope of await this.eachScope((id) => this.staleHere(id))) {
-      for (const [column, count] of scope) {
-        totals.set(column, (totals.get(column) ?? 0) + count);
+    const scopes = await this.eachScope(async (tenantId) => {
+      const counts: { name: string; stale: number; clear: number }[] = [];
+      for (const { name, rows } of this.placesOf(tenantId)) {
+        counts.push({ name, ...(await rows.count()) });
       }
-    }
-    const rows = columns.map((entry) => {
-      const column = `${entry.bindingTable}.${entry.bindingColumn}`;
+      return counts;
+    });
+    const counted = scopes.flat();
+    const columns = this.places().map(({ name, blindIndex, rows }) => {
+      const counts = counted.filter((entry) => entry.name === name);
       return {
-        column,
-        blindIndex: entry.blindIndex !== undefined,
-        staleRows: totals.get(column) ?? 0,
+        column: name,
+        blindIndex,
+        staleRows: sum(counts.map(({ stale }) => stale)),
+        clearRows: sum(counts.map(({ clear }) => clear)),
+        waitsFor: rows.waitsFor ? this.i18n.translate(rows.waitsFor) : null,
       };
     });
     return {
       enabled: this.encryption.currentKeyId !== undefined,
       dataKeyId: this.encryption.currentKeyId ?? null,
       indexKeyId: this.encryption.currentIndexPrefix()?.slice(0, -1) ?? null,
-      upToDate: rows.every((row) => row.staleRows === 0),
-      columns: rows,
+      upToDate: columns.every((column) => column.staleRows === 0),
+      columns,
     };
   }
 
   /**
-   * Queues a job for every scope with stale rows (the hourly schedule and
-   * the operators' route). Returns how many it queued; nothing is queried
-   * while no column is declared encrypted.
+   * Queues a job for every scope with rows a pass can move (the hourly
+   * schedule and the operators' route). Returns how many it queued; nothing
+   * is queried while there are no keys.
    */
   async schedule() {
-    if (this.encryption.columns().length === 0) {
-      return 0;
-    }
     const queued = await this.eachScope(async (tenantId): Promise<number> => {
-      const stale = [...(await this.staleHere(tenantId)).values()];
-      if (stale.every((count) => count === 0)) {
+      if (!(await this.anyToMove(tenantId))) {
         return 0;
       }
       // The job's envelope: the tenant to run in, null for the tables of none.
@@ -110,24 +140,42 @@ export class EncryptionAdminService {
       );
       return 1;
     });
-    const total = queued.reduce((sum, count) => sum + count, 0);
+    const total = sum(queued);
     if (total > 0) {
       this.logger.log(`Re-encryption queued for ${total} scope(s)`);
     }
     return total;
   }
 
-  /** One pass in the current scope: what a job does. */
-  pass() {
-    return this.reencryption.run(this.db);
+  private async anyToMove(tenantId: string | null) {
+    for (const { rows } of this.placesOf(tenantId)) {
+      if (!rows.reseal) continue;
+      const { stale, clear } = await rows.count();
+      if (stale + clear > 0) return true;
+    }
+    return false;
+  }
+
+  /** One pass in the current scope (`tenantId`'s, null outside every one): what a job does. */
+  async pass(tenantId: string | null) {
+    const result = { rewritten: 0, failed: 0 };
+    for (const { rows } of this.placesOf(tenantId)) {
+      const done = await rows.reseal?.();
+      result.rewritten += done?.rewritten ?? 0;
+      result.failed += done?.failed ?? 0;
+    }
+    return result;
   }
 
   /** Every pass now, in this process: what the operator CLI does. */
   async runNow() {
-    const results = await this.eachScope(() => this.pass());
+    const results = await this.eachScope((tenantId) => this.pass(tenantId));
     return {
-      rewritten: results.reduce((sum, result) => sum + result.rewritten, 0),
-      failed: results.reduce((sum, result) => sum + result.failed, 0),
+      rewritten: sum(results.map(({ rewritten }) => rewritten)),
+      failed: sum(results.map(({ failed }) => failed)),
     };
   }
 }
+
+const sum = (counts: number[]) =>
+  counts.reduce((total, count) => total + count, 0);

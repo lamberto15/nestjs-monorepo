@@ -40,6 +40,7 @@ retried by the worker.
   endpoints, deliveries and messages go after the commit.
 - A deleted API client's endpoints are deleted, in the worker after the delete commits (the `access.api-client-deleted` domain event, retried until it succeeds).
 - A tenant moved to a server of its own (modules/tenant-move) takes its clients' endpoints, with their ids and current signing secret sealed again with the target's keys (`webhooks.move.ts`, `@TenantStore()`); the delivery log stays behind.
+- A rotation of DATA_ENCRYPTION_KEYS seals the endpoints' secrets again, with their dates: receivers notice nothing (`webhooks.secrets.ts`, `@SealedStore()`).
 - Built in: `security.api-key-rotated` (iam/api-clients' event, relayed in
   `webhooks.security.ts`) goes to the rotated client only.
 

@@ -18,17 +18,32 @@ export const encryptionStatusSchema = z
       .describe(
         'No row is on an old key: the old keys may leave the environment.',
       ),
-    columns: z.array(
-      z.object({
-        column: z.string().meta({ example: 'webhook_senders.secret' }),
-        blindIndex: z.boolean(),
-        staleRows: z
-          .int()
-          .describe(
-            'Rows, in every tenant, whose value or index is not under the current key.',
-          ),
-      }),
-    ),
+    columns: z
+      .array(
+        z.object({
+          column: z.string().meta({ example: 'webhook_senders.secret' }),
+          blindIndex: z.boolean(),
+          staleRows: z
+            .int()
+            .describe(
+              'Rows, in every tenant, whose value or index is not under the current key.',
+            ),
+          clearRows: z
+            .int()
+            .describe(
+              'Rows in the clear, from before there were keys: they need none, and the next re-encryption seals them.',
+            ),
+          waitsFor: z
+            .string()
+            .nullable()
+            .describe(
+              'Where the re-encryption cannot rewrite the stale rows: what they wait for to go. Null where it can.',
+            ),
+        }),
+      )
+      .describe(
+        'Everywhere values are kept under DATA_ENCRYPTION_KEYS: the encrypted columns, and what packages store (`nest_webhooks.endpoints.secrets`, `nest_workflows`).',
+      ),
   })
   .meta({ id: 'EncryptionStatus' });
 
@@ -37,7 +52,7 @@ export const reencryptionQueuedSchema = z
     queued: z
       .int()
       .describe(
-        'Jobs queued: one per tenant (or the tenantless tables) with stale rows.',
+        'Jobs queued: one per tenant (or for what belongs to none) with rows to rewrite.',
       ),
   })
   .meta({ id: 'ReencryptionQueued' });

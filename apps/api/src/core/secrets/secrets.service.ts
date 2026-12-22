@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { EncryptedColumns } from '../encryption/encrypted-columns.js';
 import { EncryptionService } from '../encryption/encryption.service.js';
 import { SecretsRepository } from './secrets.repository.js';
 import { appSecrets } from './secrets.tables.js';
@@ -7,6 +8,7 @@ import { appSecrets } from './secrets.tables.js';
  * Secrets the app generates once and shares through the database
  * (README.md), outside any transaction (SecretsRepository).
  */
+@EncryptedColumns([appSecrets.value])
 @Injectable()
 export class Secrets {
   constructor(

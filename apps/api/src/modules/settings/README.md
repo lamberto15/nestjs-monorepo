@@ -42,8 +42,8 @@ const rich = await this.settings.enabled(NOTE_RICH_TEXT, user);  // for this pri
 - **A secret** (`secret: true`, a string): stored encrypted
   (core/encryption, `DATA_ENCRYPTION_KEYS` required: the app refuses to start
   without it), never shown by the API (`value: null`, `source` says whether one is
-  set) and left out of the audit log; `settings.get()` returns it. Key rotation
-  of these two columns is not automatic: set the value again.
+  set) and left out of the audit log; `settings.get()` returns it. A key
+  rotation re-encrypts it like any encrypted column.
 - `settings.restrict(DECL, check)` puts a deployment ceiling on values (400
   `setting_not_allowed`); `settings.guardWrite(DECL, check)` refuses a write by a
   caller (409 with your `code`), e.g. one that would lock the writer out;

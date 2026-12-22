@@ -71,10 +71,10 @@ export const platformSettingValues = pgTable('platform_setting_values', {
   ...timestamps(),
 });
 
-// Declared, not listed with @EncryptedColumns: only a deployment that
-// declares a `secret` setting needs DATA_ENCRYPTION_KEYS (SettingsCatalog
-// refuses one without), so the boot check must not demand it of every app.
-encrypted(settingOverrides.secret);
-encrypted(platformSettingValues.secret);
+// Only a deployment that declares a `secret` setting needs
+// DATA_ENCRYPTION_KEYS (SettingsCatalog refuses one without), so the boot
+// check must not demand it of every app.
+encrypted(settingOverrides.secret, { withoutKeys: 'empty' });
+encrypted(platformSettingValues.secret, { withoutKeys: 'empty' });
 
 secretColumns(settingOverrides, [settingOverrides.secret]);
