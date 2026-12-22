@@ -214,7 +214,7 @@ describe('forms (e2e)', () => {
   it('refuses a pattern too costly to compile, but not one the draft already holds', async () => {
     const made = await team();
     const costly = '[\\p{L} ]{1,100}';
-    const named = (pattern: string) => ({
+    const named = (pattern: string, value?: string) => ({
       sections: [
         {
           key: 'main',
@@ -225,6 +225,7 @@ describe('forms (e2e)', () => {
               type: 'text',
               label: 'Name',
               validation: { pattern },
+              default: value,
             },
           ],
         },
@@ -236,7 +237,8 @@ describe('forms (e2e)', () => {
         name: 'Costly',
         definition,
       });
-    const refused = await create(named(costly));
+    // Only the pattern: checking the default against it would compile it.
+    const refused = await create(named(costly, '1'));
     expect(refused.statusCode, refused.body).toBe(400);
     expect(refused.json().errors).toEqual([
       expect.objectContaining({

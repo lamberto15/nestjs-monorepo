@@ -32,9 +32,9 @@ export interface CompiledPattern {
 /** The pattern anchored: the whole value must match, not a part of it. */
 const anchored = (pattern: string) => `^(?:${pattern})$`;
 
-// shortcut: per process, 200 patterns (as many as a form's fields; the costliest hold 1 MB each), oldest out; raise it if instances serve more distinct ones.
+// shortcut: per process, 100 patterns, oldest out: one that matched long values holds about 3 MB at most; raise it if instances serve more distinct costly ones (an ordinary one compiles in microseconds).
 const compiledPatterns = new Map<string, CompiledPattern>();
-export const MAX_COMPILED_PATTERNS = 200;
+export const MAX_COMPILED_PATTERNS = 100;
 
 /**
  * Compiles a pattern for the values, or throws a `SyntaxError` with RE2's

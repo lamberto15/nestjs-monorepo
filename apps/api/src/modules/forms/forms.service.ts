@@ -66,11 +66,20 @@ export const versionView = (row: FormVersionRow) => ({
   publishedAt: row.publishedAt.toISOString(),
 });
 
-/** What a draft or a published definition must pass beyond its shape. */
+/**
+ * What a draft or a published definition must pass beyond its shape. Its new
+ * patterns' cost comes first: checking a default compiles the field's pattern.
+ */
 const issuesOf = (
   definition: FormDefinition,
   keyTypes: Record<string, string>,
-) => definitionIssues(definition, keyTypes, defaultIssue);
+  stored?: FormDefinition,
+) => {
+  const costly = patternCostIssues(definition, stored);
+  return costly.length
+    ? costly
+    : definitionIssues(definition, keyTypes, defaultIssue);
+};
 
 /** Who may do what, once per request: the four rights are independent (forms.policy.ts). */
 export interface FormRights {
@@ -166,10 +175,7 @@ export class FormsService {
 
   async create(principal: RequestPrincipal, dto: CreateFormDto, ip?: string) {
     const definition = dto.definition ?? EMPTY_DEFINITION;
-    const issues = [
-      ...issuesOf(definition, {}),
-      ...patternCostIssues(definition),
-    ];
+    const issues = issuesOf(definition, {});
     if (issues.length) {
       throw invalid(issues, 'definition');
     }
@@ -263,8 +269,7 @@ export class FormsService {
       throw conflict(form);
     }
     const issues = [
-      ...issuesOf(dto.definition, form.keyTypes),
-      ...patternCostIssues(dto.definition, form.draft),
+      ...issuesOf(dto.definition, form.keyTypes, form.draft),
       ...(await this.sources.issues(principal, dto.definition)),
     ];
     if (issues.length) {
@@ -328,7 +333,7 @@ export class FormsService {
         });
       }
       const issues = [
-        ...issuesOf(form.draft, form.keyTypes),
+        ...issuesOf(form.draft, form.keyTypes, form.draft),
         // A source unregistered, or the editor's right to it gone, since the save.
         ...(await this.sources.issues(principal, form.draft)),
       ];

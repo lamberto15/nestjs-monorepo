@@ -277,9 +277,11 @@ describe('custom fields (e2e)', () => {
         label: 'Name',
         type: 'text',
         validation: { pattern: costly },
+        default: '1',
       },
     );
     expect(refused.statusCode, refused.body).toBe(400);
+    // Only the pattern: checking the default against it would compile it.
     expect(paths(refused.json())).toEqual(['validation.pattern']);
 
     const { id } = await field(team, {

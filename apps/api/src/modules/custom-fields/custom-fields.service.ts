@@ -403,15 +403,15 @@ function assertValid(
   definition: Parameters<typeof definitionIssues>[0],
   storedPattern?: string,
 ) {
-  const issues = definitionIssues(definition);
   const pattern = definition.validation?.pattern;
   const costly =
     pattern !== undefined && pattern !== storedPattern
       ? patternCostProblem(pattern)
       : null;
-  if (costly) {
-    issues.push({ path: 'validation.pattern', message: costly });
-  }
+  // The cost first: checking the default compiles the pattern.
+  const issues = costly
+    ? [{ path: 'validation.pattern', message: costly }]
+    : definitionIssues(definition);
   if (issues.length) {
     throw new BadRequestException({
       code: 'validation_failed',

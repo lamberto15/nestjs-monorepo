@@ -52,8 +52,8 @@ imports: [CustomFieldsModule.forRecord(INVOICE)],
 
 `pattern` runs on RE2 (`custom-field.pattern.ts`): linear time on any
 value; lookaround, backreferences and counts above 1,000 are refused when
-the field is saved. Each pattern is compiled once per process. One too
-costly to compile (a counted repetition of a large class, such as
+the field is saved. A process keeps the last 100 patterns it compiled. One
+too costly to compile (a counted repetition of a large class, such as
 `\p{L}{1,100}`) is refused when saved, here and in forms; one stored before
 keeps working.
 
