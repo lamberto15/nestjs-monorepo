@@ -136,13 +136,17 @@ export const isSessionRecord = (session: unknown): session is SessionRecord =>
   (session as SessionRecord).createdAt instanceof Date;
 
 /**
- * The sign-in a browser session belongs to (`metadata.sid`,
- * DrizzleAuthenticationStore): the same across its rotations, announced in
- * `auth.session-ended` once it ends. Undefined for an access token's claims
- * (a step-up gives a token client a new `sid`) or an older session.
+ * The sign-in a credential belongs to: a browser session's `metadata.sid`
+ * (DrizzleAuthenticationStore), the same across its rotations and announced
+ * in `auth.session-ended` once it ends; or an access token's `sid` claim,
+ * announced in `auth.token-session-ended`, and in
+ * `auth.token-session-replaced` when a step-up gives the client a new one.
+ * Undefined for a sign-in from before it was recorded.
  */
 export function signInOf(session: unknown) {
-  const sid = isSessionRecord(session) ? session.metadata?.sid : undefined;
+  const sid = isSessionRecord(session)
+    ? session.metadata?.sid
+    : (session as { sid?: unknown } | undefined)?.sid;
   return typeof sid === 'string' ? sid : undefined;
 }
 

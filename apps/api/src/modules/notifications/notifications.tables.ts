@@ -115,9 +115,9 @@ export const pushDevices = pgTable(
     /** Refreshed each time the app registers it again; the retention sweep reads it. */
     lastSeenAt: at('last_seen_at').notNull().defaultNow(),
     /**
-     * The browser sign-in that registered it last (signInOf()): the device
-     * goes when that sign-in ends. Null: registered with an access token, or
-     * before this was recorded; those go only when every session does.
+     * The sign-in that registered it last (signInOf()): the device goes when
+     * that sign-in ends. Null: registered before this was recorded; those go
+     * only when every session does.
      */
     sessionId: text('session_id'),
     ...timestamps(),

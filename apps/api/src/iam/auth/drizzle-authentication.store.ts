@@ -271,7 +271,8 @@ export class DrizzleAuthenticationStore
    * No session's end is announced: an expired session or family
    * authenticates nothing already, and its sockets were ended by their own
    * deadlines. The sign-ins that ended are, once per batch
-   * (`auth.sign-ins-ended`): what they registered (a push device) goes.
+   * (`auth.sign-ins-ended`, token families included): what they registered
+   * (a push device) goes.
    * Returns how many rows went.
    */
   async pruneExpired(now: Date) {
@@ -302,7 +303,14 @@ export class DrizzleAuthenticationStore
       const deleted = await this.db
         .delete(refreshTokens)
         .where(inArray(refreshTokens.id, expired))
-        .returning({ id: refreshTokens.id });
+        .returning({ sid: tokenSessionId });
+      // A family expires as a whole: none of these sign-ins goes on.
+      const sids = distinctTokenSessionIds(deleted);
+      if (sids.length > 0) {
+        await this.events.emitAsync(AUTH_EVENTS.signInsEnded, {
+          sids,
+        } satisfies SignInsEndedEvent);
+      }
       return deleted.length;
     });
     return prunedSessions + prunedFamilies;

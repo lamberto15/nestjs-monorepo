@@ -90,13 +90,15 @@ menu(@CurrentUser() kiosk: RequestPrincipal) { … }
 
 Events (`auth.events.ts`, @nestjs/event-emitter, `emitAsync`):
 `auth.signed-in`, `auth.sign-in-failed`, `auth.session-ended`,
-`auth.token-session-ended`, `auth.client-ip-denied`. iam/audit listens;
-auth never imports it. A browser session's sign-in has an id that its
-rotations keep (`metadata.sid`, read with `signInOf()`);
-`auth.session-ended` carries it as `sid` once no session of it is left, so
-what a sign-in registered (a push device) can go with it; the prune job
-announces the sign-ins it ends, once per batch (`auth.sign-ins-ended`,
-`{ sids }`).
+`auth.token-session-ended`, `auth.token-session-replaced`,
+`auth.client-ip-denied`. iam/audit listens; auth never imports it. A sign-in
+has an id (`signInOf()`): a browser session's `metadata.sid`, which its
+rotations keep, or a token family's `sid` claim, which a step-up replaces
+(`auth.token-session-replaced`, `{ from, to }`). `auth.session-ended` carries
+it as `sid` once no session of it is left, and `auth.token-session-ended` when
+a family is revoked, so what a sign-in registered (a push device) can go with
+it; the prune job announces the sign-ins it ends, once per batch
+(`auth.sign-ins-ended`, `{ sids }`).
 `auth.password-verified` (in process, the
 password's SHA-1, never the password): iam/account re-checks it against
 breaches.

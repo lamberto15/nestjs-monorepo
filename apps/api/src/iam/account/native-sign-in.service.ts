@@ -23,6 +23,7 @@ import { httpConfig } from '../../core/http/http.config.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
   AUTH_EVENTS,
+  type TokenSessionReplacedEvent,
   type SignedInEvent,
   type SignInFailedEvent,
 } from '../auth/auth.events.js';
@@ -420,19 +421,23 @@ export class NativeSignIn {
       }
       return { purpose: 'link' as const, provider: account!.provider };
     }
+    const claims = tokenClaims(
+      [],
+      handoff.authenticatedAt ? new Date(handoff.authenticatedAt) : new Date(),
+      account!.tenantId,
+      { method: handoff.method, device: deviceOfClaims(session) },
+    );
     try {
       const tokens = await this.tokens.issue(user.id, {
         method: handoff.method,
-        claims: tokenClaims(
-          [],
-          handoff.authenticatedAt
-            ? new Date(handoff.authenticatedAt)
-            : new Date(),
-          account!.tenantId,
-          { method: handoff.method, device: deviceOfClaims(session) },
-        ),
+        claims,
         secondFactor: input.secondFactor,
       });
+      // Before the old family goes: what it registered stays with the new one.
+      await this.events.emitAsync(AUTH_EVENTS.tokenSessionReplaced, {
+        from: sid,
+        to: claims.sid,
+      } satisfies TokenSessionReplacedEvent);
       // The old family keeps its old time: it goes with the new one issued.
       if (input.refreshToken) {
         await this.tokens.revoke(input.refreshToken);

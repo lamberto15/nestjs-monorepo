@@ -5,6 +5,7 @@ import {
   NotFoundException,
   type OnModuleDestroy,
   type OnModuleInit,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import type { Subscription } from 'rxjs';
@@ -16,7 +17,10 @@ import {
   AUTH_EVENTS,
   type SessionEndedEvent,
   type SignInsEndedEvent,
+  type TokenSessionEndedEvent,
+  type TokenSessionReplacedEvent,
 } from '../../iam/auth/auth.events.js';
+import { JwtAuth } from '../../iam/auth/jwt-auth.provider.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import type { RegisterDeviceDto } from './notifications.schemas.js';
 import { NotificationsRepository } from './notifications.repository.js';
@@ -50,12 +54,13 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     private readonly encryption: EncryptionService,
     private readonly audit: AuditService,
     private readonly authEvents: AuthenticationEvents,
+    private readonly jwtAuth: JwtAuth,
   ) {}
 
   /**
    * Every session of a user ended (signed out everywhere, a password reset):
    * no browser is signed in as them, so none of theirs is pushed to again,
-   * those registered with an access token or before `session_id` included.
+   * those registered before `session_id` was recorded included.
    */
   onModuleInit() {
     this.signOuts = this.authEvents.events$.subscribe((event) => {
@@ -85,6 +90,18 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** A token client's sign-in ended (revoked, a password change, its tenant deactivated): as above. */
+  @OnEvent(AUTH_EVENTS.tokenSessionEnded)
+  async tokenSignInEnded({ sid }: TokenSessionEndedEvent) {
+    await this.repository.deleteDevicesOfSessions([sid]).catch(reportError);
+  }
+
+  /** A token client stepped up: its browsers go on under the new sign-in. */
+  @OnEvent(AUTH_EVENTS.tokenSessionReplaced)
+  async tokenSignInReplaced({ from, to }: TokenSessionReplacedEvent) {
+    await this.repository.moveDevicesOfSession(from, to).catch(reportError);
+  }
+
   /** Expired sessions were pruned: the browsers of the sign-ins they ended go, in one statement. */
   @OnEvent(AUTH_EVENTS.signInsEnded)
   async signInsEnded({ sids }: SignInsEndedEvent) {
@@ -104,6 +121,13 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     sessionId: string | undefined,
     ip?: string,
   ) {
+    // An access token outlives its sign-in by some minutes: it registers nothing then.
+    if (
+      sessionId &&
+      (await this.jwtAuth.familyRevoked({ sub: user.id, sid: sessionId }))
+    ) {
+      throw new UnauthorizedException();
+    }
     const { endpoint, keys } = dto.subscription;
     const values = {
       userId: user.id,

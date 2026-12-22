@@ -502,6 +502,13 @@ export class NotificationsRepository {
     await this.db.delete(pushDevices).where(eq(pushDevices.userId, userId));
   }
 
+  async moveDevicesOfSession(from: string, to: string) {
+    await this.db
+      .update(pushDevices)
+      .set({ sessionId: to })
+      .where(eq(pushDevices.sessionId, from));
+  }
+
   async deleteDevicesOfSessions(sessionIds: string[]) {
     await this.db
       .delete(pushDevices)

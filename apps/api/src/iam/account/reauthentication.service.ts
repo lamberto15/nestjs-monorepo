@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   AuthenticationError,
   MfaService,
@@ -25,8 +26,13 @@ import {
   authenticationOf,
   isRecent,
   deviceOfClaims,
+  signInOf,
   tokenClaims,
 } from '../auth/authentication-method.js';
+import {
+  AUTH_EVENTS,
+  type TokenSessionReplacedEvent,
+} from '../auth/auth.events.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import {
   type ReauthenticationMethodSource,
@@ -97,6 +103,7 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
     private readonly audit: AuditService,
     private readonly work: AccountWork,
     private readonly passkeys: PasskeysService,
+    private readonly events: EventEmitter2,
     @Inject(accountConfig.KEY)
     private readonly config: ConfigType<typeof accountConfig>,
     @Inject(authConfig.KEY)
@@ -288,22 +295,20 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
     let cookie: string | undefined;
     let tokens: TokenPair | undefined;
     if (authentication.via === 'token') {
+      const claims = tokenClaims(
+        method === 'passkey' ? ['pop'] : method === 'password' ? ['pwd'] : [],
+        now,
+        // The same tenant: a re-authentication doesn't switch.
+        user.tenantId,
+        // The same device: the family it replaces says which.
+        { device: deviceOfClaims(session) },
+      );
       // The second factor is checked by issue(), once (a code works once).
       try {
         tokens = await this.tokens.issue(user.id, {
           method,
           // The same tenant: a re-authentication doesn't switch.
-          claims: tokenClaims(
-            method === 'passkey'
-              ? ['pop']
-              : method === 'password'
-                ? ['pwd']
-                : [],
-            now,
-            user.tenantId,
-            // The same device: the family it replaces says which.
-            { device: deviceOfClaims(session) },
-          ),
+          claims,
           secondFactor,
         });
       } catch (error) {
@@ -311,6 +316,14 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
           throw await fail('code', refused());
         }
         throw error;
+      }
+      // Before the old family goes: what it registered stays with the new one.
+      const from = signInOf(session);
+      if (from) {
+        await this.events.emitAsync(AUTH_EVENTS.tokenSessionReplaced, {
+          from,
+          to: claims.sid,
+        } satisfies TokenSessionReplacedEvent);
       }
       // The old family keeps its old time: it goes with the new one issued
       // (an unknown token revokes nothing, and says nothing: RFC 7009).

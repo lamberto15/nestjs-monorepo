@@ -15,10 +15,12 @@ export const AUTH_EVENTS = {
   signInFailed: 'auth.sign-in-failed',
   /** A browser session ended (sign-out, revocation, rotation); `sid` when its sign-in ended with it. */
   sessionEnded: 'auth.session-ended',
-  /** Expired sessions were pruned: the sign-ins (`sid`) that ended with them, once per batch. */
+  /** Expired sessions and token families were pruned: the sign-ins (`sid`) that ended with them, once per batch. */
   signInsEnded: 'auth.sign-ins-ended',
   /** A token family ended: its access tokens' `sid`. */
   tokenSessionEnded: 'auth.token-session-ended',
+  /** A token client's step-up: the same sign-in goes on under a new `sid`. */
+  tokenSessionReplaced: 'auth.token-session-replaced',
   /** An API client's key was used from outside its allowlist (once per address and hour). */
   clientIpDenied: 'auth.client-ip-denied',
   /**
@@ -68,13 +70,19 @@ export interface SessionEndedEvent {
 }
 
 export interface SignInsEndedEvent {
-  /** Each sign-in's `metadata.sid`, once; none of them has a session left. */
+  /** Each sign-in's `sid`, once (a browser's or a token family's); none of them has anything left. */
   sids: string[];
 }
 
 export interface TokenSessionEndedEvent {
   /** The `sid` claim of the family's access tokens. */
   sid: string;
+}
+
+export interface TokenSessionReplacedEvent {
+  /** The `sid` the client signed in under, and the one it has now. */
+  from: string;
+  to: string;
 }
 
 export interface ClientIpDeniedEvent {
