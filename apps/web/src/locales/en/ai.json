@@ -96,7 +96,7 @@
       "denied": "Denied",
       "expired": "Expired",
       "failed": "Failed",
-      "details": "Details",
+      "modelTitle": "The assistant describes it as: “{{title}}”",
       "result": "Result",
       "approvedFollowUp": "Approved: {{summary}}",
       "deniedFollowUp": "Denied: {{summary}}"

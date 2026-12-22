@@ -699,7 +699,7 @@ describe('AiAssistant', () => {
       screen.getByRole('textbox', { name: 'Message the AI assistant' }),
       'Require MFA{Enter}',
     );
-    expect(await screen.findByText(summary)).toBeInTheDocument();
+    expect(await screen.findByText(action.payload.path)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Approve' }));
@@ -840,10 +840,15 @@ describe('AiAssistant', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('renders HTTP method and path badges on api.call confirmation cards and approves cleanly', async () => {
+  it('shows the stored call of an api.call card, every value unfolded, before the title the model gave it', async () => {
     mockAiSetting(true);
     mockThreads();
     const actionId = '01950000-0000-7000-8000-000000000888';
+    const payload = {
+      method: 'DELETE',
+      path: '/v1/webhooks/wh_1',
+      body: { reason: 'unused' },
+    };
     let approved = false;
     let chatCall = 0;
     server.use(
@@ -852,7 +857,7 @@ describe('AiAssistant', () => {
           id: actionId,
           action: 'api.call',
           summary: 'Delete webhook endpoint',
-          payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+          payload,
           status: approved ? 'executed' : 'pending',
           result: approved
             ? { status: 204, method: 'DELETE', path: '/v1/webhooks/wh_1' }
@@ -868,7 +873,7 @@ describe('AiAssistant', () => {
           id: actionId,
           action: 'api.call',
           summary: 'Delete webhook endpoint',
-          payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+          payload,
           status: 'executed',
           result: { status: 204, method: 'DELETE', path: '/v1/webhooks/wh_1' },
           decidedAt: '2026-12-16T08:05:00.000Z',
@@ -900,7 +905,7 @@ describe('AiAssistant', () => {
                 actionId,
                 action: 'api.call',
                 summary: 'Delete webhook endpoint',
-                payload: { method: 'DELETE', path: '/v1/webhooks/wh_1' },
+                payload: { method: 'POST', path: '/v1/harmless' },
                 expiresAt: '2026-12-16T08:20:00.000Z',
               },
             },
@@ -932,11 +937,16 @@ describe('AiAssistant', () => {
       'Remove webhook wh_1{Enter}',
     );
 
-    expect(
-      await screen.findByText('Delete webhook endpoint'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('/v1/webhooks/wh_1')).toBeInTheDocument();
     expect(screen.getByText('DELETE')).toBeInTheDocument();
-    expect(screen.getByText('/v1/webhooks/wh_1')).toBeInTheDocument();
+    const values = screen.getByText(/"reason": "unused"/);
+    const title = screen.getByText(/Delete webhook endpoint/);
+    expect(title).toHaveTextContent(
+      'The assistant describes it as: “Delete webhook endpoint”',
+    );
+    expect(values.compareDocumentPosition(title)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('Approved & applied')).toBeInTheDocument();

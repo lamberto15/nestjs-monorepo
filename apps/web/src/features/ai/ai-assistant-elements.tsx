@@ -310,7 +310,9 @@ export function ModelTierPicker({
 
 /**
  * Human-in-the-loop confirmation card (`Item` + `ItemActions`, matching shadcn
- * AI Elements `/docs/ai-elements/base/confirmation`).
+ * AI Elements `/docs/ai-elements/base/confirmation`). It shows what an approval
+ * runs, in full: a call's title is the model's own and may say something else,
+ * so it comes last, as the model's.
  */
 export function ConfirmationActionCard({
   proposal,
@@ -373,20 +375,15 @@ export function ConfirmationActionCard({
         : t('errors.generic')
     : storedError;
 
-  const payloadPreview = JSON.stringify(proposal.payload, null, 2);
+  // The action as stored is what runs; the answer only carries a copy.
+  const { action, summary, payload } = statusQuery.data ?? proposal;
+  const isApiCall = action === 'api.call';
+  const { method, path, ...callValues } = payload;
+  const values = isApiCall ? callValues : payload;
   const actionResult =
     approveMutation.data?.result ?? statusQuery.data?.result ?? null;
   const resultPreview =
     actionResult !== null ? JSON.stringify(actionResult, null, 2) : null;
-  const apiMethod =
-    proposal.action === 'api.call' &&
-    typeof proposal.payload.method === 'string'
-      ? proposal.payload.method.toUpperCase()
-      : null;
-  const apiPath =
-    proposal.action === 'api.call' && typeof proposal.payload.path === 'string'
-      ? proposal.payload.path
-      : null;
 
   return (
     <div className="flex w-full flex-col gap-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200">
@@ -401,19 +398,21 @@ export function ConfirmationActionCard({
           )}
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{proposal.summary}</ItemTitle>
-          {apiMethod && apiPath ? (
-            <ItemDescription className="flex items-center gap-1.5 font-mono text-xs">
+          {isApiCall ? (
+            <ItemTitle className="line-clamp-none flex items-start font-mono text-xs break-all">
               <Badge
-                variant={apiMethod === 'DELETE' ? 'destructive' : 'secondary'}
+                variant={method === 'DELETE' ? 'destructive' : 'secondary'}
                 className="font-mono text-[10px]"
               >
-                {apiMethod}
+                {String(method)}
               </Badge>
-              <span className="truncate">{apiPath}</span>
-            </ItemDescription>
+              <span>{String(path)}</span>
+            </ItemTitle>
           ) : (
-            <ItemDescription>{proposal.action}</ItemDescription>
+            <>
+              <ItemTitle className="line-clamp-none">{summary}</ItemTitle>
+              <ItemDescription>{action}</ItemDescription>
+            </>
           )}
         </ItemContent>
         <ItemActions>
@@ -458,22 +457,21 @@ export function ConfirmationActionCard({
         </ItemActions>
       </Item>
 
-      <Trace>
-        <TraceCollapsible>
-          <TraceCollapsibleTrigger>
-            <TraceLine>
-              <TraceTitle>{t('assistant.confirmation.details')}</TraceTitle>
-            </TraceLine>
-          </TraceCollapsibleTrigger>
-          <TraceCollapsibleContent>
-            <CodeBlock size="sm">
-              <CodeBlockContent wrap className="max-h-48">
-                {payloadPreview}
-              </CodeBlockContent>
-            </CodeBlock>
-          </TraceCollapsibleContent>
-        </TraceCollapsible>
-        {actionState === 'executed' && resultPreview && (
+      {Object.keys(values).length > 0 && (
+        <CodeBlock size="sm">
+          <CodeBlockContent wrap>
+            {JSON.stringify(values, null, 2)}
+          </CodeBlockContent>
+        </CodeBlock>
+      )}
+      {isApiCall && (
+        <p className="text-xs wrap-break-word text-muted-foreground">
+          {t('assistant.confirmation.modelTitle', { title: summary })}
+        </p>
+      )}
+
+      {actionState === 'executed' && resultPreview && (
+        <Trace>
           <TraceCollapsible>
             <TraceCollapsibleTrigger>
               <TraceLine>
@@ -488,8 +486,8 @@ export function ConfirmationActionCard({
               </CodeBlock>
             </TraceCollapsibleContent>
           </TraceCollapsible>
-        )}
-      </Trace>
+        </Trace>
+      )}
 
       {errorMessage && (
         <Alert variant="destructive" role="alert">

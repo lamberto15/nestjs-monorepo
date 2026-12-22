@@ -64,9 +64,11 @@ The request names the record by its collection path (`source: 'notes'`).
   explicitly approved via HTTP, and re-verify live caller permissions at
   execution time. An approved `POST` the model sent without an
   `Idempotency-Key` carries the action's id as its key: an approval runs once.
-  The web app's **Approve all** approves the pending cards of one answer one
-  after another, each as its own approval with its own result. Threads,
-  messages, and proposals are included in
+  The web app's card shows the stored call in full (method, path, every value);
+  the title the model gave it comes last, named as the model's: a model can be
+  talked into a title that says something else. **Approve all** approves the
+  pending cards of one answer one after another, each as its own approval with
+  its own result. Threads, messages, and proposals are included in
   personal-data exports (`ai`) and permanently deleted on account erasure or
   after `AI_THREAD_RETENTION_DAYS`.
 
