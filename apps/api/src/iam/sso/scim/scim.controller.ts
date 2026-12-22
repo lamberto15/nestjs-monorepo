@@ -228,6 +228,8 @@ export class ScimController {
   @ApiOkResponse(answer(userResource))
   @ApiOperation({
     summary: 'Change a user (PatchOp): `replace active false` deprovisions it',
+    description:
+      '400 `invalidValue`: its attributes would be larger than one request may be (100 KB).',
   })
   @ApiConsumes(SCIM_CONTENT_TYPE, 'application/json')
   @ApiBody(patchBody)

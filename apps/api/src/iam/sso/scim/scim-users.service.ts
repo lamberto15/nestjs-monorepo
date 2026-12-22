@@ -13,6 +13,7 @@ import {
 import { z } from 'zod';
 import type { DatabaseTransactions } from '../../../core/database/database.js';
 import { databaseErrorKind } from '../../../core/database/database-errors.js';
+import { JSON_BODY_LIMIT } from '../../../core/http/body-limit.js';
 import { httpConfig } from '../../../core/http/http.config.js';
 import { Tenancy } from '../../../core/tenancy/tenancy.service.js';
 import {
@@ -342,15 +343,22 @@ export class ScimUsersService implements ScimMembers {
     id: string,
     operations: ScimPatchOperation[],
   ): Promise<ScimUserInput> {
-    const parsed = scimUserSchema.safeParse(
-      applyPatch(await this.get(id), operations),
-    );
+    const current = await this.get(id);
+    const parsed = scimUserSchema.safeParse(applyPatch(current, operations));
     if (!parsed.success) {
       throw new ScimException(
         400,
         `The patched user is invalid: ${parsed.error.issues
           .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
           .join('; ')}`,
+        'invalidValue',
+      );
+    }
+    // As much as a POST or PUT may send. A user already larger (an earlier version's) still changes, but never grows.
+    if (sizeOf(parsed.data) > Math.max(JSON_BODY_LIMIT, sizeOf(current))) {
+      throw new ScimException(
+        400,
+        'The patched user’s attributes are larger than one request may be (100 KB).',
         'invalidValue',
       );
     }
@@ -636,6 +644,10 @@ const attributesOf = (input: ScimUserInput) =>
       ([key, value]) => !NOT_STORED.has(key) && value !== undefined,
     ),
   );
+
+/** What is stored of it, in bytes. */
+const sizeOf = (input: ScimUserInput) =>
+  Buffer.byteLength(JSON.stringify(attributesOf(input)));
 
 const displayNameOf = (input: ScimUserInput, email: string) => {
   const name =

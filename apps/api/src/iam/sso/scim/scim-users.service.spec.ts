@@ -220,6 +220,34 @@ describe('ScimUsersService', () => {
     expect(repository.update).not.toHaveBeenCalled();
   });
 
+  it('refuses a PATCH that makes a user larger than a request may be, and still changes one that already was', async () => {
+    const phoneNumbers = Array.from({ length: 3 }, () => ({ value: '1' }));
+    await expect(
+      patch(
+        { phoneNumbers },
+        {
+          op: 'add',
+          path: 'phoneNumbers[value eq "1"].display',
+          value: 'x'.repeat(40_000),
+        },
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { scimType: 'invalidValue' },
+    });
+    expect(repository.update).not.toHaveBeenCalled();
+    // An earlier version let it grow: it is still deprovisioned.
+    await patch(
+      { note: 'x'.repeat(200_000) },
+      { op: 'replace', path: 'active', value: false },
+    );
+    expect(repository.setMembershipActive).toHaveBeenCalledWith(
+      't1',
+      ID,
+      false,
+    );
+  });
+
   it('deprovisions on DELETE: the membership off, the account too when it has no other, signed out', async () => {
     repository.lockMembership.mockResolvedValue({ active: true });
     repository.findById.mockResolvedValue(row);
