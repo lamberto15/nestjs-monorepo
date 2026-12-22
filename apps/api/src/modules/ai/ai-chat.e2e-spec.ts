@@ -22,6 +22,7 @@ import type { Database } from '../../core/database/database.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { AccessService } from '../../iam/access/access.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { InvitationsModule } from '../../iam/invitations/invitations.module.js';
 import { invitations } from '../../iam/invitations/invitations.tables.js';
@@ -84,6 +85,8 @@ describe('AI assistant chat (e2e)', () => {
         imports: [AiModule.forRecord(TEST_ITEM)],
       }),
     );
+    // A client that leaves needs a real connection.
+    await app.listen(0, '127.0.0.1');
     db = app.get<Database>(getDrizzleToken());
     team = await recordsTenant(app);
   });
@@ -326,7 +329,6 @@ describe('AI assistant chat (e2e)', () => {
   it('counts and audits a chat its client left: finished steps as reported, the running one by an estimate', async () => {
     const own = await recordsTenant(app);
     await optIn(true, own.admin.headers);
-    await app.listen(0, '127.0.0.1');
     const url = `${await app.getUrl()}/v1/ai/chat`;
     const ask = (question: string, signal?: AbortSignal) =>
       fetch(url, {
@@ -430,6 +432,76 @@ describe('AI assistant chat (e2e)', () => {
     }));
     expect((await chat(own.admin.headers, 'Hello')).statusCode).toBe(200);
     expect(await audited(4)).toMatchObject({ steps: 1, estimated: true });
+  });
+
+  it('goes on in a thread whose last answer was stopped while a tool ran', async () => {
+    const own = await recordsTenant(app);
+    await optIn(true, own.admin.headers);
+    const { id: threadId } = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/ai/threads',
+        headers: own.admin.headers,
+        payload: {},
+      })
+    ).json<{ id: string }>();
+    const body = (text: string) => ({
+      threadId,
+      messages: [{ role: 'user', parts: [{ type: 'text', text }] }],
+    });
+    const stored = () =>
+      app
+        .get(Tenancy)
+        .run(own.tenantId, () =>
+          db.select().from(aiMessages).where(eq(aiMessages.threadId, threadId)),
+        );
+
+    // Its second step's tool never answers; the client leaves meanwhile.
+    const hangUp = new AbortController();
+    const running = vi.spyOn(app.get(AccessService), 'permissions');
+    script.push(
+      () => ({ toolCalls: [{ name: 'list_roles', id: 'finished' }] }),
+      () => {
+        running.mockImplementationOnce(() => {
+          hangUp.abort();
+          return new Promise(() => {});
+        });
+        return { toolCalls: [{ name: 'whoami', id: 'stopped' }] };
+      },
+    );
+    await expect(
+      fetch(`${await app.getUrl()}/v1/ai/chat`, {
+        method: 'POST',
+        headers: { ...own.admin.headers, 'content-type': 'application/json' },
+        body: JSON.stringify(body('Who am I?')),
+        signal: hangUp.signal,
+      }).then((response) => response.text()),
+    ).rejects.toThrow();
+    running.mockRestore();
+    // Kept as it was, as every release stored it: a call without its result.
+    const [, answer] = await vi.waitFor(async () => {
+      const rows = await stored();
+      expect(rows).toHaveLength(2);
+      return rows;
+    });
+    expect(answer!.parts).toContainEqual(
+      expect.objectContaining({
+        toolCallId: 'stopped',
+        state: 'input-available',
+      }),
+    );
+
+    const next = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      headers: own.admin.headers,
+      payload: body('And now?'),
+    });
+    expect(next.statusCode, next.body).toBe(200);
+    expect(sseText(next.body)).toBe('Hello from the assistant.');
+    const prompt = JSON.stringify(fake.calls.at(-1)!.options.prompt);
+    expect(prompt).toContain('"toolCallId":"finished"');
+    expect(prompt).not.toContain('"toolCallId":"stopped"');
   });
 
   it('audits a chat whose thread was deleted while it answered', async () => {

@@ -466,7 +466,10 @@ export class AiService {
     const sent = stripReasoningForModel(
       await this.enrichActionOutcomes(ownerKey, uiMessages),
     );
-    const modelMessages = await convertToModelMessages(sent);
+    // An answer stopped while a tool ran keeps that call without a result, which no model takes.
+    const modelMessages = await convertToModelMessages(sent, {
+      ignoreIncompleteToolCalls: true,
+    });
     const toolNames = [...this.agentTools.tools.keys()];
     // The client left meanwhile: `close` has fired already, so nothing would stop the model.
     if (response.destroyed) return;
