@@ -371,7 +371,8 @@ export class ReportsService {
    * recipients get the link (or word of the failure), once per transfer,
    * in the owner's language: the owner's own address is the `To`, every
    * other recipient a `Bcc`, so nobody sees the others. A recipient who is
-   * no longer a member of the tenant gets nothing. The report's last
+   * no longer a member of the tenant, or whose address is unproved, gets
+   * nothing. The report's last
    * status is kept (unless a later run superseded it) and audited, once.
    * The runner's doing (`system:report-runner`), as the run's start was.
    */
@@ -495,8 +496,9 @@ export class ReportsService {
 
   /**
    * A 400 on `recipients` naming the addresses that are not the tenant's
-   * active members: a report's link needs no sign-in, so it goes to the
-   * tenant's own people only, never to an outside mailbox on a schedule.
+   * active members' (or are unproved): a report's link needs no sign-in, so
+   * it goes to the tenant's own people only, never to an outside mailbox on
+   * a schedule.
    */
   private async assertMembers(recipients: readonly string[]) {
     const members = await this.repository.memberAddresses(
@@ -508,7 +510,7 @@ export class ReportsService {
       throw invalid([
         {
           path: 'recipients',
-          message: `Not members of this workspace: ${outside.join(', ')}. A report goes to its members only.`,
+          message: `Not members of this workspace with a confirmed address: ${outside.join(', ')}. A report goes to its members only.`,
         },
       ]);
     }

@@ -55,8 +55,9 @@ its webhook as `notification.created` (modules/webhooks).
 
 The recipient as they are now (nothing for a deactivated user or one who left
 the tenant), their preferences, the texts in their language, then: **email**
-(queued under the notification's id with `onceJob()` (core/queues), so a
-retry sends once, even after the first job left the queue; `hourly`/`daily`
+(only to a proved address, a mandatory type included: until then the stored
+notification is all there is; queued under the notification's id with
+`onceJob()` (core/queues), so a retry sends once, even after the first job left the queue; `hourly`/`daily`
 flag the row for `NotificationDigestJob`, hourly at :05, daily at
 NOTIFICATIONS_DIGEST_HOUR in the user's zone; the job lists nothing of a tenant whose `mail.delivery` is off or essential only, those rows are settled unsent); **push** (one job per
 registered browser on the `push` queue, held until the user's quiet hours end

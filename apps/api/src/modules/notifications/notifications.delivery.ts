@@ -38,8 +38,9 @@ import { quietUntil } from './quiet-hours.js';
  * (nothing for one deactivated, or no longer a member of the tenant), their
  * preferences, the texts in their language, then
  *
- * - **email** (users): queued at once (`immediate`), or flagged with when its
- *   digest is due (`hourly`, `daily`: NotificationDigestJob);
+ * - **email** (users whose address is proved): queued at once (`immediate`),
+ *   or flagged with when its digest is due (`hourly`, `daily`:
+ *   NotificationDigestJob);
  * - **push** (users with a registered browser): one job per browser, held
  *   until the recipient's quiet hours end unless the type is `urgent`;
  * - **realtime**: the recipient's connections hear it, after the commit.
@@ -103,7 +104,9 @@ export class NotificationDelivery {
 
     // Before the transaction: a call to Redis waits for as long as Redis is
     // down, and must not hold a database connection meanwhile.
-    const mode = settings.email as EmailMode | false | undefined;
+    // A mandatory notice too: an address nobody proved may be a stranger's.
+    const mode =
+      user?.emailVerified && (settings.email as EmailMode | false | undefined);
     if (user && mode === 'immediate') {
       await this.mailQueue.send(
         NotificationMail,

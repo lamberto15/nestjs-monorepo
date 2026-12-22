@@ -14,7 +14,12 @@ import {
   accessModules,
   tenantWithAdmin,
 } from '../../../test/access.js';
-import { cookieOf, signIn } from '../../../test/auth.js';
+import {
+  accessTokenFor,
+  cookieOf,
+  createUser,
+  signIn,
+} from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import {
@@ -312,6 +317,63 @@ describe('notifications (e2e)', () => {
       { name: 'Alice Bcc: eve@example.com', address: alice.email },
     ]);
     expect(mail!.bcc).toEqual([]);
+  });
+
+  describe('a member whose address nobody proved', () => {
+    /** Someone signed them up: the address may be a stranger's. */
+    async function unproved() {
+      const { user } = await createUser(app, {
+        tenantId,
+        emailVerified: false,
+      });
+      return { ...user, ...(await accessTokenFor(app, user.id, tenantId)) };
+    }
+
+    it('gets no mail, of a mandatory notice neither, and finds both in the app', async () => {
+      const { id, email, headers } = await unproved();
+      const ids = [
+        await testNotification({ headers }),
+        ...(await send({
+          type: 'security.break-glass-started',
+          to: `user:${id}`,
+          data: {
+            operator: 'ops@acme.dev',
+            reason: 'Ticket 1',
+            expiresAt: new Date().toISOString(),
+          },
+        })),
+      ];
+      for (const each of ids) {
+        expect(await delivered(each)).toMatchObject({
+          emailedAt: null,
+          digest: null,
+        });
+      }
+      const listed = await call('GET', '/v1/notifications', headers);
+      expect(
+        (listed.json().items as { id: string }[]).map((each) => each.id).sort(),
+      ).toEqual([...ids].sort());
+      expect(subjects(email)).toEqual([]);
+    });
+
+    it('is left out of the digest', async () => {
+      const { email, headers } = await unproved();
+      const id = await testNotification({ headers });
+      await delivered(id);
+      // Flagged while the address was proved, or by the release before.
+      await inTenant(tenantId, () =>
+        db()
+          .update(notifications)
+          .set({ digest: 'daily', digestDueAt: new Date(), emailedAt: null })
+          .where(eq(notifications.id, id)),
+      );
+      await app.get(NotificationDigestJob).run(new Date(Date.now() + 1000));
+      const [row] = await inTenant(tenantId, () =>
+        db().select().from(notifications).where(eq(notifications.id, id)),
+      );
+      expect(row).toMatchObject({ digest: null, emailedAt: null });
+      expect(subjects(email)).toEqual([]);
+    });
   });
 
   it("marks read one, then all; removes one; never touches another person's", async () => {

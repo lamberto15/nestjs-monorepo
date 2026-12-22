@@ -6,6 +6,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { actingAs, member } from '../../../test/access.js';
+import { createUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -19,7 +20,7 @@ import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
-import { memberships } from '../../iam/auth/auth.tables.js';
+import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { DataTransferModule } from '../data-transfer/data-transfer.module.js';
 import { DATA_TRANSFERS } from '../data-transfer/data-transfer.service.js';
@@ -206,6 +207,14 @@ describe('scheduled reports (e2e)', () => {
     expect(
       await refused({ recipients: [team.editor.email, 'boss@example.com'] }),
     ).toEqual(['recipients']);
+    // Nor a member whose address nobody proved: it may be a stranger's.
+    const unproved = await createUser(app, {
+      tenantId: team.tenantId,
+      emailVerified: false,
+    });
+    expect(await refused({ recipients: [unproved.email] })).toEqual([
+      'recipients',
+    ]);
     const report = (await call('POST', '/v1/reports', daily)).json<Report>();
     const moved = await call('PATCH', `/v1/reports/${report.id}`, {
       recipients: ['boss@example.com'],
@@ -232,18 +241,29 @@ describe('scheduled reports (e2e)', () => {
 
   it('runs a report now: the recipients get a link that downloads the file', async () => {
     const leaver = await member(app, team.tenantId, ['viewer']);
+    const unproved = await member(app, team.tenantId, ['viewer']);
     const report = (
       await call('POST', '/v1/reports', {
         ...daily,
         name: 'Now',
-        recipients: [team.editor.email, team.viewer.email, leaver.email],
+        recipients: [
+          team.editor.email,
+          team.viewer.email,
+          leaver.email,
+          unproved.email,
+        ],
       })
     ).json<Report>();
-    // A recipient who left the tenant since gets nothing.
+    // A recipient who left the tenant since gets nothing, nor one whose
+    // address nobody proved (a report the release before took).
     await db()
       .update(memberships)
       .set({ active: false })
       .where(eq(memberships.userId, leaver.id));
+    await db()
+      .update(users)
+      .set({ emailVerified: false })
+      .where(eq(users.id, unproved.id));
     const run = await call('POST', `/v1/reports/${report.id}/run`);
     expect(run.statusCode).toBe(202);
     const transfer = run.json<{ id: string }>().id;

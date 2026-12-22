@@ -146,7 +146,10 @@ export class ReportsRepository {
       .where(eq(reportSchedules.owner, owner));
   }
 
-  /** Of these addresses, those of the tenant's active members, as accounts keep them (normalized). */
+  /**
+   * Of these addresses, those of the tenant's active members, as accounts
+   * keep them (normalized): proved ones only, another may be a stranger's.
+   */
   async memberAddresses(tenantId: string, emails: readonly string[]) {
     if (emails.length === 0) return new Set<string>();
     const rows = await this.db
@@ -157,6 +160,7 @@ export class ReportsRepository {
         and(
           inArray(users.email, emails.map(normalizeEmail)),
           eq(users.active, true),
+          eq(users.emailVerified, true),
           eq(memberships.tenantId, tenantId),
           eq(memberships.active, true),
         ),

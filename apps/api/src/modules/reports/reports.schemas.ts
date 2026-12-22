@@ -39,7 +39,7 @@ const recipients = z
   .min(1)
   .max(MAX_RECIPIENTS)
   .describe(
-    `Up to ${MAX_RECIPIENTS} addresses, each an active member's of the tenant.`,
+    `Up to ${MAX_RECIPIENTS} addresses, each the confirmed address of an active member of the tenant.`,
   );
 
 /** A scheduled report. */
@@ -100,7 +100,7 @@ export const createReportSchema = z.object({
   recipients: recipients
     .optional()
     .describe(
-      `Up to ${MAX_RECIPIENTS} addresses, each an active member's of the tenant. Default for a user: their own; required for an API client.`,
+      `Up to ${MAX_RECIPIENTS} addresses, each the confirmed address of an active member of the tenant. Default for a user: their own; required for an API client.`,
     ),
   active: z.boolean().default(true),
 });
