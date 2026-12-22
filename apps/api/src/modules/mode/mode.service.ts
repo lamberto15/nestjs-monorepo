@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   Inject,
   Injectable,
@@ -8,6 +9,7 @@ import {
 import { WorkerHost } from '@nestjs/bullmq';
 import { DiscoveryService, ModuleRef } from '@nestjs/core';
 import { SchedulerRegistry } from '@nestjs/schedule';
+import type { Worker } from 'bullmq';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import {
   queuesConfig,
@@ -36,8 +38,8 @@ const POLL_MS = 5_000;
  * Where workers run (APP_ROLE `worker` or `all`), a restricted mode also
  * pauses this process's queue workers (BullMQ's `Worker.pause()`: jobs wait
  * in Redis, running ones finish) and stops the cron jobs
- * (@nestjs/schedule's `CronJob.stop()`); `normal` resumes both. Custom: no
- * package ties these to a mode of the app.
+ * (@nestjs/schedule's `CronJob.stop()`); `normal` resumes both. No request
+ * waits for it. Custom: no package ties these to a mode of the app.
  */
 @Injectable()
 export class ModeService implements OnModuleInit, OnApplicationShutdown {
@@ -46,10 +48,12 @@ export class ModeService implements OnModuleInit, OnApplicationShutdown {
   private readAt = 0;
   private reading: Promise<AppMode> | undefined;
   private timer: NodeJS.Timeout | undefined;
-  /** The side effects (workers) last applied for: undefined until the first read. */
-  private applied: AppMode | undefined;
-  /** The cron jobs this service stopped, to start again. */
-  private readonly stopped = new Set<CronJob>();
+  /** The mode last logged, once it held: undefined until the first read. */
+  private logged: AppMode | undefined;
+  /** The workers and cron jobs this service stopped, to start again. */
+  private readonly stopped = new Set<Worker | CronJob>();
+  /** A worker started in the request that ended the mode would run every later job in its tenant. */
+  private readonly outsideRequests = AsyncLocalStorage.snapshot();
 
   constructor(
     private readonly settings: SettingsService,
@@ -104,7 +108,7 @@ export class ModeService implements OnModuleInit, OnApplicationShutdown {
     return this.refresh();
   }
 
-  /** Reads the mode now (one read at a time) and applies what follows from it. */
+  /** Reads the mode now (one read at a time); the workers follow it on their own. */
   refresh(): Promise<AppMode> {
     this.reading ??= this.read().finally(() => (this.reading = undefined));
     return this.reading;
@@ -122,7 +126,7 @@ export class ModeService implements OnModuleInit, OnApplicationShutdown {
       });
       return this.mode;
     }
-    await this.apply(this.mode);
+    this.outsideRequests(() => this.apply(this.mode));
     return this.mode;
   }
 
@@ -151,40 +155,62 @@ export class ModeService implements OnModuleInit, OnApplicationShutdown {
       .map((host) => host.worker);
   }
 
-  private async apply(mode: AppMode) {
+  /**
+   * Makes the workers and cron jobs follow the mode. It goes by what runs, on
+   * every read, so one registered late is caught too, and waits for nothing:
+   * a pause lasts as long as the jobs still running.
+   */
+  private apply(mode: AppMode) {
     if (!runsWorkers(this.queues.role)) {
       return;
     }
-    // Cron jobs: stopped every time (one registered late is caught too).
-    const schedule = this.scheduler();
-    if (!schedule) {
-      // nothing to stop or start
-    } else if (mode === 'normal') {
-      for (const job of this.stopped) job.start();
-      this.stopped.clear();
+    const workers = this.workers();
+    const jobs = [...(this.scheduler()?.getCronJobs().values() ?? [])];
+    if (mode === 'normal') {
+      for (const worker of workers) {
+        if (this.stopped.delete(worker)) {
+          void this.attempt(mode, () => worker.resume());
+        }
+      }
+      for (const job of jobs) {
+        if (this.stopped.delete(job)) {
+          void this.attempt(mode, () => job.start());
+        }
+      }
     } else {
-      for (const job of schedule.getCronJobs().values()) {
+      for (const worker of workers) {
+        // Not a closing one: a pause would open its connection again.
+        if (worker.isRunning() && !worker.isPaused() && !worker.closing) {
+          this.stopped.add(worker);
+          void this.attempt(mode, () => worker.pause());
+        }
+      }
+      for (const job of jobs) {
         if (job.isActive) {
-          await job.stop();
           this.stopped.add(job);
+          void this.attempt(mode, () => job.stop());
         }
       }
+      if (workers.some((worker) => worker.isRunning())) {
+        return; // Logged once it is true.
+      }
     }
-    if (this.applied === mode) {
-      return;
+    if (this.logged !== mode) {
+      this.logged = mode;
+      this.logger.log(
+        mode === 'normal'
+          ? 'Mode normal.'
+          : `Mode ${mode}: the queue workers have stopped.`,
+      );
     }
+  }
+
+  /** One step of apply(): what fails is logged and stops no other step. */
+  private async attempt(mode: AppMode, step: () => unknown) {
     try {
-      for (const worker of this.workers()) {
-        if (worker.isRunning()) {
-          if (mode === 'normal') await worker.resume();
-          else await worker.pause();
-        }
-      }
-      this.applied = mode;
-      this.logger.log(`Mode ${mode}.`);
+      await step();
     } catch (error) {
-      // Tried again on the next tick.
-      this.logger.warn(`Could not apply the mode ${mode} to the queues.`, {
+      this.logger.warn(`Could not apply the mode ${mode}.`, {
         error: String(error),
       });
     }

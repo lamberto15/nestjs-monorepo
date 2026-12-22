@@ -75,12 +75,21 @@ export class ModeGuard implements CanActivate {
     if (type !== 'http') {
       return true;
     }
+    const targets = [context.getHandler(), context.getClass()];
+    // First: what must always answer doesn't wait for the mode to be read.
+    if (
+      this.reflector.getAllAndOverride<boolean | undefined>(
+        ALLOW_IN_MAINTENANCE,
+        targets,
+      )
+    ) {
+      return true;
+    }
     const mode = await this.mode.get();
     if (mode === 'normal') {
       return true;
     }
     const request = context.switchToHttp().getRequest<{ method: string }>();
-    const targets = [context.getHandler(), context.getClass()];
     if (
       mode === 'read-only' &&
       (READS.has(request.method) ||
@@ -89,13 +98,6 @@ export class ModeGuard implements CanActivate {
           targets,
         ))
     ) {
-      return true;
-    }
-    const allowed = this.reflector.getAllAndOverride<boolean | undefined>(
-      ALLOW_IN_MAINTENANCE,
-      targets,
-    );
-    if (allowed) {
       return true;
     }
     throw refusal(mode);

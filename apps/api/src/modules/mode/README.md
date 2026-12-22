@@ -20,7 +20,10 @@ A route whose calls are decided one by one carries `@ReadOnlyPerCall()`
 runs only when its tool declares `readOnlyHint: true` (modules/mcp).
 Where workers run (`APP_ROLE` worker or all) a restricted mode pauses this
 process's queue workers (running jobs finish) and stops the `@Cron` jobs; `normal`
-resumes both. Metric `app_mode{mode}`. Not covered: WebSocket messages and running jobs.
+resumes both. Requests don't wait for it: the process logs `Mode read-only: the
+queue workers have stopped.` once its last running job has ended. Metric
+`app_mode{mode}`. Not covered, they go on: WebSocket messages, jobs already
+running, the outbox relay, workflows and webhook deliveries.
 
 Locked out of ending it? `DELETE /v1/settings/platform.mode/platform` as an operator
 (a token minted for the operators' tenant), or remove `APP_MODE` and restart.
