@@ -7,7 +7,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { t } from '@nestjs/i18n';
+import { I18nService, t } from '@nestjs/i18n';
+import type { OutboxMessage } from '@nestjs/outbox';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { toPage } from '../../core/http/pagination.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -20,6 +21,7 @@ import {
 } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { type Expression, ExpressionError } from '../expressions/expression.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { type RecordRow, recordView } from '../records/record.js';
 import {
   Records,
@@ -52,8 +54,13 @@ import {
 
 /** At most this many active rules per tenant: a write starts at most this many runs. */
 export const MAX_ACTIVE_RULES = 20;
-/** Runs of one rule in an hour, at most: past it the rule is disabled (`run_limit`). */
+/** Runs a rule does in an hour, at most: the next ones wait for their turn. */
 export const MAX_RUNS_PER_HOUR = 100;
+/**
+ * Runs a rule does in a day, at most, those that wait included: a rule at
+ * its hourly limit gets there within the day, so one that feeds itself ends.
+ */
+export const MAX_RUNS_PER_DAY = 20 * MAX_RUNS_PER_HOUR;
 /** Failed runs in a row before the rule is disabled (`failing`). */
 export const MAX_FAILURES = 5;
 /** The capability AutomationsModule.forRecord() gives a record (its extension's). */
@@ -66,13 +73,30 @@ export type Definition = Pick<
 >;
 
 /** One action of a rule, checked: what the run log keeps, and how it is done. */
-export interface Planned {
+export interface Planned extends Pick<PlannedAction, 'recordOnly' | 'apply'> {
   result: RunAction;
-  apply?: () => Promise<void>;
 }
 
+/** Why a rule was disabled; its owner reads `automations.disabledFor.<reason>` (i18n/en.json). */
+export type DisabledReason =
+  'manual' | 'owner_inactive' | 'failing' | 'subject_gone';
+
 /** A run that trying again would not change (a permission, a condition that can't be computed). */
-export class AutomationRefused extends Error {}
+export class AutomationRefused extends Error {
+  constructor(
+    message: string,
+    /** Whether it counts towards MAX_FAILURES: not when it is about this record alone. */
+    readonly counts = true,
+  ) {
+    super(message);
+  }
+}
+
+const HOUR_MS = 3_600_000;
+
+/** The outbox key of a rule's waiting runs, delivered in their order; a changed rule starts a new line. */
+export const waitingKey = ({ id, version }: AutomationRule) =>
+  `automation-turn:${id}:${version}`;
 
 const view = (rule: AutomationRule) => ({
   id: rule.id,
@@ -128,6 +152,8 @@ export class AutomationsService {
     private readonly audit: AuditService,
     private readonly users: UsersRepository,
     private readonly tenancy: Tenancy,
+    private readonly notifications: NotificationsService,
+    private readonly i18n: I18nService,
   ) {}
 
   /** The record of a subject that takes rules (its feature imports AutomationsModule.forRecord()). */
@@ -337,22 +363,24 @@ export class AutomationsService {
   /** Stops the rule (`manual`): runs already queued find it disabled and do nothing. */
   @Transactional()
   async disable(user: UserPrincipal, id: string, ip?: string) {
-    const current = await this.find(id);
-    if (current.status === 'disabled') return view(current);
-    return view(await this.setDisabled(current, 'manual', user, ip));
+    const current = await this.find(id, { lock: true });
+    const disabled = await this.setDisabled(current, 'manual', user, ip);
+    return view(disabled ?? current);
   }
 
-  /** Disables a rule, audited as `by` (the user, or `system:automations`), in the current transaction. */
+  /**
+   * Disables a rule, in the current transaction: audited as `by` (the user,
+   * or `system:automations`), and its owner is told why unless they did it.
+   * Undefined when another run did it first, or someone changed the rule.
+   */
   async setDisabled(
     rule: AutomationRule,
-    reason: string,
+    reason: DisabledReason,
     by: Principal,
     ip?: string,
   ) {
-    const updated = await this.repository.update(rule.id, {
-      status: 'disabled',
-      disabledReason: reason,
-    });
+    const updated = await this.repository.disable(rule, reason);
+    if (!updated) return undefined;
     await this.audit.record(by, {
       action: 'automation-rule.disabled',
       targetType: 'automationRule',
@@ -360,6 +388,22 @@ export class AutomationsService {
       details: { reason, version: rule.version },
       ip,
     });
+    if (rule.owner && rule.owner !== principalKey(by)) {
+      const owner = await this.owner(rule);
+      await this.notifications.notify({
+        type: 'automation.disabled',
+        to: rule.owner,
+        data: {
+          ruleId: rule.id,
+          rule: rule.name,
+          reason: this.i18n.translate(`automations.disabledFor.${reason}`, {
+            locale: owner?.locale ?? this.i18n.defaultLocale,
+            args: { max: MAX_FAILURES },
+          }),
+        },
+        link: '/automations',
+      });
+    }
     return updated;
   }
 
@@ -555,7 +599,7 @@ export class AutomationsService {
     } catch (error) {
       if (error instanceof ExpressionError) {
         if (lenient) return false;
-        throw new AutomationRefused(`condition: ${error.code}`);
+        throw new AutomationRefused(`condition: ${error.code}`, false);
       }
       throw error;
     }
@@ -587,6 +631,7 @@ export class AutomationsService {
           reason: found.allowed ? null : (found.reason ?? 'forbidden'),
           detail: found.detail,
         },
+        recordOnly: found.recordOnly,
         apply: found.apply,
       });
     }
@@ -600,20 +645,53 @@ export class AutomationsService {
     return this.users.inTenant(id, this.tenancy.tenantId());
   }
 
-  /** Runs of the rule in the last hour. */
-  async recentRuns(ruleId: string) {
-    return this.repository.countRunsSince(
-      ruleId,
-      new Date(Date.now() - 3_600_000),
+  /**
+   * When a run may do its actions: undefined for now, else its turn. A run
+   * goes when an hour passed since the one MAX_RUNS_PER_HOUR before it, those
+   * that wait counted. Refused (`run_limit`) when the day is full, or when
+   * this record alone took most of the hour: a rule that feeds itself through
+   * another system, where AUTOMATING can't see it, ends there.
+   */
+  async turn(
+    rule: AutomationRule,
+    recordId: string,
+    message: Pick<OutboxMessage, 'key'>,
+  ): Promise<Date | undefined> {
+    if (message.key === waitingKey(rule)) return undefined; // it waited: now
+    const now = Date.now();
+    // shortcut: counted, not locked, so runs at the same moment may pass the limit by a few; a lock on the rule if that ever matters.
+    const waiting = await this.repository.countWaiting(waitingKey(rule));
+    const hour = await this.repository.runsSince(
+      rule.id,
+      new Date(now - HOUR_MS),
+      MAX_RUNS_PER_HOUR,
     );
+    const before = hour[MAX_RUNS_PER_HOUR - 1 - (waiting % MAX_RUNS_PER_HOUR)];
+    const turn =
+      (before?.createdAt.getTime() ?? now - HOUR_MS) +
+      HOUR_MS * (1 + Math.floor(waiting / MAX_RUNS_PER_HOUR));
+    if (turn <= now) return undefined;
+    const day = await this.repository.countRunsSince(
+      rule.id,
+      new Date(now - 24 * HOUR_MS),
+    );
+    const here = hour.filter((run) => run.recordId === recordId).length;
+    if (day + waiting >= MAX_RUNS_PER_DAY || here > MAX_RUNS_PER_HOUR / 2) {
+      throw new AutomationRefused('run_limit', false);
+    }
+    return new Date(turn);
   }
 
-  /** Keeps the run, and the rule's last run, in the current transaction; returns its failures in a row. */
+  /**
+   * Keeps the run, and the rule's last run, in the current transaction;
+   * returns its failures in a row, when this one `counts` as one.
+   */
   async recordRun(
     rule: AutomationRule,
     recordId: string,
     planned: readonly Planned[],
     error: string | null,
+    counts = true,
   ) {
     const status = error ? 'failed' : 'succeeded';
     await this.repository.insertRun({
@@ -624,12 +702,13 @@ export class AutomationsService {
       actions: planned.map((p) => p.result),
       error,
     });
-    const failures = error ? rule.failures + 1 : 0;
+    // Undefined leaves the column as it is.
+    const failures = error ? (counts ? rule.failures + 1 : undefined) : 0;
     await this.repository.update(rule.id, {
       lastRunAt: new Date(),
       lastStatus: status,
       failures,
     });
-    return failures;
+    return failures ?? 0;
   }
 }

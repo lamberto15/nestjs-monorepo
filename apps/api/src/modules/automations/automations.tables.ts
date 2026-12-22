@@ -44,9 +44,9 @@ export const automationRules = tenantTable(
     /** `user:<id>` of who activated it: it runs with their permissions, as they are at each run. */
     owner: text('owner'),
     activatedAt: at('activated_at'),
-    /** `manual`, `owner_inactive`, `run_limit`, `failing`, `subject_gone`. */
+    /** A DisabledReason, or `run_limit`: disabled by a release where the runs past the hourly limit didn't wait. */
     disabledReason: text('disabled_reason'),
-    /** Failed runs in a row: at MAX_FAILURES it is disabled. */
+    /** Failed runs in a row, those refused for their record alone left out: at MAX_FAILURES it is disabled. */
     failures: integer('failures').notNull().default(0),
     lastRunAt: at('last_run_at'),
     lastStatus: text('last_status').$type<'succeeded' | 'failed'>(),
@@ -78,6 +78,10 @@ export const automationRuns = tenantTable(
   },
   (t) => [
     index('automation_runs_rule_idx').on(t.tenantId, t.ruleId, t.createdAt),
+    // What every run counts: those its rule did lately, however many failed.
+    index('automation_runs_done_idx')
+      .on(t.tenantId, t.ruleId, t.createdAt)
+      .where(sql`${t.status} = 'succeeded'`),
     tenantReference(
       'automation_runs_rule_fk',
       [t.tenantId, t.ruleId],

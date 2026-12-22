@@ -14,7 +14,10 @@ vi.mock('@nestjs-cls/transactional', async (actual) => ({
 describe('AutomationsService', () => {
   const repository = {
     findById: vi.fn(),
+    runsSince: vi.fn(),
     countRunsSince: vi.fn(),
+    countWaiting: vi.fn(),
+    disable: vi.fn(),
     insertRun: vi.fn(),
     update: vi.fn(),
   };
@@ -54,20 +57,74 @@ describe('AutomationsService', () => {
     expect(repository.update).not.toHaveBeenCalled();
   });
 
-  it('counts the runs of the last hour', async () => {
-    repository.countRunsSince.mockResolvedValue(7);
-    await expect(service.recentRuns('a1')).resolves.toBe(7);
-    const since = repository.countRunsSince.mock.calls[0]![1] as Date;
-    expect(Date.now() - since.getTime()).toBeGreaterThanOrEqual(3_600_000);
+  describe('turn', () => {
+    const minutes = (n: number) => n * 60_000;
+    /** Minutes until a run's turn: `done` runs, one every half minute until now, and `waiting` ones. */
+    const turn = async (done: number, waiting: number, key = 'record') => {
+      const now = Date.now();
+      repository.countWaiting.mockResolvedValue(waiting);
+      repository.runsSince.mockResolvedValue(
+        Array.from({ length: done }, (_, i) => ({
+          recordId: `r${i}`,
+          createdAt: new Date(now - minutes(i / 2)),
+        })),
+      );
+      const at = await service.turn(rule as never, 'r1', { key });
+      return at && Math.round((at.getTime() - now) / minutes(0.5)) / 2;
+    };
+
+    beforeEach(() => repository.countRunsSince.mockResolvedValue(100));
+
+    it('is now while the hour has room for those that wait and this one', async () => {
+      expect(await turn(0, 0)).toBeUndefined();
+      expect(await turn(99, 0)).toBeUndefined();
+      expect(await turn(30, 69)).toBeUndefined();
+    });
+
+    it('is an hour after the run a hundred before it, the waiting ones counted', async () => {
+      expect(await turn(100, 0)).toBe(10.5);
+      expect(await turn(100, 1)).toBe(11);
+      expect(await turn(100, 99)).toBe(60);
+      expect(await turn(100, 100)).toBe(70.5);
+      expect(await turn(30, 100)).toBe(60);
+    });
+
+    it('has come for a run that waited', async () => {
+      expect(await turn(100, 5, 'automation-turn:a1:3')).toBeUndefined();
+      expect(await turn(100, 5, 'automation-turn:a1:2')).toBe(13);
+    });
+
+    it('never comes when the day is full, which is no failure of the rule', async () => {
+      expect(await turn(100, 1899)).toBeDefined();
+      await expect(turn(100, 1900)).rejects.toMatchObject({
+        message: 'run_limit',
+        counts: false,
+      });
+    });
   });
 
-  it('counts failures in a row, and a success starts over', async () => {
+  it('disables a rule once, however many runs ask for it', async () => {
+    repository.disable.mockResolvedValue(undefined);
+    // The audit and the notifications are empty stubs: a call would throw.
+    await expect(
+      service.setDisabled(rule as never, 'failing', user),
+    ).resolves.toBeUndefined();
+  });
+
+  it('counts failures in a row but those of the record alone, and a success starts over', async () => {
     await expect(
       service.recordRun(rule as never, 'r1', [], 'boom'),
     ).resolves.toBe(3);
     expect(repository.update).toHaveBeenLastCalledWith(
       'a1',
       expect.objectContaining({ lastStatus: 'failed', failures: 3 }),
+    );
+    await expect(
+      service.recordRun(rule as never, 'r1', [], 'boom', false),
+    ).resolves.toBe(0);
+    expect(repository.update).toHaveBeenLastCalledWith(
+      'a1',
+      expect.objectContaining({ lastStatus: 'failed', failures: undefined }),
     );
     await expect(
       service.recordRun(rule as never, 'r1', [], null),

@@ -33,7 +33,9 @@ write.
   anyway, cancel it there (`POST /v1/approvals/{id}/cancel`), or `abandon`
   an approved one.
 - **The outbox:** `pnpm ops backlog:count --tenant <slug>`. It counts the
-  outbox only; `--global` adds the mail queue, of every tenant.
+  outbox only; `--global` adds the mail queue, of every tenant. Runs of an
+  automation rule past its hourly limit may wait there for hours; to drop
+  them: `backlog:discard outbox --tenant <slug> --topic automation.due`.
 - **Exports, imports, other jobs and workflows:** no command counts them.
   Ask people to finish theirs and let the worker run until it is quiet.
 

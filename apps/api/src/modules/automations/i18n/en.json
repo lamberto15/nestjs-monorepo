@@ -9,7 +9,13 @@
     "fieldOnUpdated": "A field is watched only on `updated`.",
     "noField": "{subject} has no field \"{field}\".",
     "noAction": "{subject} takes no automation action \"{type}\".",
-    "conditionForbidden": "Your permissions hide fields the condition reads: {fields}."
+    "conditionForbidden": "Your permissions hide fields the condition reads: {fields}.",
+    "disabledFor": {
+      "manual": "someone switched it off",
+      "owner_inactive": "you were no longer an active member",
+      "failing": "it failed {max} times in a row (its runs say why)",
+      "subject_gone": "its records take no rules any more"
+    }
   },
   "notifications": {
     "automation": {
@@ -17,6 +23,11 @@
         "label": "Automation rule matched",
         "title": "{rule}",
         "body": "\"{title}\" matched the rule \"{rule}\"."
+      },
+      "disabled": {
+        "label": "Your automation rule was switched off",
+        "title": "\"{rule}\" was switched off",
+        "body": "Your automation rule \"{rule}\" no longer runs: {reason}."
       }
     }
   },

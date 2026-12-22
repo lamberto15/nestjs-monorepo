@@ -140,9 +140,13 @@ export const automationRuleSchema = z
       .string()
       .nullable()
       .describe(
-        '`manual`, `owner_inactive`, `run_limit`, `failing`, `subject_gone`.',
+        '`manual`, `owner_inactive`, `failing`, `subject_gone` (`run_limit`: by an earlier release).',
       ),
-    failures: z.int().describe('Failed runs in a row.'),
+    failures: z
+      .int()
+      .describe(
+        'Failed runs in a row, those refused for their record alone left out.',
+      ),
     lastRunAt: z.iso.datetime().nullable(),
     lastStatus: z.enum(['succeeded', 'failed']).nullable(),
     createdAt: z.iso.datetime(),
@@ -171,7 +175,9 @@ export const automationRunSchema = z
     error: z
       .string()
       .nullable()
-      .describe('`notify: no_recipient`, `condition: division_by_zero`…'),
+      .describe(
+        '`notify: no_recipient`, `condition: division_by_zero`, `run_limit`…',
+      ),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: 'AutomationRun' });

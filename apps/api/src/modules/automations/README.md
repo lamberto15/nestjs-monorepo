@@ -70,7 +70,9 @@ export class StartApprovalAction implements AutomationActionHandler<{ flowId: st
 
 Any module may declare one (automations finds it with DiscoveryService);
 `supports()`, `check()` (when a rule is saved) and `describe()` (in
-`GET …/subjects`) are optional. Built in:
+`GET …/subjects`) are optional. A refusal is `{ allowed: false, reason, detail }`,
+with `recordOnly: true` when the owner may do it on other records: that one
+never disables the rule. Built in:
 
 | `type`     | Does                                                                                                            |
 | ---------- | --------------------------------------------------------------------------------------------------------------- |
@@ -82,12 +84,25 @@ Any module may declare one (automations finds it with DiscoveryService);
 ## Bounds
 
 Loops: writes made by a rule's actions trigger no rule (depth 1). At most 20
-active rules per tenant, 5 actions per rule, 100 runs per rule an hour (past
-it: disabled, `run_limit`), 5 failed runs in a row (`failing`), an owner no
-longer an active member (`owner_inactive`), a subject no longer registered
-(`subject_gone`). A refused run is kept in the log (`status: failed`,
-`error` such as `notify: no_recipient`); an error that may pass is retried by
-the outbox.
+active rules per tenant and 5 actions per rule. A refused run is kept in the log
+(`status: failed`, `error` such as `notify: no_recipient`); an error that may
+pass is retried by the outbox.
+
+**A rule does 100 runs an hour, and the next ones wait.** They stay in the
+outbox until their turn, in order, and then check the record as it is by then;
+the log shows them once they ran. When the rule was changed or switched off
+meanwhile, they do nothing. A run is refused instead of waiting (`run_limit`)
+past 2,000 runs in a day, those that wait included, or when this one record took
+more than half of the hour: a rule that feeds itself through another system ends
+there.
+
+**A rule is switched off** by a person (`manual`), 5 failed runs in a row
+(`failing`), an owner no longer an active member (`owner_inactive`) or a subject
+no longer registered (`subject_gone`). Its owner is told why
+(`automation.disabled`), unless they did it themselves. Only failures of the rule
+or its owner count towards the 5: not a record its owner may not change, one that
+refuses the write as it is now (an approval is pending), a condition its values
+can't answer, or `run_limit`.
 
 ## Simulation
 

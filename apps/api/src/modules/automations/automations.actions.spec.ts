@@ -52,6 +52,43 @@ describe('SetFieldAction', () => {
   });
 });
 
+/** Whose fault a refusal is: only the rule's or its owner's disables a rule. */
+describe('recordOnly', () => {
+  it.each([true, false])(
+    'is whether they may do it on another record: %s',
+    async (another) => {
+      const authorization = {
+        can: (...[, , , row]: unknown[]) => Promise.resolve(!row && another),
+      } as never;
+      const context = {
+        record: {
+          declaration: TEST_ITEM,
+          feature: { policy: class {} },
+        } as unknown as RecordRegistration,
+        principal: { kind: 'user', id: 'u1', tenantId: 't1' } as UserPrincipal,
+        row: { id: 'r1', ownerId: 'user:u1' },
+        rule: { id: 'rule', name: 'Rule' },
+      };
+      const access = { forbiddenFields: () => Promise.resolve([]) } as never;
+      await expect(
+        new SetFieldAction(access, authorization).plan({
+          ...context,
+          params: { field: 'body', value: 'Escalated' },
+        }),
+      ).resolves.toMatchObject({ reason: 'forbidden', recordOnly: another });
+      const users = {
+        inTenant: (id: string) => Promise.resolve({ kind: 'user', id }),
+      } as never;
+      await expect(
+        new NotifyAction(authorization, users, {} as never).plan({
+          ...context,
+          params: { userIds: ['u2'] },
+        }),
+      ).resolves.toMatchObject({ reason: 'no_recipient', recordOnly: another });
+    },
+  );
+});
+
 /** NotifyAction's recipients on stubs: no database. */
 describe('NotifyAction', () => {
   it("tells only the members the feature's policy lets read the record", async () => {

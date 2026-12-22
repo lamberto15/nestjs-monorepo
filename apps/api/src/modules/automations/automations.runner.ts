@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import type { OutboxHandlerContext } from '@nestjs/outbox';
+import { Outbox, type OutboxHandlerContext } from '@nestjs/outbox';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { Events, OnDomainEvent } from '../../core/outbox/events.js';
 import { SystemContext } from '../../iam/access/system-context.js';
@@ -17,10 +17,11 @@ import { AUTOMATIONS_JOB } from './automations.permissions.js';
 import {
   AutomationRefused,
   AutomationsService,
+  type DisabledReason,
   MAX_ACTIVE_RULES,
   MAX_FAILURES,
-  MAX_RUNS_PER_HOUR,
   type Planned,
+  waitingKey,
 } from './automations.service.js';
 import { AutomationsRepository } from './automations.repository.js';
 
@@ -47,6 +48,7 @@ export class AutomationRunner {
     private readonly repository: AutomationsRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly events: Events,
+    private readonly outbox: Outbox,
     private readonly automations: AutomationsService,
     private readonly system: SystemContext,
   ) {}
@@ -101,10 +103,11 @@ export class AutomationRunner {
   /**
    * One rule's run on one record: the rule as it is now (disabled, deleted
    * or changed since: nothing), its owner as they are now (gone: the rule
-   * is disabled), the hourly limit, then the evaluator as the owner, and
-   * every action in one transaction with the run's record and the inbox.
-   * A refusal is a failed run, kept; MAX_FAILURES in a row disable the
-   * rule. Anything else (the database away) is retried by the outbox.
+   * is disabled), then the evaluator as the owner, the hourly limit (past it
+   * the run waits for its turn), and every action in one transaction with the
+   * run's record and the inbox. A refusal is a failed run, kept; MAX_FAILURES
+   * in a row that are the rule's or its owner's disable the rule. Anything
+   * else (the database away) is retried by the outbox.
    */
   private async execute(
     message: AutomationDue,
@@ -119,15 +122,12 @@ export class AutomationRunner {
       this.txHost.withTransaction(async () => {
         await ctx.processInTransaction(this.txHost.tx, work);
       });
-    const disable = (reason: string) =>
+    const disable = (reason: DisabledReason) =>
       once(() => this.automations.setDisabled(rule, reason, system));
     const target = this.automations.target(rule.subject);
     if (!target) return disable('subject_gone');
     const owner = await this.automations.owner(rule);
     if (!owner) return disable('owner_inactive');
-    if ((await this.automations.recentRuns(rule.id)) >= MAX_RUNS_PER_HOUR) {
-      return disable('run_limit');
-    }
     let planned: Planned[] = [];
     try {
       await once(async () => {
@@ -139,11 +139,30 @@ export class AutomationRunner {
         // Gone, hidden from the owner, or the condition doesn't hold: no run.
         if (!row || !this.automations.holds(target, expression, row)) return;
         planned = await this.automations.plan(target, owner, rule, row);
-        const refused = planned.find((p) => !p.result.allowed);
-        if (refused) {
+        const refused = planned.filter((p) => !p.result.allowed);
+        if (refused.length) {
+          const { type, reason } = refused[0]!.result;
           throw new AutomationRefused(
-            `${refused.result.type}: ${refused.result.reason}`,
+            `${type}: ${reason}`,
+            refused.some((p) => !p.recordOnly),
           );
+        }
+        const turn = await this.automations.turn(
+          rule,
+          message.recordId,
+          ctx.message,
+        );
+        if (turn) {
+          // The same message, for then: a retry would use up its attempts.
+          const { topic, payload, headers } = ctx.message;
+          await this.outbox.add(this.txHost.tx, {
+            topic,
+            payload,
+            headers,
+            key: waitingKey(rule),
+            availableAt: turn,
+          });
+          return;
         }
         await AUTOMATING.run(true, async () => {
           for (const { apply } of planned) await apply?.();
@@ -161,12 +180,19 @@ export class AutomationRunner {
         record: message.recordId,
         error: error.message,
       });
+      // Once planned, a write is refused for its record's state (a 409, a 403)
+      // or for the rule's value (400, 422).
+      const counts =
+        error instanceof AutomationRefused
+          ? error.counts
+          : !planned.length || [400, 422].includes(error.getStatus());
       await once(async () => {
         const failures = await this.automations.recordRun(
           rule,
           message.recordId,
           planned,
           error.message,
+          counts,
         );
         if (failures >= MAX_FAILURES) {
           await this.automations.setDisabled(rule, 'failing', system);

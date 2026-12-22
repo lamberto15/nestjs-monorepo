@@ -8,6 +8,7 @@ import {
   gt,
   inArray,
   lt,
+  ne,
   type SQL,
   sql,
 } from 'drizzle-orm';
@@ -19,12 +20,17 @@ import {
   countPage,
   pageOrder,
 } from '../../core/http/pagination.js';
+import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import type { RecordRow, RecordTable } from '../records/record.js';
 import {
   AUTOMATION_RULE_LIST,
   AUTOMATION_RUN_LIST,
 } from './automations.lists.js';
-import { automationRules, automationRuns } from './automations.tables.js';
+import {
+  type AutomationRule,
+  automationRules,
+  automationRuns,
+} from './automations.tables.js';
 
 type NewRule = typeof automationRules.$inferInsert;
 type NewRun = typeof automationRuns.$inferInsert;
@@ -87,6 +93,22 @@ export class AutomationsRepository {
       .where(eq(automationRules.id, id))
       .returning();
     return row!;
+  }
+
+  /** Disables the rule as it was read; undefined when it was disabled or changed since. */
+  async disable({ id, version }: AutomationRule, disabledReason: string) {
+    const [row] = await this.db
+      .update(automationRules)
+      .set({ status: 'disabled', disabledReason })
+      .where(
+        and(
+          eq(automationRules.id, id),
+          eq(automationRules.version, version),
+          ne(automationRules.status, 'disabled'),
+        ),
+      )
+      .returning();
+    return row;
   }
 
   async delete(id: string) {
@@ -155,18 +177,43 @@ export class AutomationsRepository {
       .limit(limit)) as RecordRow[];
   }
 
-  /** How many runs a rule had since `since`. */
+  /** The runs a rule did (none that failed) since `since`, the newest first, at most `limit`. */
+  async runsSince(ruleId: string, since: Date, limit: number) {
+    return this.db
+      .select({
+        recordId: automationRuns.recordId,
+        createdAt: automationRuns.createdAt,
+      })
+      .from(automationRuns)
+      .where(this.doneSince(ruleId, since))
+      .orderBy(desc(automationRuns.createdAt))
+      .limit(limit);
+  }
+
+  /** How many runs a rule did (none that failed) since `since`. */
   async countRunsSince(ruleId: string, since: Date) {
     const [row] = await this.db
       .select({ runs: count() })
       .from(automationRuns)
-      .where(
-        and(
-          eq(automationRuns.ruleId, ruleId),
-          gt(automationRuns.createdAt, since),
-        ),
-      );
+      .where(this.doneSince(ruleId, since));
     return row?.runs ?? 0;
+  }
+
+  private doneSince(ruleId: string, since: Date) {
+    return and(
+      eq(automationRuns.ruleId, ruleId),
+      eq(automationRuns.status, 'succeeded'),
+      gt(automationRuns.createdAt, since),
+    );
+  }
+
+  /** How many messages of this key the outbox holds: the runs that wait for their turn. */
+  async countWaiting(key: string) {
+    const [row] = await this.db
+      .select({ waiting: count() })
+      .from(outboxMessages)
+      .where(eq(outboxMessages.key, key));
+    return row?.waiting ?? 0;
   }
 
   async insertRun(values: NewRun) {

@@ -27,6 +27,8 @@ export interface PlannedAction {
   allowed: boolean;
   /** Why not: `forbidden`, `field_forbidden`, `no_recipient`… */
   reason?: string;
+  /** Not allowed on this record, though the owner may on others: no fault of the rule, so it never disables it. */
+  recordOnly?: boolean;
   /** What it does, for people: `title = "Urgent"`, `2 of 3`. */
   detail: string;
   /** Does it, in the run's transaction (a rule's writes trigger no rule). Never called by a simulation. */

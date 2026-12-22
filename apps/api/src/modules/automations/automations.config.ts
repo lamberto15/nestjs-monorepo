@@ -7,7 +7,7 @@ export const schema = z.object({
   /**
    * Runs in the run log older than this many days are deleted every night:
    * the log is for finding out why a rule did what it did, recently, and
-   * the loop guard reads only the last hour.
+   * the loop guard reads only the last day.
    */
   AUTOMATIONS_RUN_RETENTION_DAYS: integer(90, { min: 1 }),
 });

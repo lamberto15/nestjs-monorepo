@@ -58,15 +58,20 @@ export class AddTagAction implements AutomationActionHandler<Params> {
     const tag = await this.tag(subject, tagId);
     if (!tag) return { allowed: false, reason: 'unknown_tag', detail: tagId };
     // The feature's policy, as the record's tags route asks it.
-    if (
-      !(await this.authorization.can(
+    const may = (current?: typeof row) =>
+      this.authorization.can(
         record.feature.policy,
         'update',
         principal,
-        row,
-      ))
-    ) {
-      return { allowed: false, reason: 'forbidden', detail: tag.name };
+        current,
+      );
+    if (!(await may(row))) {
+      return {
+        allowed: false,
+        reason: 'forbidden',
+        recordOnly: await may(),
+        detail: tag.name,
+      };
     }
     return {
       allowed: true,

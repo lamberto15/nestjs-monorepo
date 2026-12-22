@@ -107,7 +107,8 @@ export class SetFieldAction implements AutomationActionHandler<SetFieldParams> {
     const { subject } = record.declaration;
     const detail = `${field} = ${JSON.stringify(value)}`;
     // As the record's PATCH route decides: the feature's policy, then the field.
-    const refusal = async (current: RecordRow) => {
+    // Without a row: whether they may on any record at all.
+    const refusal = async (current?: RecordRow) => {
       const { policy } = record.feature;
       if (
         !(await this.authorization.can(policy, 'update', principal, current))
@@ -126,7 +127,10 @@ export class SetFieldAction implements AutomationActionHandler<SetFieldParams> {
     const schema = settable(record, field);
     const reason =
       (await refusal(row)) ?? (schema ? undefined : 'field_forbidden');
-    if (!schema || reason) return { allowed: false, reason, detail };
+    if (!schema || reason) {
+      const recordOnly = !!schema && !(await refusal());
+      return { allowed: false, reason, recordOnly, detail };
+    }
     const dto = { [field]: schema.parse(value) as unknown };
     return {
       allowed: true,
@@ -187,18 +191,18 @@ export class NotifyAction implements AutomationActionHandler<NotifyParams> {
   }: ActionContext<NotifyParams>): Promise<PlannedAction> {
     const { subject, path } = record.declaration;
     const recipients: string[] = [];
+    let recordOnly = false;
     for (const id of params.userIds) {
       const user = await this.users.inTenant(id, principal.tenantId);
-      if (
-        user &&
-        (await this.authorization.can(record.feature.policy, 'read', user, row))
-      ) {
-        recipients.push(principalKey(user));
-      }
+      if (!user) continue;
+      const reads = (current?: RecordRow) =>
+        this.authorization.can(record.feature.policy, 'read', user, current);
+      if (await reads(row)) recipients.push(principalKey(user));
+      else recordOnly ||= await reads();
     }
     const detail = `${recipients.length} of ${params.userIds.length}`;
     if (!recipients.length) {
-      return { allowed: false, reason: 'no_recipient', detail };
+      return { allowed: false, reason: 'no_recipient', recordOnly, detail };
     }
     return {
       allowed: true,

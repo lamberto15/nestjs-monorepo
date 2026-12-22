@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { TransactionHost } from '@nestjs-cls/transactional';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -29,11 +30,18 @@ import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
 import { notifications } from '../notifications/notifications.tables.js';
 import { PUSH_QUEUE } from '../notifications/notifications.push.js';
+import { Records } from '../records/records.service.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { AutomationsModule } from './automations.module.js';
 import { AutomationRunRetentionJob } from './automations.retention.job.js';
 import { automationRules, automationRuns } from './automations.tables.js';
-import { AutomationsService, MAX_ACTIVE_RULES } from './automations.service.js';
+import {
+  AutomationsService,
+  MAX_ACTIVE_RULES,
+  MAX_FAILURES,
+  MAX_RUNS_PER_DAY,
+  MAX_RUNS_PER_HOUR,
+} from './automations.service.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -125,6 +133,37 @@ describe('automation rules (e2e)', () => {
     (await call('GET', `/v1/automation-rules/${id}/runs${query}`)).json<{
       items: Record<string, unknown>[];
     }>().items;
+  const status = async (id: string) =>
+    (await call('GET', `/v1/automation-rules/${id}`)).json<Rule>();
+  /** Runs the rule did earlier: `count` of them, `minutes` ago, each on a record of its own or all on one. */
+  const did = (
+    ruleId: string,
+    count: number,
+    minutes: number,
+    recordId?: string,
+  ) =>
+    inTenant(() =>
+      db()
+        .insert(automationRuns)
+        .values(
+          Array.from({ length: count }, () => ({
+            ruleId,
+            ruleVersion: 1,
+            recordId: recordId ?? randomUUID(),
+            status: 'succeeded' as const,
+            actions: [],
+            createdAt: new Date(Date.now() - minutes * 60_000),
+          })),
+        ),
+    );
+  /** Who was told that a rule was switched off, and why. */
+  const switchedOff = () =>
+    inTenant(() =>
+      db()
+        .select({ to: notifications.recipient, data: notifications.data })
+        .from(notifications)
+        .where(eq(notifications.type, 'automation.disabled')),
+    );
   const audit = (targetId: string) =>
     inTenant(() =>
       db().select().from(auditLog).where(eq(auditLog.targetId, targetId)),
@@ -315,14 +354,64 @@ describe('automation rules (e2e)', () => {
           error: 'setField: forbidden',
         }),
       ]);
+      // Closed records are no fault of the rule: however many, it stays on.
+      for (let i = 0; i < MAX_FAILURES; i++) await item({ status: 'done' });
+      await run();
+      expect(await runsOf(setting.id, '?status=failed')).toHaveLength(
+        MAX_FAILURES + 1,
+      );
+      expect(await status(setting.id)).toMatchObject({
+        status: 'active',
+        lastStatus: 'failed',
+        failures: 0,
+      });
+      expect(await switchedOff()).toEqual([]);
+      // Its owner may change no record any more: that is.
+      closed.mockResolvedValue(false);
+      for (let i = 0; i < MAX_FAILURES; i++) {
+        await item({});
+        await run();
+      }
+      expect(await status(setting.id)).toMatchObject({
+        status: 'disabled',
+        disabledReason: 'failing',
+      });
     } finally {
       closed.mockRestore();
     }
   });
 
-  it('keeps failed runs visible, disables a failing rule, and stops a disabled one', async () => {
+  it('counts a refused write as a failure of the rule when its value was refused, not when the record was', async () => {
+    const { store } = app.get(Records).of('TestItem');
+    const update = vi.spyOn(store, 'update');
+    try {
+      const setting = await rule({
+        actions: [{ type: 'setField', field: 'body', value: 'Changed' }],
+      });
+      await activate(setting.id);
+      const fail = async (error: Error) => {
+        update.mockRejectedValue(error);
+        for (let i = 0; i < MAX_FAILURES; i++) {
+          await item({});
+          await run();
+        }
+        return status(setting.id);
+      };
+      expect(
+        await fail(new ConflictException('An approval is pending.')),
+      ).toMatchObject({ status: 'active', lastStatus: 'failed', failures: 0 });
+      expect(
+        await fail(new BadRequestException('No such choice.')),
+      ).toMatchObject({ status: 'disabled', disabledReason: 'failing' });
+    } finally {
+      update.mockRestore();
+    }
+  });
+
+  it('keeps failed runs visible, disables a failing rule and tells its owner, and stops a disabled one', async () => {
     // A member who doesn't exist: nobody may be told.
     const failing = await rule({
+      name: 'Tell nobody',
       actions: [{ type: 'notify', userIds: [randomUUID()] }],
     });
     await activate(failing.id);
@@ -353,6 +442,17 @@ describe('automation rules (e2e)', () => {
       details: { reason: 'failing' },
     });
 
+    expect(await switchedOff()).toEqual([
+      {
+        to: `user:${team.admin.id}`,
+        data: {
+          ruleId: failing.id,
+          rule: 'Tell nobody',
+          reason: 'it failed 5 times in a row (its runs say why)',
+        },
+      },
+    ]);
+
     // Disabled by hand: queued runs find it disabled and do nothing.
     const other = await rule({
       actions: [{ type: 'setField', field: 'body', value: 'Changed' }],
@@ -365,6 +465,78 @@ describe('automation rules (e2e)', () => {
     await run();
     expect((await read(queued.id)).body).toBe('Text');
     expect(await runsOf(other.id)).toEqual([]);
+    // Who does it themselves isn't told; the owner is when someone else does.
+    expect(await switchedOff()).toHaveLength(1);
+    await activate(other.id);
+    const { headers } = await member(app, team.tenantId, ['administrator']);
+    const url = `/v1/automation-rules/${other.id}/disable`;
+    expect((await call('POST', url, undefined, headers)).statusCode).toBe(200);
+    expect((await switchedOff()).at(-1)).toMatchObject({
+      to: `user:${team.admin.id}`,
+      data: { ruleId: other.id, reason: 'someone switched it off' },
+    });
+  });
+
+  it('lets the runs past the hourly limit wait for their turn, in order, and the rule stays on', async () => {
+    const setting = await rule({
+      condition: "status == 'done'",
+      actions: [{ type: 'setField', field: 'body', value: 'Changed' }],
+    });
+    await activate(setting.id);
+    await did(setting.id, MAX_RUNS_PER_HOUR, 30);
+    const late = await item({ status: 'done' });
+    await run();
+    const later = await item({ status: 'done' });
+    await run();
+    expect((await read(late.id)).body).toBe('Text');
+    expect(await runsOf(setting.id, '?status=failed')).toEqual([]);
+    expect(await status(setting.id)).toMatchObject({
+      status: 'active',
+      failures: 0,
+    });
+    // Half an hour later the hour has room: they run, the first one first.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 31 * 60_000);
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await read(late.id)).body).toBe('Changed');
+    expect((await read(later.id)).body).toBe('Changed');
+    expect(
+      (await runsOf(setting.id)).slice(0, 2).map((r) => r.recordId),
+    ).toEqual([later.id, late.id]);
+  });
+
+  it('ends a rule that feeds itself through another system, and keeps it in the log', async () => {
+    const setting = await rule({
+      actions: [{ type: 'setField', field: 'body', value: 'Changed' }],
+      trigger: 'updated',
+      field: 'title',
+    });
+    await activate(setting.id);
+    const change = async (id: string) => {
+      await call('PATCH', `/v1/test-items/${id}`, { title: randomUUID() });
+      await run();
+      return (await runsOf(setting.id, `?recordId=${id}`)).slice(0, 1);
+    };
+    const refused = expect.objectContaining({
+      status: 'failed',
+      error: 'run_limit',
+    }) as unknown;
+    const [looping, other] = [await item({}), await item({})];
+    // One record took the whole hour: its next run isn't done. Another's waits.
+    await did(setting.id, MAX_RUNS_PER_HOUR, 5, looping.id);
+    expect(await change(looping.id)).toEqual([refused]);
+    expect(await change(other.id)).toEqual([]);
+    // The day is full too: that ends one that writes a new record each time.
+    await did(setting.id, MAX_RUNS_PER_DAY - MAX_RUNS_PER_HOUR, 300);
+    expect(await change(other.id)).toEqual([refused]);
+    expect(await status(setting.id)).toMatchObject({
+      status: 'active',
+      failures: 0,
+    });
   });
 
   it('refuses what it should: no permission, a bad definition, a condition on a hidden field', async () => {
