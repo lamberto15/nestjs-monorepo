@@ -14,6 +14,18 @@ export interface FilterAttribute {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A filter's text parsed (scim2-parse-filter); a 400 `invalidFilter` when it isn't one. */
+export function parseFilter(filter: string): Filter {
+  if (filter.length > 1000) {
+    throw new ScimException(400, 'The filter is too long.', 'invalidFilter');
+  }
+  try {
+    return parse(filter);
+  } catch {
+    throw new ScimException(400, 'The filter is invalid.', 'invalidFilter');
+  }
+}
+
 /**
  * A SCIM `filter` (RFC 7644 §3.4.2.2) as a `where` clause: parsed by
  * scim2-parse-filter, then the subset identity providers send when they
@@ -29,15 +41,7 @@ export function scimFilter(
   if (filter === undefined || filter.trim() === '') {
     return undefined;
   }
-  if (filter.length > 1000) {
-    throw new ScimException(400, 'The filter is too long.', 'invalidFilter');
-  }
-  let parsed: Filter;
-  try {
-    parsed = parse(filter);
-  } catch {
-    throw new ScimException(400, 'The filter is invalid.', 'invalidFilter');
-  }
+  const parsed = parseFilter(filter);
   const byName = new Map(
     Object.entries(attributes).map(([name, attribute]) => [
       name.toLowerCase(),

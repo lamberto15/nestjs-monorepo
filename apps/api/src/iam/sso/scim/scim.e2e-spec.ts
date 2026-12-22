@@ -495,6 +495,56 @@ describe('SCIM provisioning (e2e)', () => {
     );
   });
 
+  it('applies the group messages Microsoft Entra ID sends, its removals of members included', async () => {
+    const people = [await provision(), await provision(), await provision()];
+    const [ada, bob, cyd] = people.map(({ id }) => id) as [
+      string,
+      string,
+      string,
+    ];
+    // As its page on SCIM endpoints shows them: `op` capitalised, a null `$ref`.
+    const created = await send('POST', '/Groups', scim, {
+      schemas: [
+        GROUP,
+        'http://schemas.microsoft.com/2006/11/ResourceManagement/ADSCIM/2.0/Group',
+      ],
+      externalId: randomUUID(),
+      displayName: `Entra ${randomUUID().slice(0, 8)}`,
+      meta: { resourceType: 'Group' },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const { id } = created.json<{ id: string }>();
+    const change = (op: string, ...ids: string[]) =>
+      patchGroup(id, {
+        op,
+        path: 'members',
+        value: ids.map((value) => ({ $ref: null, value })),
+      });
+    expect(await change('Add', ada, bob, cyd)).toEqual([ada, bob, cyd].sort());
+    expect(await change('Remove', ada)).toEqual([bob, cyd].sort());
+    // With its "SCIM compliant" flag on (aadOptscim062020).
+    expect(
+      await patchGroup(id, {
+        op: 'remove',
+        path: `members[value eq "${bob}"]`,
+      }),
+    ).toEqual([cyd]);
+    expect(
+      await patchGroup(id, {
+        op: 'Replace',
+        path: 'displayName',
+        value: `Renamed ${randomUUID().slice(0, 8)}`,
+      }),
+    ).toEqual([cyd]);
+    expect(await change('Replace', ada)).toEqual([ada]);
+    // Those removed have their membership ended, kept as history.
+    const history = await unitMemberships(id);
+    expect(history).toHaveLength(4);
+    expect(
+      history.filter((row) => row.validTo === null).map((row) => row.userId),
+    ).toEqual([ada]);
+  });
+
   it('ends the group memberships of a user the directory deletes, who can be added again', async () => {
     const [gone, other] = [await provision(), await provision()];
     const group = await newGroup(gone.id);

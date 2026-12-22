@@ -72,7 +72,10 @@ it was SCIM), and provisioning it again reactivates it. Never deleted.
 Groups are top-level units (type `team`) whose members are provisioned
 users; a removed member's unit membership is ended, kept as history, and so
 are all of a deleted user's.
-Filters: `eq` joined by `and` (scim2-parse-filter), PATCH by scim-patch.
+Filters: `eq` joined by `and` (scim2-parse-filter). PATCH by scim-patch,
+but a group's members by their ids: a removal takes those named in its
+`value` (as Microsoft Entra ID sends it) or in `members[value eq "<id>"]`,
+nobody with an empty list, everybody with neither.
 
 ## What is checked
 

@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { scimPatch } from 'scim-patch';
+import { scimPatch, type ScimPatchOperation } from 'scim-patch';
+import type { Filter } from 'scim2-parse-filter';
 import { z } from 'zod';
 import type { DatabaseTransactions } from '../../../core/database/database.js';
 import { databaseErrorKind } from '../../../core/database/database-errors.js';
@@ -11,7 +12,7 @@ import { AuditService } from '../../audit/audit.service.js';
 import type { ClientPrincipal } from '../../auth/principal.js';
 import { ScimUnits } from '../../organization/scim-units.js';
 import { SCIM_SCHEMA, ScimException } from './scim-error.filter.js';
-import { scimFilter, scimPage } from './scim-filter.js';
+import { parseFilter, scimFilter, scimPage } from './scim-filter.js';
 import {
   SCIM_GROUP_FILTER,
   ScimGroupsRepository,
@@ -22,17 +23,23 @@ import {
   ScimUsersService,
 } from './scim-users.service.js';
 
+/** Members by user id, written as the database writes a uuid. */
+const membersSchema = z
+  .array(z.looseObject({ value: z.string().max(100).toLowerCase() }))
+  .max(10_000);
+
 /** A SCIM Group as an IdP writes it (RFC 7643 §4.2): its name, and members by user id. */
 export const scimGroupSchema = z.looseObject({
   schemas: z.array(z.string()).optional(),
   displayName: z.string().trim().min(1).max(200),
   externalId: z.string().max(512).nullish(),
-  members: z
-    .array(z.looseObject({ value: z.string().max(100) }))
-    .max(10_000)
-    .nullish(),
+  members: membersSchema.nullish(),
 });
 export type ScimGroupInput = z.infer<typeof scimGroupSchema>;
+
+/** A PATCH's path to a group's members (RFC 7644 §3.5.2): a filter in brackets, or anything else that follows. */
+const MEMBERS_PATH =
+  /^(?:urn:ietf:params:scim:schemas:core:2\.0:Group:)?members(?![\w-])(?:\[(.*)\]$)?(.*)$/i;
 
 /**
  * SCIM 2.0 Groups as the tenant's organizational units (README.md, "SCIM"): a group the IdP creates is a top-level unit of type
@@ -185,29 +192,62 @@ export class ScimGroupsService implements ScimUnits {
     return this.get(id);
   }
 
-  /** PATCH: scim-patch applies the operations (members added or removed by filter) to the group as answered. */
+  /** PATCH: the operations applied, in their order, to the group as answered. */
   async patch(actor: ClientPrincipal, id: string, body: unknown, ip?: string) {
     const operations = patchOperations(body);
     return this.write(actor, id, () => this.patched(id, operations), ip);
   }
 
-  /** The group as it is now (read under write()'s lock), with `operations` applied. */
+  /**
+   * The group as it is now (read under write()'s lock), with `operations`
+   * applied: to its members here, by their ids, to the rest by scim-patch,
+   * which compares whole objects and so never finds the `{ value }` that
+   * Microsoft Entra ID removes.
+   */
   private async patched(
     id: string,
-    operations: ReturnType<typeof patchOperations>,
+    operations: ScimPatchOperation[],
   ): Promise<ScimGroupInput> {
-    const current = await this.get(id);
-    let patched: unknown;
+    const { members, ...group } = await this.get(id);
+    const ids = new Set(members?.map((member) => member.value));
+    const others: ScimPatchOperation[] = [];
+    for (const operation of operations.flatMap(byAttribute)) {
+      const op = operation.op.toLowerCase();
+      const [path, filter, rest] =
+        MEMBERS_PATH.exec(operation.path ?? '') ?? [];
+      if (path === undefined) {
+        others.push(operation);
+      } else if (rest || (filter !== undefined && op !== 'remove')) {
+        // Its attributes are immutable (RFC 7643 §4.2).
+        throw new ScimException(
+          400,
+          'A member is added or removed, never changed: the path is members, or members[value eq "<id>"] to remove one.',
+          'mutability',
+        );
+      } else {
+        changeMembers(
+          ids,
+          op,
+          filter === undefined
+            ? operation.value
+            : filteredMembers(parseFilter(filter)),
+        );
+      }
+    }
+    let patched: object;
     try {
       patched = scimPatch(
-        current as unknown as Parameters<typeof scimPatch>[0],
-        operations,
+        group as unknown as Parameters<typeof scimPatch>[0],
+        others,
         { mutateDocument: false, treatMissingAsAdd: true },
       );
     } catch (error) {
       throw patchError(error);
     }
-    const parsed = scimGroupSchema.safeParse(patched);
+    const parsed = scimGroupSchema.safeParse({
+      ...patched,
+      members: [...ids].map((value) => ({ value })),
+    });
     if (!parsed.success) {
       throw new ScimException(
         400,
@@ -381,6 +421,64 @@ export class ScimGroupsService implements ScimUnits {
 
 const memberIds = (input: ScimGroupInput) =>
   (input.members ?? []).map((member) => member.value);
+
+/** An add or a replace with no path is one for each attribute in its value (RFC 7644 §3.5.2). */
+const byAttribute = (operation: ScimPatchOperation): ScimPatchOperation[] =>
+  operation.path ||
+  operation.op.toLowerCase() === 'remove' ||
+  typeof operation.value !== 'object' ||
+  operation.value === null
+    ? [operation]
+    : Object.entries(operation.value).map(([path, value]) => ({
+        ...operation,
+        path,
+        value,
+      }));
+
+/** The members a path's filter names: `value eq "<id>"`, several joined with `or`. */
+const filteredMembers = (filter: Filter): { value: unknown }[] => {
+  if (filter.op === 'or') {
+    return filter.filters.flatMap(filteredMembers);
+  }
+  if (filter.op === 'eq' && filter.attrPath.toLowerCase() === 'value') {
+    return [{ value: filter.compValue }];
+  }
+  throw new ScimException(
+    400,
+    'Members are removed by id: members[value eq "<id>"], several joined with "or".',
+    'invalidFilter',
+  );
+};
+
+/**
+ * One operation of a PATCH on a group's members, by their ids: `value` is
+ * those it names, a list or one. A removal that names nobody is everybody's
+ * (RFC 7644 §3.5.2.2), but not one with an empty list: nobody goes.
+ */
+function changeMembers(ids: Set<string>, op: string, value: unknown) {
+  if (op === 'remove' && (value === undefined || value === null)) {
+    ids.clear();
+    return;
+  }
+  const named = membersSchema.safeParse(Array.isArray(value) ? value : [value]);
+  if (!named.success) {
+    throw new ScimException(
+      400,
+      'A member is given as { "value": "<the user’s id>" }.',
+      'invalidValue',
+    );
+  }
+  if (op === 'replace') {
+    ids.clear();
+  }
+  for (const member of named.data) {
+    if (op === 'remove') {
+      ids.delete(member.value);
+    } else {
+      ids.add(member.value);
+    }
+  }
+}
 
 /** The constraint a PostgreSQL error names (on the error, or the `cause` Drizzle wraps it in). */
 const constraintOf = (error: unknown): string | undefined =>
