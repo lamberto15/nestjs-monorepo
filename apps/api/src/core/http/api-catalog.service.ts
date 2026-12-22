@@ -356,13 +356,24 @@ export class ApiCatalogService {
       );
     }
     const document = buildOpenApiDocument(this.app);
-    const excluded = this.collectExcludedRoutes(this.app);
+    const excluded = this.collectExcludedRoutes(this.app, document);
     this.compile(document, excluded);
     return this.compiled!;
   }
 
-  private collectExcludedRoutes(app: INestApplication): Set<string> {
+  /** The routes agents may not call: `@AgentExclude()`, and any the document leaves out. */
+  private collectExcludedRoutes(
+    app: INestApplication,
+    document: OpenAPIObject,
+  ): Set<string> {
     const excluded = new Set<string>();
+    const documented = new Set(
+      Object.entries(document.paths).flatMap(([path, item]) =>
+        Object.keys(item).map(
+          (method) => `${method.toUpperCase()} ${normalizePath(path)}`,
+        ),
+      ),
+    );
     const discovery = app.get(DiscoveryService, { strict: false });
     const scanner = app.get(MetadataScanner, { strict: false });
     const reflector = app.get(Reflector, { strict: false });
@@ -391,8 +402,6 @@ export class ApiCatalogService {
           AGENT_EXCLUDE_METADATA,
           [handler, metatype],
         );
-        if (!isExcluded) continue;
-
         const methodCode = Reflect.getMetadata(METHOD_METADATA, handler) as
           RequestMethod | undefined;
         if (methodCode === undefined) continue;
@@ -423,7 +432,8 @@ export class ApiCatalogService {
             for (const leaf of leafPaths) {
               const path = normalizePath(joinOpenApiPath(prefix, base, leaf));
               for (const m of methods) {
-                excluded.add(`${m.toUpperCase()} ${path}`);
+                const key = `${m.toUpperCase()} ${path}`;
+                if (isExcluded || !documented.has(key)) excluded.add(key);
               }
             }
           }

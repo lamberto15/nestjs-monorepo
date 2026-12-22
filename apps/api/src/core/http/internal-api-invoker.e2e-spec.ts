@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import { Can } from '@nestjs/authorization';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
   accessModules,
@@ -61,7 +61,14 @@ class GatewayProbeController {
     return { secret: true };
   }
 
-  // The two below share paths with the excluded ones: the router decides.
+  // The routes below share paths with the excluded ones: the router decides.
+  @Get('undocumented')
+  @ApiExcludeEndpoint()
+  @Can.Anyone()
+  undocumented() {
+    return { hidden: true };
+  }
+
   @Get(':item')
   @Can.Anyone()
   @ApiOperation({ summary: 'Probe route beside the excluded one' })
@@ -117,6 +124,8 @@ describe('InternalApiInvoker & ApiCatalogService (e2e)', () => {
     ]);
 
     expect(catalog.match('GET', '/v1/gateway-probe/hidden')).toBeNull();
+    // Not the open `:item` route the document alone would show.
+    expect(catalog.match('GET', '/v1/gateway-probe/undocumented')).toBeNull();
     expect(catalog.match('POST', '/v1/auth/sign-in')).toBeNull();
   });
 

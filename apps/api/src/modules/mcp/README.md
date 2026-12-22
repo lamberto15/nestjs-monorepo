@@ -54,7 +54,8 @@ A user's access token works the same way, as that user in the token's tenant.
 - `whoami`: the principal, its tenant and its permissions.
 - `search_api { query?, tag?, method?, limit? }`: searches the live OpenAPI
   catalog of agent-accessible endpoints (auth mutations, AI approval routes,
-  break-glass, MCP itself, and `@AgentExclude()` routes are excluded).
+  break-glass, MCP itself, `@AgentExclude()` routes, and any the document
+  leaves out, `@ApiExcludeEndpoint()`, are excluded).
 - `describe_api { method, path }`: returns parameters, query schema, JSON
   requestBody schema, and `If-Match` / `Idempotency-Key` support for any
   cataloged endpoint.
