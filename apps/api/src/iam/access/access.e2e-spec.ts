@@ -426,6 +426,42 @@ describe('access control (e2e)', () => {
       ).toBe(409);
     });
 
+    it('counts only lasting administrators: a grant with an end date does not keep another in place', async () => {
+      const { tenantId, admin: lasting } = await tenantWithAdmin(app);
+      const [administrator] = await roleIds(app, tenantId, 'administrator');
+      const ending = await member(app, tenantId, []);
+      expect(
+        (
+          await call(
+            'PATCH',
+            `/v1/access/users/${ending.id}`,
+            lasting.headers,
+            {
+              roleIds: [administrator],
+              roleExpiresAt: {
+                [administrator!]: new Date(
+                  Date.now() + 3_600_000,
+                ).toISOString(),
+              },
+            },
+          )
+        ).statusCode,
+      ).toBe(204);
+      // The other's administrator grant ends in an hour: the lasting one may not step down.
+      expect(
+        (
+          await call(
+            'PATCH',
+            `/v1/access/users/${lasting.id}`,
+            ending.headers,
+            {
+              roleIds: [],
+            },
+          )
+        ).statusCode,
+      ).toBe(409);
+    });
+
     it('ends a grant at its expiry, and refuses an end in the past', async () => {
       const user = await member(app, admin.tenantId, []);
       const [editor] = await roleIds(app, admin.tenantId, 'editor');

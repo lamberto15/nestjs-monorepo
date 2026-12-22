@@ -105,7 +105,7 @@ export class RolesRepository {
       .for('update');
   }
 
-  /** The active members holding a system role by a grant still running, counted. */
+  /** The active members holding a system role by a grant with no end, counted. */
   async countActiveAdministrators() {
     const [row] = await this.db
       .select({ admins: count() })
@@ -124,7 +124,7 @@ export class RolesRepository {
           eq(roles.system, true),
           eq(users.active, true),
           eq(memberships.active, true),
-          liveGrant(userRoles),
+          isNull(userRoles.expiresAt),
         ),
       );
     return row?.admins ?? 0;
