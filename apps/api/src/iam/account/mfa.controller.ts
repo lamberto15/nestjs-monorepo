@@ -10,9 +10,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  CurrentSession,
   CurrentUser,
   MfaAlreadyEnrolledError,
   MfaService,
+  type SessionRecord,
 } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -132,18 +134,19 @@ export class MfaController {
   @ApiOperation({
     summary: 'Turn two-factor on with a first code from the app',
     description:
-      'Returns the recovery codes, once. This browser counts as verified; the other browsers that never gave a code, and every app (token client), are signed out.',
+      'Returns the recovery codes, once. Every other session and every token client is signed out; this browser keeps its session, under a new id, and counts as verified.',
   })
   @ApiOkResponse({ standardSchema: recoveryCodesSchema })
   @ApiForbiddenResponse({ description: '`not_while_impersonating`.' })
   async confirm(
     @CurrentUser() user: UserPrincipal,
+    @CurrentSession() session: SessionRecord | undefined,
     @Body({ schema: codeSchema }) body: z.infer<typeof codeSchema>,
     @Ip() ip: string,
   ) {
     notWhileImpersonating(user);
     return {
-      recoveryCodes: await this.account.enableMfa(user, body.code, ip),
+      recoveryCodes: await this.account.enableMfa(user, session, body.code, ip),
     };
   }
 
@@ -164,11 +167,19 @@ export class MfaController {
   @RecentAuthentication()
   @Delete()
   @HttpCode(204)
-  @ApiOperation({ summary: 'Turn two-factor off' })
+  @ApiOperation({
+    summary: 'Turn two-factor off',
+    description:
+      'Every other session and every token client is signed out; this browser keeps its session.',
+  })
   @ApiNoContentResponse()
-  async disable(@CurrentUser() user: UserPrincipal, @Ip() ip: string) {
+  async disable(
+    @CurrentUser() user: UserPrincipal,
+    @CurrentSession() session: SessionRecord | undefined,
+    @Ip() ip: string,
+  ) {
     notWhileImpersonating(user);
-    await this.account.disableMfa(user, ip);
+    await this.account.disableMfa(user, session, ip);
   }
 
   // The pending session of a sign-in counts as nobody signed in. A user here

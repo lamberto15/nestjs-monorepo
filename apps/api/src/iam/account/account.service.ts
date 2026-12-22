@@ -29,6 +29,7 @@ import {
 import {
   authenticationOf,
   isSessionRecord,
+  signInOf,
   tokenClaims,
 } from '../auth/authentication-method.js';
 import { AuthPolicy } from '../auth/auth-policy.js';
@@ -191,10 +192,7 @@ export class AccountService {
         alert: 'passwordChanged',
       });
     });
-    await this.sessions.revokeAll(user.id, {
-      ...(session && { except: session.id }),
-    });
-    await this.tokens.revokeAll(user.id);
+    await this.signOutElsewhere(user.id, session?.id);
     if (session) {
       await this.signInService.rotateSession();
     }
@@ -411,28 +409,43 @@ export class AccountService {
     return true;
   }
 
+  /**
+   * What a change to how the account signs in ends (a new password,
+   * two-factor on or off): every session but `kept` (this browser's), an
+   * administrator's acting as the user and the user's own impersonations
+   * included, and every token family.
+   */
+  private async signOutElsewhere(userId: string, kept: string | undefined) {
+    await this.sessions.revokeAll(userId, { ...(kept && { except: kept }) });
+    await this.tokens.revokeAll(userId);
+  }
+
   // Two-factor
 
   /**
    * Two-factor on, with a first code from the app; returns the recovery
    * codes. The code's check commits by itself; then the recovery codes,
-   * the audit entry and the owner's alert are one transaction. The
-   * sessions that never passed a second factor (this browser's just did)
-   * and every token family are signed out: whoever else was signed in
-   * must now give a code too.
+   * the audit entry and the owner's alert are one transaction. Every other
+   * session and every token client is signed out: whoever else was signed
+   * in must now give a code too.
    */
-  async enableMfa(user: UserPrincipal, code: string, ip: string) {
+  async enableMfa(
+    user: UserPrincipal,
+    session: SessionRecord | undefined,
+    code: string,
+    ip: string,
+  ) {
     // Outside the transaction: a wrong code counts towards the lockout
     // (recorded by the package before the check); a rollback would forget it.
     if (!(await this.signInService.confirmMfa(user.id, code))) {
       throw new BadRequestException(t('account.invalidCode'));
     }
-    for (const session of await this.sessions.list(user.id)) {
-      if (session.mfa !== 'verified') {
-        await this.sessions.revoke(session.id, { userId: user.id });
-      }
-    }
-    await this.tokens.revokeAll(user.id);
+    // Confirming gave this browser's session a new id: found by its sign-in.
+    const sid = signInOf(session);
+    const own = sid
+      ? (await this.sessions.list(user.id)).find((s) => signInOf(s) === sid)
+      : undefined;
+    await this.signOutElsewhere(user.id, own?.id);
     let recoveryCodes: string[] = [];
     const alert = await this.work.run(async () => {
       recoveryCodes = await this.mfa.generateRecoveryCodes(user.id);
@@ -448,10 +461,14 @@ export class AccountService {
 
   /**
    * Two-factor off, its audit entry and the owner's alert in one
-   * transaction; then the tokens issued with the second factor, which
-   * would keep claiming it, are revoked.
+   * transaction; then every other session and every token client is signed
+   * out: each passed a factor that is gone, on a lost phone perhaps.
    */
-  async disableMfa(user: UserPrincipal, ip: string) {
+  async disableMfa(
+    user: UserPrincipal,
+    session: SessionRecord | undefined,
+    ip: string,
+  ) {
     const alert = await this.work.run(async () => {
       await this.mfa.disable(user.id);
       return this.securityAlerts.credentialsChanged(user, user.id, {
@@ -460,7 +477,7 @@ export class AccountService {
         alert: 'mfaDisabled',
       });
     });
-    await this.tokens.revokeAll(user.id);
+    await this.signOutElsewhere(user.id, session?.id);
     await this.securityAlerts.tell(alert);
   }
 

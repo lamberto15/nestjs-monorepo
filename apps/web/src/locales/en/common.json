@@ -232,7 +232,7 @@
       "newCodes": "New recovery codes",
       "disable": "Turn off",
       "disableTitle": "Turn two-factor off?",
-      "disableDescription": "Signing in will take your password alone.",
+      "disableDescription": "Signing in will take your password alone. Your other sessions are signed out.",
       "disabled": "Two-factor is off.",
       "codesTitle": "Your recovery codes",
       "codesHint": "Keep them somewhere safe: each signs you in once if you lose your authenticator. They are shown only now.",

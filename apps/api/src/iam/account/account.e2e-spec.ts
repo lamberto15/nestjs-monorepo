@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { SessionService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { accessModules } from '../../../test/access.js';
 import { browser, CheapPasswordsModule, totp } from '../../../test/account.js';
 import { createUser } from '../../../test/auth.js';
@@ -394,6 +395,70 @@ describe('account (e2e)', () => {
     ).toBe(200);
     expect((await user.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
     expect((await other.get('/v1/auth/sessions')).statusCode).toBe(401);
+    expect(
+      (await browser(app).post('/v1/auth/token/refresh', { refreshToken }))
+        .statusCode,
+    ).toBe(401);
+  });
+
+  it('turns on two-factor: ends the sessions acting as the user or the user acts in, not an administrator’s own', async () => {
+    const user = await signedIn();
+    const admin = await signedIn();
+    /** As iam/impersonation makes one: stored under the member, with the administrator's second factor. */
+    const actingAs = async (memberId: string, by: { id: string }) => {
+      const { session } = await app.get(SessionService).create(memberId, {
+        mfa: 'verified',
+        metadata: { method: 'impersonation', impersonator: { id: by.id } },
+      });
+      return session.id;
+    };
+    const acting = [
+      await actingAs(user.user.id, admin.user),
+      await actingAs((await createUser(app)).user.id, user.user),
+    ];
+
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    expect(
+      (await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) }))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(inArray(sessions.id, acting)),
+    ).toEqual([]);
+    expect((await user.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
+    expect((await admin.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
+  });
+
+  it('turns off two-factor: the other browsers and the apps are signed out, though they gave a code', async () => {
+    const user = await signedIn();
+    const credentials = { email: user.email, password: user.password };
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    const [first, second] = (
+      await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) })
+    ).json<{ recoveryCodes: string[] }>().recoveryCodes;
+    const phone = browser(app);
+    await phone.post('/v1/auth/sign-in', credentials);
+    expect(
+      (await phone.post('/v1/auth/mfa/verify', { recoveryCode: first }))
+        .statusCode,
+    ).toBe(200);
+    const { refreshToken } = (
+      await browser(app).post('/v1/auth/token', {
+        ...credentials,
+        recoveryCode: second,
+      })
+    ).json<{ refreshToken: string }>();
+
+    expect((await user.agent.delete('/v1/auth/mfa')).statusCode).toBe(204);
+    expect((await user.agent.get('/v1/auth/sessions')).statusCode).toBe(200);
+    expect((await phone.get('/v1/auth/sessions')).statusCode).toBe(401);
     expect(
       (await browser(app).post('/v1/auth/token/refresh', { refreshToken }))
         .statusCode,
