@@ -9,6 +9,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { ModuleRef } from '@nestjs/core';
 import { PasswordHasher } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { t } from '@nestjs/i18n';
@@ -19,6 +20,7 @@ import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { slugOf } from '../access/access.seeder.js';
 import { PermissionCatalog } from '../access/permission-catalog.js';
+import { BreachedPasswordsService } from '../account/breached-passwords.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { z } from 'zod';
 import { AuthPolicy } from '../auth/auth-policy.js';
@@ -113,6 +115,7 @@ export class SignUpService
     private readonly emitter: EventEmitter2,
     private readonly events: Events,
     private readonly authPolicy: AuthPolicy,
+    private readonly moduleRef: ModuleRef,
     @Inject(tenantsConfig.KEY)
     private readonly config: ConfigType<typeof tenantsConfig>,
     @Inject(tenancyConfig.KEY)
@@ -177,6 +180,10 @@ export class SignUpService
     await this.authPolicy.assertPasswordLength(input.password, 'password', {
       tenantIds: this.single ? [(await this.tenancy.soleTenant()).id] : [],
     });
+    // Found at run time, as iam/invitations does.
+    await this.moduleRef
+      .get(BreachedPasswordsService, { strict: false })
+      .assertNotBreached(input.password, 'password');
     const passwordHash = await this.hasher.hash(input.password);
     const values = {
       email: normalizeEmail(input.email),

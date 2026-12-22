@@ -1,6 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { ConflictException, Injectable, Module } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Module,
+} from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -20,6 +25,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { roles } from '../access/access.tables.js';
 import { RolesService } from '../access/roles.service.js';
+import { BreachedPasswordsService } from '../account/breached-passwords.service.js';
 import { type AuthConfig, authConfig } from '../auth/auth.config.js';
 import { memberships, sessions, users } from '../auth/auth.tables.js';
 import { UsersRepository } from '../auth/users.repository.js';
@@ -83,6 +89,25 @@ class BrandingLock {
 @Module({ providers: [BrandingLock] })
 class BrandingLockModule {}
 
+const BREACHED = 'breached password 123';
+
+/** The breach check is iam/account's (a network call): a stand-in that refuses one password. */
+@Module({
+  providers: [
+    {
+      provide: BreachedPasswordsService,
+      useValue: {
+        assertNotBreached: (password: string) => {
+          if (password === BREACHED) {
+            throw new BadRequestException({ code: 'password_breached' });
+          }
+        },
+      },
+    },
+  ],
+})
+class BreachCheckModule {}
+
 type Headers = Record<string, string>;
 
 describe('tenants (e2e)', () => {
@@ -101,6 +126,7 @@ describe('tenants (e2e)', () => {
       TenantsModule,
       DeactivationsModule,
       BrandingLockModule,
+      BreachCheckModule,
     );
     db = app.get<Database>(getDrizzleToken());
     // The boot makes the operators' tenant (OPERATOR_TENANT), roles seeded.
@@ -498,6 +524,20 @@ describe('tenants (e2e)', () => {
       .from(users)
       .where(eq(users.email, email));
     expect(account).toBeDefined();
+  });
+
+  it('refuses a sign-up with a breached password, and makes no account', async () => {
+    const email = `breached-${randomUUID()}@acme.dev`;
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/sign-up',
+      payload: { email, name: 'Ada', password: BREACHED },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: 'password_breached' });
+    expect(await db.select().from(users).where(eq(users.email, email))).toEqual(
+      [],
+    );
   });
 
   it('never sweeps a sign-up’s tenant whose members all left it', async () => {

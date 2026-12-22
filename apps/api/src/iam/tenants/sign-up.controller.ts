@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Ip, Post } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import {
   ApiAcceptedResponse,
+  ApiBadRequestResponse,
   ApiForbiddenResponse,
   ApiOperation,
   ApiTags,
@@ -43,6 +44,9 @@ export class SignUpController {
       'Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.',
   })
   @ApiAcceptedResponse({ standardSchema: signedUpSchema })
+  @ApiBadRequestResponse({
+    description: '`password_breached`: the password is in known data breaches.',
+  })
   @ApiForbiddenResponse({ description: '`sign_up_closed`: AUTH_SIGN_UP=off.' })
   async signUp(
     @Body({ schema: signUpSchema }) body: z.infer<typeof signUpSchema>,
