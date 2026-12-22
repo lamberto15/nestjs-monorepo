@@ -75,6 +75,15 @@ describe('automation rules (e2e)', () => {
   ) => app.inject({ method, url, headers, ...(payload && { payload }) });
   /** Runs what the committed writes published: the rules' runs. */
   const run = () => app.get(OutboxRelay).runOnce();
+  const halfAnHourLater = async (work: () => Promise<unknown>) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 31 * 60_000);
+      await work();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
   const item = (body: object, headers = team.admin.headers) =>
     createTestItem(app, headers, { body: 'Text', ...body });
   const read = async (id: string) =>
@@ -518,19 +527,31 @@ describe('automation rules (e2e)', () => {
       status: 'active',
       failures: 0,
     });
-    // Half an hour later the hour has room: they run, the first one first.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(Date.now() + 31 * 60_000);
-      await run();
-    } finally {
-      vi.useRealTimers();
-    }
+    // The hour has room then: they run, the first one first.
+    await halfAnHourLater(run);
     expect((await read(late.id)).body).toBe('Changed');
     expect((await read(later.id)).body).toBe('Changed');
     expect(
       (await runsOf(setting.id)).slice(0, 2).map((r) => r.recordId),
     ).toEqual([later.id, late.id]);
+  });
+
+  it('drops the runs that wait once the rule is switched off, also when it is on again', async () => {
+    const setting = await rule({
+      condition: "status == 'done'",
+      actions: [{ type: 'setField', field: 'body', value: 'Changed' }],
+    });
+    await activate(setting.id);
+    await did(setting.id, MAX_RUNS_PER_HOUR, 30);
+    const before = await item({ status: 'done' });
+    await run();
+    await call('POST', `/v1/automation-rules/${setting.id}/disable`);
+    await activate(setting.id);
+    const after = await item({ status: 'done' });
+    await run();
+    await halfAnHourLater(run);
+    expect((await read(before.id)).body).toBe('Text');
+    expect((await read(after.id)).body).toBe('Changed');
   });
 
   it('ends a rule that feeds itself through another system, and keeps it in the log', async () => {

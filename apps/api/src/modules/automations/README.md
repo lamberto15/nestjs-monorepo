@@ -91,10 +91,11 @@ pass is retried by the outbox.
 **A rule does 100 runs an hour, and the next ones wait.** They stay in the
 outbox until their turn, in order, and then check the record as it is by then;
 the log shows them once they ran. When the rule was changed or switched off
-meanwhile, they do nothing. A run is refused instead of waiting (`run_limit`)
-past 2,000 runs in a day, those that wait included, or when this one record took
-more than half of the hour: a rule that feeds itself through another system ends
-there.
+meanwhile, they do nothing, also once it is on again. After hours without a
+worker they still go 100 an hour. A run is refused instead of waiting
+(`run_limit`) past 2,000 runs in a day, those that wait included, or when this
+one record took more than half of the hour: a rule that feeds itself through
+another system ends there.
 
 **A rule is switched off** by a person (`manual`), 5 failed runs in a row
 (`failing`), an owner no longer an active member (`owner_inactive`) or a subject

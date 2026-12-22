@@ -94,9 +94,15 @@ export class AutomationRefused extends Error {
 
 const HOUR_MS = 3_600_000;
 
-/** The outbox key of a rule's waiting runs, delivered in their order; a changed rule starts a new line. */
-export const waitingKey = ({ id, version }: AutomationRule) =>
-  `automation-turn:${id}:${version}`;
+/** What the outbox key of every waiting run begins with. */
+export const WAITING = 'automation-turn:';
+
+/**
+ * The outbox key of a rule's waiting runs, delivered in their order. A rule
+ * that was changed, or switched off and on again, starts a new line.
+ */
+export const waitingKey = ({ id, version, activatedAt }: AutomationRule) =>
+  `${WAITING}${id}:${version}:${activatedAt?.getTime()}`;
 
 const view = (rule: AutomationRule) => ({
   id: rule.id,
@@ -655,19 +661,22 @@ export class AutomationsService {
   /**
    * When a run may do its actions: undefined for now, else its turn. A run
    * goes when an hour passed since the one MAX_RUNS_PER_HOUR before it, those
-   * that wait counted. Refused (`run_limit`) when the day is full, or when
-   * this record alone took most of the hour: a rule that feeds itself through
-   * another system, where AUTOMATING can't see it, ends there.
+   * that wait counted. One that waited waits again when it comes late, with
+   * others that filled the hour. Refused (`run_limit`) when the day is full,
+   * or when this record alone took most of the hour: a rule that feeds itself
+   * through another system, where AUTOMATING can't see it, ends there.
    */
   async turn(
     rule: AutomationRule,
     recordId: string,
     message: Pick<OutboxMessage, 'key'>,
   ): Promise<Date | undefined> {
-    if (message.key === waitingKey(rule)) return undefined; // it waited: now
     const now = Date.now();
+    const waited = message.key === waitingKey(rule);
     // shortcut: counted, not locked, so runs at the same moment may pass the limit by a few; a lock on the rule if that ever matters.
-    const waiting = await this.repository.countWaiting(waitingKey(rule));
+    const waiting = waited
+      ? 0 // the others in the line are behind it
+      : await this.repository.countWaiting(waitingKey(rule));
     const hour = await this.repository.runsSince(
       rule.id,
       new Date(now - HOUR_MS),
@@ -678,6 +687,7 @@ export class AutomationsService {
       (before?.createdAt.getTime() ?? now - HOUR_MS) +
       HOUR_MS * (1 + Math.floor(waiting / MAX_RUNS_PER_HOUR));
     if (turn <= now) return undefined;
+    if (waited) return new Date(turn);
     const day = await this.repository.countRunsSince(
       rule.id,
       new Date(now - 24 * HOUR_MS),

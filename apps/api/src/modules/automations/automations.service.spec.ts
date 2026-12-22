@@ -2,7 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { AutomationsRepository } from './automations.repository.js';
-import { AutomationsService } from './automations.service.js';
+import { AutomationsService, waitingKey } from './automations.service.js';
 
 // @Transactional() needs the CLS plugin: here the methods run as written.
 vi.mock('@nestjs-cls/transactional', async (actual) => ({
@@ -89,9 +89,10 @@ describe('AutomationsService', () => {
       expect(await turn(30, 100)).toBe(60);
     });
 
-    it('has come for a run that waited', async () => {
-      expect(await turn(100, 5, 'automation-turn:a1:3')).toBeUndefined();
-      expect(await turn(100, 5, 'automation-turn:a1:2')).toBe(13);
+    it('has come for a run that waited, unless others that come as late filled the hour', async () => {
+      const waited = waitingKey(rule as never);
+      expect(await turn(99, 5, waited)).toBeUndefined();
+      expect(await turn(100, 5, waited)).toBe(10.5);
     });
 
     it('never comes when the day is full, which is no failure of the rule', async () => {

@@ -21,6 +21,7 @@ import {
   MAX_ACTIVE_RULES,
   MAX_FAILURES,
   type Planned,
+  WAITING,
   waitingKey,
 } from './automations.service.js';
 import { AutomationsRepository } from './automations.repository.js';
@@ -118,6 +119,9 @@ export class AutomationRunner {
     if (!rule || rule.status !== 'active' || rule.version !== message.version) {
       return;
     }
+    // It waited, and the rule was switched off and on again meanwhile.
+    const { key } = ctx.message;
+    if (key?.startsWith(WAITING) && key !== waitingKey(rule)) return;
     const once = (work: () => Promise<unknown>) =>
       this.txHost.withTransaction(async () => {
         await ctx.processInTransaction(this.txHost.tx, work);
