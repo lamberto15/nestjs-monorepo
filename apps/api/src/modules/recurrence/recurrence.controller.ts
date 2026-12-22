@@ -70,7 +70,7 @@ export class RecurrenceController {
   @ApiOperation({
     summary: 'Your recurring record schedules',
     description:
-      '`?status=active`, `?importer=notes`, `?name.contains=`, `?sort=nextRunAt`; newest first; cursor pages.',
+      '`?status=active`, `?target=notes`, `?name.contains=`, `?sort=nextRunAt`; newest first; cursor pages.',
   })
   @ApiOkResponse({ standardSchema: pageSchema(recordScheduleSchema) })
   async list(
