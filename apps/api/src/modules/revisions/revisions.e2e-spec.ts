@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import {
@@ -73,6 +73,16 @@ describe('revisions (e2e)', () => {
     call('GET', `/v1/test-items/${id}/revisions${query}`, headers);
   const patch = (id: string, headers: Headers, body: object) =>
     call('PATCH', `/v1/test-items/${id}`, headers, body);
+  const restoreFirst = (id: string, headers: Headers) =>
+    call('POST', `/v1/test-items/${id}/revisions/1/restore`, headers);
+  /** Revision 1 as an earlier release kept it, when the record had other fields. */
+  const olderFirst = (id: string, snapshot: Record<string, unknown>) =>
+    inTenant(() =>
+      db()
+        .update(revisions)
+        .set({ snapshot })
+        .where(and(eq(revisions.recordId, id), eq(revisions.number, 1))),
+    );
 
   it('keeps revision 1 on create and one per change, with what changed and who', async () => {
     const item = await createTestItem(app, editor.headers, { title: 'Draft' });
@@ -352,6 +362,75 @@ describe('revisions (e2e)', () => {
     expect((await revs(item.id)).json<{ items: Rev[] }>().items).toHaveLength(
       3,
     );
+  });
+
+  it('restores what the revision holds: a field added since keeps its value', async () => {
+    const item = await createTestItem(app, editor.headers, { title: 'First' });
+    await patch(item.id, editor.headers, {
+      title: 'Second',
+      body: 'Typed since',
+      status: 'done',
+    });
+    // No title nor body yet; `words` was anyone's to set, `color` a field.
+    await olderFirst(item.id, { status: 'draft', words: 99, color: 'red' });
+    const restored = await restoreFirst(item.id, editor.headers);
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(restored.json()).toMatchObject({
+      title: 'Second',
+      body: 'Typed since',
+      status: 'draft',
+      words: 2,
+    });
+  });
+
+  it('refuses a value the record no longer takes, and writes nothing', async () => {
+    const item = await createTestItem(app, editor.headers, { title: 'First' });
+    await patch(item.id, editor.headers, { title: 'Second' });
+    for (const [field, value] of [
+      ['status', 'gone'],
+      ['title', null],
+    ] as const) {
+      await olderFirst(item.id, { code: 'C1', [field]: value });
+      const refused = await restoreFirst(item.id, editor.headers);
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(refused.json()).toMatchObject({
+        code: 'validation_failed',
+        errors: [{ path: field }],
+      });
+      const now = await call(
+        'GET',
+        `/v1/test-items/${item.id}`,
+        editor.headers,
+      );
+      expect(now.statusCode, now.body).toBe(200);
+      expect(now.json()).toMatchObject({ title: 'Second', code: null });
+    }
+    expect((await revs(item.id)).json<{ items: Rev[] }>().items).toHaveLength(
+      2,
+    );
+  });
+
+  it('refuses a field the restorer may not set, as a PATCH does', async () => {
+    const role = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `reads-body-${randomUUID().slice(0, 8)}`,
+      permissions: [
+        { subject: 'TestItem', action: 'read', conditions: [] },
+        { subject: 'TestItem', action: 'update', conditions: [], fields: [] },
+      ],
+    });
+    expect(role.statusCode, role.body).toBe(201);
+    const restorer = await member(app, tenantId, [role.json().id]);
+    const item = await createTestItem(app, admin.headers, {
+      title: 'First',
+      body: 'before',
+    });
+    await patch(item.id, admin.headers, { title: 'Second', body: 'after' });
+    const refused = await restoreFirst(item.id, restorer.headers);
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.json()).toMatchObject({
+      code: 'field_forbidden',
+      fields: ['body'],
+    });
   });
 
   it('forgets the revisions of a record purged from the recycle bin', async () => {

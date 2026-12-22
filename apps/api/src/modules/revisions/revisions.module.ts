@@ -15,6 +15,7 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ConfigModule } from '@nestjs/config';
 import {
+  ApiBadRequestResponse,
   ApiForbiddenResponse,
   ApiHeader,
   ApiNotFoundResponse,
@@ -137,9 +138,12 @@ export class RevisionsModule {
       @Can.Anyone() // Checked by RevisionsService: changing the record.
       @ApiOperation({
         summary: `Set ${a} back to a revision`,
-        description: `Its values become the revision's, as a PATCH would set them (the same permissions, field-level ones too): audited \`${noun}.updated\`, and a new revision with \`restoredFrom\`. With If-Match (the ${noun}'s ETag), refused (412) if the ${noun} changed since you read it. Answers the ${noun}.`,
+        description: `Its values become the revision's, as a PATCH would set them (the same permissions, field-level ones too): audited \`${noun}.updated\`, and a new revision with \`restoredFrom\`. A field added since the revision keeps its value. With If-Match (the ${noun}'s ETag), refused (412) if the ${noun} changed since you read it. Answers the ${noun}.`,
       })
       @ApiHeader(ifMatchHeader())
+      @ApiBadRequestResponse({
+        description: `The revision holds a value the ${noun} no longer takes: \`errors\` names the field (validation_failed).`,
+      })
       @ApiForbiddenResponse({
         description: `You may not change the ${noun}, or a field it would set (field_forbidden).`,
       })

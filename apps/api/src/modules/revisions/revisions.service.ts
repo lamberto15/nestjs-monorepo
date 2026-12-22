@@ -192,10 +192,11 @@ export class RevisionsService {
 
   /**
    * Sets the record's fields back to a revision's, as a PATCH would set
-   * them (the same permissions, field-level ones too): through the store,
-   * so the add-ons' hooks, the audit entry and a new revision (`restoredFrom`)
-   * come with it. Nothing is written when the record already has those
-   * values. Answers the record as its GET shows it.
+   * them (the same body, permissions, field-level ones too): through the
+   * store, so the add-ons' hooks, the audit entry and a new revision
+   * (`restoredFrom`) come with it. A value the record no longer takes is a
+   * 400 naming its field. Nothing is written when the record already has
+   * those values. Answers the record as its GET shows it.
    */
   async restore(
     principal: Principal,
@@ -212,16 +213,19 @@ export class RevisionsService {
       recordId,
     );
     const revision = await this.findOne(subject, recordId, number, shown);
-    const changed = diff(snapshotOf(declaration, row), revision.snapshot);
-    // Only fields the record still has (a revision may predate a removed
-    // one), and that the principal sees: a hidden one keeps its value.
-    const body = Object.fromEntries(
-      Object.entries(changed)
+    const now = snapshotOf(declaration, row);
+    // Only fields the record still has, the revision holds (one added since
+    // keeps its value) and the principal sees (a hidden one keeps its own).
+    const values = Object.fromEntries(
+      Object.entries(diff(now, revision.snapshot))
         .filter(
-          ([field]) => field in snapshotOf(declaration, row) && allowed(field),
+          ([field]) =>
+            field in now && field in revision.snapshot && allowed(field),
         )
         .map(([field, { to }]) => [field, to]),
     );
+    const { data: body, error } = feature.schemas.update.safeParse(values);
+    if (error) throw validationException(error.issues);
     const check = async (current: Record<string, unknown>) => {
       await this.authorization.authorize(
         feature.policy,
