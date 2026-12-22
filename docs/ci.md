@@ -62,7 +62,8 @@ client:generate` and commit.
   (`TEST_DATABASE_URL`).
 - **Actions** are pinned to a full commit SHA with the release in a comment;
   Dependabot (`.github/dependabot.yml`) raises npm (grouped), the Dockerfile's
-  base images, `compose.dev.yaml` and the actions weekly.
+  base images, `compose.dev.yaml` and the actions weekly, each version 3 days
+  after its release (security updates don't wait).
 - **Not here, on purpose:** deploy workflows, load tests, monitoring (AGENTS.md, "No bundled operations").
 
 ## The image

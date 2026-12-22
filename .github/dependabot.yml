@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
     # Every dependency is an exact version (pnpm-workspace.yaml saveExact):
     # raise the pinned version itself, never widen it to a range.
     versioning-strategy: increase
@@ -36,6 +39,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
     # Node.js is a coordinated platform choice: the image, package.json
     # engines and CI must agree. Keep receiving Node 26 patch updates; move
     # to 28 only in a dedicated pull request.
@@ -47,6 +53,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
     ignore:
       # A PostgreSQL major won't start on the data volume an older one made:
       # every developer resets or pg_upgrades theirs. Wait for 19.1, the first
@@ -57,3 +66,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
