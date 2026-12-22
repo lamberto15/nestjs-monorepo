@@ -30,7 +30,9 @@ import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
 import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
+import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
+import { FormAlert } from '@/lib/form';
 import {
   errorsByPath,
   formsEnabledQuery,
@@ -255,6 +257,9 @@ function CreateFormDialog(props: {
           <DialogHeader>
             <DialogTitle>{t('new')}</DialogTitle>
           </DialogHeader>
+          {create.isError && !errors.name && !errors.slug && !taken && (
+            <FormAlert message={errorMessage(create.error)} />
+          )}
           <Field data-invalid={!!errors.name}>
             <FieldLabel htmlFor="form-name">{t('name')}</FieldLabel>
             <Input

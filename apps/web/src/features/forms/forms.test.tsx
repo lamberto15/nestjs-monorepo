@@ -211,6 +211,24 @@ describe('forms', () => {
     });
   });
 
+  it('says why a form was not created', async () => {
+    useFormsApi();
+    server.use(
+      http.post('/v1/forms', () =>
+        HttpResponse.json(
+          { status: 409, code: 'conflict', detail: 'Not now.' },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderApp('/forms');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'New form' }));
+    await user.type(await screen.findByLabelText('Name'), 'Intake');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
+  });
+
   it('checks answers in the browser, shows the server’s at their field, then sends', async () => {
     const calls = useFormsApi();
     await renderApp(`/forms/${FORM_ID}/fill`);
