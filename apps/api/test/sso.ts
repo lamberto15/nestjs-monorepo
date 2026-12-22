@@ -23,10 +23,10 @@ import type { TxtResolver } from '../src/iam/sso/sso.queue.js';
  */
 
 // CommonJS packages (devDependencies, at the versions @node-saml/node-saml uses).
-const fromNodeSaml = createRequire(import.meta.url);
+const require = createRequire(import.meta.url);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const { SignedXml } = fromNodeSaml('xml-crypto') as { SignedXml: any };
-const xmlenc = fromNodeSaml('xml-encryption') as {
+const { SignedXml } = require('xml-crypto') as { SignedXml: any };
+const xmlenc = require('xml-encryption') as {
   encrypt(
     content: string,
     options: Record<string, unknown>,
