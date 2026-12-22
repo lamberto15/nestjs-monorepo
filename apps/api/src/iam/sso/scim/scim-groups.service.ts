@@ -441,15 +441,18 @@ const filteredMembers = (filter: Filter): { value: unknown }[] => {
 
 /**
  * One operation of a PATCH on a group's members, by their ids: `value` is
- * those it names, a list or one. A removal that names nobody is everybody's
- * (RFC 7644 §3.5.2.2), but not one with an empty list: nobody goes.
+ * those it names, a list or one, null for none. A removal that names nobody
+ * is everybody's (RFC 7644 §3.5.2.2), but not one with an empty list: nobody
+ * goes.
  */
 function changeMembers(ids: Set<string>, op: string, value: unknown) {
   if (op === 'remove' && (value === undefined || value === null)) {
     ids.clear();
     return;
   }
-  const named = membersSchema.safeParse(Array.isArray(value) ? value : [value]);
+  const named = membersSchema.safeParse(
+    Array.isArray(value) ? value : value === null ? [] : [value],
+  );
   if (!named.success) {
     throw new ScimException(
       400,

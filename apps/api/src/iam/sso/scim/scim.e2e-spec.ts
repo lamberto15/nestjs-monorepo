@@ -545,6 +545,17 @@ describe('SCIM provisioning (e2e)', () => {
     ).toEqual([ada]);
   });
 
+  it('reads null members as none (RFC 7643 §2.5)', async () => {
+    const { id: userId } = await provision();
+    const { id } = await newGroup(userId);
+    expect(
+      await patchGroup(id, { op: 'add', value: { members: null } }),
+    ).toEqual([userId]);
+    expect(
+      await patchGroup(id, { op: 'replace', value: { members: null } }),
+    ).toEqual([]);
+  });
+
   it('ends the group memberships of a user the directory deletes, who can be added again', async () => {
     const [gone, other] = [await provision(), await provision()];
     const group = await newGroup(gone.id);
