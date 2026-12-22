@@ -7,7 +7,7 @@ export const schema = z.object({
   /** `redis` counts rate limits in Redis, shared by every instance; `memory` per instance (one instance, or tests). */
   RATE_LIMIT_STORE: choice(['redis', 'memory'], 'redis'),
   /**
-   * Multiplies every rate limit (the global 600 a minute and each route's
+   * Multiplies every rate limit (the global 1200 a minute and each route's
    * `@Throttle()`). For the load test's stack only, whose requests all come
    * from one address: limits are raised there, never turned off. Keep it 1
    * everywhere else: with NODE_ENV=production, above 1 stops the app unless

@@ -321,8 +321,9 @@ around it is yours ([deployment](deployment.md)).
   template's: [upgrading](upgrading.md#your-own-version-tags)). Nothing
   deploys it ([ci](ci.md)).
 - **What a deployment needs.** PostgreSQL 18, Redis 7, the three database
-  URLs, `APP_URL`, `OPERATOR_TENANT`, `DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS`, mail and
-  storage, `APP_ROLE` per process: [deployment](deployment.md#what-a-production-start-needs).
+  URLs, `APP_URL`, `OPERATOR_TENANT`, `DATA_ENCRYPTION_KEYS` and
+  `BLIND_INDEX_KEYS`, mail and storage, `APP_ROLE` per process:
+  [deployment](deployment.md#what-a-production-start-needs).
   Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the first start there too.
 - **Secrets as files.** Each variable marked `Secret` in `env.example` also
   takes `<NAME>_FILE`, the path of a file holding it (a Docker or Kubernetes

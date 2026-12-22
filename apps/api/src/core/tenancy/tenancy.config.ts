@@ -6,8 +6,8 @@ import { readEnv } from '../config/env.js';
 export const schema = z.object({
   /**
    * `multi`: many tenants. `single`: one, made at the first start, and no
-   * other can be made. The wall and every `tenant_id` stay in both, so a
-   * deployment switches by this variable alone, with no data migration.
+   * other can be made. The wall and every `tenant_id` stay in both, so a switch
+   * needs no data migration (docs/getting-started.md, "Choose the tenancy").
    */
   TENANCY: choice(['multi', 'single'], 'multi'),
   /**

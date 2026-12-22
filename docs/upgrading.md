@@ -71,10 +71,10 @@ it never fails.
 
 ```bash
 git fetch template --tags
-git show v0.2.0:docs/releases/0.2.0.md   # its notes: what breaks, manual steps, migrations
-pnpm template:check v0.2.0          # what you changed, and where the merge will conflict
-git switch -c upgrade-v0.2.0
-git merge v0.2.0
+git show v0.13.0:docs/releases/0.13.0.md   # its notes: what breaks, manual steps, migrations
+pnpm template:check v0.13.0                # what you changed, and where the merge will conflict
+git switch -c upgrade-v0.13.0
+git merge v0.13.0
 ```
 
 Then resolve, in this order: each step needs the one before it.

@@ -3,6 +3,19 @@
 A NestJS 12 template on first-party `@nestjs/*` packages: an API, a web app and a typed client. Every capability is a self-contained module you keep or delete.
 
 ```bash
+pnpm create nestjs-monorepo my-app   # your project, from the newest release
+```
+
+In the box:
+
+- Multi-tenant (or single) on PostgreSQL row-level security.
+- Sign-in with passwords, passkeys, two-factor and SSO with SCIM; roles, units and an audit log.
+- A generator for business records, with tags, comments, attachments, approvals, imports and exports.
+- Queues, scheduled jobs, mail, notifications, webhooks, search, AI and MCP.
+
+Then, in the project (or in a clone of this repository):
+
+```bash
 pnpm install
 pnpm services:up          # PostgreSQL and Redis
 pnpm run setup            # apps/api/.env, with generated keys

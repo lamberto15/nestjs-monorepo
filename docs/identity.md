@@ -48,7 +48,7 @@ All are in [iam/auth](../apps/api/src/iam/auth/README.md) (the session and the p
   `/v1/auth/password`, email verification under `/v1/auth/email`.
 - **Passkeys:** `/v1/auth/passkeys`.
 - **Magic links:** `/v1/auth/magic-link`.
-- **Providers:** OpenID Connect and OAuth sign-in (Google, GitHub:
+- **Providers:** OpenID Connect and OAuth sign-in (Google, Microsoft, GitHub:
   `/v1/auth/oidc/:provider/login`), and linked identities under
   `/v1/auth/identities`.
 - **Enterprise single sign-on:** a tenant's own OIDC, OAuth and SAML

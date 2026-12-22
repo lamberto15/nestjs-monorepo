@@ -39,7 +39,7 @@ pnpm dev                  # the API (http://localhost:3000) and the web app
   components) first.
 - `pnpm run setup` sets `WEB_URL=http://localhost:5173`: in development the
   API serves no web app, and the links in mails open the web app's pages.
-- `pnpm services:down` stops the services. Every module's variables are in its README.
+- `pnpm services:down` stops the services. Every module's variables are in `apps/api/env.example`.
 
 ### Two projects on one machine
 
@@ -121,7 +121,7 @@ image's and CI's build, stays on `tsc`. They build into `dist-dev`
 The API's own scripts (`apps/api/package.json`) run with `pnpm --filter api <script>`:
 `db:generate`, `db:migrate`, `db:generate:fixtures`, `test:cov`, `test:watch`,
 `format`, `dev:worker`, `start:prod`, `start:worker` and `start:migrate`. The root has
-no `db:generate`.
+a `db:generate` of its own for the first.
 
 ## Database and migrations
 

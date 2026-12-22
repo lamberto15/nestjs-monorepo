@@ -106,7 +106,7 @@ const api = createApiClient({
 
 // Everything changed since the last sync, page after page.
 for await (const note of api.items('/v1/notes', {
-  limit: '200',
+  limit: '100',
   sort: 'updatedAt',
   'updatedAt.gte': lastSync,
   filter: filterParam({

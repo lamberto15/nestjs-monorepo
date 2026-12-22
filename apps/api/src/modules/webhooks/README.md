@@ -147,7 +147,7 @@ senders.
 ## Configuration
 
 - `WEBHOOKS_WORKER` (on): this process sends deliveries (also needs a worker
-  role, QUEUE_ROLE).
+  role, APP_ROLE).
 - `WEBHOOKS_ALLOW_LOOPBACK` (off): development and tests only; allows
   http and 127.0.0.1.
 - `WEBHOOKS_DELIVERY_RETENTION_DAYS` (30).

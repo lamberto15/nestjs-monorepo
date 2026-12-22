@@ -232,9 +232,10 @@ Run several API instances and several workers freely. What they share:
   (`RATE_LIMIT_STORE=redis`, the default) and the realtime fan-out.
   `memory` for the rate limits is for one instance and tests only.
 - **The database.** Locks live here. Each process holds up to
-  `DATABASE_POOL_MAX` connections (10), and a worker with `DATABASE_MAINTENANCE_URL` up to
-  `DATABASE_MAINTENANCE_POOL_MAX` more (3) as the maintenance role:
-  replicas times both must stay under PostgreSQL's `max_connections`.
+  `DATABASE_POOL_MAX` connections (10), and a worker with
+  `DATABASE_MAINTENANCE_URL` up to `DATABASE_MAINTENANCE_POOL_MAX` more (3)
+  as the maintenance role: replicas times both must stay under PostgreSQL's
+  `max_connections`.
 - **Keys.** Secrets the app makes for itself (the access tokens' signing key,
   the cursor key, the idempotency and signed-URL keys, and others) are kept
   once in the database (`app_secrets`), so every instance reads the same

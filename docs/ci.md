@@ -84,25 +84,25 @@ to run it, its three commands and what it needs:
   is still `main`'s head. Moving `main` is one run at a time for every
   commit (the `publish-main` group), and the head is checked again inside
   it, so a slower, older run never moves `main` back;
-- from a tag `v1.2.3` (pushed by hand: `git tag v1.2.3 && git push origin
-v1.2.3`; a project made from the template tags `app-v1.2.3`,
-  [upgrading](upgrading.md#your-own-version-tags)): nothing is built. The `sha-<commit>` image of the tagged commit,
-  the one CI passed on `main`, gets `1.2.3` and `1.2` by digest
-  (`docker buildx imagetools create`). A commit with no such image (not on
-  `main`, its CI failed, or its image is still being published) is refused:
-  push the tag again once it exists.
+- from a tag `v1.2.3` pushed by hand (a project made from the template tags
+  `app-v1.2.3`, [upgrading](upgrading.md#your-own-version-tags)): nothing is
+  built. The `sha-<commit>` image of the tagged commit, the one CI passed on
+  `main`, gets `1.2.3` and `1.2` by digest (`docker buildx imagetools
+create`). A commit with no such image (not on `main`, its CI failed, or its
+  image is still being published) is refused: push the tag again once it
+  exists.
 
 Never `latest`: a deployment names the version it runs. Each image carries
 its commit (`GIT_SHA`, `org.opencontainers.image.revision`), a provenance
-attestation and an SBOM. The package is private with the repository; a host
-pulls it with a token that may read packages.
+attestation and an SBOM. Who may pull it is the package's visibility on
+GitHub: a host pulls a private one with a token that may read packages.
 
 ## Releasing the template
 
 In the template's repository only, a `v1.2.3` tag whose version is
-`template.json`'s runs `release.yml`: the
-create package's tests, `create-nestjs-monorepo@1.2.3` published to npm, and
-the GitHub release with notes generated from the commits since the last tag
+`template.json`'s runs `release.yml`: the create package's tests,
+`create-nestjs-monorepo@1.2.3` published to npm, and the GitHub release with
+the notes of `docs/releases/1.2.3.md`, which must exist
 ([upgrading](upgrading.md), "For the template's maintainer"). It publishes
 with npm's trusted publishing, so no npm token is stored: once, on
 npmjs.com, the package's "Trusted publisher" names this repository and the

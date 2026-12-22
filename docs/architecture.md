@@ -225,8 +225,7 @@ Order matters, so it is written down once, in `app.module.ts`.
    (`SharedHttpClientModule`). Only the language (`I18nModule`), the trace
    (`NestrixInterceptor`), the request context and the response's schema
    (`ResponseSchemaInterceptor`, `core/http`, which only shapes) sit outside
-   idempotency
-   ([pitfalls](pitfalls.md#permissions-and-the-request-pipeline)).
+   idempotency ([pitfalls](pitfalls.md#permissions-and-the-request-pipeline)).
 4. **Pipe and handler**: Zod validation (`StandardSchemaValidationPipe`, global),
    then the controller, which does HTTP only, the service, which holds the
    rules, and the repository, which holds the queries.
@@ -247,5 +246,4 @@ current tenant, so code never filters by tenant. `TENANCY=single|multi` chooses
 between one tenant and many. Every tenant table keeps `tenant_id` in every mode,
 so a single-tenant project becomes multi-tenant by a switch (and
 `OPERATOR_TENANT=default`), not a data migration. Other isolation modes
-(schema or database per tenant) would sit behind
-the same seam. See [`core/tenancy`](../apps/api/src/core/tenancy/README.md).
+(schema or database per tenant) would sit behind the same seam. See [`core/tenancy`](../apps/api/src/core/tenancy/README.md).

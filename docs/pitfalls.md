@@ -69,9 +69,10 @@ what to do.
   interceptor, so it is neither metered nor held to a quota. A module with a
   global guard or interceptor goes where its comment in `app.module.ts` says, and
   a module that imports `AccessModule` goes after `AuthModule`. At boot,
-  `@nestjs/idempotency` warns that its interceptor runs inside others. Three
+  `@nestjs/idempotency` warns that its interceptor runs inside others. Four
   are expected there, in any order: `I18nInterceptor` (the language),
-  `NestrixInterceptor` (the trace) and `Object` (nestjs-cls's pass-through).
+  `NestrixInterceptor` (the trace), `Object` (nestjs-cls's pass-through) and
+  `ResponseSchemaInterceptor` (the response's schema).
   Another name in the warning means a global interceptor got in front of
   idempotency; `src/app.module.e2e-spec.ts` boots every module and fails then.
 - **Global guards and interceptors also run on non-HTTP contexts.** Each tool
@@ -147,9 +148,9 @@ what to do.
   template, every copy and the run's roles; a run killed before it leaves
   `e2e_<id>_…` databases and roles on the server. Drop them.
 - **Turborepo hides variables.** In its strict mode a task sees the system's
-  variables and the ones `turbo.json` names. `pnpm test:e2e` passes
-  `TEST_DATABASE_URL` and `TEST_LOGS` only; another (`REDIS_URL`) is not seen.
-  Run `pnpm --filter api test:e2e` to skip Turborepo, or add the name to
+  variables and the ones `turbo.json` names. `pnpm test:e2e` passes the ones
+  in its `passThroughEnv` (`TEST_DATABASE_URL`, `REDIS_URL`, `TEST_LOGS`…);
+  another is not seen. Run `pnpm --filter api test:e2e` to skip Turborepo, or add the name to
   `passThroughEnv` (an `env` entry for a build input).
 - **Webhooks to `127.0.0.1` are refused.** Delivery to the loopback address needs
   `WEBHOOKS_ALLOW_LOOPBACK=on`, for development and tests only
