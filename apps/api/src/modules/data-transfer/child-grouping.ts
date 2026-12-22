@@ -15,7 +15,14 @@ export const isBlankCell = (value: unknown): boolean =>
   value === null ||
   (typeof value === 'string' && value.trim() === '');
 
-const cellComparable = (value: unknown): string =>
+/** Whether a cell, or one of a repeated header's, holds something. */
+export const hasValue = (value: unknown): boolean =>
+  Array.isArray(value)
+    ? value.some((item) => !isBlankCell(item))
+    : !isBlankCell(value);
+
+/** A cell as text: two that are equal hold the same key. */
+export const cellComparable = (value: unknown): string =>
   typeof value === 'string' ? value.trim() : JSON.stringify(value ?? '');
 
 /**
@@ -42,10 +49,7 @@ export function splitRowByPrefixes(
       if (entry) {
         const field = key.slice(dot + 1);
         entry.raw[field] = value;
-        const nonBlank = Array.isArray(value)
-          ? value.some((item) => !isBlankCell(item))
-          : !isBlankCell(value);
-        if (nonBlank) {
+        if (hasValue(value)) {
           entry.hasData = true;
           if (field === 'id' && !Array.isArray(value)) {
             entry.childId = cellComparable(value);

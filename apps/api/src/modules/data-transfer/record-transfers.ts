@@ -74,7 +74,7 @@ export interface EmbeddedChild {
 }
 
 /** One valid child row inside an `ImportGroup`. */
-export interface ImportChildRow {
+interface ImportChildRow {
   row: number;
   prefix: string;
   childId?: string;
@@ -828,7 +828,7 @@ export class RecordTransfers implements OnModuleInit {
   }
 
   /** One record's own writable import columns (fields + `@TransferColumns()`). */
-  async ownImportColumns(
+  private async ownImportColumns(
     principal: Principal,
     registration: RecordRegistration,
   ): Promise<ImportColumn[]> {
