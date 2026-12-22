@@ -270,11 +270,13 @@ const normalPath = (route) =>
     .replace(/:[A-Za-z_]\w*/g, '{}')
     .replace(/\/$/, '');
 
-/** The API paths a web file names: the typed client's, msw's and fetch's. */
+/** The API paths a web file names: the typed client's, msw's and fetch's, not a comment's example. */
 const pathsIn = (text) =>
-  [...text.matchAll(/['"`](\/v\d+\/[^'"`\s?]*)/g)].map(([, p]) =>
-    normalPath(p),
-  );
+  [
+    ...text
+      .replace(/^\s*(\*|\/\/).*$/gm, '')
+      .matchAll(/['"`](\/v\d+\/[^'"`\s?]*)/g),
+  ].map(([, p]) => normalPath(p));
 
 /**
  * The blocks of `text` marked for the module, a line each way:
@@ -1309,7 +1311,12 @@ export function applyEdits(root, p) {
   if (p.knip?.entries.length) writeFileSync(inside(root, KNIP), p.knip.text);
 }
 
-function run(root, command, args) {
+function run(
+  root,
+  command,
+  args,
+  onFailure = 'The files are already removed: fix the cause and run it, and the steps after it, by hand.',
+) {
   console.log(`\n$ ${command} ${args.join(' ')}`);
   // stdin closed: a generator that would ask a question fails instead of
   // waiting for an answer no one gives.
@@ -1319,7 +1326,7 @@ function run(root, command, args) {
   });
   if (result.status !== 0) {
     throw new Error(
-      `${command} ${args.join(' ')} failed (${result.status ?? result.signal}). The files are already removed: fix the cause and run it, and the steps after it, by hand.`,
+      `${command} ${args.join(' ')} failed (${result.status ?? result.signal}). ${onFailure}`,
     );
   }
 }
@@ -1372,6 +1379,11 @@ async function remove(root, name, { apply, dropTables }) {
   console.log(describe(p));
   if (refused(p)) return 1;
   const steps = [
+    ...(drops
+      ? [
+          'pnpm --filter api db:generate, before anything is deleted: a change of another table that has no migration yet gets its own',
+        ]
+      : []),
     ...(p.generated
       ? [
           `${GENERATED}, with the add-ons left (pnpm --filter api feature:add, ${GENERATED_OPTIONS})`,
@@ -1395,6 +1407,15 @@ async function remove(root, name, { apply, dropTables }) {
   if (!apply) {
     console.log('\nDry run: nothing changed. Run again with --apply to do it.');
     return 0;
+  }
+  if (drops) {
+    // It may ask about such a change (a new table, or this one renamed?).
+    run(
+      root,
+      'pnpm',
+      ['--filter', 'api', 'db:generate'],
+      'Nothing is removed yet: run it by hand, then this again.',
+    );
   }
   applyEdits(root, p);
   console.log(

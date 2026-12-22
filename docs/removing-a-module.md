@@ -116,7 +116,8 @@ Then `--apply` runs the generators, never hand-writing what they write:
 3. Only with `--drop-tables` (or for a feature): `pnpm --filter api db:generate
    --name remove-<name>`, the migration that **drops its tables**. Applied on
    the next deploy, it deletes them with their data: export what must be kept
-   first, and read the SQL.
+   first, and read the SQL. Before anything is deleted, `pnpm db:generate` runs
+   once: a change of another table that has no migration yet gets its own.
 4. `pnpm env:example`: its variables leave `env.example`.
 5. `pnpm client:generate`: its routes leave the OpenAPI document and the typed
    client.

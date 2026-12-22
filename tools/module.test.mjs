@@ -184,7 +184,8 @@ export class AppModule {}
   put('apps/web/src/locales/en/notes.json', '{}\n');
   put(
     'apps/web/src/features/work/api.ts',
-    'export const work = 1;\n// capability:notes begin\nexport function useNotes() {}\n// capability:notes end\n',
+    // The comments' route is an example, no use of the module.
+    "/**\n * As in `work({ path: '/v1/notes' })`.\n */\nexport const work = 1;\n// Or '/v1/notes/{id}'.\n// capability:notes begin\nexport function useNotes() {}\n// capability:notes end\n",
   );
   // Every line the module's: the file goes.
   put(
