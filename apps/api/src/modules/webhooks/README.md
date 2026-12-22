@@ -103,8 +103,8 @@ A tenant's users with `Webhooks.manageSenders` register senders
 (`/v1/webhook-senders`); each gets a secret, shown once and sealed at rest,
 and a URL: `POST /v1/webhooks/tenants/:tenantId/senders/:name`. A call is
 verified with that sender's secret (Standard Webhooks, 5 minute timestamp
-tolerance, constant-time comparison), runs in its tenant, and a repeated
-`webhook-id` is answered without running the handler again. Rotating keeps
+tolerance, constant-time comparison), runs in its tenant, and a `webhook-id`
+already handled is answered without running the handler again. Rotating keeps
 the old secret for `graceSeconds` (default 1 day).
 
 A module handles an event type with a method on one of its providers:
@@ -112,7 +112,10 @@ A module handles an event type with a method on one of its providers:
 ```ts
 @Injectable()
 export class NotePublishReceiver {
-  constructor(private readonly notes: NotesService) {}
+  constructor(
+    private readonly notes: NotesService,
+    private readonly txHost: TransactionHost<DatabaseTransactions>,
+  ) {}
 
   @OnIncomingWebhook({
     type: 'note.publish-requested',
@@ -121,12 +124,27 @@ export class NotePublishReceiver {
     example: { noteId: '0192…' },
     delivery: 'Deduplicated by the webhook-id; answered 200 once handled.',
   })
-  async publish({ webhook }: IncomingEventContext) {
-    await this.notes.publish(webhook.payload.data);
-    return { duplicate: false };
+  publish({ webhook }: IncomingEventContext) {
+    return this.txHost.withTransaction(async () =>
+      webhook.processInTransaction(this.txHost.tx, () =>
+        this.notes.publish(webhook.payload.data),
+      ),
+    );
   }
 }
 ```
+
+**Write through `processInTransaction()`**, as here: the `webhook-id` commits
+with the handler's writes, so they happen once. Without it the id is recorded
+only after the handler returned, and the handler can run twice for one id:
+
+- it failed halfway and the sender retries: what it had written stays;
+- the process stopped before the id was recorded;
+- two API instances get a call and its retry at the same moment.
+
+What a rollback can't undo (a mail, a call to another system) belongs in an
+event published in that transaction
+([background-work](../../../../../docs/background-work.md)).
 
 `GET /v1/webhook-incoming-event-types` lists the declared types.
 
@@ -134,10 +152,10 @@ That is all a feature writes to receive a signed webhook. What the module does
 before the handler runs: the sender is found in the tenant named in the URL (an
 unknown one is the same 401 as a bad signature); the signature is checked on the
 raw body (`rawBody: true`), in constant time, with a 5 minute timestamp window
-(a replay of an old capture is refused); a repeated `webhook-id` is answered
-without running the handler (the inbox), and the handler's writes commit with
-that record. The route is `@Public()` and needs no CSRF exclusion: a sender is a
-server and sends no `Origin`, so the protection lets it through
+(a replay of an old capture is refused); a `webhook-id` already handled is
+answered without running the handler (the inbox). The route is `@Public()` and
+needs no CSRF exclusion: a sender is a server and sends no `Origin`, so the
+protection lets it through
 (`csrfExclusions` in core/http is for pages that post across sites, like a SAML
 identity provider). To test a handler, sign a body as Standard Webhooks does
 with the sender's secret (`incoming-senders.e2e-spec.ts`). A secret fixed in
