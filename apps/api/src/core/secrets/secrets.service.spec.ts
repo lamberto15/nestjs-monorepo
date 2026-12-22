@@ -34,7 +34,9 @@ describe('Secrets', () => {
   });
 
   it('keeps the value stored first, in the clear without keys', async () => {
-    repository.valueOf.mockResolvedValue('theirs');
+    repository.valueOf
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue('theirs');
     encryption.keyIdOf.mockReturnValue(undefined);
     await expect(secrets.loadOrCreate('NAME', () => 'mine')).resolves.toBe(
       'theirs',
@@ -43,9 +45,30 @@ describe('Secrets', () => {
     expect(repository.replace).not.toHaveBeenCalled();
   });
 
+  it('only reads a value that is there', async () => {
+    repository.valueOf.mockResolvedValue('theirs');
+    await expect(secrets.loadOrCreate('NAME', () => 'mine')).resolves.toBe(
+      'theirs',
+    );
+    expect(repository.insertIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('once(): loads a name once, and again after a load that failed', async () => {
+    repository.valueOf
+      .mockRejectedValueOnce(new Error('connection lost'))
+      .mockResolvedValue('theirs');
+    const load = () => secrets.once('NAME', () => 'mine');
+    await expect(load()).rejects.toThrow('connection lost');
+    await expect(load()).resolves.toBe('theirs');
+    await expect(load()).resolves.toBe('theirs');
+    expect(repository.valueOf).toHaveBeenCalledTimes(2);
+  });
+
   it('rewrites a value under an older key, only where it is unchanged', async () => {
     encryption.currentKeyId = 'k2';
-    repository.valueOf.mockResolvedValue('sealed-old:value');
+    repository.valueOf
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue('sealed-old:value');
     encryption.keyIdOf.mockReturnValue('k1');
     await expect(secrets.loadOrCreate('NAME', () => 'new')).resolves.toBe(
       'value',

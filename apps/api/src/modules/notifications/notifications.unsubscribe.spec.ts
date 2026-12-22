@@ -1,4 +1,6 @@
-import type { Secrets } from '../../core/secrets/secrets.service.js';
+import type { EncryptionService } from '../../core/encryption/encryption.service.js';
+import type { SecretsRepository } from '../../core/secrets/secrets.repository.js';
+import { Secrets } from '../../core/secrets/secrets.service.js';
 import {
   UnsubscribeLinks,
   unsubscribeHeaders,
@@ -6,11 +8,29 @@ import {
 
 const links = (key = 'a-fixed-signing-key-of-32-bytes!!') =>
   new UnsubscribeLinks(
-    { loadOrCreate: () => Promise.resolve(key) } as unknown as Secrets,
+    { once: () => Promise.resolve(key) } as unknown as Secrets,
     { appUrl: 'https://api.example.com' },
   );
 
 describe('UnsubscribeLinks', () => {
+  it('signs again after a key that could not be read once', async () => {
+    const valueOf = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('connection lost'))
+      .mockResolvedValue('a-fixed-signing-key-of-32-bytes!!');
+    const link = new UnsubscribeLinks(
+      new Secrets(
+        { valueOf, insertIfAbsent: vi.fn() } as unknown as SecretsRepository,
+        { keyIdOf: () => undefined } as unknown as EncryptionService,
+      ),
+      { appUrl: 'https://api.example.com' },
+    );
+    await expect(link.signType('u1', 'note.changed')).rejects.toThrow(
+      'connection lost',
+    );
+    await expect(link.signType('u1', 'note.changed')).resolves.toBeTruthy();
+  });
+
   it('names the user and what to switch off, once signed', async () => {
     const link = links();
     expect(

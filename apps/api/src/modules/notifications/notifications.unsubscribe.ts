@@ -39,21 +39,18 @@ const encode = (value: Buffer | string) =>
  */
 @Injectable()
 export class UnsubscribeLinks {
-  private key?: Promise<Buffer>;
-
   constructor(
     private readonly secrets: Secrets,
     @Inject(httpConfig.KEY)
     private readonly http: Pick<ConfigType<typeof httpConfig>, 'appUrl'>,
   ) {}
 
-  private signingKey() {
-    this.key ??= this.secrets
-      .loadOrCreate('notification-unsubscribe-key', () =>
+  private async signingKey() {
+    return Buffer.from(
+      await this.secrets.once('notification-unsubscribe-key', () =>
         randomBytes(32).toString('base64url'),
-      )
-      .then((value) => Buffer.from(value));
-    return this.key;
+      ),
+    );
   }
 
   private async sign(claims: Record<string, unknown>, now = Date.now()) {

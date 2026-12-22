@@ -101,8 +101,6 @@ export const isRefused = (error: unknown) =>
  */
 @Injectable()
 export class WebPush {
-  private keys?: Promise<{ publicKey: string; privateKey: string }>;
-
   constructor(
     @Inject(notificationsConfig.KEY)
     private readonly config: ConfigType<typeof notificationsConfig>,
@@ -114,17 +112,13 @@ export class WebPush {
     return this.config.webPush !== undefined;
   }
 
-  private vapidKeys() {
-    this.keys ??= (async () => {
-      const given = this.config.webPush?.keys;
-      if (given) return given;
-      const stored = await this.secrets.loadOrCreate(
-        'web-push-vapid-keys',
-        () => JSON.stringify(webPush.generateVAPIDKeys()),
-      );
-      return JSON.parse(stored) as { publicKey: string; privateKey: string };
-    })();
-    return this.keys;
+  private async vapidKeys() {
+    const given = this.config.webPush?.keys;
+    if (given) return given;
+    const stored = await this.secrets.once('web-push-vapid-keys', () =>
+      JSON.stringify(webPush.generateVAPIDKeys()),
+    );
+    return JSON.parse(stored) as { publicKey: string; privateKey: string };
   }
 
   /** The public key a browser subscribes with; null while web push is off. */

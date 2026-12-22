@@ -11,10 +11,28 @@ import { appSecrets } from './secrets.tables.js';
 @EncryptedColumns([appSecrets.value])
 @Injectable()
 export class Secrets {
+  private readonly loaded = new Map<string, Promise<string>>();
+
   constructor(
     private readonly repository: SecretsRepository,
     private readonly encryption: EncryptionService,
   ) {}
+
+  /**
+   * `loadOrCreate()`, kept for the life of the process: for a secret asked
+   * for on each use. A load that failed is not kept: the next call tries again.
+   */
+  once(name: string, generate: () => string): Promise<string> {
+    let value = this.loaded.get(name);
+    if (!value) {
+      value = this.loadOrCreate(name, generate).catch((error: unknown) => {
+        this.loaded.delete(name);
+        throw error;
+      });
+      this.loaded.set(name, value);
+    }
+    return value;
+  }
 
   /**
    * The secret `name`, made with `generate()` the first time any instance
@@ -24,8 +42,11 @@ export class Secrets {
    * or under an older key is rewritten under the current one.
    */
   async loadOrCreate(name: string, generate: () => string): Promise<string> {
-    await this.repository.insertIfAbsent(name, this.seal(generate()));
-    const stored = (await this.repository.valueOf(name))!;
+    let stored = await this.repository.valueOf(name);
+    if (stored === undefined) {
+      await this.repository.insertIfAbsent(name, this.seal(generate()));
+      stored = (await this.repository.valueOf(name))!;
+    }
     const sealed = this.encryption.keyIdOf(stored) !== undefined;
     const plaintext = sealed
       ? this.encryption.decrypt(appSecrets.value, stored)

@@ -12,7 +12,9 @@ const key = await secrets.loadOrCreate('jwt-signing-key', () =>
 );
 ```
 
-The first caller's value wins (insert on conflict do nothing, then read).
+The first caller's value wins (read; when missing, insert on conflict do
+nothing and read again). A secret asked for on each use takes `secrets.once()`:
+loaded once per process, and tried again after a load that failed.
 With `DATA_ENCRYPTION_KEYS` set, values are encrypted with core/encryption;
 one stored in plaintext or under an older key is rewritten under the current
 key when read, and by the re-encryption that follows a key rotation. A secret
