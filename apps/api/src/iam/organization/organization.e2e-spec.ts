@@ -534,6 +534,11 @@ describe('organizational units (e2e)', () => {
       'North East',
       'South',
     ]);
+    // Asked for again (a retry), and nothing else: it is there already.
+    const again = await call('PATCH', `${URL}/${north}`, admin.headers, {
+      parentId: south,
+    });
+    expect(again.statusCode, again.body).toBe(200);
     // Never under itself or a unit below it.
     expect(
       (

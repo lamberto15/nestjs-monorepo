@@ -111,7 +111,8 @@ export class OrganizationRepository {
   ) {
     const [row] = await this.db
       .update(organizationalUnits)
-      .set(values)
+      // Never an empty SET (Drizzle throws): a move to where the unit is.
+      .set({ updatedAt: new Date(), ...values })
       .where(eq(organizationalUnits.id, id))
       .returning();
     return row!;
