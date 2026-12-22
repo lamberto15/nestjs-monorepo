@@ -8,9 +8,10 @@ import { RecordsModule } from '../../../src/modules/records/records.module.js';
 import { Records } from '../../../src/modules/records/records.service.js';
 
 /**
- * The approvals e2e's actions on test items: `publish` sets the item done,
- * through the record's guarded write (the approved effect passes its own
- * lock). `failing` counts how many attempts in a row throw.
+ * The approvals e2e's actions on test items: `publish` sets `words`, a
+ * read-only field as an effect's must be, through the record's guarded write
+ * (the approved effect passes its own lock). `failing` counts how many
+ * attempts in a row throw.
  */
 @ApprovalEffect({ subject: 'TestItem', action: 'publish' })
 @Injectable()
@@ -28,7 +29,7 @@ export class PublishTestItem implements ApprovalEffectHandler {
     PublishTestItem.applied.push(applied);
     await this.records
       .of('TestItem')
-      .store.update(applied.actor, applied.id, { status: 'done' });
+      .store.update(applied.actor, applied.id, { words: 100 });
   }
 }
 

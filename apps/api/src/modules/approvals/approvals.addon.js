@@ -50,7 +50,9 @@ function effects(c) {
           "// store: `records.of('" +
           c.t.Singular +
           "').store.update(applied.actor, applied.id, { … })`\n" +
-          '// (Records, modules/records). It may run more than once: make it idempotent.\n' +
+          '// (Records, modules/records). Each field it sets is `.readOnly()`: a request could\n' +
+          '// set any other without the approval, so that is an Error.\n' +
+          '// It may run more than once: make it idempotent.\n' +
           'return Promise.resolve();\n}\n}\n',
       )
       .join('')

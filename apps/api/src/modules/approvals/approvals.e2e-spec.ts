@@ -23,9 +23,12 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { SharedWorkflowsModule } from '../../core/workflows/workflows.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import { systemPrincipal } from '../../iam/auth/principal.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
+import { Records } from '../records/records.service.js';
 import { ApprovalMetrics } from './approvals.metrics.js';
 import { ApprovalsModule } from './approvals.module.js';
+import { ApprovalsRegistry } from './approvals.registry.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -133,6 +136,7 @@ describe('approvals on test items (e2e)', () => {
   const item = async (id: string) =>
     (await call('GET', `/v1/test-items/${id}`, team.admin.headers)).json<{
       status: string;
+      words: number | null;
     }>();
   const policy = (stage: object = {}) => ({
     stages: [
@@ -249,7 +253,7 @@ describe('approvals on test items (e2e)', () => {
       'decided',
       'approved',
     ]);
-    expect((await item(record.id)).status).toBe('done');
+    expect((await item(record.id)).words).toBe(100);
     const last = PublishTestItem.applied.at(-1)!;
     expect(last).toMatchObject({ id: record.id, actor: { kind: 'system' } });
     const audited = await inTenant(() =>
@@ -270,11 +274,13 @@ describe('approvals on test items (e2e)', () => {
         'approval.approved',
       ]),
     );
-    // Applied: the record is free again.
-    expect(
-      (await call('PATCH', url, team.editor.headers, { title: 'y' }))
-        .statusCode,
-    ).toBe(200);
+    // Applied: the record is free again, but for what the effect sets.
+    const freed = await call('PATCH', url, team.editor.headers, {
+      title: 'y',
+      words: 7,
+    });
+    expect(freed.statusCode, freed.body).toBe(200);
+    expect(await item(record.id)).toMatchObject({ title: 'y', words: 100 });
   });
 
   it('rejects, sends back for changes, takes a resubmission and a withdrawal', async () => {
@@ -297,7 +303,7 @@ describe('approvals on test items (e2e)', () => {
     );
     expect(rejected.json().status).toBe('rejected');
     await until(first.approvalId, (d) => !!d.outcomeAppliedAt);
-    expect((await item(first.item.id)).status).toBe('draft');
+    expect((await item(first.item.id)).words).toBeNull();
     expect(
       (
         await call(
@@ -434,6 +440,33 @@ describe('approvals on test items (e2e)', () => {
     expect(now.json()).toEqual({ status: 'applied', approvalId: null });
   });
 
+  it('refuses an effect that sets a field a plain update may set too', async () => {
+    const record = await createTestItem(app, team.editor.headers);
+    const other = await createTestItem(app, team.editor.headers);
+    const { store } = app.get(Records).of('TestItem');
+    /** `archive` applied to `record`, by an effect that sets the item `id` done. */
+    const finish = (id: string) => {
+      vi.spyOn(app.get(ArchiveTestItem), 'apply').mockImplementationOnce(
+        async ({ actor }) => {
+          await store.update(actor, id, { status: 'done' });
+        },
+      );
+      return inTenant(() =>
+        app.get(ApprovalsRegistry).apply('TestItem.archive', {
+          id: record.id,
+          actor: systemPrincipal({ key: 'test-approvals', label: 'Test' }),
+        }),
+      );
+    };
+    await expect(finish(record.id)).rejects.toThrow(
+      /TestItem.*"status".*\.readOnly\(\)/,
+    );
+    expect((await item(record.id)).status).toBe('draft');
+    // Another record's fields are not what this approval guards.
+    await finish(other.id);
+    expect((await item(other.id)).status).toBe('done');
+  });
+
   it('lets administrators change a policy, and refuses a wrong one by its path', async () => {
     expect(
       (await call('GET', '/v1/approvals/policies', team.editor.headers))
@@ -493,7 +526,7 @@ describe('approvals on test items (e2e)', () => {
       team.editor.headers,
     );
     expect(now.statusCode).toBe(200);
-    expect((await item(record.id)).status).toBe('done');
+    expect((await item(record.id)).words).toBe(100);
 
     const reset = await call(
       'DELETE',

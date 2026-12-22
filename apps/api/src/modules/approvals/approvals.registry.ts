@@ -47,7 +47,8 @@ export interface ApprovalApplied {
  * What happens once an action is applied: the feature's provider marked
  * `@ApprovalEffect({ subject: 'Invoice', action: 'publish' })`. It runs at once when no approval
  * is needed, and as a workflow step once approved: at least once, so make
- * it idempotent. Its writes to the record skip the record's open requests.
+ * it idempotent. Its writes to the record skip the record's open requests,
+ * and set only its `.readOnly()` fields (ApprovalsExtension).
  */
 export interface ApprovalEffectHandler {
   apply(applied: ApprovalApplied): Promise<void>;
@@ -131,10 +132,10 @@ export class ApprovalRegistration {
   }
 }
 
-/** While an approved (or immediate) effect runs: its writes skip the record's open requests. */
-const APPLYING = new AsyncLocalStorage<true>();
+/** While an approved (or immediate) effect runs, the record it is on: its writes skip the record's open requests. */
+const APPLYING = new AsyncLocalStorage<{ subject: string; id: string }>();
 
-export const applyingEffect = () => APPLYING.getStore() === true;
+export const applyingEffect = () => APPLYING.getStore();
 
 /**
  * Every approvable action of the app and its effect, found at startup
@@ -217,7 +218,9 @@ export class ApprovalsRegistry implements OnModuleInit {
 
   /** Runs an action's effect: its writes don't wait for the record's open requests. */
   apply(key: string, applied: ApprovalApplied) {
-    const { effect } = this.action(key);
-    return APPLYING.run(true, () => effect.apply(applied));
+    const { effect, record } = this.action(key);
+    return APPLYING.run({ subject: record.subject, id: applied.id }, () =>
+      effect.apply(applied),
+    );
   }
 }

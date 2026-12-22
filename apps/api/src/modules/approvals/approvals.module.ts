@@ -35,6 +35,7 @@ import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 import { OrganizationModule } from '../../iam/organization/organization.module.js';
+import { fieldColumns, writableFields } from '../fields/fields.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { RealtimeModule } from '../realtime/realtime.module.js';
 import { aNoun, type RecordDeclaration } from '../records/record.js';
@@ -69,6 +70,7 @@ import { APPROVAL_PERMISSIONS } from './approvals.permissions.js';
 import { ApprovalsPolicy } from './approvals.policy.js';
 import {
   actionPath,
+  applyingEffect,
   ApprovalRegistration,
   ApprovalsRegistry,
   type RecordApproval,
@@ -106,7 +108,9 @@ export class ApprovalsDeactivation {
  * What approvals add to a record's writes: while a request waits for a
  * decision (or its approved outcome isn't applied yet), the record can't be
  * changed or deleted (409 `approval_pending`); deleting it withdraws its
- * requests sent back for changes; deleting it for good removes them.
+ * requests sent back for changes; deleting it for good removes them. An
+ * effect sets only its `.readOnly()` fields (else an Error): a request may
+ * set any other without the approval.
  */
 @RecordExtension()
 @Injectable()
@@ -116,11 +120,30 @@ export class ApprovalsExtension implements RecordHooks {
     private readonly approvals: ApprovalsService,
   ) {}
 
-  async updating({ before }: { before: Record<string, unknown> }) {
-    await this.approvals.assertNotPending(
-      this.record.subject,
-      before.id as string,
-    );
+  async updating({
+    before,
+    changes,
+  }: {
+    before: Record<string, unknown>;
+    changes: Record<string, unknown>;
+  }) {
+    const { subject, fields } = this.record;
+    const id = before.id as string;
+    const effect = applyingEffect();
+    if (effect?.subject === subject && effect.id === id) {
+      const settable = Object.entries(writableFields(fields)).find(
+        ([name, field]) =>
+          Object.keys(fieldColumns({ [name]: field })).some(
+            (column) => changes[column] !== undefined,
+          ),
+      );
+      if (settable) {
+        throw new Error(
+          `Approvals: an effect of ${subject} sets "${settable[0]}", which any update may set without the approval: declare it .readOnly().`,
+        );
+      }
+    }
+    await this.approvals.assertNotPending(subject, id);
   }
 
   async deleting({ row, by }: { row: Record<string, unknown>; by: Principal }) {
