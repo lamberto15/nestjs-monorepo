@@ -159,7 +159,10 @@ of it** for two years. No variable changes it; a proxy can override the header.
 - `GET /health/ready` is readiness (`GET /health` is the same check): 200
   when the database, its pool and Redis answer, 503 when one does not and
   while the app shuts down. Point the load balancer and the orchestrator's
-  readiness probe at it; the worker answers it too.
+  readiness probe at it; the worker answers it too. Give the probe a few
+  seconds and take an instance out after three failures: one that is only busy
+  answers late, and a probe that gives up after a second takes out every
+  instance at once.
   `GET /health/live` is liveness and asks nothing. Both are public, never
   rate limited and answer in maintenance
   ([core/health](../apps/api/src/core/health/README.md)).
