@@ -46,6 +46,8 @@ const VALIDATION =
   'An export you may not run (`exporter`), filters or a sort its list refuses (`filters.<field>`, `sort`), a bad schedule or time zone, more than 20 active reports (validation_failed).';
 const FIELD_FORBIDDEN =
   'The filters use a field your permissions hide (field_forbidden).';
+const SCHEDULE_FORBIDDEN =
+  'The filters use a field your permissions hide (field_forbidden), or you are acting as another user (not_while_impersonating).';
 
 /**
  * Scheduled reports: an export run for you on a schedule, its file mailed
@@ -85,7 +87,7 @@ export class ReportsController {
   })
   @ApiCreatedResponse({ standardSchema: reportSchema })
   @ApiBadRequestResponse({ description: VALIDATION })
-  @ApiForbiddenResponse({ description: FIELD_FORBIDDEN })
+  @ApiForbiddenResponse({ description: SCHEDULE_FORBIDDEN })
   create(
     @CurrentUser() user: RequestPrincipal,
     @Body({ schema: createReportSchema }) dto: CreateReportDto,
@@ -113,7 +115,7 @@ export class ReportsController {
   })
   @ApiOkResponse({ standardSchema: reportSchema })
   @ApiBadRequestResponse({ description: VALIDATION })
-  @ApiForbiddenResponse({ description: FIELD_FORBIDDEN })
+  @ApiForbiddenResponse({ description: SCHEDULE_FORBIDDEN })
   @ApiNotFoundResponse()
   update(
     @CurrentUser() user: RequestPrincipal,

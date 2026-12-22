@@ -8,10 +8,12 @@ list export.
 
 - `GET/POST /v1/reports`, `GET/PATCH/DELETE /v1/reports/{id}`, and
   `POST /v1/reports/{id}/run` (202). Each principal sees only their own;
-  another's is a 404. An owner has at most 20 active reports, each with at most 20
-  recipients. A recipient is an active member of the tenant (400 on
-  `recipients` otherwise), checked again at each mail: the link needs no
-  sign-in, so a report never goes to an outside mailbox.
+  another's is a 404. None is made or changed while an administrator acts as
+  the owner (403 `not_while_impersonating`): it would go on afterwards. An
+  owner has at most 20 active reports, each with at most 20 recipients. A
+  recipient is an active member of the tenant (400 on `recipients`
+  otherwise), checked again at each mail: the link needs no sign-in, so a
+  report never goes to an outside mailbox.
 - The `exporter` is a record exportable through
   `DataTransferModule.forRecord()`. Its filters and sort are checked as the
   export route checks them.

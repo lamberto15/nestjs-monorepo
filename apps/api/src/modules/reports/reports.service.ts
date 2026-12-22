@@ -20,6 +20,7 @@ import { OnDomainEvent } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { SystemContext } from '../../iam/access/system-context.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
+import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import {
   principalKey,
   type RequestPrincipal,
@@ -122,6 +123,8 @@ export class ReportsService {
   }
 
   async create(principal: RequestPrincipal, dto: CreateReportDto, ip?: string) {
+    // It would go on running and mailing as its owner once the impersonation ended.
+    notWhileImpersonating(principal);
     await this.check(principal, dto.exporter, dto.filters, dto.sort);
     const recipients =
       dto.recipients ?? (principal.kind === 'user' ? [principal.email] : null);
@@ -169,6 +172,7 @@ export class ReportsService {
     dto: UpdateReportDto,
     ip?: string,
   ) {
+    notWhileImpersonating(principal); // as create()
     const report = await this.findOwn(principal, id);
     const values = Object.fromEntries(
       Object.entries(dto).filter(([, value]) => value !== undefined),

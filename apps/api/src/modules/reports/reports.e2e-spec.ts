@@ -5,7 +5,7 @@ import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
-import { member } from '../../../test/access.js';
+import { actingAs, member } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -20,6 +20,7 @@ import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { memberships } from '../../iam/auth/auth.tables.js';
+import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { DataTransferModule } from '../data-transfer/data-transfer.module.js';
 import { DATA_TRANSFERS } from '../data-transfer/data-transfer.service.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -35,6 +36,7 @@ vi.hoisted(() => {
     OUTBOX_RELAY: 'off',
     MAIL_TRANSPORT: 'memory',
     APP_ROLE: 'all',
+    IMPERSONATION: 'on',
     STORAGE_DRIVER: 'memory',
     DATA_ENCRYPTION_KEYS: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     REDIS_PREFIX: `test-reports-${process.pid}-${Date.now()}`,
@@ -72,6 +74,7 @@ describe('scheduled reports (e2e)', () => {
       QueuesModule,
       StorageModule,
       ReportsModule,
+      ImpersonationModule,
       testItemsModule({ imports: [DataTransferModule.forRecord(TEST_ITEM)] }),
     );
     team = await recordsTenant(app);
@@ -210,6 +213,21 @@ describe('scheduled reports (e2e)', () => {
     expect(moved.statusCode).toBe(400);
     expect(paths(moved.json())).toEqual(['recipients']);
     await call('DELETE', `/v1/reports/${report.id}`);
+  });
+
+  it('takes no schedule from an administrator acting as its owner', async () => {
+    const report = (await call('POST', '/v1/reports', daily)).json<Report>();
+    const url = `/v1/reports/${report.id}`;
+    const as = await actingAs(app, team.admin, team.editor.id);
+    for (const refused of [
+      await call('POST', '/v1/reports', daily, as),
+      await call('PATCH', url, { recipients: [team.admin.email] }, as),
+    ]) {
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json().code).toBe('not_while_impersonating');
+    }
+    // Ending one leaves nothing running.
+    expect((await call('DELETE', url, undefined, as)).statusCode).toBe(204);
   });
 
   it('runs a report now: the recipients get a link that downloads the file', async () => {
