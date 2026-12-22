@@ -129,7 +129,8 @@ in the job's transaction of that scope. For rows about a record it adds
 may run again long after, when the account is anonymised: once a legal hold is
 released. Here: `account` (profile,
 memberships, sessions), `consents`, `audit` (entries relabelled
-`Deleted user`, which also replaces their address in everyone's entries),
+`Deleted user`, which also replaces their address in everyone's entries, in
+the tenants they belong or belonged to),
 and `roles` and `organizational-units` (export only: they
 go with the memberships); iam/account adds `sign-in-methods`,
 iam/invitations `invitations`, iam/sso `sso-identities` and

@@ -25,7 +25,11 @@ RetentionModule.forFeature({
   provider marked `@RecordPurge({ subject? })` to remove what refers to
   them (comments, tags: tables without a foreign key to the record). A row
   that another one requires (a foreign key that is `restrict`, or not null
-  without `cascade`) stays until that one is gone; the others go.
+  without `cascade`) stays until that one is gone; the others go. A
+  reference that may be empty is emptied for you only when it is a record's
+  own (`field.ref()`, modules/records). In a table of your own, give the
+  foreign key `cascade` or `restrict`, or empty it in a `@RecordPurge()`
+  provider: PostgreSQL refuses the whole batch otherwise, every night.
 - `anonymise` keeps the rows and overwrites what identifies a person:
   `anonymise: { set: { email: null }, pending: isNotNull(t.email) }`.
   `pending` is the condition of a row not yet anonymised, so each row is

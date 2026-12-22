@@ -35,7 +35,10 @@ export const schema = z.object({
   WEB_PUSH_PUBLIC_KEY: optional(),
   /** The VAPID private key; set both or neither. */
   WEB_PUSH_PRIVATE_KEY: secret(optional()),
-  /** A browser registered for push but not seen for this many days is forgotten every night. */
+  /**
+   * A browser registered for push but not seen for this many days is forgotten every night.
+   * Keep it well above 30: the web app registers its browser again every 30 days.
+   */
   WEB_PUSH_DEVICE_RETENTION_DAYS: integer(270, { min: 1 }),
 });
 

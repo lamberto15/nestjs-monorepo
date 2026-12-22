@@ -83,13 +83,14 @@ sibling) module implements it.
 | `@TenantStore(name)`                    | `core/tenancy/tenant-stores.ts`                     | A tenant's rows outside its tables (a tenant move).  |
 | `@Feature(shape)`                       | `core/http/feature.ts`                              | A switch of `GET /v1/features`.                      |
 | `@MaintenanceSource()`                  | `core/http/maintenance.ts`                          | Whether the deployment is in maintenance.            |
-| `@EncryptedColumns()`                   | `core/encryption/encrypted-columns.ts`              | The encrypted columns it owns.                       |
+| `@EncryptedColumns(columns)`            | `core/encryption/encrypted-columns.ts`              | The encrypted columns it owns.                       |
 | `@SealedStore(where)`                   | `core/encryption/sealed-stores.ts`                  | What a package stores under the data keys.           |
 | `@MailBrand()`                          | `core/mail/mail-brand.ts`                           | The tenant's mail brand.                             |
 | `@MailDeliveryPolicy()`                 | `core/mail/mail-delivery.ts`                        | Mail delivery mode and daily budget.                 |
 | `@MailSuppressionList()`                | `core/mail/mail-suppression.ts`                     | Which addresses mail must skip.                      |
-| `@AuthenticationOptionsPart()`          | `iam/auth/authentication-options.ts`                | A part of the authentication options.                |
-| `@WhoAmIPart()`, `@SignInMethodsPart()` | `iam/auth/who-am-i.ts`                              | Keys of who-am-I and of the sign-in methods.         |
+| `@AuthenticationOptionsPart(factory)`   | `iam/auth/authentication-options.ts`                | A part of the authentication options.                |
+| `@WhoAmIPart(shape)`                    | `iam/auth/who-am-i.ts`                              | Keys of who-am-I.                                    |
+| `@SignInMethodsPart(shape)`             | `iam/auth/who-am-i.ts`                              | Keys of the sign-in methods.                         |
 | `@SignInGate()`                         | `iam/auth/sign-in-gate.ts`                          | Whether a sign-in method may be used (SSO required). |
 | `@AuthPolicySource()`                   | `iam/auth/auth-policy.ts`                           | The authentication policy in force.                  |
 | `@HostTenantResolver()`                 | `iam/auth/host-tenant.ts`                           | The tenant of a custom domain.                       |
@@ -109,7 +110,7 @@ sibling) module implements it.
 | `@PersonalData(options)`                | `iam/personal-data/personal-data.ts`                | A section of the personal data export.               |
 | `@ExternalPersonalData(options)`        | `iam/personal-data/personal-data.ts`                | Erasure for people who are not accounts.             |
 | `@RecordExtension()`                    | `modules/records/record-extension.ts`               | Hooks into a record's writes, views and lists.       |
-| `@RecordPurge()`                        | `modules/retention/record-purge.ts`                 | Data to forget when records are deleted for good.    |
+| `@RecordPurge(options)`                 | `modules/retention/record-purge.ts`                 | Data to forget when records are deleted for good.    |
 | `@RealtimeRoom(kind)`                   | `modules/realtime/realtime-room.ts`                 | Who may join a kind of realtime room.                |
 | `@ChoiceSource()`                       | `modules/choices/choices.registry.ts`               | A provider of dropdown choices.                      |
 | `@SearchSource(subject)`                | `modules/search/search.source.ts`                   | A source of `GET /v1/search`.                        |
@@ -117,7 +118,7 @@ sibling) module implements it.
 | `@Diagnostic(options)`                  | `modules/ops/ops.diagnostics.ts`                    | An integration operators can look at and test.       |
 | `@AutomationAction(name)`               | `modules/automations/automation-actions.ts`         | An action of automation rules.                       |
 | `@ApprovalEffect(options)`              | `modules/approvals/approvals.registry.ts`           | What happens once an action is approved.             |
-| `@WebhookEvents()`                      | `modules/webhooks/webhook-events.ts`                | The webhook events a feature carries.                |
+| `@WebhookEvents(events)`                | `modules/webhooks/webhook-events.ts`                | The webhook events a feature carries.                |
 | `@OnIncomingWebhook(options)`           | `modules/webhooks/incoming-events.ts`               | The handler of an incoming webhook type.             |
 | `@TransferColumns()`                    | `modules/data-transfer/data-transfer.columns.ts`    | Export and import columns of a record.               |
 | `@BundleSection(name)`                  | `modules/config-bundles/config-bundles.sections.ts` | A section of the configuration bundle.               |
