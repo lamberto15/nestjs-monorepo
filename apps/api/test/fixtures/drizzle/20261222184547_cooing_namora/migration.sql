@@ -1,3 +1,7 @@
+DROP INDEX "generated_items_created_at_idx";--> statement-breakpoint
+CREATE INDEX "generated_items_created_at_idx" ON "generated_items" ("tenant_id","created_at","id") WHERE deleted_at is null;--> statement-breakpoint
+DROP INDEX "test_record_items_created_at_idx";--> statement-breakpoint
+CREATE INDEX "test_record_items_created_at_idx" ON "test_record_items" ("tenant_id","created_at","id") WHERE deleted_at is null;--> statement-breakpoint
 ALTER POLICY "test_tenant_items_tenant_select" ON "test_tenant_items" TO public USING (("test_tenant_items"."tenant_id" = (nullif(current_setting('app.tenant_id', true), '')::uuid)));--> statement-breakpoint
 ALTER POLICY "test_tenant_items_tenant_insert" ON "test_tenant_items" TO public WITH CHECK (("test_tenant_items"."tenant_id" = (nullif(current_setting('app.tenant_id', true), '')::uuid)));--> statement-breakpoint
 ALTER POLICY "test_tenant_items_tenant_update" ON "test_tenant_items" TO public USING (("test_tenant_items"."tenant_id" = (nullif(current_setting('app.tenant_id', true), '')::uuid))) WITH CHECK (("test_tenant_items"."tenant_id" = (nullif(current_setting('app.tenant_id', true), '')::uuid)));--> statement-breakpoint

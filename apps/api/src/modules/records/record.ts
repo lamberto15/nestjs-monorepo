@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   type AnyPgColumnBuilder,
@@ -239,12 +240,20 @@ export function recordTable<
       // The columns by name: their types vary with the declaration.
       const t = built as unknown as Record<string, AnyPgColumn> &
         Parameters<typeof fieldExtras>[1];
+      const created = index(`${name}_created_at_idx`).on(
+        t.tenantId!,
+        t.createdAt!,
+        t.id!,
+      );
       return [
         index(`${name}_owner_id_idx`).on(t.ownerId!),
         // The dates' sorts: `-createdAt` (the web's default list order)
         // and `-updatedAt` ("recently changed") seek them, as `.sortable()`
-        // fields do theirs.
-        index(`${name}_created_at_idx`).on(t.tenantId!, t.createdAt!, t.id!),
+        // fields do theirs. The first holds the live rows alone: a list
+        // counts them (`?count=true`) from it, without reading the table.
+        declaration.softDelete
+          ? created.where(sql`deleted_at is null`)
+          : created,
         index(`${name}_updated_at_idx`).on(t.tenantId!, t.updatedAt!, t.id!),
         ...(declaration.softDelete
           ? [index(`${name}_deleted_at_idx`).on(t.deletedAt!)]
