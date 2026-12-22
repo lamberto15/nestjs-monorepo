@@ -64,6 +64,12 @@ const MAX_TAGS = 2_000;
 const MAX_TAG_NAMES = 100;
 const MAX_ATTRIBUTES = 5_000;
 const MAX_ATTRIBUTE_LENGTH = 1_024;
+/** The tags one tag is in, itself and their attributes: about 25 in a real one. */
+const MAX_AROUND = 100;
+/** Tags in a Transforms, or in a Transform: SAML has two, and one. */
+const MAX_TRANSFORMS = 2;
+/** Characters in canonical form: a real answer that fills the form fits. */
+const MAX_WRITTEN = 600_000;
 
 /**
  * Why an answer, or its assertion once decrypted, is refused before
@@ -94,9 +100,30 @@ export function checkXmlSize(xml: string): string | undefined {
   if (attributes.some(({ value }) => value === XHTML)) {
     return 'html_not_allowed';
   }
+  // Each tag comes after the one it is in.
+  const around = new Map<unknown, number>();
+  for (const tag of tags) {
+    const outside = around.get(tag.parentNode) ?? 0;
+    around.set(tag, outside + 1 + tag.attributes.length);
+  }
+  // The canonical form, which is what is signed, has a namespace at each use.
+  const written = [
+    xml,
+    ...[...tags, ...attributes].map(({ namespaceURI }) => namespaceURI),
+  ].join('');
   return new Set(tags.map((tag) => tag.nodeName)).size > MAX_TAG_NAMES ||
     attributes.length > MAX_ATTRIBUTES ||
-    attributes.some(({ value }) => value.length > MAX_ATTRIBUTE_LENGTH)
+    attributes.some(({ value }) => value.length > MAX_ATTRIBUTE_LENGTH) ||
+    Math.max(...around.values()) > MAX_AROUND ||
+    // By name alone: xml-crypto runs those of any namespace.
+    tags.some(
+      ({ localName, children }) =>
+        /^Transforms?$/.test(localName ?? '') &&
+        children.length > MAX_TRANSFORMS,
+    ) ||
+    written.length > MAX_WRITTEN ||
+    // And a quote as `&quot;`.
+    written.replace(/[&<>"\r\n\t]/g, '&quot;').length > MAX_WRITTEN
     ? 'too_large'
     : undefined;
 }

@@ -108,6 +108,23 @@ describe('checkXmlSize (what node-saml may read)', () => {
     expect(reason('<p:a/>', ` xmlns:p="${'x'.repeat(1_025)}"`)).toBe(
       'too_large',
     );
+    // Around one tag: the tags it is in, and their attributes.
+    expect(reason('<a>'.repeat(100) + '</a>'.repeat(100))).toBe('too_large');
+    const attributes = times(50, (i) => ` a${i}=""`);
+    expect(reason(`<a${attributes}/>`, attributes)).toBe('too_large');
+    // Longer once written: a namespace at each use, a quote as `&quot;`.
+    const uses = '<p:a/>'.repeat(1_900);
+    expect(reason(uses, ` xmlns:p="${'x'.repeat(300)}"`)).toBe('too_large');
+    expect(reason(uses, ` xmlns:p='${'"'.repeat(50)}'`)).toBe('too_large');
+    expect(reason('>'.repeat(100_000))).toBe('too_large');
+    // xml-crypto runs a Transform of any namespace, which node-saml doesn't count.
+    const three = (tag: string) => `<${tag} xmlns="urn:other"/>`.repeat(3);
+    expect(reason(`<Transforms>${three('Transform')}</Transforms>`)).toBe(
+      'too_large',
+    );
+    expect(
+      reason(`<Transform>${three('InclusiveNamespaces')}</Transform>`),
+    ).toBe('too_large');
     expect(reason('<!a>')).toBe('not_xml');
     expect(reason('<a>')).toBe('not_xml');
     expect(reason('<a b/>')).toBe('not_xml');
@@ -117,13 +134,16 @@ describe('checkXmlSize (what node-saml may read)', () => {
     );
   });
 
-  it('takes an answer of 900 groups, and one that starts with a byte order mark', () => {
-    const value =
-      '<saml:AttributeValue xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">A group</saml:AttributeValue>\n';
+  it('takes an answer of 950 groups, and one that starts with a byte order mark', () => {
+    const value = `<saml:AttributeValue xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">CN=${'A long group name '.repeat(8)}</saml:AttributeValue>\n`;
     expect(
       checkXmlSize(
-        `\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${value.repeat(900)}</saml:Assertion>\n`,
+        `\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${value.repeat(950)}</saml:Assertion>\n`,
       ),
+    ).toBeUndefined();
+    // Deeper than any provider's, with as many attributes.
+    expect(
+      checkXmlSize('<a b="" c="" d="">'.repeat(20) + '</a>'.repeat(20)),
     ).toBeUndefined();
   });
 });
