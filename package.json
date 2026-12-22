@@ -47,8 +47,8 @@
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "knip": "6.56.0",
-    "lefthook": "2.3.2",
-    "turbo": "2.11.14"
+    "knip": "6.57.0",
+    "lefthook": "2.3.3",
+    "turbo": "2.11.17"
   }
 }
