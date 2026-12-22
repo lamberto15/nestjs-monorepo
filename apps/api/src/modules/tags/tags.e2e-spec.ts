@@ -490,11 +490,13 @@ describe('tags (e2e)', () => {
       actions: [{ type: 'addTag', tagId: urgent.id }],
     });
     expect(rule.statusCode, rule.body).toBe(201);
-    await call(
+    const active = await call(
       'POST',
       `/v1/automation-rules/${rule.json<{ id: string }>().id}/activate`,
       headers,
+      { version: 1 },
     );
+    expect(active.statusCode, active.body).toBe(200);
     const item = await createTestItem(app, headers);
     await set(headers, item.id, [draft.id]);
 
