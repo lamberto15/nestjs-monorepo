@@ -59,7 +59,8 @@ export class NotePolicy {
 - **Soft delete:** `deletedAt` on the subject: a deleted record can only be
   restored; `sqlFilter(…, { deleted: true })` for the recycle bin.
 - **After a change to grants or units**, `access.invalidate(tenantId)`
-  with the tenant whose roles, grants or memberships changed: that tenant's
+  with the tenant whose roles, grants or memberships changed: once the
+  transaction it is called in (if any) commits, that tenant's
   cached abilities go, here and on every instance (Redis pub/sub, the
   message names the tenant); other tenants' stay. `invalidate(null)` drops
   every tenant's, for a change that is not one tenant's. Abilities are

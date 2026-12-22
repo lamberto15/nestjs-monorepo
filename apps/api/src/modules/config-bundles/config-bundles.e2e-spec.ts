@@ -1,5 +1,5 @@
 import { TokenService } from '@nestjs/authentication';
-import { Module } from '@nestjs/common';
+import { Injectable, Module } from '@nestjs/common';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { z } from 'zod';
 import {
@@ -12,6 +12,10 @@ import { tokenClaims } from '../../iam/auth/authentication-method.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { defineSettings, flag, setting } from '../settings/settings.types.js';
 import { ConfigBundlesModule } from './config-bundles.module.js';
+import {
+  type BundleSectionHandler,
+  BundleSection,
+} from './config-bundles.sections.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -30,9 +34,27 @@ const DELAY = setting({
 });
 const BETA = flag({ key: 'bundleTest.beta', label: 'Beta', default: false });
 
+/** Applied after the others, inside the apply's transaction: a test may hold it there. */
+@BundleSection('pause', { order: 20 })
+@Injectable()
+class PauseSection implements BundleSectionHandler {
+  readonly schema = z.unknown();
+  hold = async () => {};
+  async export() {
+    return null;
+  }
+  async preview() {
+    return { changes: [], touched: null };
+  }
+  import() {
+    return this.hold();
+  }
+}
+
 /** A module that declares settings, as a real one does. */
 @Module({
   imports: [SettingsModule.forFeature(defineSettings([DELAY, BETA]))],
+  providers: [PauseSection],
 })
 class DeclaresSettings {}
 
@@ -171,6 +193,64 @@ describe('config bundles (e2e)', () => {
         .json()
         .changes.every((c: { action: string }) => c.action === 'unchanged'),
     ).toBe(true);
+  });
+
+  it('counts from the commit on, whatever was asked while it was applied', async () => {
+    // The source's editors may do nothing, and its delay is another.
+    const source = await tenantWithAdmin(app);
+    const editors = { name: 'Editors', description: '', permissions: [] };
+    await call('POST', '/v1/access/roles', source.admin.headers, editors);
+    await call('PUT', '/v1/settings/bundleTest.delay', source.admin.headers, {
+      value: '7m',
+    });
+    const bundle = (
+      await call('GET', '/v1/config-bundles/export', source.admin.headers)
+    ).json();
+    const target = await tenantWithAdmin(app);
+    const role = await call('POST', '/v1/access/roles', target.admin.headers, {
+      ...editors,
+      permissions: [{ subject: 'Setting', action: 'read', conditions: [] }],
+    });
+    const editor = await member(app, target.tenantId, [role.json().id]);
+    /** What the editor may do and is told, now. */
+    const asked = async () => {
+      const [overrides, delay] = [
+        await call(
+          'GET',
+          '/v1/settings/bundleTest.delay/overrides',
+          editor.headers,
+        ),
+        await call('GET', '/v1/settings/bundleTest.delay', editor.headers),
+      ];
+      return [overrides.statusCode, delay.json().value];
+    };
+    const { targetVersion } = (
+      await call('POST', '/v1/config-bundles/preview', target.admin.headers, {
+        bundle,
+      })
+    ).json();
+
+    const section = app.get(PauseSection);
+    let goOn!: () => void;
+    const gate = new Promise<void>((resolve) => (goOn = resolve));
+    const written = new Promise<void>((resolve) => {
+      section.hold = () => {
+        resolve();
+        return gate;
+      };
+    });
+    const applying = call(
+      'POST',
+      '/v1/config-bundles/apply',
+      target.admin.headers,
+      { bundle, targetVersion },
+    ).then((res) => res);
+    await written;
+    expect(await asked()).toEqual([200, '10s']);
+    goOn();
+    expect((await applying).statusCode).toBe(200);
+    expect(await asked()).toEqual([403, '7m']);
+    section.hold = async () => {};
   });
 
   it('asks for a recent sign-in to apply one: it changes roles', async () => {

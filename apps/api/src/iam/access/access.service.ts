@@ -34,6 +34,7 @@ import {
   queryMatches,
   queryReads,
 } from '../../core/http/list-query.js';
+import { afterCommit } from '../../core/database/after-commit.js';
 import { closeRedis, REDIS } from '../../core/redis/redis.js';
 import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
 import { discoverOne } from '../auth/discover.js';
@@ -391,8 +392,14 @@ export class AccessService implements OnModuleInit, OnApplicationShutdown {
    * instance: call after any change to that tenant's roles, grants or unit
    * memberships. `null` drops every tenant's, for a change that is not one
    * tenant's (roles, grants and units are all tenant tables, so none today).
+   * In a transaction it waits for the commit: before it, another request
+   * would load the old ones and keep them.
    */
   invalidate(tenantId: string | null) {
+    void afterCommit(() => this.drop(tenantId));
+  }
+
+  private drop(tenantId: string | null) {
     this.clear(tenantId);
     void this.redis
       .publish(

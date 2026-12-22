@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { Injectable, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Can, Policy } from '@nestjs/authorization';
@@ -19,13 +20,18 @@ import { createHttpAdapter, setupHttp } from '../../core/http/http-setup.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AccessService } from '../../iam/access/access.service.js';
+import { MembersService } from '../../iam/access/members.service.js';
 import { definePermissions } from '../../iam/access/permissions.js';
 import {
   organizationalUnitClosure,
   organizationalUnitMemberships,
   organizationalUnits,
 } from '../../iam/organization/organization.tables.js';
-import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
+import type {
+  Principal,
+  RequestPrincipal,
+  UserPrincipal,
+} from '../../iam/auth/principal.js';
 // socket.io-client is a devDependency of apps/api (package.json).
 import { io, type Socket } from 'socket.io-client';
 import { RealtimeRoom, type RealtimeRoomCheck } from './realtime-room.js';
@@ -258,6 +264,36 @@ describe("realtime: a module's rooms, on two instances", () => {
     await push(tenantId, 'i1');
     expect(await toRevoked).toBeNull();
     expect(await toKept).toEqual({ id: 'i1' });
+  });
+
+  it('asks nobody again about a change that is rolled back', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(a);
+    const editor = await member(a, tenantId, ['editor']);
+    const e = await connect(editor.headers);
+    await join(e, { kind: 'invoice', key: 'i1' });
+    const viewer = await roleIds(a, tenantId, 'viewer');
+
+    // On the socket's own instance, in a transaction larger than the change's.
+    const changed = b.get(Tenancy).run(tenantId, () =>
+      b.get(TransactionHost).withTransaction(async () => {
+        await b
+          .get(MembersService)
+          .update(
+            { kind: 'user', ...admin } as unknown as UserPrincipal,
+            editor.id,
+            {
+              roleIds: viewer,
+            },
+          );
+        // A check started here would have read the change by now.
+        for (let i = 0; i < 10; i++) {
+          await b.get(MembersService).find(editor.id);
+        }
+        throw new Error('rolled back');
+      }),
+    );
+    await expect(changed).rejects.toThrow('rolled back');
+    expect(await rooms(e)).toContain(`tenant:${tenantId}:room:invoice:i1`);
   });
 
   it("keeps a key of another tenant's room apart: the room is the joiner's tenant's", async () => {

@@ -7,6 +7,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
+import { afterCommit } from '../../core/database/after-commit.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { closeRedis, REDIS } from '../../core/redis/redis.js';
 import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
@@ -84,9 +85,16 @@ export class SettingsCache implements OnModuleInit, OnApplicationShutdown {
     this.platformListeners.push(listener);
   }
 
-  /** After a commit: forgets a tenant's overrides (or, with none, the platform values), here and everywhere. */
+  /**
+   * Once the change has committed (a larger transaction it is part of
+   * included): forgets a tenant's overrides (or, with none, the platform
+   * values), here and everywhere.
+   */
   invalidate(tenantId?: string) {
-    const scope = tenantId ?? PLATFORM;
+    void afterCommit(() => this.drop(tenantId ?? PLATFORM));
+  }
+
+  private drop(scope: string) {
     this.forget(scope);
     void this.redis
       .publish(this.channel, `${this.instanceId} ${scope}`)
