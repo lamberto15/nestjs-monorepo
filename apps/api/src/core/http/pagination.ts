@@ -258,6 +258,24 @@ export type PageTotal = { total: number; totalCapped: boolean };
 type Reader = Pick<Database, 'select'>;
 
 /**
+ * The total a page tells by itself, so that nothing has to be counted: the
+ * last page's, unless a cursor led to it (how many rows came before is not
+ * known).
+ */
+export function totalOf(
+  rows: readonly unknown[],
+  query: PageQuery,
+): PageTotal | undefined {
+  if (!query.count || query.cursor || rows.length > query.limit) {
+    return undefined;
+  }
+  const before = pageOffset(query);
+  return before && !rows.length
+    ? undefined
+    : { total: before + rows.length, totalCapped: false };
+}
+
+/**
  * `countPage()` for a query of its own (a join): the matching rows, capped,
  * as `select 1 … limit cap + 1`.
  */

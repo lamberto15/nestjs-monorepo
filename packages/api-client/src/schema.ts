@@ -25522,7 +25522,7 @@ export interface operations {
                             maxLimit: number;
                             /** @description No `page` starts past this row: narrow the filters, or page by cursor. */
                             maxOffset: number;
-                            /** @description `count=true` counts up to this (then `totalCapped`). */
+                            /** @description `count=true` counts up to this (then `totalCapped`); a search (`q`) up to 1,000. */
                             countCap: number;
                             /** @description Fields `sort` may name. */
                             maxSort: number;

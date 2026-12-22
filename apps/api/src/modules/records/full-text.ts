@@ -94,8 +94,9 @@ export const searchFilters = (
 });
 
 /**
- * The most matches a rank sort or the global search ranks: ranking reads
- * every row it ranks, so past this the caller narrows `q`.
+ * The most matches a rank sort or the global search ranks, and a list with
+ * a `q` counts: each reads every row up to there, so past this the caller
+ * narrows `q`.
  */
 export const RANK_CAP = 1_000;
 

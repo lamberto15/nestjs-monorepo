@@ -1,7 +1,13 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { sortSchema } from './list-sort.js';
-import { COUNT_CAP, pageOffset, WALK_BATCH, walkList } from './pagination.js';
+import {
+  COUNT_CAP,
+  pageOffset,
+  totalOf,
+  WALK_BATCH,
+  walkList,
+} from './pagination.js';
 
 const auditLog = pgTable('audit_log', {
   id: uuid('id').primaryKey(),
@@ -68,6 +74,27 @@ describe('walkList (exports walk a list by keyset)', () => {
     }
     expect(reads).toHaveLength(1);
     expect(reads[0]).toHaveLength(1);
+  });
+});
+
+describe('totalOf (the total a page tells by itself)', () => {
+  const rows = (n: number) => Array.from({ length: n });
+  const query = { limit: 2, count: true };
+
+  it('is the last page, from the first row or by number', () => {
+    expect(totalOf(rows(0), query)).toMatchObject({ total: 0 });
+    expect(totalOf(rows(2), query)).toMatchObject({ total: 2 });
+    expect(totalOf(rows(1), { ...query, page: 3 })).toEqual({
+      total: 5,
+      totalCapped: false,
+    });
+  });
+
+  it('is not known with more rows, past the end, after a cursor, or not asked for', () => {
+    expect(totalOf(rows(3), query)).toBeUndefined();
+    expect(totalOf(rows(0), { ...query, page: 3 })).toBeUndefined();
+    expect(totalOf(rows(1), { ...query, cursor: 'x' })).toBeUndefined();
+    expect(totalOf(rows(1), { limit: 2 })).toBeUndefined();
   });
 });
 

@@ -191,7 +191,9 @@ export const listMetadataSchema = z
         countCap: z
           .number()
           .int()
-          .describe('`count=true` counts up to this (then `totalCapped`).'),
+          .describe(
+            '`count=true` counts up to this (then `totalCapped`); a search (`q`) up to 1,000.',
+          ),
         maxSort: z.number().int().describe('Fields `sort` may name.'),
         maxConditions: z.number().int().describe('Conditions in one `filter`.'),
         maxDepth: z.number().int().describe('Groups nested in one `filter`.'),

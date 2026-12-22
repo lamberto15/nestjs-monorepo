@@ -141,10 +141,17 @@ names it.
 
 A text search (`?q=`, `GET /v1/search`, the text of files) and a filter on a
 custom field read all the tenant's rows, never another tenant's (20 to 40 ms
-for 40,000 records). No index helps: under row-level security PostgreSQL seeks
-one only by operators that can't leak a hidden row's value ("leakproof"), and
-`@@`, `@>` and `?` are not. A GIN index would slow every write and serve no
-query of the app.
+for 40,000 records, 0.2 s for 100,000, 1 to 2 s for a million). No index
+helps: under row-level security PostgreSQL seeks one only by operators that
+can't leak a hidden row's value ("leakproof"), and `@@`, `@>` and `?` are not.
+A GIN index would slow every write and serve no query of the app. So a word
+that many records have is quick (the list stops at a page of them, its count at
+1,000) and one that few have costs the whole read. A tenant that searches
+millions of records needs a search engine of its own, fed by the record's
+events.
+
+An ascending sort of a field with few different values (`?sort=status`) reads
+every record with the first of them: 0.4 s for a million.
 
 ## Writing an add-on
 

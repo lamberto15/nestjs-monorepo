@@ -20,6 +20,7 @@ import {
   pageOffset,
   pageOrder,
   toPage,
+  totalOf,
 } from '../../core/http/pagination.js';
 import { Events } from '../../core/outbox/events.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
@@ -33,7 +34,7 @@ import { notHeld } from '../../iam/holds/holds.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
 import { type AnyField, referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
-import { refuseBroadRank } from './full-text.js';
+import { RANK_CAP, refuseBroadRank } from './full-text.js';
 import {
   aNoun,
   recordBaseKeys,
@@ -187,20 +188,28 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
       list.where(query),
     );
     await refuseBroadRank(this.db, t as unknown as PgTable, where, query);
-    const [rows, total] = await Promise.all([
-      this.db
-        .select({
-          ...getColumns(t as unknown as PgTable),
-          ...list.sortSelect(query),
-        })
-        .from(t as unknown as PgTable)
-        .where(and(where, afterCursor(t.id, query)))
-        .orderBy(...pageOrder(t.id, query))
-        .limit(query.limit + 1)
-        .offset(pageOffset(query)),
-      countPage(this.db, t as unknown as PgTable, where, query),
-    ]);
-    return toPage(rows as Row[], query, total);
+    const rows = (await this.db
+      .select({
+        ...getColumns(t as unknown as PgTable),
+        ...list.sortSelect(query),
+      })
+      .from(t as unknown as PgTable)
+      .where(and(where, afterCursor(t.id, query)))
+      .orderBy(...pageOrder(t.id, query))
+      .limit(query.limit + 1)
+      .offset(pageOffset(query))) as Row[];
+    // After the page, not next to it: a search with few matches has read
+    // every row by then, and the page is the total.
+    const total =
+      totalOf(rows, query) ??
+      (await countPage(
+        this.db,
+        t as unknown as PgTable,
+        where,
+        query,
+        query.q === undefined ? undefined : RANK_CAP,
+      ));
+    return toPage(rows, query, total);
   }
 
   /**

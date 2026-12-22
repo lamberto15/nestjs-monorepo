@@ -108,8 +108,8 @@ it.
 - **Fields.** `?fields=title,status` returns only those (and `id`).
 - **Pages.** `?limit=` (default 50, at most 100) and `?cursor=` answer
   `{ items, nextCursor }`; `nextCursor: null` ends the list. `?page=3`
-  pages by number instead, and `?count=true` adds `total` (counted up to a
-  cap, with `totalCapped`) and `pageCount`. Pass the cursor back with the
+  pages by number instead, and `?count=true` adds `total` (counted up to
+  10,000, or 1,000 with `?q=`; then `totalCapped`) and `pageCount`. Pass the cursor back with the
   same `sort`.
 - **Which to use.** A cursor for infinite scroll, "load more", exports,
   jobs and syncs: each page costs the same however deep (the rows after
