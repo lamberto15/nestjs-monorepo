@@ -7,6 +7,7 @@ import {
 import type { ConfigType } from '@nestjs/config';
 import {
   AUTHENTICATION_MODULE_OPTIONS,
+  AuthenticationContext,
   AuthenticationError,
   type AuthenticationModuleOptions,
   HandoffService,
@@ -55,6 +56,7 @@ import {
   ReauthenticationRefused,
   reauthenticationUrl,
 } from './oidc-reauthentication.js';
+import type { CallbackRequest } from './provider-sign-in.service.js';
 
 /**
  * Sign-ins that end in a native app (RFC 8252, with PKCE), exchanged at
@@ -71,9 +73,10 @@ import {
  * code works only for the token session that asked. @nestjs/authentication
  * 1.0.0 hands off magic links only (OIDC is left for later, nestjs/authentication#112),
  * and `HandoffRecord` keeps no provider's `auth_time`. Its `finish()` always
- * signs the browser in: the session it makes for a native login is
- * discarded at once and its cookie cleared (`discardSignIn()`). Move these
- * to `HandoffService` once the package hands OIDC off.
+ * signs in: for a native login it runs outside the request's scope, so the
+ * browser keeps the session it had, and the one `finish()` makes is
+ * discarded at once (`discardSignIn()`). Move these to `HandoffService`
+ * once the package hands OIDC off.
  */
 @Injectable()
 export class NativeSignIn {
@@ -82,6 +85,7 @@ export class NativeSignIn {
     private readonly tokens: TokenService,
     private readonly sessions: SessionService,
     private readonly users: UsersRepository,
+    private readonly authentication: AuthenticationContext,
     private readonly oidc: OidcService,
     private readonly packagedHandoffs: HandoffService,
     private readonly stores: AccountStores,
@@ -153,15 +157,16 @@ export class NativeSignIn {
 
   /**
    * A provider's callback for a native login: the package's checks and the
-   * account's resolution; the session `finish()` made is discarded at once
-   * (`cookies` to set: its cookie cleared). The URL that hands the app its
-   * code. The login is forgotten once judged.
+   * account's resolution; the session `finish()` made is discarded at once,
+   * and the browser's own stays as it was. The URL that hands the app its
+   * code, and the `cookies` to set (the login's, cleared). The login is
+   * forgotten once judged.
    */
   async finishProvider(
     provider: string,
     query: Record<string, string | undefined>,
     login: NativeLogin,
-    ip?: string,
+    request: CallbackRequest,
   ) {
     const method = `oidc:${provider}`;
     const { account } = login;
@@ -184,10 +189,16 @@ export class NativeSignIn {
             : {},
         () =>
           this.signInContext.run(method, async () => {
-            const finished = await this.oidc.finish(provider, query);
+            // In no request, the package replaces no session of this browser's
+            // and sets no cookie; `request` still ties the login to it.
+            const { cookies } = await this.authentication.run(null, () =>
+              this.oidc.finish(provider, query, { request }),
+            );
+            const [session, ...rest] = cookies;
             return {
-              userId: await this.discardSignIn(finished.cookies[0]),
+              userId: await this.discardSignIn(session),
               authenticatedAt: this.signInContext.toldAuthenticatedAt(),
+              cookies: rest,
             };
           }),
       );
@@ -203,12 +214,12 @@ export class NativeSignIn {
           account!,
           'auth.reauthentication-failed',
           { reason: error.reason },
-          ip,
+          request.ip,
         );
       }
       throw error;
     }
-    const { userId, authenticatedAt, identity } = finished;
+    const { userId, authenticatedAt, identity, cookies } = finished;
     await this.forget(query.state);
     if (!userId) {
       throw new Error(`OidcService.finish(${provider}) resolved no account`);
@@ -235,7 +246,7 @@ export class NativeSignIn {
         },
       }),
     });
-    return { url, cookies: [sessionCookieOf(this.options).clear()] };
+    return { url, cookies };
   }
 
   /**

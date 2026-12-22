@@ -5,19 +5,16 @@ import type { AuthenticationModuleOptions } from '@nestjs/authentication';
  * `session.cookieName`: the same name the package picks by default
  * (`__Host-sid` when Secure), so no session is lost.
  *
- * Custom: since 1.0.0 the package keeps reading and clearing its cookie
- * internal (`SessionService.tokenFrom()`, `clearCookie()`), and a guard
- * that keys on a pending session (captcha), one that refuses the cookie
- * (MCP) and the sign-ins that discard the session a package flow made
- * (a native app's) still need both.
+ * Custom: since 1.0.0 the package keeps reading its cookie internal
+ * (`SessionService.tokenFrom()`), and a guard that keys on a pending
+ * session (captcha), one that refuses the cookie (MCP) and the sign-ins
+ * that discard the session a package flow made (a native app's) still
+ * need it.
  */
 export function sessionCookie(secure: boolean) {
   const name = secure ? '__Host-sid' : 'sid';
   return {
     name,
-    /** As the package clears it on sign-out. */
-    clear: () =>
-      `${name}=; Max-Age=0; Path=/; HttpOnly${secure ? '; Secure' : ''}; SameSite=Lax`,
     /** The session token in a `Cookie` header, or a `Set-Cookie` value. */
     read(header: string | undefined) {
       for (const part of (header ?? '').split(';')) {

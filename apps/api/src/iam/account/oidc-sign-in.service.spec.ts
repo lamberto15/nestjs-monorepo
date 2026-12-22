@@ -91,7 +91,7 @@ describe('OidcSignIn', () => {
     const result = await flows.callback(
       'google',
       { state: 'abc' },
-      { ip: '10.0.0.1', userAgent: undefined },
+      { ip: '10.0.0.1', userAgent: undefined, headers: {} },
       'abc',
     );
     expect(result).toMatchObject({

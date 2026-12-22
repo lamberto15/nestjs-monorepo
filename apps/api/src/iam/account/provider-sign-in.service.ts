@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   AUTHENTICATION_MODULE_OPTIONS,
   type AuthenticationModuleOptions,
+  type OidcRequest,
   OidcService,
   SessionService,
 } from '@nestjs/authentication';
@@ -27,6 +28,7 @@ import { assertNotLastSignInMethod } from './sign-in-methods.js';
 export interface CallbackRequest {
   ip: string;
   userAgent: string | undefined;
+  headers: OidcRequest['headers'];
 }
 
 /**

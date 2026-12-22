@@ -5,6 +5,7 @@ import {
   Inject,
   Ip,
   Get,
+  Header,
   HttpCode,
   Param,
   Post,
@@ -124,6 +125,8 @@ export class OidcController {
   @Public()
   @Get('oidc/:provider/callback')
   @AllowInMaintenance()
+  // The package says so for a browser's sign-in only: a native app's code is in the URL.
+  @Header('Cache-Control', 'no-store')
   @Redirect()
   @ApiOperation({ summary: 'Where the provider sends the browser back' })
   @ApiFoundResponse({
@@ -142,7 +145,11 @@ export class OidcController {
     const { redirect, cookies, clearStepUp } = await this.flows.callback(
       provider,
       query,
-      { ip, userAgent: firstHeader(req.headers['user-agent']) },
+      {
+        ip,
+        userAgent: firstHeader(req.headers['user-agent']),
+        headers: req.headers,
+      },
       cookie.read(req.headers.cookie),
     );
     for (const value of cookies) {

@@ -857,6 +857,60 @@ describe('account (e2e)', () => {
     expect((await start()).statusCode).toBe(429);
   });
 
+  it("signs an app in through the phone's browser, which stays signed in as it was", async () => {
+    const { agent: phone, user: before } = await signedIn();
+    const other = await createUser(app);
+    const codeVerifier = randomBytes(32).toString('base64url');
+    const query = new URLSearchParams({
+      redirectUri: 'com.example.app:/auth',
+      codeChallenge: createHash('sha256')
+        .update(codeVerifier)
+        .digest('base64url'),
+    });
+    const started = await phone.get(`/v1/auth/oidc/github/login?${query}`);
+    const state = new URL(started.headers.location as string).searchParams.get(
+      'state',
+    );
+    const callback = `/v1/auth/oidc/github/callback?code=c&state=${state}`;
+    const landed = async (agent: ReturnType<typeof browser>) => {
+      const { headers, body } = await agent.get(callback);
+      expect(headers.location, body).toMatch(/^com\.example\.app:\/auth\?/);
+      expect(headers['cache-control']).toBe('no-store');
+      return new URL(headers.location as string).searchParams;
+    };
+    const github = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        const { pathname } = new URL(input as string | URL);
+        return Response.json(
+          pathname.endsWith('/access_token')
+            ? { access_token: 'token', token_type: 'bearer' }
+            : pathname.endsWith('/emails')
+              ? [{ email: other.email, primary: true, verified: true }]
+              : { id: randomUUID(), login: 'other' },
+        );
+      });
+    // Only in the browser that started it.
+    expect((await landed(browser(app))).get('error')).toBe('sign_in_failed');
+    const handoffCode = (await landed(phone)).get('code');
+    github.mockRestore();
+
+    const exchanged = await browser(app).post('/v1/auth/token/exchange', {
+      handoffCode,
+      codeVerifier,
+    });
+    expect(exchanged.statusCode, exchanged.body).toBe(200);
+    const inApp = await browser(app).get('/v1/auth/me', {
+      authorization: `Bearer ${exchanged.json().accessToken}`,
+    });
+    expect(inApp.json().user.id).toBe(other.user.id);
+    const inBrowser = await phone.get('/v1/auth/me');
+    expect(inBrowser.statusCode, inBrowser.body).toBe(200);
+    expect(inBrowser.json().user.id).toBe(before.id);
+    // The package's own sign-in left no session behind.
+    expect(await app.get(SessionService).list(other.user.id)).toEqual([]);
+  });
+
   it('lists browsers and apps, and signs one out', async () => {
     const user = await signedIn();
     const issued = await browser(app).post(

@@ -161,7 +161,7 @@ export class OidcSignIn {
           provider,
           query,
           native,
-          request.ip,
+          request,
         );
         return { redirect: { url }, cookies, clearStepUp: false };
       } catch (error) {
