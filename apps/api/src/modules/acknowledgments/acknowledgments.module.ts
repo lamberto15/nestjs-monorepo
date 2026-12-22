@@ -47,6 +47,8 @@ import { RecordsModule } from '../records/records.module.js';
 import { Records } from '../records/records.service.js';
 import { ACKNOWLEDGMENT_NOTIFICATIONS } from './acknowledgments.notifications.js';
 import {
+  type AcknowledgeDto,
+  acknowledgeSchema,
   type AcknowledgmentRemindDto,
   acknowledgmentRemindResultSchema,
   acknowledgmentRemindSchema,
@@ -309,20 +311,25 @@ function acknowledgmentRoutes(record: RecordDeclaration): Type {
     @Can.Anyone() // Checked here: being asked, and reading the record.
     @ApiOperation({
       summary: `Acknowledge ${a}`,
-      description: `The person asked, for the ${record.noun}'s current version; acknowledging again changes nothing. A 404 for anyone nobody asked. Audited (\`acknowledgment.acknowledged\`).`,
+      description: `The person asked, for the ${record.noun}'s current version, the \`version\` they read; acknowledging again changes nothing. A 404 for anyone nobody asked. Audited (\`acknowledgment.acknowledged\`).`,
     })
     @ApiOkResponse({ standardSchema: acknowledgmentSchema })
     @ApiForbiddenResponse({
       description: 'Acting as another user (not_while_impersonating).',
     })
+    @ApiConflictResponse({
+      description: `The ${record.noun} changed: \`version\` is not its current one (acknowledgment_outdated).`,
+    })
     async acknowledge(
       @CurrentUser() user: Principal,
       @Param('id', ParseUUIDPipe) id: string,
+      @Body({ schema: acknowledgeSchema }) body: AcknowledgeDto,
       @Ip() ip: string,
     ) {
       return this.acknowledgments.acknowledge(
         user,
         await this.readable(user, id),
+        body.version,
         ip,
       );
     }

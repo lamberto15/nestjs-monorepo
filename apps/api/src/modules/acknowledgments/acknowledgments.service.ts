@@ -189,18 +189,26 @@ export class AcknowledgmentsService {
 
   /**
    * Records that the caller acknowledged the record's current version;
-   * again changes nothing. A 404 for anyone nobody asked (as for a record
-   * they may not read), a 403 `not_while_impersonating` acting as them.
+   * again changes nothing. A 409 when they read (`read`) another one, a 404
+   * for anyone nobody asked (as for a record they may not read), a 403
+   * `not_while_impersonating` acting as them.
    */
   @Transactional()
   async acknowledge(
     principal: Principal,
     record: AcknowledgedRecord,
+    read?: number,
     ip?: string,
   ) {
     notWhileImpersonating(principal);
     const { subject, row } = record;
     const version = await this.versionOf(subject, row.id);
+    if (read !== undefined && read !== version) {
+      throw new ConflictException({
+        code: 'acknowledgment_outdated',
+        message: this.text('outdated', { version }),
+      });
+    }
     const mine = await this.repository.lockOfRecipient(
       { subject, recordId: row.id, version },
       principalKey(principal),

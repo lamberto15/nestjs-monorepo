@@ -279,6 +279,26 @@ describe('acknowledgments of test items (e2e)', () => {
     ).toBe(404);
     const second = await ask(item.id, [key(team.viewer)]);
     expect(second.json<Ack[]>()[0]!.version).toBe(2);
+    // "I have read this" of the version before is no answer for this one.
+    const read = (version: unknown) =>
+      call(
+        'POST',
+        `/v1/test-items/${item.id}/acknowledge`,
+        team.viewer.headers,
+        { version },
+      );
+    const outdated = await read(1);
+    expect(outdated.statusCode, outdated.body).toBe(409);
+    expect(outdated.json().code).toBe('acknowledgment_outdated');
+    expect((await read('2')).statusCode).toBe(400);
+    const todo = await call('GET', '/v1/acknowledgments', team.viewer.headers);
+    expect(todo.json().items).toMatchObject([
+      { version: 2, acknowledgedAt: null },
+    ]);
+    expect((await read(2)).json()).toMatchObject({
+      version: 2,
+      acknowledgedAt: expect.any(String),
+    });
     const first = await call(
       'GET',
       `/v1/test-items/${item.id}/acknowledgments?version=1`,

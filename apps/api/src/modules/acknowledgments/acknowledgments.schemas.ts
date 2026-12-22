@@ -36,6 +36,21 @@ export const acknowledgmentRemindSchema = z.preprocess(
 );
 export type AcknowledgmentRemindDto = { recipients?: string[] };
 
+/** Body of `POST /v1/<records>/{id}/acknowledge`. */
+export const acknowledgeSchema = z.preprocess(
+  (body) => body ?? {},
+  z.object({
+    version: z
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        'The version the person read: send the one you showed. Default: the current one, whatever they read.',
+      ),
+  }),
+);
+export type AcknowledgeDto = { version?: number };
+
 /** The version a request or an answer is for (default: the current one). */
 export const acknowledgmentVersionQuerySchema = z.object({
   // The column's (integer) largest: above it the query would fail, a 500.
