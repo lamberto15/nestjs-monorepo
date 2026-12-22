@@ -13,6 +13,7 @@ import {
 import { AccessService } from '../../iam/access/access.service.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import {
+  MAX_RECIPIENTS,
   NotificationsService,
   type NotifyInput,
 } from './notifications.service.js';
@@ -148,7 +149,17 @@ export class SubscriptionsService implements OnModuleInit {
       (watcher) => watcher !== skip,
     );
     const to = await this.readers(subject, row, watchers);
-    return this.notifications.notify({ ...notification, to });
+    // shortcut: all in the change's transaction, as comments do; a queue job when a record gets thousands.
+    const ids: string[] = [];
+    for (let i = 0; i < to.length; i += MAX_RECIPIENTS) {
+      ids.push(
+        ...(await this.notifications.notify({
+          ...notification,
+          to: to.slice(i, i + MAX_RECIPIENTS),
+        })),
+      );
+    }
+    return ids;
   }
 
   /** Of these watchers, those who may read `row`: the users in two queries, an API client each. Comments tells its watchers through it too. */

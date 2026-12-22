@@ -5,6 +5,41 @@ import { NotificationsService } from './notifications.service.js';
 import { SubscriptionsRepository } from './subscriptions.repository.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 
+describe('SubscriptionsService.notifyWatchers', () => {
+  it('tells more watchers than one notify() takes, in groups', async () => {
+    const users = Array.from({ length: 1001 }, (_, i) => `u${i}`);
+    const notify = vi.fn(async ({ to }: { to: string[] }) => to);
+    const module = await Test.createTestingModule({
+      providers: [
+        SubscriptionsService,
+        {
+          provide: SubscriptionsRepository,
+          useValue: { watchers: async () => users.map((id) => `user:${id}`) },
+        },
+        { provide: NotificationsService, useValue: { notify } },
+        { provide: DiscoveryService, useValue: { getProviders: () => [] } },
+        {
+          provide: AccessService,
+          useValue: { usersWhoCan: async () => users },
+        },
+      ],
+    }).compile();
+
+    const ids = await module.get(SubscriptionsService).notifyWatchers({
+      subject: 'Note',
+      recordId: 'r1',
+      row: {},
+      type: 'record.changed',
+      data: {},
+    });
+
+    expect(ids).toHaveLength(1001);
+    expect(notify.mock.calls.map(([input]) => input.to.length)).toEqual([
+      500, 500, 1,
+    ]);
+  });
+});
+
 describe('SubscriptionsService.readers', () => {
   const access = { usersWhoCan: vi.fn(), can: vi.fn() };
 
