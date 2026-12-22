@@ -1,0 +1,19 @@
+# The nestjs-monorepo template's form: a project made from it replaces this file.
+name: Feature request
+description: Something most projects made from the template would use
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What you need
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Would most projects use it?
+      description: >-
+        Say which kinds of project need it, in general terms. What one project
+        alone needs, it builds on the template's extension points; if none fits,
+        say which one is missing.
+    validations:
+      required: true

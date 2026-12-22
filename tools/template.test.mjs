@@ -76,6 +76,10 @@ describe('template:check', () => {
     write(root, 'apps/api/src/core/http/extra.ts', 'export {};\n');
     write(root, 'apps/api/src/app.module.ts', 'export const y = 1;\n');
     write(root, 'package.json', '{ "name": "acme" }\n');
+    // The project's own policy and forms.
+    write(root, 'SECURITY.md', 'acme\n');
+    write(root, 'CONTRIBUTING.md', 'acme\n');
+    write(root, '.github/ISSUE_TEMPLATE/bug.yml', 'name: acme\n');
     git(root, 'add', '.');
     git(root, 'commit', '-q', '-m', 'project');
     // Uncommitted changes count too.
@@ -96,6 +100,9 @@ describe('template:check', () => {
       'apps/web/src/nav.ts',
     ]);
     assert.deepEqual(result.expected.sort(), [
+      '.github/ISSUE_TEMPLATE/bug.yml',
+      'CONTRIBUTING.md',
+      'SECURITY.md',
       'apps/api/src/app.module.ts',
       'apps/api/src/removed/notes/notes.tables.ts',
       'package.json',

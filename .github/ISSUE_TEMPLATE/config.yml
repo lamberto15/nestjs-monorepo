@@ -1,0 +1,5 @@
+# The nestjs-monorepo template's links: a project made from it replaces this file.
+contact_links:
+  - name: A security problem in the template
+    url: https://github.com/lamberto15/nestjs-monorepo/security/policy
+    about: Report it privately, never in a public issue.

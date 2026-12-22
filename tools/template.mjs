@@ -23,6 +23,9 @@ const EXPECTED = [
   /(^|\/)package\.json$/,
   /^pnpm-lock\.yaml$/,
   /^README\.md$/,
+  // The template's own policy and forms: a project writes its own.
+  /^(SECURITY|CONTRIBUTING)\.md$/,
+  /^\.github\/ISSUE_TEMPLATE\//,
   /^compose\.dev\.yaml$/,
   /^apps\/api\/src\/app\.module\.ts$/,
   // A removed module's tables, kept by module:remove.

@@ -59,7 +59,8 @@ each file named:
 - **expected to differ**: what every project changes or a command writes
   again (`package.json`, the lockfile, `app.module.ts`, the migrations,
   `env.example`, the typed client, the route tree, the names people see, the
-  kept tables in `apps/api/src/removed`);
+  kept tables in `apps/api/src/removed`, `SECURITY.md`, `CONTRIBUTING.md` and
+  the issue forms, which are the template's own until you replace them);
 - **your own files**: files the template does not have.
 
 Given a later tag, it also lists the files a merge of it would conflict in
