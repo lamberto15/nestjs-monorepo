@@ -21,7 +21,7 @@ import {
  * Users' pictures (README.md): `PUT|DELETE /v1/account/avatar` and
  * `GET /v1/people/{id}/avatar`. A user's, not a record's, so it is not an
  * add-on: list it in app.module.ts beside AttachmentsModule. Needs
- * StorageModule. `AvatarsService.urlOf()` is what a module that lists people
+ * StorageModule. `AvatarsService.urlsOf()` is what a module that lists people
  * asks for `avatarUrl`.
  */
 @Module({

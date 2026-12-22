@@ -48,7 +48,8 @@ export class AvatarsWhoAmI implements WhoAmIProvider {
   constructor(private readonly avatars: AvatarsService) {}
 
   async whoAmI({ user }: WhoAmIRequest) {
-    return { avatarUrl: await this.avatars.urlOf(user.id) };
+    const urls = await this.avatars.urlsOf([user.id]);
+    return { avatarUrl: urls.get(user.id) ?? null };
   }
 }
 
@@ -56,12 +57,9 @@ export class AvatarsWhoAmI implements WhoAmIProvider {
 @MemberAvatars()
 @Injectable()
 export class AvatarsMembers implements MemberAvatars {
-  constructor(private readonly repository: AvatarsRepository) {}
+  constructor(private readonly avatars: AvatarsService) {}
 
-  async avatarUrls(userIds: readonly string[]) {
-    const rows = await this.repository.ofUsers(userIds);
-    return new Map(
-      rows.map((row) => [row.userId, avatarUrl(row.userId, row.key)]),
-    );
+  avatarUrls(userIds: readonly string[]) {
+    return this.avatars.urlsOf(userIds);
   }
 }

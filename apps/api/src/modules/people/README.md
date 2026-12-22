@@ -29,7 +29,7 @@ or API client behind a key, for checking what a push may show them).
 
 `PeopleService` is also the audit log's and the revisions' `@ActorNameSource()`, and
 the comments take their names from it. Each person has `avatarUrl`
-(`AvatarsService.urlOf`, modules/attachments/avatars): a path, or null for none
+(`AvatarsService.urlsOf`, modules/attachments/avatars): a path, or null for none
 and for an API client. The module imports `StorageModule` and `AvatarsModule`.
 
 ## Removing it

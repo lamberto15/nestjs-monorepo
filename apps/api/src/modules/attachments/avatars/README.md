@@ -14,7 +14,7 @@ person's, not a tenant's), its key in `user_avatars`; the change and its audit
 entry (`account.avatar-changed`, `account.avatar-removed`) commit together.
 PNG, JPEG, WebP, GIF by their bytes (415), at most AVATAR_MAX_MB (413). Stored
 as uploaded but for its metadata (EXIF, GPS among it), which is stripped
-(modules/images); a file the image processor can't decode is a 415. `AvatarsService.urlOf(userId)` and `avatarUrl()` give the
+(modules/images); a file the image processor can't decode is a 415. `AvatarsService.urlsOf(userIds)` and `avatarUrl()` give the
 `/v1/people/<id>/avatar?v=…` path a module that lists people shows; it is
 `avatarUrl` in `GET /v1/auth/me` and in the access API's users.
 

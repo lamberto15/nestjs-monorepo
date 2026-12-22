@@ -57,14 +57,15 @@ export class PeopleService {
   private async withAvatars(
     people: { key: string; name: string }[],
   ): Promise<Person[]> {
-    return Promise.all(
-      people.map(async (person) => ({
-        ...person,
-        avatarUrl: person.key.startsWith('user:')
-          ? await this.avatars.urlOf(person.key.slice('user:'.length))
-          : null,
-      })),
+    const urls = await this.avatars.urlsOf(
+      people
+        .filter(({ key }) => key.startsWith('user:'))
+        .map(({ key }) => key.slice('user:'.length)),
     );
+    return people.map((person) => ({
+      ...person,
+      avatarUrl: urls.get(person.key.slice('user:'.length)) ?? null,
+    }));
   }
 
   /**

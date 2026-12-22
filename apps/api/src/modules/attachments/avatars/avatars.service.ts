@@ -100,10 +100,13 @@ export class AvatarsService {
     await this.change(user, null, ip);
   }
 
-  /** The picture's path of each of these users, for what lists people (null for none). */
-  async urlOf(userId: string) {
-    const row = await this.repository.find(userId);
-    return row ? avatarUrl(userId, row.key) : null;
+  /** The pictures' paths of these users, by user id, in one query: for what lists people (none for who has none). */
+  async urlsOf(userIds: readonly string[]): Promise<Map<string, string>> {
+    if (!userIds.length) return new Map();
+    const rows = await this.repository.ofUsers(userIds);
+    return new Map(
+      rows.map((row) => [row.userId, avatarUrl(row.userId, row.key)]),
+    );
   }
 
   /**
