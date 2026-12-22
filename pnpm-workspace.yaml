@@ -24,6 +24,11 @@ audit:
     # picomatch ReDoS (2026-10-19, no patched version): only through
     # re2 > node-gyp, the native build at install time, never at runtime.
     - GHSA-fc5q-39xc-vjpf
+overrides:
+  # workbox-build (the web app's service worker) and @swc/cli, @nestjs/cli ask
+  # for versions with advisories: remove each once their releases take these.
+  'glob@>=9.0.0 <14.0.6': 14.0.6
+  'minimatch@>=7.0.0 <11.0.10': 11.0.19
 minimumReleaseAgeExclude:
   - '@nestrix-js/nestjs@0.7.0 || 0.8.0 || 0.9.1 || 0.11.0'
   - turbosheet@0.9.0
