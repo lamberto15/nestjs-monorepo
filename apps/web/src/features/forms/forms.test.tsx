@@ -662,4 +662,109 @@ describe('forms', () => {
     await findToast('Version 2 published.');
     expect(calls.published).toEqual([{ revision: 4 }]);
   });
+
+  it('says a send failed, and keeps the form and what was typed', async () => {
+    useFormsApi();
+    await renderApp(`/forms/${FORM_ID}/fill`);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name *'), 'Ada');
+    // Another version was published, and then the form was taken back.
+    server.use(
+      http.post(`/v1/forms/${FORM_ID}/submissions`, () =>
+        problem(409, { code: 'form_version_outdated' }),
+      ),
+      http.get(`/v1/forms/${FORM_ID}/published`, () => problem(404)),
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/A new version of this form/)).toBeVisible();
+
+    server.use(
+      http.post(`/v1/forms/${FORM_ID}/submissions`, () =>
+        problem(429, { detail: 'Too many requests.' }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Too many requests.')).toBeVisible();
+    expect(screen.getByLabelText('Name *')).toHaveValue('Ada');
+  });
+
+  it('opens a public form again when another version was published', async () => {
+    let opened = 0;
+    server.use(
+      http.post('/v1/public/forms/open', () =>
+        HttpResponse.json({
+          name: 'Intake',
+          description: null,
+          versionId: `0199a3f2-0000-7000-8000-00000000000${++opened}`,
+          version: opened,
+          definition,
+        }),
+      ),
+      http.post('/v1/public/forms/submit', async ({ request }) => {
+        const body = (await request.json()) as { versionId: string };
+        return body.versionId.endsWith('1')
+          ? problem(409, { code: 'form_version_outdated' })
+          : HttpResponse.json({ id: VERSION_ID }, { status: 201 });
+      }),
+    );
+    await renderApp('/public-form#frm_good');
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name *'), 'Eve');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/A new version of this form/)).toBeVisible();
+    await waitFor(() => expect(opened).toBe(2));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(
+      await screen.findByText('Thank you: your answers were sent.'),
+    ).toBeVisible();
+  });
+
+  it('says a draft could not be saved', async () => {
+    useFormsApi();
+    server.use(
+      http.put(`/v1/forms/${FORM_ID}/draft`, () =>
+        problem(500, { detail: 'Something went wrong.' }),
+      ),
+    );
+    await renderApp(`/forms/${FORM_ID}`);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: 'Add a field' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Something went wrong.')).toBeVisible();
+  });
+
+  it('shows a group’s answers as text', async () => {
+    useFormsApi({ can: ['Form.read', 'Form.submit'] });
+    server.use(
+      http.get(`/v1/forms/${FORM_ID}/submissions`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: '0199a3f2-0000-7000-8000-000000000f03',
+              version: 1,
+              createdAt: at,
+              answers: {
+                people: [{ who: 'Bo' }, { who: 'Cy', age: 4 }],
+                tags: ['a', 'b'],
+              },
+            },
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+    await renderApp(`/forms/${FORM_ID}/submissions`);
+    const table = await screen.findByRole('table', { name: 'Submissions' });
+    expect(within(table).getByText('who: Bo')).toBeVisible();
+    expect(within(table).getByText('who: Cy, age: 4')).toBeVisible();
+    expect(within(table).getByText('a, b')).toBeVisible();
+  });
 });
+
+const problem = (status: number, body: object = {}) =>
+  HttpResponse.json(
+    { status, ...body },
+    { status, headers: { 'content-type': 'application/problem+json' } },
+  );

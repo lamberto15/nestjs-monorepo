@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { AuthLayout } from '@/components/auth/auth-layout';
 import { useCaptcha } from '@/components/auth/captcha';
 import { api } from '@/lib/api';
+import { errorMessage } from '@/lib/errors';
 import { FormFill } from './fill-page';
 
 /**
@@ -48,7 +49,7 @@ export function PublicFormPage() {
     meta: { errorToast: false },
   });
 
-  if (!token || form.isError) {
+  if (!token || (form.isError && !form.data)) {
     return (
       <AuthLayout title={t('public.title')}>
         <p role="alert" className="text-sm text-muted-foreground">
@@ -57,7 +58,7 @@ export function PublicFormPage() {
       </AuthLayout>
     );
   }
-  if (form.isPending) {
+  if (!form.data) {
     return (
       <AuthLayout title={t('public.title')}>
         <Skeleton className="h-64 w-full" aria-busy />
@@ -79,6 +80,12 @@ export function PublicFormPage() {
       <FormFill
         definition={form.data.definition}
         pending={submit.isPending}
+        // The link stopped working since it was opened: its one refusal.
+        describe={(error) =>
+          (error as { status?: number }).status === 404
+            ? t('public.invalid')
+            : errorMessage(error)
+        }
         footer={captcha.element}
         ready={captcha.ready}
         send={async (answers) => {
@@ -91,6 +98,9 @@ export function PublicFormPage() {
             setSent(true);
           } catch (error) {
             captcha.settle(error);
+            if ((error as { code?: string }).code === 'form_version_outdated') {
+              void form.refetch();
+            }
             throw error;
           }
         }}

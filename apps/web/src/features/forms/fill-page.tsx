@@ -15,6 +15,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
+import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
 import { focusFirstInvalidIn } from '@/lib/form-focus';
 import {
@@ -58,7 +59,8 @@ export function FillPage(props: { formId: string }) {
 
   if (published.isPending)
     return <Skeleton className="h-64 w-full" aria-busy />;
-  if (published.isError) {
+  // A later read that failed keeps the form on screen, and what was typed.
+  if (!published.data) {
     return (
       <Page width="narrow">
         <PageHeader title={t('fillTitle')} />
@@ -124,7 +126,8 @@ export function FillPage(props: { formId: string }) {
  * skipped, Next checks the page's answers before moving on, Back keeps
  * them; the server's errors open the first page that has one. The focus
  * goes to the first invalid input, or to a new page's heading. `send`
- * rejects with the API's error; `footer` goes above the buttons (a bot
+ * rejects with the API's error, said above the buttons unless a field takes
+ * it (`describe`: in other words than the error's own); `footer` goes above the buttons (a bot
  * challenge), and `ready` false holds the last button.
  */
 export function FormFill(props: {
@@ -132,13 +135,14 @@ export function FormFill(props: {
   formId?: string;
   pending: boolean;
   send: (answers: Record<string, unknown>) => Promise<void>;
+  describe?: (error: unknown) => string;
   footer?: ReactNode;
   ready?: boolean;
 }) {
   const { t } = useTranslation('forms');
   const [drafts, setDrafts] = useState<AnswerDrafts>();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [outdated, setOutdated] = useState(false);
+  const [failure, setFailure] = useState<string>();
   const [page, setPage] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -207,15 +211,22 @@ export function FormFill(props: {
           show(local);
           return;
         }
-        setOutdated(false);
+        setFailure(undefined);
         props.send(answers).catch((error: unknown) => {
           const found = errorsByPath(error);
           const at = stepWith(found);
           if (at !== undefined && at !== current) setPage(at);
           show(found);
-          setOutdated(
-            (error as { code?: string }).code === 'form_version_outdated',
-          );
+          if ((error as { code?: string }).code === 'form_version_outdated') {
+            setFailure(t('outdated'));
+          } else if (at === undefined) {
+            setFailure(
+              [
+                (props.describe ?? errorMessage)(error),
+                ...Object.values(found),
+              ].join(' '),
+            );
+          }
         });
       }}
     >
@@ -242,9 +253,9 @@ export function FormFill(props: {
         errors={errors}
         page={wizard ? current : undefined}
       />
-      {outdated && (
+      {failure && (
         <p role="alert" className="text-sm text-destructive">
-          {t('outdated')}
+          {failure}
         </p>
       )}
       {last && props.footer}
@@ -326,9 +337,7 @@ export function SubmissionsPage(props: { formId: string }) {
                           <div key={key} className="contents">
                             <dt className="text-muted-foreground">{key}</dt>
                             <dd className="break-words">
-                              {Array.isArray(value)
-                                ? value.join(', ')
-                                : String(value)}
+                              <Answer value={value} />
                             </dd>
                           </div>
                         ),
@@ -342,5 +351,25 @@ export function SubmissionsPage(props: { formId: string }) {
         </div>
       )}
     </Page>
+  );
+}
+
+/** An answer as text: several choices in a row, a group's items one per line. */
+function Answer({ value }: { value: unknown }) {
+  if (!Array.isArray(value)) return String(value);
+  if (value.every((item) => typeof item !== 'object')) return value.join(', ');
+  return (
+    <ol>
+      {(value as Record<string, unknown>[]).map((item, index) => (
+        <li key={index}>
+          {Object.entries(item)
+            .map(
+              ([key, sub]) =>
+                `${key}: ${Array.isArray(sub) ? sub.join(', ') : String(sub)}`,
+            )
+            .join(', ')}
+        </li>
+      ))}
+    </ol>
   );
 }

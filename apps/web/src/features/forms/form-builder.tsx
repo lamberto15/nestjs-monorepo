@@ -29,6 +29,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Page, PageHeader } from '@/components/page-header';
+import { errorMessage } from '@/lib/errors';
 import { useSortableProps } from '@/lib/sortable';
 import {
   CHOICE_TYPES,
@@ -185,6 +186,15 @@ function Builder(props: {
   const conflict =
     (save.error as { code?: string } | null)?.code === 'form_conflict' ||
     (publish.error as { code?: string } | null)?.code === 'form_conflict';
+  // A failure none of the messages below says: the network, a 500, a 429.
+  const failure = [save.error, publish.error].find(
+    (error) =>
+      error &&
+      !['form_conflict', 'form_unchanged'].includes(
+        (error as { code?: string }).code ?? '',
+      ) &&
+      Object.keys(errorsByPath(error)).length === 0,
+  );
 
   const change = (next: BuilderSection[]) => {
     setSections(next);
@@ -247,6 +257,11 @@ function Builder(props: {
       {conflict && (
         <p role="alert" className="text-sm text-destructive">
           {t('builder.conflict')}
+        </p>
+      )}
+      {failure && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(failure)}
         </p>
       )}
       {(publish.error as { code?: string } | null)?.code ===
