@@ -29,8 +29,10 @@ import { SearchPalette } from '@/features/search/palette';
 import { AiAssistant } from '@/features/ai/ai-assistant';
 // capability:ai end
 import { NotificationsBell } from '@/features/notifications/bell';
+import { useRenewPush } from '@/features/notifications/web-push';
 import { languages } from '@/i18n';
 import { BrandTheme } from '@/lib/branding';
+import { useMe } from '@/lib/features';
 import { useModeWatch } from '@/lib/mode';
 import { RealtimeProvider } from '@/lib/realtime';
 import { featuresQuery, meQuery, saveLanguageKey } from '@/lib/session';
@@ -91,6 +93,8 @@ function savedSidebarOpen() {
 function AppLayout() {
   useSavedLanguage();
   const mode = useModeWatch();
+  const me = useMe();
+  useRenewPush(!!me && !me.user.impersonator);
   // Maintenance: the API refuses everything, so no page, menu or socket
   // would work; one notice instead (it asks nothing but the mode).
   if (mode === 'maintenance') {

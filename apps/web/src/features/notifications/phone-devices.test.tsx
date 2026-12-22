@@ -215,14 +215,13 @@ function fakeBrowserPush(permission: NotificationPermission = 'granted') {
     subscribe: vi.fn(async () => (current = subscription)),
   };
   vi.stubGlobal('PushManager', class {});
-  vi.stubGlobal('Notification', {
-    requestPermission: vi.fn(async () => permission),
-  });
+  const requestPermission = vi.fn(async () => permission);
+  vi.stubGlobal('Notification', { permission, requestPermission });
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: { getRegistration: async () => ({ pushManager }) },
   });
-  return { pushManager, subscription };
+  return { pushManager, subscription, requestPermission };
 }
 
 describe('push on this browser', () => {
@@ -294,6 +293,44 @@ describe('push on this browser', () => {
       await screen.findByRole('button', { name: 'Disable on this browser' }),
     ).toBeVisible();
   });
+
+  // At most every 30 days, and only a device the API still has: one removed
+  // from the list stays removed.
+  it.each([
+    ['registered long ago', 'd2', 31, 'granted', 1],
+    ['registered lately', 'd2', 29, 'granted', 0],
+    ['removed from the list', 'gone', 31, 'granted', 0],
+    ['no longer allowed to notify', 'd2', 31, 'default', 0],
+  ] as const)(
+    'renews this browser when the app starts, unless %s',
+    async (_case, remembered, days, permission, times) => {
+      const state = messagingApi({ publicKey: 'BKey' });
+      const push = fakeBrowserPush(permission);
+      await push.pushManager.subscribe();
+      rememberDevice(remembered);
+      const seen = new Date(Date.now() - days * 86_400_000).toISOString();
+      state.browsers = [
+        { id: 'd2', name: 'My laptop', lastSeenAt: seen, createdAt: seen },
+      ];
+      let listed = 0;
+      server.use(
+        http.get('/v1/devices', () => {
+          listed++;
+          return HttpResponse.json({ items: state.browsers });
+        }),
+      );
+      const { queryClient } = await renderApp('/account/notifications');
+      await screen.findByText('My laptop');
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(listed).toBeGreaterThan(0);
+      expect(state.registered).toEqual(
+        times
+          ? [{ name: 'My laptop', subscription: push.subscription.toJSON() }]
+          : [],
+      );
+      expect(push.requestPermission).not.toHaveBeenCalled();
+    },
+  );
 
   it('says so when the browser blocks notifications', async () => {
     const state = messagingApi({ publicKey: 'BKey' });

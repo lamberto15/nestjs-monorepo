@@ -21,10 +21,9 @@ import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
 import {
-  browserName,
   dropSubscription,
   pushRegistration,
-  rememberDevice,
+  registerDevice,
   rememberedDevice,
   unsubscribe,
 } from './web-push';
@@ -105,18 +104,7 @@ function WebPushToggle() {
         userVisibleOnly: true,
         applicationServerKey: publicKey,
       });
-      const device = await unwrap(
-        api.PUT('/v1/devices', {
-          body: {
-            name: browserName().slice(0, 100),
-            subscription: subscribed.toJSON() as {
-              endpoint: string;
-              keys: { p256dh: string; auth: string };
-            },
-          },
-        }),
-      );
-      rememberDevice(device.id);
+      await registerDevice(subscribed);
       return true;
     },
     onSuccess: async (granted) => {
