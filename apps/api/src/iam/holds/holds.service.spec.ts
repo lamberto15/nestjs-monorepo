@@ -1,5 +1,6 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { PermissionCatalog } from '../access/permission-catalog.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -26,6 +27,7 @@ describe('LegalHoldsService', () => {
         LegalHoldsService,
         { provide: LegalHoldsRepository, useValue: repository },
         { provide: AuditService, useValue: audit },
+        { provide: EventEmitter2, useValue: { emitAsync: vi.fn() } },
         {
           provide: PermissionCatalog,
           useValue: PermissionCatalog.of({

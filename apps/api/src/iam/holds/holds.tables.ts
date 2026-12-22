@@ -48,11 +48,11 @@ export type LegalHoldRow = typeof legalHolds.$inferSelect;
 
 /**
  * The condition "not under an active hold" for the records of `subject`
- * whose id column is `id`, as a correlated NOT EXISTS (the tenant's rows
- * only: the wall). For the SQL of a job that deletes or rewrites, so a held
- * record is never selected.
+ * (a name, or the column that holds it) whose id column is `id`, as a
+ * correlated NOT EXISTS (the tenant's rows only: the wall). For the SQL of a
+ * job that deletes or rewrites, so a held record is never selected.
  */
-export const notHeld = (subject: string, id: AnyColumn): SQL =>
+export const notHeld = (subject: string | AnyColumn, id: AnyColumn): SQL =>
   notExists(
     new QueryBuilder()
       .select({ one: sql`1` })

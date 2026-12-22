@@ -15,6 +15,7 @@ import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { principalKey, type Principal } from '../../iam/auth/principal.js';
 import { UsersRepository } from '../../iam/auth/users.repository.js';
+import { LegalHoldsService } from '../../iam/holds/holds.service.js';
 import { PeopleService } from '../people/people.service.js';
 import {
   MAX_RECIPIENTS,
@@ -61,7 +62,8 @@ interface Names {
  * The comments of one record type (`CommentsModule.forRecord(RECORD)`):
  * whoever may read a record reads and writes its comments (a 404 otherwise,
  * as for a missing record); the author edits their own; the author or whoever
- * may change the record removes one.
+ * may change the record removes one. A record under a legal hold keeps its
+ * comments: no edit, no removal (409 `legal_hold`).
  *
  * Each write is one transaction with its audit entry (`comment.added`,
  * `-edited`, `-removed`, `-resolved`, `-reopened`: the comment as target,
@@ -83,6 +85,7 @@ export class CommentsService {
     private readonly records: Records,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly holds: LegalHoldsService,
     private readonly users: UsersRepository,
     private readonly people: PeopleService,
     private readonly notifications: NotificationsService,
@@ -189,6 +192,7 @@ export class CommentsService {
     }
     const mentions = await this.mentions(record, body, principal);
     const row = await this.txHost.withTransaction(async () => {
+      await this.holds.assertNotHeld(this.record.subject, [recordId]);
       const updated = await this.repository.update(id, {
         body,
         mentions,
@@ -220,6 +224,7 @@ export class CommentsService {
     const comment = await this.findOne(recordId, id);
     await this.assertAuthorOrModerator(principal, record, comment, 'remove');
     await this.txHost.withTransaction(async () => {
+      await this.holds.assertNotHeld(this.record.subject, [recordId]);
       // A thread's replies go with its top-level comment (the foreign key cascades).
       const replies = comment.parentId
         ? 0

@@ -58,6 +58,7 @@ interface Person {
 describe('comments on test items (e2e)', () => {
   let app: NestNodeApplication;
   let tenantId: string;
+  let admin: { headers: Headers };
   let counter = 0;
 
   beforeAll(async () => {
@@ -67,7 +68,7 @@ describe('comments on test items (e2e)', () => {
       testItemsModule({ imports: [CommentsModule.forRecord(TEST_ITEM)] }),
     );
     const team = await recordsTenant(app);
-    tenantId = team.tenantId;
+    ({ tenantId, admin } = team);
   });
   afterAll(async () => {
     await app?.close();
@@ -605,6 +606,37 @@ describe('comments on test items (e2e)', () => {
         .where(and(eq(comments.recordId, item.id))),
     );
     expect(left).toEqual([]);
+  });
+
+  it('keeps the comments of a record under a legal hold as they are, until it is released', async () => {
+    const writer = await person(['editor'], 'Hilda');
+    const item = await createTestItem(app, writer.headers);
+    const said = await comment(writer, item.id, 'We knew of the defect');
+    const url = `/v1/test-items/${item.id}/comments/${said.id}`;
+    const hold = await call('POST', '/v1/legal-holds', admin.headers, {
+      subject: 'TestItem',
+      recordId: item.id,
+      reason: 'Case 12',
+    });
+    expect(hold.statusCode, hold.body).toBe(201);
+
+    for (const refused of [
+      await call('PATCH', url, writer.headers, { body: 'Nothing here' }),
+      await call('DELETE', url, writer.headers),
+    ]) {
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().code).toBe('legal_hold');
+    }
+    // An answer changes nothing of what was said.
+    await comment(writer, item.id, 'Noted', said.id);
+
+    await call(
+      'POST',
+      `/v1/legal-holds/${hold.json().id}/release`,
+      admin.headers,
+      {},
+    );
+    expect((await call('DELETE', url, writer.headers)).statusCode).toBe(204);
   });
 
   // modules/merge calls the hook; its test of every hook is its own.

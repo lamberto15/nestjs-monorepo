@@ -5,12 +5,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { PermissionCatalog } from '../access/permission-catalog.js';
 import { AuditHoldSource, type AuditHolds } from '../audit/audit-holds.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Principal, principalKey } from '../auth/principal.js';
+import {
+  LEGAL_HOLD_EVENTS,
+  type LegalHoldReleasedEvent,
+} from './holds.events.js';
 import { LEGAL_HOLD_LIST } from './holds.lists.js';
 import type {
   PlaceLegalHoldDto,
@@ -47,6 +52,7 @@ export class LegalHoldsService implements AuditHolds {
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly audit: AuditService,
     private readonly catalog: PermissionCatalog,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** A page of holds, newest first unless the query sorts, with the fields it picks. */
@@ -139,6 +145,10 @@ export class LegalHoldsService implements AuditHolds {
         },
         ip,
       });
+      await this.events.emitAsync(LEGAL_HOLD_EVENTS.released, {
+        subject: released.subject,
+        recordId: released.recordId,
+      } satisfies LegalHoldReleasedEvent);
       return released;
     });
     return view(row);
@@ -165,15 +175,15 @@ export class LegalHoldsService implements AuditHolds {
   }
 
   /**
-   * A 409 `legal_hold` when any of the records is held: call it in a
-   * delete's transaction, before the write.
+   * A 409 `legal_hold` when any of the records is held: call it before the
+   * write, in the transaction that deletes one or changes what hangs on it.
    */
   async assertNotHeld(subject: string, ids: readonly string[]) {
     const held = await this.heldAmong(subject, ids);
     if (held.size > 0) {
       throw new ConflictException({
         code: 'legal_hold',
-        message: `${subject} ${[...held].join(', ')} is under a legal hold and cannot be deleted.`,
+        message: `${subject} ${[...held].join(', ')} is under a legal hold: this is refused until the hold is released.`,
       });
     }
   }

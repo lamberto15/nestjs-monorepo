@@ -25,6 +25,10 @@ held what and why. `legal_holds` is a tenant table.
   (`holds.tables.ts`) in its SQL, so a held row is never selected. The
   retention job (modules/retention) and the recycle bin's purge
   (modules/records) do.
+- **A change to its comments** (modules/comments): an edit or a removal is the
+  same 409, and an account's deletion leaves them (`notHeld()`). What the hold
+  kept of that deletion goes in the release's transaction
+  (`LEGAL_HOLD_EVENTS.released`, `holds.events.ts`).
 - **An account deletion:** a hold with subject `User` and the person's id.
   The deletion job (iam/personal-data) asks `heldAmong('User', [id])` and
   keeps the account while one is active.

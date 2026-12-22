@@ -47,6 +47,7 @@ import { CommentsService } from './comments.service.js';
 export function commentsController(record: RecordDeclaration): Type {
   const noun = record.noun;
   const subject = record.subject;
+  const HELD = `The ${noun} is under a legal hold: its comments stay as they are (legal_hold).`;
 
   @ApiForbiddenResponse({ description: `You may not change this comment.` })
   @ApiNotFoundResponse({ description: `No such ${noun} (or comment).` })
@@ -148,6 +149,7 @@ export function commentsController(record: RecordDeclaration): Type {
     @ApiBadRequestResponse({
       description: 'An empty body, or longer than 10 000 characters.',
     })
+    @ApiConflictResponse({ description: HELD })
     edit(
       @CurrentUser() user: Principal,
       @Param('id', ParseUUIDPipe) id: string,
@@ -166,6 +168,7 @@ export function commentsController(record: RecordDeclaration): Type {
       description: `Its author, or whoever may change the ${noun} (\`${subject}.update\`). For good; audited. Removing a thread's top-level comment removes its replies too.`,
     })
     @ApiNoContentResponse()
+    @ApiConflictResponse({ description: HELD })
     async remove(
       @CurrentUser() user: Principal,
       @Param('id', ParseUUIDPipe) id: string,

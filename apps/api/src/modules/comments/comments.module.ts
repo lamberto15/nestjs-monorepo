@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
+import { HoldsModule } from '../../iam/holds/holds.module.js';
 import { PeopleModule } from '../people/people.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { RealtimeModule } from '../realtime/realtime.module.js';
@@ -38,6 +39,7 @@ export class CommentsModule {
         RecordsModule,
         AccessModule,
         AuditModule,
+        HoldsModule,
         RealtimeModule,
         PeopleModule,
         NotificationsModule,

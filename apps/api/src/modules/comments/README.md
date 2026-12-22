@@ -22,7 +22,8 @@ the feature module's imports is the only switch.
 Whoever may read the record reads and writes its comments; for anyone else it
 is the 404 of a missing record. Errors: 400 `comment_reply_too_deep`,
 `comment_not_thread`; 409 `comment_thread_resolved`, `comment_thread_full`
-(200 replies).
+(200 replies), `legal_hold` (a record under a legal hold, iam/holds, keeps its
+comments: no edit, no removal).
 
 ## Mentions and notifications
 
@@ -40,6 +41,8 @@ goes over realtime to the watchers and the author who may read the record.
 Audit: `comment.added|edited|removed|resolved|reopened` (never the text).
 A person's comments are in their data export (`comments`); when their account
 is deleted they stay as "[deleted]" by `anonymous`, and mentions of them go.
+On a record under a legal hold they stay as they are; the person's own go when
+the hold is released, a mention by someone else stays.
 
 ## What it adds to the record
 

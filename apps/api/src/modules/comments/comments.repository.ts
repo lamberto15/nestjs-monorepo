@@ -9,8 +9,10 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   lt,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
@@ -22,6 +24,8 @@ import {
   pageOrder,
 } from '../../core/http/pagination.js';
 import { users } from '../../iam/auth/auth.tables.js';
+import { notHeld } from '../../iam/holds/holds.tables.js';
+import { accountDeletions } from '../../iam/personal-data/personal-data.tables.js';
 import { COMMENT_LIST } from './comments.lists.js';
 import { comments } from './comments.tables.js';
 
@@ -29,6 +33,9 @@ type NewComment = typeof comments.$inferInsert;
 
 const ofRecord = (subject: string, recordId: string) =>
   and(eq(comments.subject, subject), eq(comments.recordId, recordId));
+
+/** What an erasure may rewrite: a record under a legal hold keeps its comments as they are. */
+const erasable = notHeld(comments.subject, comments.recordId);
 
 /** Oldest first unless sorted; a plain cursor is the last id seen. */
 const orderOf = (query: ListQuery) =>
@@ -139,17 +146,42 @@ export class CommentsRepository {
 
   /** The author's comments lose their text, author and mentions. */
   async blankOfAuthor(author: string, body: string, anonymous: string) {
+    await this.blank(eq(comments.author, author), body, anonymous);
+  }
+
+  /** The same for the comments of every deleted account on this record (null: on every record of the subject). */
+  async blankOfDeleted(
+    subject: string,
+    recordId: string | null,
+    body: string,
+    anonymous: string,
+  ) {
+    const deleted = this.db
+      .select({ key: sql<string>`'user:' || ${accountDeletions.userId}` })
+      .from(accountDeletions)
+      .where(isNotNull(accountDeletions.startedAt));
+    await this.blank(
+      and(
+        recordId ? ofRecord(subject, recordId) : eq(comments.subject, subject),
+        inArray(comments.author, deleted),
+      ),
+      body,
+      anonymous,
+    );
+  }
+
+  private async blank(where: SQL | undefined, body: string, anonymous: string) {
     await this.db
       .update(comments)
       .set({ body, author: anonymous, mentions: [] })
-      .where(eq(comments.author, author));
+      .where(and(where, erasable));
   }
 
   async renameResolver(from: string, to: string) {
     await this.db
       .update(comments)
       .set({ resolvedBy: to })
-      .where(eq(comments.resolvedBy, from));
+      .where(and(eq(comments.resolvedBy, from), erasable));
   }
 
   async emailOf(userId: string) {
@@ -163,6 +195,7 @@ export class CommentsRepository {
   /**
    * Drops the person from every comment that names them: the mention key,
    * and the text matching `pattern` (a scan, but the job is nightly).
+   * shortcut: a mention on a held record stays once the hold ends, as the address went with the account; keep the pattern until then if it must go
    */
   async dropMentions(key: string, pattern: string) {
     await this.db
@@ -172,9 +205,12 @@ export class CommentsRepository {
         mentions: sql`array_remove(${comments.mentions}, ${key})`,
       })
       .where(
-        or(
-          arrayContains(comments.mentions, [key]),
-          sql`${comments.body} ~* ${pattern}`,
+        and(
+          or(
+            arrayContains(comments.mentions, [key]),
+            sql`${comments.body} ~* ${pattern}`,
+          ),
+          erasable,
         ),
       );
   }
