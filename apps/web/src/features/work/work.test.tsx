@@ -1,7 +1,14 @@
+// capability:presence begin
+import { act } from '@testing-library/react';
+// capability:presence end
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
+// capability:presence begin
+import { onTestFinished, vi } from 'vitest';
+import { ATTENDED_MS } from '@/lib/attended';
+// capability:presence end
 import { renderApp } from '@/test/render-app';
 // capability:presence begin
 import { renderComponent } from '@/test/render-component';
@@ -106,6 +113,50 @@ describe('record presence', () => {
       <PresenceIndicator subject="Note" recordId="n1" mode="viewing" />,
     );
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  });
+
+  it('leaves the record when nobody uses the page: its beats would keep the sign-in alive', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    });
+    onTestFinished(() => void vi.useRealTimers());
+    let beats = 0;
+    let left = 0;
+    server.use(
+      http.put('/v1/presence/:subject/:recordId', () => {
+        beats += 1;
+        return HttpResponse.json({ items: [] });
+      }),
+      http.get('/v1/presence/:subject/:recordId', () =>
+        HttpResponse.json({ items: [] }),
+      ),
+      http.delete('/v1/presence/:subject/:recordId', () => {
+        left += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const later = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await renderComponent(
+      <PresenceIndicator subject="Note" recordId="n1" mode="viewing" />,
+    );
+    await later(1000);
+    // Once, whatever the answers it renders again for.
+    expect([beats, left]).toEqual([1, 0]);
+    await later(ATTENDED_MS);
+    expect(left).toBe(1);
+    const before = beats;
+    await later(60_000);
+    expect(beats).toBe(before);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    });
+    await later(1000);
+    expect(beats).toBe(before + 1);
   });
 });
 // capability:presence end

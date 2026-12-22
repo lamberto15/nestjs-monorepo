@@ -15,6 +15,7 @@ import { useEffect } from 'react';
 // capability:presence end
 import { api } from '@/lib/api';
 // capability:presence begin
+import { useAttended } from '@/lib/attended';
 import { useRealtimeEvent } from '@/lib/realtime';
 // capability:presence end
 
@@ -62,9 +63,9 @@ export const presenceQuery = (subject: string, recordId: string) =>
   });
 
 /**
- * Says the person is viewing or editing the record while the page is open
- * (a beat every PRESENCE_BEAT_MS, leaving on unmount) and returns the others
- * there. The list refetches when `record.presence` arrives for the record.
+ * Says the person is viewing or editing the record while the page is open and
+ * used (a beat every PRESENCE_BEAT_MS, leaving on unmount) and returns the
+ * others there. The list refetches when `record.presence` arrives for the record.
  * Advisory: the ETag still guards saving.
  */
 export function usePresence(
@@ -74,7 +75,11 @@ export function usePresence(
 ) {
   const queryClient = useQueryClient();
   const query = presenceQuery(subject, recordId);
+  const attended = useAttended();
   useEffect(() => {
+    if (!attended) return undefined;
+    // Made here: a new array at each render would leave and come back each time.
+    const { queryKey } = presenceQuery(subject, recordId);
     const beat = () =>
       api
         .PUT('/v1/presence/{subject}/{recordId}', {
@@ -83,7 +88,7 @@ export function usePresence(
         })
         .then((result) => {
           if (result.data) {
-            queryClient.setQueryData(query.queryKey, result.data);
+            queryClient.setQueryData(queryKey, result.data);
           }
         })
         .catch(() => undefined);
@@ -97,7 +102,7 @@ export function usePresence(
         })
         .catch(() => undefined);
     };
-  }, [queryClient, query.queryKey, subject, recordId, mode]);
+  }, [attended, queryClient, subject, recordId, mode]);
   useRealtimeEvent('record.presence', (event) => {
     if (event.subject === subject && event.recordId === recordId) {
       void queryClient.invalidateQueries({ queryKey: query.queryKey });
