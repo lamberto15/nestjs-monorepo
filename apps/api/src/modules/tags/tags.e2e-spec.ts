@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -28,6 +29,7 @@ import { AutomationsModule } from '../automations/automations.module.js';
 import { PUSH_QUEUE } from '../notifications/notifications.push.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { TagsModule } from './tags.module.js';
+import { TagsRepository } from './tags.repository.js';
 import { TAGS_RESPONSE } from './tags.schemas.js';
 import { recordTags } from './tags.tables.js';
 
@@ -473,6 +475,56 @@ describe('tags (e2e)', () => {
     expect(simulated.json().matches[0].actions).toEqual([
       expect.objectContaining({ allowed: false, reason: 'forbidden' }),
     ]);
+  });
+
+  it('keeps what a person sets while an automation adds its tag', async () => {
+    const urgent = await tag('Urgent');
+    const draft = await tag('Draft');
+    const ready = await tag('Ready');
+    const { headers } = team.admin;
+    const rule = await call('POST', '/v1/automation-rules', headers, {
+      name: 'Tag every item',
+      subject: 'TestItem',
+      trigger: 'created',
+      actions: [{ type: 'addTag', tagId: urgent.id }],
+    });
+    expect(rule.statusCode, rule.body).toBe(201);
+    await call(
+      'POST',
+      `/v1/automation-rules/${rule.json<{ id: string }>().id}/activate`,
+      headers,
+    );
+    const item = await createTestItem(app, headers);
+    await set(headers, item.id, [draft.id]);
+
+    // The person's request, in a context of its own, commits just as the rule comes to write.
+    const repository = app.get(TagsRepository);
+    const lockRecord = repository.lockRecord.bind(repository);
+    const asPerson = AsyncLocalStorage.snapshot();
+    const lock = vi
+      .spyOn(repository, 'lockRecord')
+      .mockImplementationOnce(async (...args) => {
+        const changed = await asPerson(() => set(headers, item.id, [ready.id]));
+        expect(changed.statusCode, changed.body).toBe(200);
+        await lockRecord(...args);
+      });
+    try {
+      await app.get(OutboxRelay).runOnce();
+    } finally {
+      lock.mockRestore();
+    }
+
+    const read = await call('GET', `/v1/test-items/${item.id}`, headers);
+    expect(names(read.json().tags)).toEqual(['Ready', 'Urgent']);
+    expect(await audited('tags.changed', item.id)).toContainEqual(
+      expect.objectContaining({
+        details: expect.objectContaining({
+          from: [ready.id],
+          added: [urgent.id],
+          removed: [],
+        }),
+      }),
+    );
   });
 
   // modules/merge calls the hook; its test of every hook is its own.

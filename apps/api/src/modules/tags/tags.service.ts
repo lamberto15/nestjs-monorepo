@@ -211,13 +211,38 @@ export class TagsService {
     tagIds: readonly string[],
     ip?: string,
   ): Promise<TagRef[]> {
-    const wanted = [...new Set(tagIds)];
+    await this.changeTags(principal, subject, recordId, tagIds, { ip });
+    return (await this.tagsOf(subject, [recordId])).get(recordId)!;
+  }
+
+  /** Adds a tag to those the record has by then, checked and audited as `setTags()`; nothing when it has it. */
+  @Transactional()
+  async addTag(
+    principal: Principal,
+    subject: string,
+    recordId: string,
+    tagId: string,
+  ) {
+    await this.changeTags(principal, subject, recordId, [tagId], {
+      keep: true,
+    });
+  }
+
+  /** The record's tags become `tagIds`; `keep`: with those it has. */
+  private async changeTags(
+    principal: Principal,
+    subject: string,
+    recordId: string,
+    tagIds: readonly string[],
+    { keep = false, ip }: { keep?: boolean; ip?: string },
+  ) {
+    const asked = [...new Set(tagIds)];
     // One change of a record's set at a time: two at once would merge their
     // sets and each audit a `to` that isn't. The record's row is the lock.
     await this.repository.lockRecord(this.records.of(subject), recordId);
     // Shared locks: a tag deleted meanwhile would fail the insert (a 500, not the 400).
     const known = new Set(
-      wanted.length ? await this.repository.lockTags(subject, wanted) : [],
+      asked.length ? await this.repository.lockTags(subject, asked) : [],
     );
     const unknown = tagIds
       .map((id, index) => ({ id, index }))
@@ -231,6 +256,7 @@ export class TagsService {
       );
     }
     const before = await this.repository.tagIdsOf(subject, recordId);
+    const wanted = keep ? [...new Set([...before, ...asked])] : asked;
     const added = wanted.filter((id) => !before.includes(id));
     const removed = before.filter((id) => !wanted.includes(id));
     if (removed.length) {
@@ -248,7 +274,6 @@ export class TagsService {
         ip,
       });
     }
-    return (await this.tagsOf(subject, [recordId])).get(recordId)!;
   }
 
   /**

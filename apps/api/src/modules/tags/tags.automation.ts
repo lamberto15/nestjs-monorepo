@@ -71,16 +71,7 @@ export class AddTagAction implements AutomationActionHandler<Params> {
     return {
       allowed: true,
       detail: tag.name,
-      apply: async () => {
-        const current = (await this.tagsService.tagsOf(subject, [row.id])).get(
-          row.id,
-        )!;
-        if (current.some((t) => t.id === tag.id)) return;
-        await this.tagsService.setTags(principal, subject, row.id, [
-          ...current.map((t) => t.id),
-          tag.id,
-        ]);
-      },
+      apply: () => this.tagsService.addTag(principal, subject, row.id, tag.id),
     };
   }
 }

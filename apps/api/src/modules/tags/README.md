@@ -28,8 +28,9 @@ Tags have their own table (`tags`, `record_tags`): the record's table is not tou
 
 ## Other modules
 
-`TagsModule` exports `TagsService` (`tagsOf(subject, ids)`, `setTags()`) and
-`TagsRegistry`. The `/v1/tags` routes load with the first `forRecord()`.
+`TagsModule` exports `TagsService` (`tagsOf(subject, ids)`, `setTags()`, and
+`addTag()`, which keeps the others) and `TagsRegistry`. The `/v1/tags` routes
+load with the first `forRecord()`.
 
 `AddTagAction` is the `addTag` action of modules/automations (`{ tagId }`: a
 tag of the subject; it needs `update` on the record and keeps the tags it
