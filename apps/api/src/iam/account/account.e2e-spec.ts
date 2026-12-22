@@ -536,6 +536,37 @@ describe('account (e2e)', () => {
     expect(back.json()).toEqual({ signedIn: true, mfaRequired: false });
   });
 
+  it('refuses the step-up of an app whose sign-in was ended: a code alone is no way back in', async () => {
+    const user = await signedIn();
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    const [first, second] = (
+      await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) })
+    ).json<{ recoveryCodes: string[] }>().recoveryCodes;
+    const phone = browser(app);
+    const { accessToken } = (
+      await phone.post('/v1/auth/token', {
+        email: user.email,
+        password: user.password,
+        recoveryCode: first,
+      })
+    ).json<{ accessToken: string }>();
+    // As an account that signs in with a provider: a step-up asks its code only.
+    await db
+      .update(users)
+      .set({ passwordHash: null })
+      .where(eq(users.id, user.user.id));
+    await user.agent.post('/v1/auth/sign-out-everywhere');
+
+    const stepUp = await phone.post(
+      '/v1/auth/reauthenticate',
+      { recoveryCode: second },
+      { authorization: `Bearer ${accessToken}` },
+    );
+    expect(stepUp.statusCode, stepUp.body).toBe(401);
+  });
+
   it('lets six accounts behind one address finish their sign-ins: the limits are per account', async () => {
     const office = '203.0.113.60';
     for (let i = 0; i < 6; i++) {

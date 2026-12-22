@@ -11,6 +11,7 @@ import type { ConfigType } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   AuthenticationError,
+  type JwtClaims,
   MfaService,
   PasswordHasher,
   type SessionRecord,
@@ -34,6 +35,7 @@ import {
   type TokenSessionReplacedEvent,
 } from '../auth/auth.events.js';
 import { notWhileImpersonating } from '../auth/impersonation.js';
+import { JwtAuth } from '../auth/jwt-auth.provider.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import {
   type ReauthenticationMethodSource,
@@ -104,6 +106,7 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
     private readonly audit: AuditService,
     private readonly work: AccountWork,
     private readonly passkeys: PasskeysService,
+    private readonly jwtAuth: JwtAuth,
     private readonly events: EventEmitter2,
     @Inject(accountConfig.KEY)
     private readonly config: ConfigType<typeof accountConfig>,
@@ -228,7 +231,12 @@ export class ReauthenticationService implements ReauthenticationMethodSource {
       throw await fail('impersonating', error as HttpException);
     }
     const authentication = authenticationOf(session);
-    if (!authentication) {
+    // An access token outlives its sign-in: once that was ended, it gets no new one.
+    if (
+      !authentication ||
+      (authentication.via === 'token' &&
+        (await this.jwtAuth.familyRevoked(session as JwtClaims)))
+    ) {
       throw new UnauthorizedException();
     }
     const { passwordHash, mfaOn } = await this.factors(user.id);
