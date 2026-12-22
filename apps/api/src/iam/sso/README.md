@@ -56,7 +56,8 @@ lets the administrator asking back in, their exemption or, without one, the
 connection they are signed in through and the domain of their address. An
 exemption (break-glass) needs a confirmed second factor
 (`sso_exemption_needs_mfa`; without two-factor in the app, nobody can be
-exempted: fail closed). Then
+exempted: fail closed), and counts only while it is on: `mfaEnabled` in the
+policy says so. Then
 every session or token of the tenant not signed in through its own
 connection (an enabled one: turned off, it no longer counts) gets 403
 `sso_required` on every route save those marked

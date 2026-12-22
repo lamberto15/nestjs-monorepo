@@ -364,6 +364,11 @@ export const exemptionSchema = z.object({
   reason: z.string(),
   createdBy: z.uuid().nullable(),
   createdAt: z.iso.datetime(),
+  mfaEnabled: z
+    .boolean()
+    .describe(
+      'False: they turned two-factor off, and the exemption counts for nothing until it is on again.',
+    ),
 });
 
 export const policyViewSchema = policySchema.extend({
@@ -371,7 +376,7 @@ export const policyViewSchema = policySchema.extend({
   exemptions: z
     .array(exemptionSchema)
     .describe(
-      'Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`).',
+      'Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`).',
     ),
 });
 

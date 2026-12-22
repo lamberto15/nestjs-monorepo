@@ -415,6 +415,7 @@ describe('policy', () => {
             reason: 'Break-glass',
             createdBy: null,
             createdAt: '2026-10-17T09:00:00.000Z',
+            mfaEnabled: true,
           },
         ],
       },
@@ -437,6 +438,31 @@ describe('policy', () => {
       ]),
     );
     expect(await screen.findByText('Nobody is exempted.')).toBeVisible();
+  });
+
+  it('shows whose exemption counts for nothing without two-factor', async () => {
+    const exempted = (name: string, mfaEnabled: boolean) => ({
+      userId: name,
+      email: `${name}@acme.com`,
+      name,
+      reason: 'Break-glass',
+      createdBy: null,
+      createdAt: '2026-10-17T09:00:00.000Z',
+      mfaEnabled,
+    });
+    useSsoApi({
+      can: ADMIN,
+      policy: {
+        requireSso: true,
+        updatedAt: null,
+        exemptions: [exempted('Root', true), exempted('Ann', false)],
+      },
+    });
+    const user = userEvent.setup();
+    await renderApp('/sso');
+    await user.click(await screen.findByRole('tab', { name: 'Policy' }));
+    const note = await screen.findByText(/Two-factor is off/);
+    expect(note.closest('li')).toHaveTextContent('Ann');
   });
 });
 

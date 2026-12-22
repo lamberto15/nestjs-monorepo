@@ -96,6 +96,11 @@ export function PolicySection() {
                       })}{' '}
                       · {formatDateTime(exemption.createdAt)}
                     </span>
+                    {!exemption.mfaEnabled && (
+                      <span className="block text-destructive">
+                        {t('policy.exemptionWithoutMfa')}
+                      </span>
+                    )}
                   </span>
                   <Button
                     variant="outline"

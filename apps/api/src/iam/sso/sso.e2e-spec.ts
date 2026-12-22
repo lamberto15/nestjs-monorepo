@@ -1251,6 +1251,30 @@ describe('enterprise SSO (e2e)', () => {
       );
     });
 
+    it('counts an exemption only while the two-factor it needs is on', async () => {
+      const asExempted = () => call('GET', '/probe/me', beta.admin.headers);
+      expect((await setPolicy(true)).statusCode).toBe(200);
+      enrolled.delete(beta.admin.id);
+      try {
+        const refused = await asExempted();
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json().code).toBe('sso_required');
+        // Another administrator, in through the connection, sees that.
+        const { b } = await ssoAdministrator();
+        expect((await b.get('/v1/sso/policy')).json().exemptions).toEqual([
+          expect.objectContaining({
+            userId: beta.admin.id,
+            mfaEnabled: false,
+          }),
+        ]);
+      } finally {
+        enrolled.add(beta.admin.id);
+      }
+      expect((await asExempted()).statusCode).toBe(200);
+      const off = await setPolicy(false);
+      expect(off.json().exemptions[0].mfaEnabled).toBe(true);
+    });
+
     it('tells what keeps connections open that the rule changed, or an exemption ended', async () => {
       const { headers } = beta.admin;
       const exempted = await member(app, beta.tenantId, ['viewer']);
