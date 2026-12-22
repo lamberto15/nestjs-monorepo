@@ -50,8 +50,9 @@ removes.
 - **The record as it was.** It can still be changed; its revisions
   (modules/revisions), when the feature keeps them, all stay.
 - **Who a deleted person was.** What hangs on the record names them by id
-  (`user:<id>`), only approvals by name too, and the account behind the id is
-  anonymised. A case that needs to know them holds the person as well (`User`).
+  (`user:<id>`), only approvals and the PDFs already issued by name too, and
+  the account behind the id is anonymised. A case that needs to know them holds
+  the person as well (`User`).
 - **Their name and address in the audit log:** the entries stay, under the id.
 - **What is only theirs:** that they watched the record, opened it or marked it
   as a favorite, their notifications, their use of the AI on it.

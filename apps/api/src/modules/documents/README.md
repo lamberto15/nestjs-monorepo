@@ -29,12 +29,13 @@ print its name, keep that name in a read-only field of the record.
 - `POST /v1/<path>/{id}/pdf` (`Idempotency-Key`, `?lang=`): 202 `{ id, status }`.
   Whoever may read the record; 10 a minute per user; 409 `document_pending`;
   503 `documents_unavailable`. When a document was issued from the record
-  as it is now (`record_updated_at`) with the brand and the template as they
-  are now (`brand`: a hash of the name, colour, logo file and the template
-  folders' files, `DocumentTemplates.hash()`), in the same language, time zone
-  and readable fields, that one is answered, `status: completed`: repeats
-  render and store nothing. A corrected template shows in the next document;
-  those issued stay as they are.
+  as it is now (`record_updated_at`) with the brand, the template and its
+  people's names as they are now (`brand`: a hash of the name, colour, logo
+  file and the template folders' files, `DocumentTemplates.hash()`, and of
+  those names), in the same language, time zone and readable fields, that one
+  is answered, `status: completed`: repeats render and store nothing. A
+  corrected template, a new name or a deleted account shows in the next
+  document; those issued stay as they are, a deleted person's name included.
 - `GET /v1/<path>/{id}/documents`: the record's documents, newest first, paged.
 - `GET /v1/documents/{id}`: state; `GET /v1/documents/{id}/download[?inline=true]`:
   302 to a five-minute signed link. Both need the right to read the record

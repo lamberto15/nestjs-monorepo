@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
@@ -90,6 +90,16 @@ class ClaimLost extends Error {
 }
 
 /**
+ * What a PDF is found again by besides its record: the hash of the brand and
+ * the template, with the names its people had (a rename or a deleted account
+ * changes no record).
+ */
+const madeWith = (hash: string, people: ReadonlyMap<string, string | null>) =>
+  createHash('sha256')
+    .update(JSON.stringify([hash, ...people]))
+    .digest('hex');
+
+/**
  * Where a run's PDF is on the private disk: one key per run, never shared,
  * under its tenant's prefix.
  */
@@ -134,10 +144,10 @@ export class DocumentsService {
    * unset; 409 `document_pending` while the same requester's document of the
    * record, in the same language, is queued or rendering (one at a time: the
    * partial unique index decides a race). A document issued from the
-   * record as it is now (its `updated_at`), with the brand and the template
-   * as they are now (their hash), in the same language, time zone and
-   * readable fields, is answered instead (`completed`): nothing is rendered
-   * or stored again, so asking repeatedly costs no storage.
+   * record as it is now (its `updated_at`), with the brand, the template and
+   * its people's names as they are now (their hash), in the same language,
+   * time zone and readable fields, is answered instead (`completed`): nothing
+   * is rendered or stored again, so asking repeatedly costs no storage.
    */
   async request(
     principal: RequestPrincipal,
@@ -181,7 +191,10 @@ export class DocumentsService {
       locale: request.locale,
       timezone,
       fields: shownFields(declaration, shown).sort(),
-      brand: await this.templates.hash(source.template),
+      brand: madeWith(
+        await this.templates.hash(source.template),
+        await this.peopleOf(declaration, shown),
+      ),
       recordUpdatedAt: found.updatedAt as Date,
     });
     if (issued) {
@@ -329,6 +342,20 @@ export class DocumentsService {
     return row;
   }
 
+  /** The names of the people in a record as shown, by their key: any member may see them. */
+  private peopleOf(
+    declaration: RecordDeclaration,
+    shown: Record<string, unknown>,
+  ) {
+    return this.people.names(
+      shownFields(declaration, shown).flatMap((name) =>
+        declaration.fields[name]!.kind === 'user' && shown[name]
+          ? [shown[name] as string]
+          : [],
+      ),
+    );
+  }
+
   /**
    * The values the template reads: the record's fields as the requester may
    * read them now (field-level access applied), as text in the document's
@@ -357,15 +384,7 @@ export class DocumentsService {
       timeStyle: 'short',
       timeZone: row.timezone,
     });
-    const isPerson = (name: string) =>
-      declaration.fields[name]!.kind === 'user';
-    // By name, as exports write them: any member may see it.
-    // shortcut: one renamed since keeps the old name in a PDF answered again, hash the names with the brand when that matters.
-    const people = await this.people.names(
-      shownFields(declaration, shown).flatMap((name) =>
-        isPerson(name) && shown[name] ? [shown[name] as string] : [],
-      ),
-    );
+    const people = await this.peopleOf(declaration, shown);
     const show = (name: string, value: unknown): string => {
       switch (declaration.fields[name]!.kind) {
         case 'money': {
@@ -409,13 +428,18 @@ export class DocumentsService {
       fields: Object.keys(record),
       /** The record's `updated_at` as read here: the version the PDF shows. */
       updatedAt,
+      people,
       context: {
         title,
         record,
         rows: Object.entries(record)
           .filter(([name, value]) => value !== null && name !== titled)
           .map(([name, value]) => ({
-            label: humanize(isPerson(name) ? includeNameOf(name) : name),
+            label: humanize(
+              declaration.fields[name]!.kind === 'user'
+                ? includeNameOf(name)
+                : name,
+            ),
             value,
           })),
         labels: {
@@ -514,7 +538,7 @@ export class DocumentsService {
             size: pdf.length,
             fields,
             issuedAt,
-            brand: hash,
+            brand: madeWith(hash, content.people),
             recordUpdatedAt:
               recordId === row.recordId ? content.updatedAt : null,
             error: null,

@@ -20,6 +20,7 @@ import {
   DocumentsService,
 } from './documents.service.js';
 import { DocumentSources } from './documents.source.js';
+import { PdfRenderer } from './pdf-renderer.js';
 
 const INVOICE = defineRecord({
   subject: 'Invoice',
@@ -43,10 +44,16 @@ const INVOICE = defineRecord({
   },
 });
 
+vi.mock('../../core/tenancy/tenant-scope.js', async (actual) => ({
+  ...(await actual<object>()),
+  requireTenantId: () => 't1',
+}));
+
 /** DocumentsService's rules on a stubbed repository: no database, no renderer. */
 describe('DocumentsService', () => {
   const repository = {
     findById: vi.fn(),
+    findIssued: vi.fn(),
     updateIn: vi.fn(),
     deleteOfRecords: vi.fn(),
   };
@@ -59,10 +66,10 @@ describe('DocumentsService', () => {
     one: (_user: unknown, row: Record<string, unknown>) =>
       Promise.resolve(recordView(INVOICE, row)),
   };
-  const templates = { render: vi.fn() };
+  const templates = { render: vi.fn(), hash: vi.fn() };
   const people = { names: vi.fn() };
   const i18n = { t: vi.fn(), exists: vi.fn(), translate: vi.fn() };
-  const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
+  const user = { kind: 'user', id: 'user-1', tenantId: 't1' } as UserPrincipal;
   const job = { id: 'd1', principal: user, tenantId: 't1' };
   const document = {
     id: 'd1',
@@ -75,6 +82,21 @@ describe('DocumentsService', () => {
     error: null,
     issuedAt: null,
     createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+  const invoice = {
+    title: 'Very high',
+    status: 'sent_back',
+    priority: 'very_high',
+    terms: 'NET30',
+    totalMinor: 123450n,
+    totalCurrency: 'EUR',
+    dueOn: '2026-01-31',
+    sentAt: new Date('2026-01-31T21:30:00Z'),
+    urgent: true,
+    note: null,
+    approverId: 'user:1',
+    formerId: 'user:2',
     updatedAt: new Date(0),
   };
   let service: DocumentsService;
@@ -92,8 +114,12 @@ describe('DocumentsService', () => {
           useValue: { of: () => ({ store, presenter, declaration: INVOICE }) },
         },
         { provide: AttachmentsService, useValue: attachments },
-        { provide: DocumentSources, useValue: { of: () => ({}) } },
+        {
+          provide: DocumentSources,
+          useValue: { of: () => ({ record: INVOICE, template: {} }) },
+        },
         { provide: DocumentTemplates, useValue: templates },
+        { provide: PdfRenderer, useValue: { enabled: true } },
         { provide: PeopleService, useValue: people },
         { provide: I18nService, useValue: i18n },
         { provide: getQueueToken(DOCUMENTS), useValue: {} },
@@ -103,7 +129,7 @@ describe('DocumentsService', () => {
         },
       ],
     })
-      // Renderer, disk and config: unused here.
+      // Disk and config: unused here.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(DocumentsService);
@@ -150,21 +176,7 @@ describe('DocumentsService', () => {
       locale: 'de',
       timezone: 'Asia/Dubai',
     });
-    store.findOne.mockResolvedValue({
-      title: 'Very high',
-      status: 'sent_back',
-      priority: 'very_high',
-      terms: 'NET30',
-      totalMinor: 123450n,
-      totalCurrency: 'EUR',
-      dueOn: '2026-01-31',
-      sentAt: new Date('2026-01-31T21:30:00Z'),
-      urgent: true,
-      note: null,
-      approverId: 'user:1',
-      formerId: 'user:2',
-      updatedAt: new Date(0),
-    });
+    store.findOne.mockResolvedValue(invoice);
     // One of them has no name here any more (a deleted account).
     people.names.mockImplementation((keys: Iterable<string>) =>
       Promise.resolve(
@@ -210,6 +222,25 @@ describe('DocumentsService', () => {
       'Approver',
       'Former',
     ]);
+  });
+
+  it('hands out no PDF again once someone in it has another name, or none (a deleted account)', async () => {
+    store.findOne.mockResolvedValue(invoice);
+    templates.hash.mockResolvedValue('brand and template');
+    repository.findIssued.mockResolvedValue({ id: 'd1' });
+    const askedFor = async (name: string | null) => {
+      people.names.mockResolvedValue(new Map([['user:1', name]]));
+      await service.request(user, {
+        subject: 'Invoice',
+        recordId: 'r1',
+        locale: 'en',
+      });
+      return repository.findIssued.mock.lastCall![0] as { brand: string };
+    };
+    const ada = await askedFor('Ada');
+    expect(await askedFor('Ada')).toEqual(ada);
+    expect((await askedFor('Ada King')).brand).not.toBe(ada.brand);
+    expect((await askedFor(null)).brand).not.toBe(ada.brand);
   });
 
   it('fails a document once, held by the run that fails it', async () => {

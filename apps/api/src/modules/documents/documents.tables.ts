@@ -54,7 +54,8 @@ export const documents = tenantTable(
     attachmentId: uuid('attachment_id'),
     /**
      * Once issued: a hash of the tenant's brand and the template's files the
-     * render used (DocumentTemplates.hash()), and the record's `updated_at`
+     * render used (DocumentTemplates.hash()) and of the names it wrote for the
+     * record's people, and the record's `updated_at`
      * as it read it (null once merged into another record: not that one's).
      * A request finding both equal now gets this document back.
      */
