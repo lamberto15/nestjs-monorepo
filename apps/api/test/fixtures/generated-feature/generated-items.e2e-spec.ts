@@ -160,26 +160,20 @@ describe('generated-items (e2e)', () => {
     ).toBe(200);
   });
 
-  it('hides it from a member without a role (404); a viewer reads it but may not change it (403)', async () => {
+  it('hides it from a member without a role (404); one who may only read it may not create, change or delete one (403)', async () => {
     const item = await create();
-    expect(
-      (await call('GET', `/v1/generated-items/${item.id}`, team.nobody.headers))
-        .statusCode,
-    ).toBe(404);
-    expect(
-      (await call('GET', `/v1/generated-items/${item.id}`, team.viewer.headers))
-        .statusCode,
-    ).toBe(200);
-    expect(
-      (
-        await call(
-          'PATCH',
-          `/v1/generated-items/${item.id}`,
-          team.viewer.headers,
-          {},
-        )
-      ).statusCode,
-    ).toBe(403);
+    const url = `/v1/generated-items/${item.id}`;
+    expect((await call('GET', url, team.nobody.headers)).statusCode).toBe(404);
+    const reader = team.viewer;
+    expect((await call('GET', url, reader.headers)).statusCode).toBe(200);
+    for (const [method, path, body] of [
+      ['POST', '/v1/generated-items', sample()],
+      ['PATCH', url, {}],
+      ['DELETE', url, undefined],
+    ] as const) {
+      const refused = await call(method, path, reader.headers, body);
+      expect(refused.statusCode, `${method} ${refused.body}`).toBe(403);
+    }
   });
 
   it('tags: a tag set on one is shown with it', async () => {
@@ -327,15 +321,18 @@ describe('generated-items (e2e)', () => {
     expect(run.json()).toMatchObject({ done: 1 });
   });
 
-  it('merge: a record lists its likely duplicates', async () => {
+  it('merge: finds a record by the title a form sends', async () => {
     const item = await create();
     const duplicates = await call(
-      'GET',
-      `/v1/generated-items/${item.id}/duplicates`,
+      'POST',
+      '/v1/generated-items/duplicates',
       team.editor.headers,
+      { values: { title: item.title } },
     );
     expect(duplicates.statusCode, duplicates.body).toBe(200);
-    expect(duplicates.json().items).toBeInstanceOf(Array);
+    expect(
+      duplicates.json().items.map((row: { id: string }) => row.id),
+    ).toContain(item.id);
   });
 
   it('data transfer: gives the file to fill for an import', async () => {

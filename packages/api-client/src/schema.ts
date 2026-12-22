@@ -167,7 +167,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One member of this tenant, with their role grants and units */
+        /**
+         * One member of this tenant, with their role grants and units
+         * @description Its `ETag` covers the membership (`active` and `roles`): send it as `If-Match` with PATCH.
+         */
         get: operations["AccessController_user_v1"];
         put?: never;
         post?: never;
@@ -499,11 +502,14 @@ export interface paths {
         get: operations["SsoController_getConnection_v1"];
         put?: never;
         post?: never;
-        /** Delete a connection (the identities it linked stay) */
+        /** Delete a connection (the accounts it linked stay) */
         delete: operations["SsoController_removeConnection_v1"];
         options?: never;
         head?: never;
-        /** Change a connection: turn it on or off, rotate its secret or certificates */
+        /**
+         * Change a connection: turn it on or off, rotate its secret or certificates
+         * @description Pointing it at another provider (another `issuer` or `idpEntityId`; for OAuth 2.0, another host of `userinfoEndpoint` or another field as the subject) removes the links people have to the old one: at their next sign-in they are matched again by their address, as at a first one. How many is in the audit log (`sso.connection-updated`).
+         */
         patch: operations["SsoController_updateConnection_v1"];
         trace?: never;
     };
@@ -840,7 +846,10 @@ export interface paths {
         delete: operations["ScimController_deleteUser_v1"];
         options?: never;
         head?: never;
-        /** Change a user (PatchOp): `replace active false` deprovisions it */
+        /**
+         * Change a user (PatchOp): `replace active false` deprovisions it
+         * @description 400 `invalidValue`: its attributes would be larger than one request may be (100 KB).
+         */
         patch: operations["ScimController_patchUser_v1"];
         trace?: never;
     };
@@ -853,7 +862,7 @@ export interface paths {
         };
         /**
          * The groups (organizational units) made over SCIM
-         * @description Filter: `eq` on `displayName`, `externalId` or `id`, joined with `and`. `excludedAttributes=members` leaves the members out.
+         * @description Filter: `eq` on `displayName`, `externalId` or `id`, joined with `and`. `excludedAttributes=members` leaves the members out. 400 `tooMany`: the groups asked for hold over 50,000 members together.
          */
         get: operations["ScimController_listGroups_v1"];
         put?: never;
@@ -872,7 +881,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One group, with its members */
+        /**
+         * One group, with its members
+         * @description `excludedAttributes=members` leaves them out.
+         */
         get: operations["ScimController_getGroup_v1"];
         /** Replace a group: its name and members */
         put: operations["ScimController_replaceGroup_v1"];
@@ -1010,7 +1022,7 @@ export interface paths {
         put?: never;
         /**
          * Send the verification link again, without a session
-         * @description For a sign-up whose address is not proved yet (it has no session: sign-in answers 403 `email_unverified`). Always 202, at once, whether the address has an account, a verified one or none: the answer reveals nothing. An unproved account with a password gets a new link (WEB_URL/verify-email?token=…), at most one a minute. Signed in, use POST /auth/email/verification.
+         * @description For a sign-up whose address is not proved yet (it has no session: sign-in refuses its password, as a wrong one). Always 202, at once, whether the address has an account, a verified one or none: the answer reveals nothing. An unproved account with a password gets a new link (WEB_URL/verify-email?token=…), at most one a minute. Signed in, use POST /auth/email/verification.
          */
         post: operations["EmailController_resendByEmail_v1"];
         delete?: never;
@@ -1868,7 +1880,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account (AUTH_SIGN_UP=on); it signs in once its address is verified
-         * @description Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.
+         * @description Verify first: no session is made, and the password signs in only after the address is proved (until then it is refused as a wrong one). The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.
          */
         post: operations["SignUpController_signUp_v1"];
         delete?: never;
@@ -3314,7 +3326,7 @@ export interface paths {
         };
         /**
          * Your work inbox
-         * @description What waits on you in the current tenant, newest first, cursor pages, from every source modules provide (approvals to decide, unread mentions…): each item names its `source` and `kind`. Each item is read from its source now, so it is gone once the work is done, and only what you may see is listed. `?source=` narrows to one source.
+         * @description What waits on you in the current tenant, newest first, cursor pages, from every source modules provide (`approval`: approvals to decide): each item names its `source` and `kind`. Each item is read from its source now, so it is gone once the work is done, and only what you may see is listed. `?source=` narrows to one source.
          */
         get: operations["InboxController_list_v1"];
         put?: never;
@@ -3336,7 +3348,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss an item
-         * @description Only for items with `canDismiss` (a mention is marked read). Work that is done at its source, such as deciding an approval, is not dismissed here.
+         * @description Only for items with `canDismiss` (their source decides what dismissing does). Work that is done at its source, such as deciding an approval, is not dismissed here.
          */
         post: operations["InboxController_dismiss_v1"];
         delete?: never;
@@ -3781,7 +3793,7 @@ export interface paths {
         };
         /**
          * Your recurring record schedules
-         * @description `?status=active`, `?importer=notes`, `?name.contains=`, `?sort=nextRunAt`; newest first; cursor pages.
+         * @description `?status=active`, `?target=notes`, `?name.contains=`, `?sort=nextRunAt`; newest first; cursor pages.
          */
         get: operations["RecurrenceController_list_v1"];
         put?: never;
@@ -3930,7 +3942,7 @@ export interface paths {
         };
         /**
          * A dry run: what the rule would purge or anonymise now
-         * @description Counts the due records and those a legal hold keeps, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.
+         * @description Counts the due records, those a legal hold keeps and those another record requires, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.
          */
         get: operations["RetentionController_preview_v1"];
         put?: never;
@@ -4094,7 +4106,7 @@ export interface paths {
         };
         /**
          * Your tenant's organizational units: names and tree, for pickers
-         * @description Every organizational unit of your tenant, newest first in cursor pages (`limit`: 50 a page by default, 100 at most; follow `nextCursor`): its id (what `unitId` holds), name, parent and depth, nothing else. `q`: a part of the name; `id=<id>,<id>`: these units (an id your tenant has no unit of is left out). For any member.
+         * @description Every organizational unit of your tenant, newest first in cursor pages (`limit`: 50 a page by default, 100 at most; follow `nextCursor`): its id (what `unitId` holds), name, parent and depth, nothing else. `q`: a part of the name; `id=<id>,<id>`: these units (an id your tenant has no unit of is left out); `creates=Note`: those where you may create a note, for the `unitId` of a new one, and `limited`: whether it must be in one of them. For any member.
          */
         get: operations["UnitDirectoryController_list_v1"];
         put?: never;
@@ -4390,7 +4402,7 @@ export interface paths {
         };
         /**
          * Current AI provider, model tiers, and daily token quota usage
-         * @description Returns the configured provider name, model IDs for `default` and `cheap` tiers, and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.
+         * @description Returns the configured provider name, model IDs for `default` and `cheap` tiers, what the files of a chat message may weigh (`maxFileBytes`), and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.
          */
         get: operations["AiController_usage_v1"];
         put?: never;
@@ -4647,7 +4659,7 @@ export interface paths {
         put?: never;
         /**
          * Activate a rule
-         * @description It runs from now on, as you, with your permissions as they are at each run (checked again now). At most 20 active rules. Audited (`automation-rule.activated`).
+         * @description It runs from now on, as you, with your permissions as they are at each run (checked again now): send the `version` you looked at. At most 20 active rules. Audited (`automation-rule.activated`).
          */
         post: operations["AutomationsController_activate_v1"];
         delete?: never;
@@ -5543,7 +5555,7 @@ export interface paths {
         post?: never;
         /**
          * Remove an attachment
-         * @description The uploader, or whoever may change the record; the file goes too. Audited. 409 for an issued document (attachment_locked) or a record under a legal hold.
+         * @description The uploader, or whoever may change the record; the file goes too. Audited.
          */
         delete: operations["AttachmentsController_remove_v1"];
         options?: never;
@@ -7317,6 +7329,8 @@ export interface components {
             due: number;
             /** @description Due records a legal hold keeps, which a run leaves alone. */
             held: number;
+            /** @description Due records that another record requires: a run leaves them until that one goes. */
+            referenced: number;
         };
         RetentionUnitPolicyList: {
             items: components["schemas"]["RetentionUnitPolicy"][];
@@ -7357,9 +7371,9 @@ export interface components {
             owner: string | null;
             /** Format: date-time */
             activatedAt: string | null;
-            /** @description `manual`, `owner_inactive`, `run_limit`, `failing`, `subject_gone`. */
+            /** @description `manual`, `owner_inactive`, `failing`, `subject_gone` (`run_limit`: by an earlier release). */
             disabledReason: string | null;
-            /** @description Failed runs in a row. */
+            /** @description Failed runs in a row, those refused for their record alone left out. */
             failures: number;
             /** Format: date-time */
             lastRunAt: string | null;
@@ -7386,7 +7400,7 @@ export interface components {
                 /** @description What it does: `status = "done"`, `2 of 3`… */
                 detail: string;
             }[];
-            /** @description `notify: no_recipient`, `condition: division_by_zero`… */
+            /** @description `notify: no_recipient`, `condition: division_by_zero`, `run_limit`… */
             error: string | null;
             /** Format: date-time */
             createdAt: string;
@@ -7545,7 +7559,7 @@ export interface components {
             dataKeyId: string | null;
             /** @description The key new blind indexes are made with. */
             indexKeyId: string | null;
-            /** @description No row is on an old key: the old keys may leave the environment. */
+            /** @description Every row is under the first key of the list: the others may leave the environment. */
             upToDate: boolean;
             /** @description Everywhere values are kept under DATA_ENCRYPTION_KEYS: the encrypted columns, and what packages store (`nest_webhooks.endpoints.secrets`, `nest_workflows`). */
             columns: {
@@ -8241,7 +8255,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description `queued`: a worker renders it. `completed`: a document of the record as it is now, under the brand as it is now, in this template, language, time zone and fields was issued: that one.
+             * @description `queued`: a worker renders it. `completed`: a document of the record, the brand, the template and the names of its people as they are now, in this language, time zone and fields, was issued: that one.
              * @enum {string}
              */
             status: "queued" | "completed";
@@ -9402,12 +9416,29 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `unit_managed_by_scim`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AccessController_user_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The ETag you have: 304 and no body when it is still current. */
+                "If-None-Match"?: string;
+            };
             path: {
                 id: string;
             };
@@ -9485,7 +9516,10 @@ export interface operations {
     AccessController_updateUser_v1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The ETag the record had when you read it: the write is refused with 412 if it changed since (optimistic concurrency). Leave it out to write regardless; `*` means the same. */
+                "If-Match"?: string;
+            };
             path: {
                 id: string;
             };
@@ -9533,6 +9567,13 @@ export interface operations {
             };
             /** @description Deactivating yourself, or removing the last administrator. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It changed since you read it (precondition_failed). */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11101,7 +11142,7 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description Not allowed by your permissions, or you can't grant every role the tenant's members hold: the provider can sign them in.
+             * @description Not allowed by your permissions; `sso_administrator_required`: you can't grant every role the tenant's members hold, and the provider can sign them in.
              *
              *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
@@ -11530,7 +11571,7 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description Not allowed by your permissions, or, to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.
+             * @description Not allowed by your permissions; `sso_administrator_required`: to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.
              *
              *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
@@ -11887,7 +11928,7 @@ export interface operations {
                         requireSso: boolean;
                         /** Format: date-time */
                         updatedAt: string | null;
-                        /** @description Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`). */
+                        /** @description Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`). */
                         exemptions: {
                             /** Format: uuid */
                             userId: string;
@@ -11898,6 +11939,8 @@ export interface operations {
                             createdBy: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            /** @description False: they turned two-factor off, and the exemption counts for nothing until it is on again. */
+                            mfaEnabled: boolean;
                         }[];
                     };
                 };
@@ -11944,7 +11987,7 @@ export interface operations {
                         requireSso: boolean;
                         /** Format: date-time */
                         updatedAt: string | null;
-                        /** @description Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`). */
+                        /** @description Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`). */
                         exemptions: {
                             /** Format: uuid */
                             userId: string;
@@ -11955,6 +11998,8 @@ export interface operations {
                             createdBy: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            /** @description False: they turned two-factor off, and the exemption counts for nothing until it is on again. */
+                            mfaEnabled: boolean;
                         }[];
                     };
                 };
@@ -12010,7 +12055,7 @@ export interface operations {
                         requireSso: boolean;
                         /** Format: date-time */
                         updatedAt: string | null;
-                        /** @description Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`). */
+                        /** @description Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`). */
                         exemptions: {
                             /** Format: uuid */
                             userId: string;
@@ -12021,6 +12066,8 @@ export interface operations {
                             createdBy: string | null;
                             /** Format: date-time */
                             createdAt: string;
+                            /** @description False: they turned two-factor off, and the exemption counts for nothing until it is on again. */
+                            mfaEnabled: boolean;
                         }[];
                     };
                 };
@@ -12041,6 +12088,13 @@ export interface operations {
             };
             /** @description Not an active member. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `sso_exemption_needs_mfa`: the member has no two-factor. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12295,7 +12349,38 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        patch: {
+                            supported: boolean;
+                        };
+                        bulk: {
+                            supported: boolean;
+                            maxOperations: number;
+                            maxPayloadSize: number;
+                        };
+                        filter: {
+                            supported: boolean;
+                            maxResults: number;
+                        };
+                        changePassword: {
+                            supported: boolean;
+                        };
+                        sort: {
+                            supported: boolean;
+                        };
+                        etag: {
+                            supported: boolean;
+                        };
+                        authenticationSchemes: {
+                            type: string;
+                            name: string;
+                            description: string;
+                            primary: boolean;
+                        }[];
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12326,7 +12411,25 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        totalResults: number;
+                        startIndex: number;
+                        itemsPerPage: number;
+                        Resources: {
+                            schemas: "urn:ietf:params:scim:schemas:core:2.0:ResourceType"[];
+                            id: string;
+                            name: string;
+                            endpoint: string;
+                            schema: string;
+                            schemaExtensions?: {
+                                schema: string;
+                                required: boolean;
+                            }[];
+                        }[];
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12362,7 +12465,33 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        totalResults: number;
+                        startIndex: number;
+                        itemsPerPage: number;
+                        Resources: ({
+                            schemas: string[];
+                            /** Format: uuid */
+                            id: string;
+                            externalId?: string;
+                            userName: string;
+                            active: boolean;
+                            meta: {
+                                resourceType: string;
+                                /** Format: date-time */
+                                created: string;
+                                /** Format: date-time */
+                                lastModified: string;
+                                /** Format: uri */
+                                location: string;
+                            };
+                        } & {
+                            [key: string]: unknown;
+                        })[];
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12442,7 +12571,27 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        userName: string;
+                        active: boolean;
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12475,7 +12624,27 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        userName: string;
+                        active: boolean;
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12557,7 +12726,27 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        userName: string;
+                        active: boolean;
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12629,7 +12818,27 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        userName: string;
+                        active: boolean;
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12665,7 +12874,37 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        totalResults: number;
+                        startIndex: number;
+                        itemsPerPage: number;
+                        Resources: {
+                            schemas: string[];
+                            /** Format: uuid */
+                            id: string;
+                            externalId?: string;
+                            displayName: string;
+                            members?: {
+                                /** Format: uuid */
+                                value: string;
+                                display: string;
+                                /** Format: uri */
+                                $ref: string;
+                            }[];
+                            meta: {
+                                resourceType: string;
+                                /** Format: date-time */
+                                created: string;
+                                /** Format: date-time */
+                                lastModified: string;
+                                /** Format: uri */
+                                location: string;
+                            };
+                        }[];
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12723,7 +12962,31 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        displayName: string;
+                        members?: {
+                            /** Format: uuid */
+                            value: string;
+                            display: string;
+                            /** Format: uri */
+                            $ref: string;
+                        }[];
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12743,7 +13006,9 @@ export interface operations {
     };
     ScimController_getGroup_v1: {
         parameters: {
-            query?: never;
+            query?: {
+                excludedAttributes?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -12756,7 +13021,31 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        displayName: string;
+                        members?: {
+                            /** Format: uuid */
+                            value: string;
+                            display: string;
+                            /** Format: uri */
+                            $ref: string;
+                        }[];
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12816,7 +13105,31 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        displayName: string;
+                        members?: {
+                            /** Format: uuid */
+                            value: string;
+                            display: string;
+                            /** Format: uri */
+                            $ref: string;
+                        }[];
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12888,7 +13201,31 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/scim+json": {
+                        schemas: string[];
+                        /** Format: uuid */
+                        id: string;
+                        externalId?: string;
+                        displayName: string;
+                        members?: {
+                            /** Format: uuid */
+                            value: string;
+                            display: string;
+                            /** Format: uri */
+                            $ref: string;
+                        }[];
+                        meta: {
+                            resourceType: string;
+                            /** Format: date-time */
+                            created: string;
+                            /** Format: date-time */
+                            lastModified: string;
+                            /** Format: uri */
+                            location: string;
+                        };
+                    };
+                };
             };
             /** @description Missing or unknown SCIM token. */
             401: {
@@ -12940,6 +13277,13 @@ export interface operations {
             };
             /** @description `captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited: more than 5 requests in 15 minutes for this email from this address, or 5 for this email from every address. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13016,7 +13360,7 @@ export interface operations {
                 content?: never;
             };
             /**
-             * @description Wrong current password, or an administrator acting as you (`not_while_impersonating`).
+             * @description Wrong current password (one replaced meanwhile too), or an administrator acting as you (`not_while_impersonating`).
              *
              *     `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`).
              */
@@ -13642,6 +13986,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description More than 5 times for this account in 15 minutes. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     MfaController_verify_v1: {
@@ -13971,7 +14322,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description More than 5 attempts from this address, or 10 for this account, in 15 minutes. */
+            /** @description More than 10 attempts for this account in 15 minutes. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -15531,6 +15882,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `unit_managed_by_scim`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     InvitationsController_send_v1: {
@@ -15588,6 +15946,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     InvitationsController_resend_v1: {
@@ -15640,6 +16005,13 @@ export interface operations {
             };
             /** @description No pending invitation of this id. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16325,6 +16697,13 @@ export interface operations {
                         accepted: true;
                     };
                 };
+            };
+            /** @description `password_breached`: the password is in known data breaches. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /**
              * @description `sign_up_closed`: AUTH_SIGN_UP=off.
@@ -17543,7 +17922,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description You are the only administrator the other members of a tenant have: make someone else one first. */
+            /** @description `last_administrator`: you are the only administrator the other members of a tenant have. `detail` names those tenants: make someone else one first, with no end date. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -22230,7 +22609,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
-                /** @description Only this source: `approval`, `mention`. */
+                /** @description Only this source, such as `approval`. */
                 source?: string;
             };
             header?: never;
@@ -22254,7 +22633,7 @@ export interface operations {
                             /** @example approval */
                             source: string;
                             /**
-                             * @description What the work is: `approval.decide`, `approval.revise`, `mention`.
+                             * @description What the work is: `approval.decide`, `approval.revise`.
                              * @example approval.decide
                              */
                             kind: string;
@@ -25469,9 +25848,11 @@ export interface operations {
                 q?: string;
                 /** @description Unit ids to name, comma-separated, 100 at most: an id your tenant has no unit of is left out of the answer. */
                 id?: string;
+                /** @description Only the units where you may create a record of this kind (as permissions name it): what the `unitId` of a new one may hold. None when you may create none. */
+                creates?: string;
                 /** @description Units a page holds: 50 without it, 100 at most (more is a 400). */
                 limit?: number;
-                /** @description `nextCursor` of the previous page (the same `q` and `id`). */
+                /** @description `nextCursor` of the previous page (the same `q`, `id` and `creates`). */
                 cursor?: string;
                 lang?: string;
             };
@@ -25507,10 +25888,12 @@ export interface operations {
                         }[];
                         /** @description Pass it as `cursor` for the next page; null: no more (and with `page`). */
                         nextCursor: string | null;
+                        /** @description Only with `creates`. True: you may create one in these units only. False: anywhere, in no unit too. */
+                        limited?: boolean;
                     };
                 };
             };
-            /** @description A bad `q`, `id`, `limit` or `cursor` (validation_failed). */
+            /** @description A bad `q`, `id`, `creates`, `limit` or `cursor` (validation_failed). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -26111,6 +26494,20 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description payload_too_large: the body is over 4 MB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited: more than 10 a minute from one user. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     ConfigBundlesController_apply_v1: {
@@ -26174,6 +26571,20 @@ export interface operations {
             };
             /** @description config_changed: the tenant changed since the preview. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description payload_too_large: the body is over 4 MB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited: more than 10 a minute from one user. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -26351,6 +26762,8 @@ export interface operations {
                             default: string;
                             cheap: string;
                         };
+                        /** @description What the files of one chat message may weigh in all, in bytes. */
+                        maxFileBytes: number;
                         quota: {
                             key: string;
                             used: number;
@@ -26937,6 +27350,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The request is larger than a message with `maxFileBytes` of files (GET /v1/ai/usage) can be (payload_too_large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description More than 20 a minute from one user (rate_limited), or the tenant's daily token quota is used up (ai_quota_exceeded). */
             429: {
                 headers: {
@@ -27138,9 +27558,11 @@ export interface operations {
                                 name: string;
                                 type: string;
                             }[];
-                            /** @description The actions it takes, with what each says of the subject (`setField`: its `fields`). */
+                            /** @description The actions it takes, with what each says of the subject. */
                             actions: ({
                                 type: string;
+                                /** @description `setField`: the fields it may set. */
+                                fields?: string[];
                             } & {
                                 [key: string]: unknown;
                             })[];
@@ -27429,7 +27851,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description The `version` you looked at: when the rule changed since, nothing is activated (409 `automation_changed`).
+                     * @example 1
+                     */
+                    version: number;
+                };
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -27466,7 +27898,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Active already (automation_active). */
+            /** @description Active already (automation_active), or changed since the version you looked at (automation_changed). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -30777,6 +31209,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The record can't be changed now (approval_pending while it waits for an approval), or is under a legal hold (legal_hold), or an issued document (attachment_locked). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AttachmentsController_listVersions_v1: {
@@ -30900,7 +31339,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit). */
+            /** @description The record can't be changed now (approval_pending while it waits for an approval), an issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -31904,6 +32343,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description More than 10 a minute from one user (rate_limited), or 5 of your exports and imports wait or run already (too_many_transfers). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     DataTransferController_startImport_v1: {
@@ -31963,6 +32409,13 @@ export interface operations {
             };
             /** @description No valid API key or session. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description More than 10 a minute from one user (rate_limited), or 5 of your exports and imports wait or run already (too_many_transfers). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32459,6 +32912,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description More than 10 a minute from one user (rate_limited), or 5 of your account exports wait or run already (too_many_transfers). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AccountExportsController_list_v1: {
@@ -32816,7 +33276,7 @@ export interface operations {
                         /** @description 0-23, in `timezone`. */
                         hour: number;
                     };
-                    /** @description Up to 20 addresses, each an active member's of the tenant. Default for a user: their own; required for an API client. */
+                    /** @description Up to 20 addresses, each the confirmed address of an active member of the tenant. Default for a user: their own; required for an API client. */
                     recipients?: string[];
                     /** @default true */
                     active?: boolean;
@@ -33087,7 +33547,7 @@ export interface operations {
                         /** @description 0-23, in `timezone`. */
                         hour: number;
                     };
-                    /** @description Up to 20 addresses, each an active member's of the tenant. */
+                    /** @description Up to 20 addresses, each the confirmed address of an active member of the tenant. */
                     recipients?: string[];
                     active?: boolean;
                 };
@@ -33233,6 +33693,13 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 5 of your exports and imports wait or run already (too_many_transfers); a scheduled run never counts. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -36185,7 +36652,7 @@ export interface operations {
                             acknowledgedAt: string | null;
                             /** Format: date-time */
                             createdAt: string;
-                            /** @description The record's title or name. */
+                            /** @description The record's title when you may read it, else its type and number. */
                             title: string;
                             /** @description The record in the web app. */
                             link: string;

@@ -48,4 +48,4 @@ Each is one import in `generated-items.module.ts`; its README in `src/modules/<n
 - `generated-item.approvals.ts`: what each approvable action does.
 - `templates/generated-item.html`: the PDF.
 
-Tests: `generated-items.e2e-spec.ts`. Remove: delete this folder and its line in `app.module.ts`, then generate the migration that drops its table.
+Tests: `generated-items.e2e-spec.ts`. Remove: `pnpm module:remove features/generated-items --apply` takes this folder, its line in `app.module.ts` and its web pages, and writes the migration that drops its tables, with their data (without `--apply` it only lists them).

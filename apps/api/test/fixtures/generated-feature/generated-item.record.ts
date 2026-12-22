@@ -15,7 +15,7 @@ export const GENERATED_ITEM = defineRecord({
   softDelete: true,
   unit: true,
   fields: {
-    title: field.string().searchable().sortable(),
+    title: field.string().searchable().sortable().matchable(),
     body: field.text().optional().searchable(),
     status: field.enum(['draft', 'done']).sortable(),
     amount: field.money().optional(),

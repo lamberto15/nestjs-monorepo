@@ -72,7 +72,8 @@ import { GeneratedItemsService } from './generated-items.service.js';
     }),
     AcknowledgmentsModule.forRecord(GENERATED_ITEM),
     BulkModule.forRecord(GENERATED_ITEM),
-    MergeModule.forRecord(GENERATED_ITEM),
+    // Business logic: the fields duplicates match by. The web form sends the same ones (DuplicatesWarning).
+    MergeModule.forRecord(GENERATED_ITEM, { duplicates: [['title']] }),
     DataTransferModule.forRecord(GENERATED_ITEM),
     // Business logic: its checks (recommended, duplicates, rules: modules/data-quality/README.md).
     DataQualityModule.forRecord(GENERATED_ITEM, { recommended: ['body'] }),

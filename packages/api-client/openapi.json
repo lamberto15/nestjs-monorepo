@@ -2115,6 +2115,12 @@
           },
           "403": {
             "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "409": {
+            "description": "`unit_managed_by_scim`."
+          },
+          "429": {
+            "description": "`rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together."
           }
         },
         "security": [
@@ -2133,6 +2139,7 @@
     },
     "/v1/access/users/{id}": {
       "get": {
+        "description": "Its `ETag` covers the membership (`active` and `roles`): send it as `If-Match` with PATCH.",
         "operationId": "AccessController_user_v1",
         "parameters": [
           {
@@ -2141,6 +2148,16 @@
             "in": "path",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The ETag you have: 304 and no body when it is still current.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "\"mZ1k…\""
             }
           }
         ],
@@ -2309,6 +2326,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The ETag the record had when you read it: the write is refused with 412 if it changed since (optimistic concurrency). Leave it out to write regardless; `*` means the same.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "\"mZ1k…\""
+            }
           }
         ],
         "requestBody": {
@@ -2360,6 +2387,9 @@
           },
           "409": {
             "description": "Deactivating yourself, or removing the last administrator."
+          },
+          "412": {
+            "description": "It changed since you read it (precondition_failed)."
           }
         },
         "security": [
@@ -6254,7 +6284,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "Not allowed by your permissions, or you can't grant every role the tenant's members hold: the provider can sign them in.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+            "description": "Not allowed by your permissions; `sso_administrator_required`: you can't grant every role the tenant's members hold, and the provider can sign them in.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
             "description": "`sso_connection_name_taken`: on the `name` field."
@@ -6714,6 +6744,7 @@
         ]
       },
       "patch": {
+        "description": "Pointing it at another provider (another `issuer` or `idpEntityId`; for OAuth 2.0, another host of `userinfoEndpoint` or another field as the subject) removes the links people have to the old one: at their next sign-in they are matched again by their address, as at a first one. How many is in the audit log (`sso.connection-updated`).",
         "operationId": "SsoController_updateConnection_v1",
         "parameters": [
           {
@@ -7373,7 +7404,7 @@
             "description": "No session."
           },
           "403": {
-            "description": "Not allowed by your permissions, or, to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+            "description": "Not allowed by your permissions; `sso_administrator_required`: to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "404": {
             "description": ""
@@ -7432,7 +7463,7 @@
             "user-session": []
           }
         ],
-        "summary": "Delete a connection (the identities it linked stay)",
+        "summary": "Delete a connection (the accounts it linked stay)",
         "tags": [
           "sso"
         ]
@@ -7982,6 +8013,10 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "mfaEnabled": {
+                            "type": "boolean",
+                            "description": "False: they turned two-factor off, and the exemption counts for nothing until it is on again."
                           }
                         },
                         "required": [
@@ -7990,11 +8025,12 @@
                           "name",
                           "reason",
                           "createdBy",
-                          "createdAt"
+                          "createdAt",
+                          "mfaEnabled"
                         ],
                         "additionalProperties": false
                       },
-                      "description": "Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`)."
+                      "description": "Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`)."
                     }
                   },
                   "required": [
@@ -8097,6 +8133,10 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "mfaEnabled": {
+                            "type": "boolean",
+                            "description": "False: they turned two-factor off, and the exemption counts for nothing until it is on again."
                           }
                         },
                         "required": [
@@ -8105,11 +8145,12 @@
                           "name",
                           "reason",
                           "createdBy",
-                          "createdAt"
+                          "createdAt",
+                          "mfaEnabled"
                         ],
                         "additionalProperties": false
                       },
-                      "description": "Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`)."
+                      "description": "Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`)."
                     }
                   },
                   "required": [
@@ -8228,6 +8269,10 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "mfaEnabled": {
+                            "type": "boolean",
+                            "description": "False: they turned two-factor off, and the exemption counts for nothing until it is on again."
                           }
                         },
                         "required": [
@@ -8236,11 +8281,12 @@
                           "name",
                           "reason",
                           "createdBy",
-                          "createdAt"
+                          "createdAt",
+                          "mfaEnabled"
                         ],
                         "additionalProperties": false
                       },
-                      "description": "Break-glass members: their password and passkey still sign in here (each use audited, `sso.exemption-used`)."
+                      "description": "Break-glass members: while their two-factor is on, their password and passkey still sign in here (each use audited, `sso.exemption-used`)."
                     }
                   },
                   "required": [
@@ -8261,6 +8307,9 @@
           },
           "404": {
             "description": "Not an active member."
+          },
+          "409": {
+            "description": "`sso_exemption_needs_mfa`: the member has no two-factor."
           }
         },
         "security": [
@@ -8602,7 +8651,150 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "patch": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "supported"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "bulk": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean"
+                        },
+                        "maxOperations": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "maxPayloadSize": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "supported",
+                        "maxOperations",
+                        "maxPayloadSize"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "filter": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean"
+                        },
+                        "maxResults": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "supported",
+                        "maxResults"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "changePassword": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "supported"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sort": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "supported"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "etag": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "supported"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "authenticationSchemes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "primary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "name",
+                          "description",
+                          "primary"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "patch",
+                    "bulk",
+                    "filter",
+                    "changePassword",
+                    "sort",
+                    "etag",
+                    "authenticationSchemes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -8628,7 +8820,101 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "startIndex": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "itemsPerPage": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "schemas": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "urn:ietf:params:scim:schemas:core:2.0:ResourceType"
+                              ]
+                            }
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "schema": {
+                            "type": "string"
+                          },
+                          "schemaExtensions": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "schema": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "schema",
+                                "required"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "schemas",
+                          "id",
+                          "name",
+                          "endpoint",
+                          "schema"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "totalResults",
+                    "startIndex",
+                    "itemsPerPage",
+                    "Resources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -8693,7 +8979,110 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "startIndex": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "itemsPerPage": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "schemas": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "externalId": {
+                            "type": "string"
+                          },
+                          "userName": {
+                            "type": "string"
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "resourceType": {
+                                "type": "string"
+                              },
+                              "created": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "lastModified": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "location": {
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            },
+                            "required": [
+                              "resourceType",
+                              "created",
+                              "lastModified",
+                              "location"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "schemas",
+                          "id",
+                          "userName",
+                          "active",
+                          "meta"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "totalResults",
+                    "startIndex",
+                    "itemsPerPage",
+                    "Resources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -8889,7 +9278,73 @@
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "userName": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "meta"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -8924,7 +9379,73 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "userName": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "meta"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9128,7 +9649,73 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "userName": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "meta"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9148,6 +9735,7 @@
         ]
       },
       "patch": {
+        "description": "400 `invalidValue`: its attributes would be larger than one request may be (100 KB).",
         "operationId": "ScimController_patchUser_v1",
         "parameters": [
           {
@@ -9177,7 +9765,73 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "userName": {
+                      "type": "string"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "meta"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9232,7 +9886,7 @@
     },
     "/v1/scim/Groups": {
       "get": {
-        "description": "Filter: `eq` on `displayName`, `externalId` or `id`, joined with `and`. `excludedAttributes=members` leaves the members out.",
+        "description": "Filter: `eq` on `displayName`, `externalId` or `id`, joined with `and`. `excludedAttributes=members` leaves the members out. 400 `tooMany`: the groups asked for hold over 50,000 members together.",
         "operationId": "ScimController_listGroups_v1",
         "parameters": [
           {
@@ -9275,7 +9929,132 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "totalResults": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "startIndex": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "itemsPerPage": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "schemas": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "externalId": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "members": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "value": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "display": {
+                                  "type": "string"
+                                },
+                                "$ref": {
+                                  "type": "string",
+                                  "format": "uri"
+                                }
+                              },
+                              "required": [
+                                "value",
+                                "display",
+                                "$ref"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "resourceType": {
+                                "type": "string"
+                              },
+                              "created": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "lastModified": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "location": {
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            },
+                            "required": [
+                              "resourceType",
+                              "created",
+                              "lastModified",
+                              "location"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "schemas",
+                          "id",
+                          "displayName",
+                          "meta"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "totalResults",
+                    "startIndex",
+                    "itemsPerPage",
+                    "Resources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9394,7 +10173,95 @@
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "display": {
+                            "type": "string"
+                          },
+                          "$ref": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "display",
+                          "$ref"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "displayName",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9416,6 +10283,7 @@
     },
     "/v1/scim/Groups/{id}": {
       "get": {
+        "description": "`excludedAttributes=members` leaves them out.",
         "operationId": "ScimController_getGroup_v1",
         "parameters": [
           {
@@ -9425,11 +10293,108 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "excludedAttributes",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "display": {
+                            "type": "string"
+                          },
+                          "$ref": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "display",
+                          "$ref"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "displayName",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9557,7 +10522,95 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "display": {
+                            "type": "string"
+                          },
+                          "$ref": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "display",
+                          "$ref"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "displayName",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9606,7 +10659,95 @@
         },
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "externalId": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "display": {
+                            "type": "string"
+                          },
+                          "$ref": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "display",
+                          "$ref"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "created",
+                        "lastModified",
+                        "location"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "displayName",
+                    "meta"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "401": {
             "description": "Missing or unknown SCIM token."
@@ -9728,6 +10869,9 @@
           },
           "403": {
             "description": "`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
+          },
+          "429": {
+            "description": "rate_limited: more than 5 requests in 15 minutes for this email from this address, or 5 for this email from every address."
           }
         },
         "summary": "Email a reset link",
@@ -9822,7 +10966,7 @@
             "description": "`password_breached`: the new password is in known data breaches."
           },
           "403": {
-            "description": "Wrong current password, or an administrator acting as you (`not_while_impersonating`).\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+            "description": "Wrong current password (one replaced meanwhile too), or an administrator acting as you (`not_while_impersonating`).\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "422": {
             "description": "`password_reused`: the current password or one of the last ones (PASSWORD_HISTORY)."
@@ -10031,7 +11175,7 @@
     },
     "/v1/auth/email/verification/resend": {
       "post": {
-        "description": "For a sign-up whose address is not proved yet (it has no session: sign-in answers 403 `email_unverified`). Always 202, at once, whether the address has an account, a verified one or none: the answer reveals nothing. An unproved account with a password gets a new link (WEB_URL/verify-email?token=…), at most one a minute. Signed in, use POST /auth/email/verification.",
+        "description": "For a sign-up whose address is not proved yet (it has no session: sign-in refuses its password, as a wrong one). Always 202, at once, whether the address has an account, a verified one or none: the answer reveals nothing. An unproved account with a password gets a new link (WEB_URL/verify-email?token=…), at most one a minute. Signed in, use POST /auth/email/verification.",
         "operationId": "EmailController_resendByEmail_v1",
         "parameters": [
           {
@@ -10823,6 +11967,9 @@
           },
           "403": {
             "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "429": {
+            "description": "More than 5 times for this account in 15 minutes."
           }
         },
         "security": [
@@ -11434,7 +12581,7 @@
             "description": "`reauthentication_unavailable`: no password and no two-factor: sign in again with one of `methods`."
           },
           "429": {
-            "description": "More than 5 attempts from this address, or 10 for this account, in 15 minutes."
+            "description": "More than 10 attempts for this account in 15 minutes."
           }
         },
         "security": [
@@ -14529,6 +15676,9 @@
           },
           "404": {
             "description": "No pending invitation of this id."
+          },
+          "409": {
+            "description": "`unit_managed_by_scim`."
           }
         },
         "security": [
@@ -14652,6 +15802,9 @@
           },
           "404": {
             "description": "No pending invitation of this id."
+          },
+          "429": {
+            "description": "`rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together."
           }
         },
         "security": [
@@ -14736,6 +15889,9 @@
           },
           "404": {
             "description": "No pending invitation of this id."
+          },
+          "429": {
+            "description": "`rate_limited`: you mailed 30 invitations in 15 minutes, new ones and those sent again together."
           }
         },
         "security": [
@@ -16108,7 +17264,7 @@
     },
     "/v1/auth/sign-up": {
       "post": {
-        "description": "Verify first: no session is made, and the password signs in only after the address is proved. The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.",
+        "description": "Verify first: no session is made, and the password signs in only after the address is proved (until then it is refused as a wrong one). The account has no tenant (a tenant invites it); with TENANCY=single it joins the one tenant; with TENANT_SIGN_UP it makes a tenant (`tenantName`) and is its administrator. Always 202: the answer reveals nothing. An address that has an account is left as it is and its owner mailed instead of the verification link.",
         "operationId": "SignUpController_signUp_v1",
         "parameters": [
           {
@@ -16200,6 +17356,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "`password_breached`: the password is in known data breaches."
           },
           "403": {
             "description": "`sign_up_closed`: AUTH_SIGN_UP=off.\n\n`captcha_required`: solve the challenge (the problem names `provider`, `siteKey` and `action`) and send its token in `X-Captcha-Token`. `captcha_invalid`: the token was refused (`reason`: `invalid`, `duplicate`, `hostname`, `action`); render the widget again. `attestation_invalid`: the `X-App-Attestation` proof was refused (`reason`). Provider down: 503 `captcha_unavailable` (fail-closed), or 429 `rate_limited` past the fail-open allowance."
@@ -18575,7 +19734,7 @@
             "description": "The password is wrong; or `reauthentication_required`; or `not_while_impersonating`.\n\n`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
           },
           "409": {
-            "description": "You are the only administrator the other members of a tenant have: make someone else one first."
+            "description": "`last_administrator`: you are the only administrator the other members of a tenant have. `detail` names those tenants: make someone else one first, with no end date."
           },
           "429": {
             "description": "rate_limited: more than 5 requests in 15 minutes from this address."
@@ -21263,6 +22422,17 @@
             }
           }
         },
+        "security": [
+          {
+            "user-session": []
+          },
+          {
+            "user-token": []
+          },
+          {
+            "api-key": []
+          }
+        ],
         "summary": "What your tenant uses against its limits",
         "tags": [
           "quotas"
@@ -21309,6 +22479,14 @@
             "description": "Not allowed by your permissions.\n\noperator_required: the caller does not act in the operators' tenant."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "The quota plans (operators)",
         "tags": [
           "quotas"
@@ -21390,6 +22568,14 @@
             "description": "Not allowed by your permissions.\n\noperator_required: the caller does not act in the operators' tenant."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Create or replace a quota plan (operators)",
         "tags": [
           "quotas"
@@ -21420,6 +22606,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Delete a quota plan (operators)",
         "tags": [
           "quotas"
@@ -21547,6 +22741,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "What a tenant uses against its limits (operators)",
         "tags": [
           "quotas"
@@ -21705,6 +22907,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Set the plan and limits of a tenant (operators)",
         "tags": [
           "quotas"
@@ -28175,7 +29385,7 @@
     },
     "/v1/inbox": {
       "get": {
-        "description": "What waits on you in the current tenant, newest first, cursor pages, from every source modules provide (approvals to decide, unread mentions…): each item names its `source` and `kind`. Each item is read from its source now, so it is gone once the work is done, and only what you may see is listed. `?source=` narrows to one source.",
+        "description": "What waits on you in the current tenant, newest first, cursor pages, from every source modules provide (`approval`: approvals to decide): each item names its `source` and `kind`. Each item is read from its source now, so it is gone once the work is done, and only what you may see is listed. `?source=` narrows to one source.",
         "operationId": "InboxController_list_v1",
         "parameters": [
           {
@@ -28203,9 +29413,9 @@
             "name": "source",
             "required": false,
             "in": "query",
-            "description": "Only this source: `approval`, `mention`.",
+            "description": "Only this source, such as `approval`.",
             "schema": {
-              "description": "Only this source: `approval`, `mention`.",
+              "description": "Only this source, such as `approval`.",
               "type": "string",
               "maxLength": 50
             }
@@ -28235,7 +29445,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "description": "What the work is: `approval.decide`, `approval.revise`, `mention`.",
+                            "description": "What the work is: `approval.decide`, `approval.revise`.",
                             "example": "approval.decide"
                           },
                           "at": {
@@ -28361,7 +29571,7 @@
     },
     "/v1/inbox/dismiss": {
       "post": {
-        "description": "Only for items with `canDismiss` (a mention is marked read). Work that is done at its source, such as deciding an approval, is not dismissed here.",
+        "description": "Only for items with `canDismiss` (their source decides what dismissing does). Work that is done at its source, such as deciding an approval, is not dismissed here.",
         "operationId": "InboxController_dismiss_v1",
         "parameters": [],
         "requestBody": {
@@ -31653,7 +32863,7 @@
     },
     "/v1/record-schedules": {
       "get": {
-        "description": "`?status=active`, `?importer=notes`, `?name.contains=`, `?sort=nextRunAt`; newest first; cursor pages.",
+        "description": "`?status=active`, `?target=notes`, `?name.contains=`, `?sort=nextRunAt`; newest first; cursor pages.",
         "operationId": "RecurrenceController_list_v1",
         "parameters": [
           {
@@ -32594,7 +33804,7 @@
     },
     "/v1/retention/rules/{name}/preview": {
       "get": {
-        "description": "Counts the due records and those a legal hold keeps, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.",
+        "description": "Counts the due records, those a legal hold keeps and those another record requires, for the days in force or for `?days=` (and optional `?unitId=`). Changes nothing.",
         "operationId": "RetentionController_preview_v1",
         "parameters": [
           {
@@ -33811,6 +35021,14 @@
             "description": "Your session acts in no tenant (tenant_required)."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Your tenant's people, by name or by key: for @mentions and pickers",
         "tags": [
           "people"
@@ -33819,7 +35037,7 @@
     },
     "/v1/organizational-units": {
       "get": {
-        "description": "Every organizational unit of your tenant, newest first in cursor pages (`limit`: 50 a page by default, 100 at most; follow `nextCursor`): its id (what `unitId` holds), name, parent and depth, nothing else. `q`: a part of the name; `id=<id>,<id>`: these units (an id your tenant has no unit of is left out). For any member.",
+        "description": "Every organizational unit of your tenant, newest first in cursor pages (`limit`: 50 a page by default, 100 at most; follow `nextCursor`): its id (what `unitId` holds), name, parent and depth, nothing else. `q`: a part of the name; `id=<id>,<id>`: these units (an id your tenant has no unit of is left out); `creates=Note`: those where you may create a note, for the `unitId` of a new one, and `limited`: whether it must be in one of them. For any member.",
         "operationId": "UnitDirectoryController_list_v1",
         "parameters": [
           {
@@ -33846,6 +35064,19 @@
             }
           },
           {
+            "name": "creates",
+            "required": false,
+            "in": "query",
+            "description": "Only the units where you may create a record of this kind (as permissions name it): what the `unitId` of a new one may hold. None when you may create none.",
+            "schema": {
+              "description": "Only the units where you may create a record of this kind (as permissions name it): what the `unitId` of a new one may hold. None when you may create none.",
+              "example": "Note",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
             "name": "limit",
             "required": false,
             "in": "query",
@@ -33862,9 +35093,9 @@
             "name": "cursor",
             "required": false,
             "in": "query",
-            "description": "`nextCursor` of the previous page (the same `q` and `id`).",
+            "description": "`nextCursor` of the previous page (the same `q`, `id` and `creates`).",
             "schema": {
-              "description": "`nextCursor` of the previous page (the same `q` and `id`).",
+              "description": "`nextCursor` of the previous page (the same `q`, `id` and `creates`).",
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -33939,6 +35170,10 @@
                       "nullable": true,
                       "description": "Pass it as `cursor` for the next page; null: no more (and with `page`).",
                       "type": "string"
+                    },
+                    "limited": {
+                      "description": "Only with `creates`. True: you may create one in these units only. False: anywhere, in no unit too.",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -33951,12 +35186,20 @@
             }
           },
           "400": {
-            "description": "A bad `q`, `id`, `limit` or `cursor` (validation_failed)."
+            "description": "A bad `q`, `id`, `creates`, `limit` or `cursor` (validation_failed)."
           },
           "403": {
             "description": "Your session acts in no tenant (tenant_required)."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Your tenant's organizational units: names and tree, for pickers",
         "tags": [
           "people"
@@ -34145,6 +35388,17 @@
             }
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          },
+          {
+            "api-key": []
+          }
+        ],
         "summary": "The branding of your tenant",
         "tags": [
           "branding"
@@ -34245,6 +35499,14 @@
             "description": "Locked by the operators (branding_locked)."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Change the branding of your tenant",
         "tags": [
           "branding"
@@ -34339,6 +35601,14 @@
             "description": "Not a PNG, JPEG or WebP."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Set the logo of your tenant",
         "tags": [
           "branding"
@@ -34359,6 +35629,14 @@
             "description": "Locked by the operators (branding_locked)."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Remove the logo of your tenant",
         "tags": [
           "branding"
@@ -34453,6 +35731,14 @@
             "description": "Not a PNG, JPEG or WebP."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Set the dark-mode logo of your tenant",
         "tags": [
           "branding"
@@ -34473,6 +35759,14 @@
             "description": "Locked by the operators (branding_locked)."
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Remove the dark-mode logo of your tenant",
         "tags": [
           "branding"
@@ -34833,6 +36127,12 @@
           },
           "403": {
             "description": "Not allowed by your permissions."
+          },
+          "413": {
+            "description": "payload_too_large: the body is over 4 MB."
+          },
+          "429": {
+            "description": "rate_limited: more than 10 a minute from one user."
           }
         },
         "security": [
@@ -34955,6 +36255,12 @@
           },
           "409": {
             "description": "config_changed: the tenant changed since the preview."
+          },
+          "413": {
+            "description": "payload_too_large: the body is over 4 MB."
+          },
+          "429": {
+            "description": "rate_limited: more than 10 a minute from one user."
           }
         },
         "security": [
@@ -35233,7 +36539,7 @@
     },
     "/v1/ai/usage": {
       "get": {
-        "description": "Returns the configured provider name, model IDs for `default` and `cheap` tiers, and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.",
+        "description": "Returns the configured provider name, model IDs for `default` and `cheap` tiers, what the files of a chat message may weigh (`maxFileBytes`), and the active tenant’s `ai.tokensPerDay` usage and reset timestamp.",
         "operationId": "AiController_usage_v1",
         "parameters": [],
         "responses": {
@@ -35262,6 +36568,12 @@
                         "cheap"
                       ],
                       "additionalProperties": false
+                    },
+                    "maxFileBytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "What the files of one chat message may weigh in all, in bytes."
                     },
                     "quota": {
                       "type": "object",
@@ -35298,6 +36610,7 @@
                   "required": [
                     "provider",
                     "models",
+                    "maxFileBytes",
                     "quota"
                   ],
                   "additionalProperties": false
@@ -36437,8 +37750,7 @@
                                 "maxLength": 255
                               },
                               "url": {
-                                "type": "string",
-                                "maxLength": 6500000
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -36485,6 +37797,9 @@
           },
           "404": {
             "description": "The referenced `threadId` does not exist or is not yours."
+          },
+          "413": {
+            "description": "The request is larger than a message with `maxFileBytes` of files (GET /v1/ai/usage) can be (payload_too_large)."
           },
           "429": {
             "description": "More than 20 a minute from one user (rate_limited), or the tenant's daily token quota is used up (ai_quota_exceeded)."
@@ -36991,6 +38306,13 @@
                               "properties": {
                                 "type": {
                                   "type": "string"
+                                },
+                                "fields": {
+                                  "description": "`setField`: the fields it may set.",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
                                 }
                               },
                               "required": [
@@ -36998,7 +38320,7 @@
                               ],
                               "additionalProperties": {}
                             },
-                            "description": "The actions it takes, with what each says of the subject (`setField`: its `fields`)."
+                            "description": "The actions it takes, with what each says of the subject."
                           }
                         },
                         "required": [
@@ -37467,7 +38789,7 @@
     },
     "/v1/automation-rules/{id}/activate": {
       "post": {
-        "description": "It runs from now on, as you, with your permissions as they are at each run (checked again now). At most 20 active rules. Audited (`automation-rule.activated`).",
+        "description": "It runs from now on, as you, with your permissions as they are at each run (checked again now): send the `version` you looked at. At most 20 active rules. Audited (`automation-rule.activated`).",
         "operationId": "AutomationsController_activate_v1",
         "parameters": [
           {
@@ -37479,6 +38801,28 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The `version` you looked at: when the rule changed since, nothing is activated (409 `automation_changed`).",
+                    "example": 1
+                  }
+                },
+                "required": [
+                  "version"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -37503,7 +38847,7 @@
             "description": ""
           },
           "409": {
-            "description": "Active already (automation_active)."
+            "description": "Active already (automation_active), or changed since the version you looked at (automation_changed)."
           }
         },
         "security": [
@@ -44711,7 +46055,7 @@
         ]
       },
       "delete": {
-        "description": "The uploader, or whoever may change the record; the file goes too. Audited. 409 for an issued document (attachment_locked) or a record under a legal hold.",
+        "description": "The uploader, or whoever may change the record; the file goes too. Audited.",
         "operationId": "AttachmentsController_remove_v1",
         "parameters": [
           {
@@ -44735,6 +46079,9 @@
           },
           "404": {
             "description": "No such attachment, or you may not read its record."
+          },
+          "409": {
+            "description": "The record can't be changed now (approval_pending while it waits for an approval), or is under a legal hold (legal_hold), or an issued document (attachment_locked)."
           }
         },
         "security": [
@@ -44923,7 +46270,7 @@
             "description": "No such attachment, or version (attachment_version_not_found)."
           },
           "409": {
-            "description": "An issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit)."
+            "description": "The record can't be changed now (approval_pending while it waits for an approval), an issued document (attachment_locked), still being scanned or processed (attachment_busy), or at the limit of versions (attachment_versions_limit)."
           },
           "412": {
             "description": "It changed since you read it (precondition_failed)."
@@ -47248,6 +48595,9 @@
           },
           "404": {
             "description": "Nothing to export by that name."
+          },
+          "429": {
+            "description": "More than 10 a minute from one user (rate_limited), or 5 of your exports and imports wait or run already (too_many_transfers)."
           }
         },
         "security": [
@@ -47364,6 +48714,9 @@
           },
           "401": {
             "description": "No valid API key or session."
+          },
+          "429": {
+            "description": "More than 10 a minute from one user (rate_limited), or 5 of your exports and imports wait or run already (too_many_transfers)."
           }
         },
         "security": [
@@ -48267,6 +49620,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
         "summary": "Export every record of a tenant (operators)",
         "tags": [
           "tenants"
@@ -48330,6 +49691,9 @@
           },
           "403": {
             "description": "`not_while_impersonating`."
+          },
+          "429": {
+            "description": "More than 10 a minute from one user (rate_limited), or 5 of your account exports wait or run already (too_many_transfers)."
           }
         },
         "security": [
@@ -49360,7 +50724,7 @@
                     }
                   },
                   "recipients": {
-                    "description": "Up to 20 addresses, each an active member's of the tenant. Default for a user: their own; required for an API client.",
+                    "description": "Up to 20 addresses, each the confirmed address of an active member of the tenant. Default for a user: their own; required for an API client.",
                     "minItems": 1,
                     "maxItems": 20,
                     "type": "array",
@@ -49993,7 +51357,7 @@
                       "format": "email",
                       "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                     },
-                    "description": "Up to 20 addresses, each an active member's of the tenant."
+                    "description": "Up to 20 addresses, each the confirmed address of an active member of the tenant."
                   },
                   "active": {
                     "type": "boolean"
@@ -50323,6 +51687,9 @@
           },
           "404": {
             "description": ""
+          },
+          "429": {
+            "description": "5 of your exports and imports wait or run already (too_many_transfers); a scheduled run never counts."
           }
         },
         "security": [
@@ -58722,7 +60089,7 @@
                           },
                           "title": {
                             "type": "string",
-                            "description": "The record's title or name."
+                            "description": "The record's title when you may read it, else its type and number."
                           },
                           "link": {
                             "type": "string",
@@ -65913,6 +67280,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -65925,6 +67300,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -65937,6 +67320,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -65949,6 +67340,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -65961,6 +67360,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -65973,6 +67380,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -65985,6 +67400,14 @@
             "description": ""
           }
         },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          }
+        ],
         "tags": [
           "Mcp"
         ]
@@ -66016,7 +67439,7 @@
     },
     {
       "name": "data",
-      "description": "Exports and imports (CSV, JSON, Excel), as background jobs"
+      "description": "Exports (CSV, JSON, Excel) and imports (CSV, Excel), as background jobs"
     },
     {
       "name": "webhooks",
@@ -67436,6 +68859,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "Due records a legal hold keeps, which a run leaves alone."
+          },
+          "referenced": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Due records that another record requires: a run leaves them until that one goes."
           }
         },
         "required": [
@@ -67443,7 +68872,8 @@
           "days",
           "before",
           "due",
-          "held"
+          "held",
+          "referenced"
         ],
         "additionalProperties": false
       },
@@ -67584,14 +69014,14 @@
           },
           "disabledReason": {
             "nullable": true,
-            "description": "`manual`, `owner_inactive`, `run_limit`, `failing`, `subject_gone`.",
+            "description": "`manual`, `owner_inactive`, `failing`, `subject_gone` (`run_limit`: by an earlier release).",
             "type": "string"
           },
           "failures": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Failed runs in a row."
+            "description": "Failed runs in a row, those refused for their record alone left out."
           },
           "lastRunAt": {
             "nullable": true,
@@ -67696,7 +69126,7 @@
           },
           "error": {
             "nullable": true,
-            "description": "`notify: no_recipient`, `condition: division_by_zero`…",
+            "description": "`notify: no_recipient`, `condition: division_by_zero`, `run_limit`…",
             "type": "string"
           },
           "createdAt": {
@@ -68343,7 +69773,7 @@
           },
           "upToDate": {
             "type": "boolean",
-            "description": "No row is on an old key: the old keys may leave the environment."
+            "description": "Every row is under the first key of the list: the others may leave the environment."
           },
           "columns": {
             "type": "array",
@@ -70756,7 +72186,7 @@
               "queued",
               "completed"
             ],
-            "description": "`queued`: a worker renders it. `completed`: a document of the record as it is now, under the brand as it is now, in this template, language, time zone and fields was issued: that one."
+            "description": "`queued`: a worker renders it. `completed`: a document of the record, the brand, the template and the names of its people as they are now, in this language, time zone and fields, was issued: that one."
           }
         },
         "required": [
