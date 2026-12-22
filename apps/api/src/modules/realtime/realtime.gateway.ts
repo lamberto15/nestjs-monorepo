@@ -18,7 +18,10 @@ import {
 import { SkipThrottle } from '@nestjs/throttler';
 import { ClsServiceManager } from 'nestjs-cls';
 import type { Namespace, Socket } from 'socket.io';
-import { ACCESS_EVENTS } from '../../iam/access/access.events.js';
+import {
+  ACCESS_EVENTS,
+  type AbilitiesChangedEvent,
+} from '../../iam/access/access.events.js';
 import { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
 import { AUTH_EVENTS } from '../../iam/auth/auth.events.js';
 import { AuthPolicy } from '../../iam/auth/auth-policy.js';
@@ -31,11 +34,13 @@ import {
   principalKey,
   type Principal,
   type RequestPrincipal,
+  type UserPrincipal,
 } from '../../iam/auth/principal.js';
 import { SessionAuth } from '../../iam/auth/session-auth.provider.js';
 import { SessionLifetime } from '../../iam/auth/session-lifetime.js';
 import { SignInGates } from '../../iam/auth/sign-in-gate.js';
 import { REALTIME_NAMESPACE } from './realtime.adapter.js';
+import { SocketChecks } from './realtime.checks.js';
 import {
   keyRoom,
   principalRoom,
@@ -105,10 +110,14 @@ export class RealtimeGateway
   private readonly logger = new Logger('Realtime');
   /** Each socket's pending end (or key check): cleared on disconnect. */
   private readonly timers = new SocketTimers();
+  /** The users' sockets to judge again. */
+  private readonly checks = new SocketChecks((client) =>
+    this.recheckUser(client),
+  );
   /** This instance's sockets of the namespace. */
   private server?: Namespace;
-  /** The policy changes this instance heard of: one during a handshake asks that socket again. */
-  private policyChanges = 0;
+  /** The changes that had sockets judged again: one during a handshake asks that socket too. */
+  private changes = 0;
 
   constructor(
     private readonly wsAuth: WsAuthenticator,
@@ -124,9 +133,9 @@ export class RealtimeGateway
 
   afterInit(server: Namespace) {
     this.server = server;
-    server.on(AUTH_EVENTS.policyChanged, (tenantId: string | null) => {
-      void this.recheckTenant(tenantId);
-    });
+    server.on(AUTH_EVENTS.policyChanged, (tenantId: string | null) =>
+      this.recheck((user) => tenantId === null || user.tenantId === tenantId),
+    );
     // Each message in a context of its own, as each request has (the CLS
     // middleware): PrincipalGuard enters the principal's tenant in it, so a
     // handler and its @Can() policy read that tenant's rows. socket.io
@@ -165,7 +174,7 @@ export class RealtimeGateway
   }
 
   private async authenticate(socket: Socket) {
-    socket.data.policyChanges = this.policyChanges;
+    socket.data.changes = this.changes;
     // An API key (or access token) in the handshake's auth payload becomes the bearer header the providers read.
     const token = (socket.handshake.auth as { token?: unknown }).token;
     if (typeof token === 'string' && !socket.handshake.headers.authorization) {
@@ -299,16 +308,12 @@ export class RealtimeGateway
       typeof client.data.sessionId === 'string' &&
       typeof client.data.sessionEndsAt === 'number'
     ) {
-      const sessionId = client.data.sessionId;
       this.timers.schedule(client, client.data.sessionEndsAt, () =>
-        this.recheckSession(client, sessionId),
+        this.checks.add(client),
       );
     }
-    if (
-      user.kind === 'user' &&
-      client.data.policyChanges !== this.policyChanges
-    ) {
-      void this.recheckUser(client);
+    if (user.kind === 'user' && client.data.changes !== this.changes) {
+      this.checks.add(client);
     }
   }
 
@@ -414,9 +419,7 @@ export class RealtimeGateway
           client.disconnect(true);
           return;
         }
-        this.timers.schedule(client, endsAt, () =>
-          this.recheckSession(client, sessionId),
-        );
+        this.timers.schedule(client, endsAt, () => this.checks.add(client));
       },
       (error: unknown) => {
         // Unsure: the socket ends rather than outlive its session.
@@ -431,47 +434,37 @@ export class RealtimeGateway
 
   /**
    * Roles, grants or unit memberships changed (AccessService dropped its
-   * cache, on this instance as on every other): an impersonation's rule
-   * (who may act as whom) may no longer hold, so this instance's
-   * impersonation sockets are checked now, as at their deadline. Other
-   * sockets carry no rights of their own: what reaches them is decided when
-   * it is pushed (a module's rooms are checked again by
-   * RealtimeRoomsGateway), and each message is authorised as it comes.
+   * cache, on this instance as on every other): a unit's rule (two-factor)
+   * may reach a user of that tenant now, and an impersonation's (who may act
+   * as whom) may no longer hold, wherever its administrator's rights are.
+   * What else reaches a socket is decided when it is pushed (a module's rooms
+   * are checked again by RealtimeRoomsGateway), and each message is
+   * authorised as it comes.
    */
   @OnEvent(ACCESS_EVENTS.abilitiesChanged)
-  recheckImpersonations() {
-    for (const client of this.server?.sockets.values() ?? []) {
-      const user = client.data.principal as Principal | undefined;
-      if (
-        user?.kind === 'user' &&
-        user.impersonator &&
-        typeof client.data.sessionId === 'string'
-      ) {
-        void this.recheckSession(client, client.data.sessionId);
-      }
-    }
+  rightsChanged({ tenantId }: AbilitiesChangedEvent) {
+    this.recheck(
+      (user) =>
+        !!user.impersonator || tenantId === null || user.tenantId === tenantId,
+    );
   }
 
-  /**
-   * A tenant's sign-in rules changed (null: every tenant's; Realtime.recheck()
-   * tells every instance): its users' sockets on this one are judged again.
-   */
-  private async recheckTenant(tenantId: string | null) {
-    this.policyChanges += 1;
-    // One at a time: a large tenant's together would take every database connection.
+  /** Judges this instance's sockets of these users again, as a request of each would be. */
+  private recheck(concerned: (user: UserPrincipal) => boolean) {
+    this.changes += 1;
     for (const client of this.server?.sockets.values() ?? []) {
       const user = client.data.principal as Principal | undefined;
-      if (
-        user?.kind === 'user' &&
-        (tenantId === null || user.tenantId === tenantId)
-      ) {
-        await this.recheckUser(client);
+      if (user?.kind === 'user' && concerned(user)) {
+        this.checks.add(client);
       }
     }
   }
 
   /** A user's open socket, judged again by its session as stored, or by its token as at the handshake. */
   private async recheckUser(client: Socket) {
+    if (!client.connected) {
+      return;
+    }
     if (typeof client.data.sessionId === 'string') {
       await this.recheckSession(client, client.data.sessionId);
       return;

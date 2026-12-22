@@ -36,11 +36,12 @@ included (it publishes through `@socket.io/redis-emitter`).
   key that stops working at the next check (every 10 minutes). The server closes it
   (`io server disconnect`); connect again with a working credential. A
   handshake with the token of a revoked family is refused.
-- When a tenant changes its sign-in rules (`auth.policy-changed`), every
-  instance judges its users' open sockets again, as at the handshake: one a
-  request would now be refused with ends, the others stay, under the new
-  session limits. A rule that reaches a user some other way (moved into a
-  unit that requires two-factor) is asked at the session's next deadline.
+- When a tenant changes its sign-in rules (`auth.policy-changed`), or its
+  roles, grants or units (`access.abilities-changed`: someone is put in a unit
+  that requires two-factor), every instance judges its users' open sockets
+  again, as at the handshake, four at a time: one a request would now be
+  refused with ends, the others stay, under the new session limits. A unit
+  membership dated ahead is asked at the session's next deadline.
 - A tenant switch issues a new session: reconnect after switching.
 
 ## Pushing
@@ -133,8 +134,8 @@ the change commits: `auth.session-ended` `{ sessionId }`,
 (iam/tenants). An account deactivated or erased has its sessions and
 token families ended, so the first two close its sockets.
 `access.abilities-changed` (iam/access, on every instance) is the
-gateways' own: a re-check of this instance's impersonation sockets, and of
-the module rooms its sockets of that tenant are in. `auth.policy-changed`
+gateways' own: a re-check of this instance's impersonation sockets, of its
+users' sockets in that tenant, and of the module rooms they are in. `auth.policy-changed`
 `{ tenantId }` (iam/auth-policy, iam/sso; null: every tenant) reaches every
 instance through `Realtime.recheck()`.
 

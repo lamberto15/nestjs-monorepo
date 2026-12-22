@@ -34,8 +34,8 @@ export const ACCESS_EVENTS = {
    * instance). Unlike the others: emitted with `emit()` on every instance,
    * after the change committed, with the tenant whose abilities went
    * (AbilitiesChangedEvent; which principal changed is not known).
-   * modules/realtime re-checks its impersonation sockets and the module
-   * rooms its sockets of that tenant joined.
+   * modules/realtime re-checks its impersonation sockets, and its sockets of
+   * that tenant with the module rooms they joined.
    */
   abilitiesChanged: 'access.abilities-changed',
 } as const;

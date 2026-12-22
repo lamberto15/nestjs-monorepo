@@ -128,7 +128,10 @@ class StubDelegatedAuth extends AuthenticationProvider<RequestPrincipal> {
 })
 class StubDelegatedModule {}
 
-/** The tenants that require two-factor, or SSO, of their members: iam/auth-policy's and iam/sso's answers. */
+/**
+ * The tenants that require two-factor, or SSO, of their members, and the people
+ * whose unit requires two-factor: iam/auth-policy's and iam/sso's answers.
+ */
 const requires = {
   mfa: new Set<string | null>(),
   sso: new Set<string | null>(),
@@ -137,8 +140,8 @@ const requires = {
 @Injectable()
 @AuthPolicySource()
 class StubPolicies implements AuthPolicySource {
-  requireMfa({ tenantId }: UserPrincipal) {
-    return Promise.resolve(requires.mfa.has(tenantId));
+  requireMfa({ id, tenantId }: UserPrincipal) {
+    return Promise.resolve(requires.mfa.has(tenantId) || requires.mfa.has(id));
   }
 }
 
@@ -629,6 +632,32 @@ describe('realtime', () => {
       stay.map(() => true),
     );
     mfa.mockRestore();
+  });
+
+  it('ends the open socket of a member put in a unit that requires two-factor, and no other', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const moved = await signedInUser(app, { tenantId });
+    const stays = await signedInUser(app, { tenantId });
+    const { socket } = await connect({ extraHeaders: moved.headers });
+    const other = await connect({ extraHeaders: stays.headers });
+    const ended = disconnected(socket, 5000);
+    const post = (path: string, payload: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/access/organizational-units${path}`,
+        headers: admin.headers,
+        payload,
+      });
+    const unit = (await post('', { type: 'team', name: 'Finance' })).json<{
+      id: string;
+    }>();
+
+    // The unit's rule reaches them once they are in it; nothing says a rule changed.
+    requires.mfa.add(moved.user.id);
+    const added = await post(`/${unit.id}/members`, { userId: moved.user.id });
+    expect(added.statusCode).toBe(201);
+    expect(await ended).toBe('io server disconnect');
+    expect(other.socket.connected).toBe(true);
   });
 
   it("asks every tenant's open sockets when a rule changes for all", async () => {

@@ -1,4 +1,5 @@
 import type { WsAuthenticator } from '@nestjs/authentication';
+import { ClsServiceManager } from 'nestjs-cls';
 import type { Namespace, Socket } from 'socket.io';
 import type { ApiKeyAuth } from '../../iam/auth/api-key-auth.provider.js';
 import type { AuthPolicy } from '../../iam/auth/auth-policy.js';
@@ -196,10 +197,11 @@ describe('RealtimeGateway and browser sessions', () => {
     );
     let middleware:
       ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
+    const open = new Map<string, Socket>();
     gateway.afterInit({
       on: (_event: string, fn: typeof policyChanged) => (policyChanged = fn),
       use: (fn: typeof middleware) => (middleware = fn),
-      sockets: new Map(),
+      sockets: open,
     } as unknown as Namespace);
     const disconnect = vi.fn();
     const socket = {
@@ -211,7 +213,7 @@ describe('RealtimeGateway and browser sessions', () => {
     } as unknown as Socket;
     await new Promise((resolve) => middleware!(socket, resolve));
     gateway.handleConnection(socket);
-    return { disconnect };
+    return { disconnect, open };
   }
 
   it('ends a passive socket when its session times out idle, without touching it', async () => {
@@ -274,6 +276,38 @@ describe('RealtimeGateway and browser sessions', () => {
     );
     await vi.advanceTimersByTimeAsync(0);
     expect(disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('judges many sockets a few at a time, and one still waiting once, however often the rules change', async () => {
+    const answers: (() => void)[] = [];
+    const cls = ClsServiceManager.getClsService();
+    const read: unknown[] = [];
+    const getSession = vi.fn(() => {
+      read.push(cls.get('rules'));
+      return new Promise<void>((resolve) => answers.push(resolve));
+    });
+    const { open } = await connected(getSession);
+    for (let i = 0; i < 10; i++) {
+      open.set(`socket-${i}`, {
+        data: { principal, sessionId: `s${i}` },
+        connected: true,
+        disconnect: vi.fn(),
+      } as unknown as Socket);
+    }
+    cls.run(() => {
+      cls.set('rules', 'as this request read them before it changed them');
+      policyChanged(null);
+      policyChanged(null);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getSession).toHaveBeenCalledTimes(4);
+    while (answers.length) {
+      answers.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    // The four under way at the second change may have read the rules before it: again.
+    expect(getSession).toHaveBeenCalledTimes(14);
+    expect(new Set(read)).toEqual(new Set([undefined]));
   });
 
   it("ends an impersonation's socket at its end, before the session's idle timeout", async () => {

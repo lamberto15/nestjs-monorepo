@@ -22,6 +22,7 @@ import {
 import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal, RequestPrincipal } from '../../iam/auth/principal.js';
 import { REALTIME_NAMESPACE } from './realtime.adapter.js';
+import { SocketChecks } from './realtime.checks.js';
 import {
   RealtimeRoom,
   type RealtimeRoomCheck,
@@ -55,6 +56,9 @@ export class RealtimeRoomsGateway
   private readonly logger = new Logger('Realtime');
   private readonly checks = new Map<string, RealtimeRoomCheck>();
   private readonly timers = new SocketTimers();
+  private readonly rechecks = new SocketChecks((client) =>
+    this.recheckSocket(client, client.data.principal as RequestPrincipal),
+  );
   private server?: Namespace;
 
   constructor(
@@ -153,7 +157,7 @@ export class RealtimeRoomsGateway
       ) {
         continue;
       }
-      void this.recheckSocket(client, user);
+      this.rechecks.add(client);
     }
   }
 
@@ -220,9 +224,7 @@ export class RealtimeRoomsGateway
       this.clearTimer(client);
       return;
     }
-    this.timers.schedule(client, nextAt + 5, () => {
-      void this.recheckSocket(client, user);
-    });
+    this.timers.schedule(client, nextAt + 5, () => this.rechecks.add(client));
   }
 
   /** The kind's check, in the principal's tenant; an unknown kind or a failure is no. */

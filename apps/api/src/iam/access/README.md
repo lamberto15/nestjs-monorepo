@@ -143,9 +143,9 @@ nothing is written.
 - Events (`access.events.ts`): `access.member-deactivated` (its actor an
   administrator or SCIM's API client), `access.member-reactivated` (iam/sso
   reactivates an account its deprovisioning deactivated),
-  `access.abilities-changed` (no payload, `emit()` on every instance when
-  `invalidate()` drops the cache there: modules/realtime re-checks its
-  impersonation sockets and the module rooms its sockets joined).
+  `access.abilities-changed` (`{ tenantId }`, null for every tenant's;
+  `emit()` on every instance when `invalidate()` drops the cache there:
+  modules/realtime re-checks the open sockets and the module rooms they joined).
 - `GET /v1/access/roles` and `GET /v1/access/users` also answer whoever
   holds `Access.manageSso` (`openForSso`: the SSO page's pickers).
 

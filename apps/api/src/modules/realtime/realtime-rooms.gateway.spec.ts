@@ -166,6 +166,30 @@ describe('RealtimeRoomsGateway', () => {
     expect(outside.rooms).not.toContain(moduleRoom(T2, 'invoice', 'i1'));
   });
 
+  it('asks the rooms of many sockets a few at a time', async () => {
+    const clients = Array.from({ length: 10 }, () => socket(user()));
+    const answers: ((may: boolean) => void)[] = [];
+    let mayJoin = () => Promise.resolve(true);
+    const { rooms } = gateway(
+      { invoice: { mayJoin: () => mayJoin() } },
+      clients,
+    );
+    for (const client of clients) {
+      await rooms.join(user(), client, { kind: 'invoice', key: 'i1' });
+    }
+    mayJoin = () => new Promise((resolve) => answers.push(resolve));
+    rooms.recheck({ tenantId: null });
+    await settled();
+    expect(answers).toHaveLength(4);
+    while (answers.length) {
+      answers.shift()!(false);
+      await settled();
+    }
+    for (const client of clients) {
+      expect(client.rooms).toEqual(new Set(['own-id']));
+    }
+  });
+
   it('refuses a kind that is not one, and two providers of one kind', () => {
     expect(() =>
       gateway({ 'Bad:kind': { mayJoin: async () => true } }),
