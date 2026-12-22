@@ -351,6 +351,19 @@ describe('HTTP conventions (e2e)', () => {
       expect(res.body).not.toMatch(/limit|entity|stack/i);
     });
 
+    it('refuses JSON nested deeper than 100 levels, on routes with their own limit too', async () => {
+      const nested = (levels: number) =>
+        `{"title":"[[[ \\" [[[","payload":${'['.repeat(levels)}${']'.repeat(levels)}}`;
+      for (const url of ['/v1/things', '/v1/things/bulk']) {
+        const deep = await json('POST', url, nested(40_000));
+        expect(deep.statusCode).toBe(400);
+        expect(deep.json().detail).toMatch(/deeper than 100 levels/);
+        // The outer object is a level; brackets in a text are none.
+        const allowed = await json('POST', url, nested(99));
+        expect(allowed.body).not.toMatch(/deeper/);
+      }
+    });
+
     it('honors @JsonBodyLimit() per route, both above and below the 100 KB default', async () => {
       const accepted = await json(
         'POST',

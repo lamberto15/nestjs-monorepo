@@ -16,7 +16,11 @@ import { type NestNodeApplication, NodeAdapter } from '@nestjs/platform-node';
 import { json as jsonBodyParser } from '@nestjs/platform-node/body-parser/body-parser.js';
 import compression from 'compression';
 import { ApiCatalogService } from './api-catalog.service.js';
-import { JSON_BODY_LIMIT, JSON_BODY_LIMIT_METADATA } from './body-limit.js';
+import {
+  JSON_BODY_LIMIT,
+  JSON_BODY_LIMIT_METADATA,
+  refuseDeepJson,
+} from './body-limit.js';
 import { readEnv } from '../config/env.js';
 import {
   DEFAULT_TRUSTED_PROXIES,
@@ -166,10 +170,14 @@ export function setupHttp(app: NestNodeApplication) {
 
   // JSON bodies: up to JSON_BODY_LIMIT (body-limit.ts), then 413
   // payload_too_large. Registered here, Nest's own JSON parser is skipped.
-  app.useBodyParser('json', {
-    type: JSON_TYPES,
-    limit: JSON_BODY_LIMIT,
-  });
+  // Not with useBodyParser(), which takes no `verify` beside `rawBody`.
+  app.use(
+    jsonBodyParser({
+      type: JSON_TYPES,
+      limit: JSON_BODY_LIMIT,
+      verify: verifyJson,
+    }),
+  );
 
   // HTML form posts: SAML's HTTP-POST binding (the assertion consumer
   // service, iam/sso), a signed assertion of a few KB, and Twilio's inbound
@@ -227,10 +235,10 @@ const DEFAULT_VERSION = '1';
 /** The content types the JSON parsers read, global and per route alike. */
 const JSON_TYPES = ['application/json', 'application/*+json'];
 
-const rawBodyVerifier = (req: object, _res: unknown, buffer: Buffer) => {
-  if (Buffer.isBuffer(buffer)) {
-    (req as { rawBody?: Buffer }).rawBody = buffer;
-  }
+/** Before a JSON body is parsed: its depth, and its bytes kept (`rawBody`). */
+const verifyJson = (req: object, _res: unknown, buffer: Buffer) => {
+  refuseDeepJson(buffer);
+  (req as { rawBody?: Buffer }).rawBody = buffer;
 };
 
 const joinPath = (...segments: string[]) => {
@@ -310,7 +318,7 @@ function mountRouteJsonBodyLimits(app: NestNodeApplication) {
         limit,
         // A few KB of gzip would be megabytes to parse, before anyone is signed in.
         inflate: false,
-        verify: rawBodyVerifier,
+        verify: verifyJson,
       });
 
       const basePaths = controllerPaths.length > 0 ? controllerPaths : [''];

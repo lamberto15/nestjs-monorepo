@@ -10,6 +10,12 @@ without takes no body (413).
 
 - `storage.keys.ts`: `tenantFileKey(tenantId, path)`, `accountFileKey(userId, path)`
   and `isTenantFileKey()` build and check object keys. The tenant is an argument.
+- **Files that pass through a process on their way to S3** (`LimitedS3Disk`):
+  uploads of API clients, chunks of resumable uploads, imports and exports are
+  held in memory part by part, so a process sends five at once. The next wait
+  their turn, unread; past 100 waiting, or 30 seconds, the answer is 503
+  `server_busy`. Browsers don't: with S3 they send attachments straight to
+  the bucket.
 - `storage.text.ts`: `textEncoding(bytes, cut)` tells from its first bytes that a
   file is text, in UTF-8 or else Windows-1252. Imports and attachments use it.
 - **Deleting after the commit** (`storage.release.ts`): a module that deletes

@@ -1,4 +1,4 @@
-import { SetMetadata } from '@nestjs/common';
+import { BadRequestException, SetMetadata } from '@nestjs/common';
 
 /**
  * How large a request body may be, and what that leaves a text field.
@@ -28,3 +28,31 @@ export const JSON_BODY_LIMIT_METADATA = Symbol('http.jsonBodyLimit');
  */
 export const JsonBodyLimit = (limit: number | string) =>
   SetMetadata(JSON_BODY_LIMIT_METADATA, limit);
+
+/** How many lists and objects a JSON body may nest in one another. */
+const JSON_MAX_DEPTH = 100;
+const [QUOTE, ESCAPE, LIST, LIST_END, OBJECT, OBJECT_END] =
+  Buffer.from('"\\[]{}');
+
+/**
+ * Refuses JSON nested deeper than `JSON_MAX_DEPTH` with a 400, before it is
+ * parsed. What walks a body later calls itself for each level (the
+ * idempotency fingerprint, a schema of free JSON): 100 KB of brackets ran it
+ * out of stack, a 500. Custom: neither JSON.parse nor the body parser has
+ * such a limit.
+ */
+export function refuseDeepJson(json: Buffer) {
+  let depth = 0;
+  let inText = false;
+  for (let i = 0; i < json.length; i++) {
+    const byte = json[i];
+    if (byte === QUOTE) inText = !inText;
+    else if (inText) i += byte === ESCAPE ? 1 : 0;
+    else if (byte === LIST_END || byte === OBJECT_END) depth--;
+    else if ((byte === LIST || byte === OBJECT) && ++depth > JSON_MAX_DEPTH) {
+      throw new BadRequestException(
+        `The JSON body nests deeper than ${JSON_MAX_DEPTH} levels.`,
+      );
+    }
+  }
+}

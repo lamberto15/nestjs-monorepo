@@ -86,7 +86,8 @@ widened by `?include=` are built from declared names and not checked. A path par
 `@Param('id', { schema })`. JSON bodies are limited to 100 KB (413
 `payload_too_large`), or what a controller or route declares with
 `@JsonBodyLimit()` (`core/http/body-limit.ts`; a compressed body is a 415
-there), and a path parameter to 2048 characters (414).
+there), and to 100 levels of lists and objects in one another (400). A path
+parameter is limited to 2048 characters (414).
 
 ## Lists
 
