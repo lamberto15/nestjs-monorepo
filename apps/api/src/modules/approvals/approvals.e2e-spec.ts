@@ -444,11 +444,14 @@ describe('approvals on test items (e2e)', () => {
     const record = await createTestItem(app, team.editor.headers);
     const other = await createTestItem(app, team.editor.headers);
     const { store } = app.get(Records).of('TestItem');
-    /** `archive` applied to `record`, by an effect that sets the item `id` done. */
-    const finish = (id: string) => {
+    /** `archive` applied to `record`, by an effect that makes this change to the item `id`. */
+    const finish = (
+      id: string,
+      ...change: [values: object, options?: { input: object }]
+    ) => {
       vi.spyOn(app.get(ArchiveTestItem), 'apply').mockImplementationOnce(
         async ({ actor }) => {
-          await store.update(actor, id, { status: 'done' });
+          await store.update(actor, id, ...change);
         },
       );
       return inTenant(() =>
@@ -458,12 +461,16 @@ describe('approvals on test items (e2e)', () => {
         }),
       );
     };
-    await expect(finish(record.id)).rejects.toThrow(
+    await expect(finish(record.id, { status: 'done' })).rejects.toThrow(
       /TestItem.*"status".*\.readOnly\(\)/,
     );
+    // An add-on's value (a custom field) too: it comes in an update's body.
+    await expect(
+      finish(record.id, {}, { input: { custom: { stamp: 'ok' } } }),
+    ).rejects.toThrow(/TestItem.*"custom".*\.readOnly\(\)/);
     expect((await item(record.id)).status).toBe('draft');
     // Another record's fields are not what this approval guards.
-    await finish(other.id);
+    await finish(other.id, { status: 'done' });
     expect((await item(other.id)).status).toBe('done');
   });
 

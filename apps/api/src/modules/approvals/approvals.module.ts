@@ -123,23 +123,26 @@ export class ApprovalsExtension implements RecordHooks {
   async updating({
     before,
     changes,
+    input,
   }: {
     before: Record<string, unknown>;
     changes: Record<string, unknown>;
+    input: Record<string, unknown>;
   }) {
     const { subject, fields } = this.record;
     const id = before.id as string;
     const effect = applyingEffect();
     if (effect?.subject === subject && effect.id === id) {
-      const settable = Object.entries(writableFields(fields)).find(
-        ([name, field]) =>
-          Object.keys(fieldColumns({ [name]: field })).some(
-            (column) => changes[column] !== undefined,
-          ),
+      const own = Object.entries(writableFields(fields)).find(([name, field]) =>
+        Object.keys(fieldColumns({ [name]: field })).some(
+          (column) => changes[column] !== undefined,
+        ),
       );
+      // `input` is an update's body: what an add-on keeps (a custom field).
+      const settable = own?.[0] ?? Object.keys(input)[0];
       if (settable) {
         throw new Error(
-          `Approvals: an effect of ${subject} sets "${settable[0]}", which any update may set without the approval: declare it .readOnly().`,
+          `Approvals: an effect of ${subject} sets "${settable}", which any update may set without the approval: set a field declared .readOnly() instead.`,
         );
       }
     }
