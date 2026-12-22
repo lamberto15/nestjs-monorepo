@@ -33,24 +33,29 @@ function linear(value: string): number[] {
 const luminance = ([r, g, b]: number[]) =>
   0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 
+const token = (block: string, name: string) =>
+  linear(new RegExp(`--${name}: (oklch\\([^)]*\\))`).exec(block)![1]!);
+
+// sRGB gamma is applied to the mixed colour, as a browser blends in sRGB.
+const encode = (c: number) =>
+  c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+const decode = (c: number) =>
+  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+/** `fg` at `alpha` over `under`, as a tint or a halo shows. */
+const mix = (fg: number[], under: number[], alpha: number) =>
+  fg.map((c, i) => decode((1 - alpha) * encode(under[i]!) + alpha * encode(c)));
+
+const contrast = (one: number[], other: number[]) => {
+  const [a, b] = [luminance(one), luminance(other)].toSorted(
+    (x, y) => y - x,
+  ) as [number, number];
+  return (a + 0.05) / (b + 0.05);
+};
+
 /** The contrast of `--destructive` on `--background` (or another surface token) with `alpha` of it mixed in. */
 function contrastOf(block: string, alpha: number, surface = 'background') {
-  const token = (name: string) =>
-    new RegExp(`--${name}: (oklch\\([^)]*\\))`).exec(block)![1]!;
-  // sRGB gamma is applied to the mixed colour, as a browser blends in sRGB.
-  const encode = (c: number) =>
-    c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
-  const decode = (c: number) =>
-    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  const fg = linear(token('destructive'));
-  const background = linear(token(surface));
-  const tint = fg.map((c, i) =>
-    decode((1 - alpha) * encode(background[i]!) + alpha * encode(c)),
-  );
-  const [light, dark] = [luminance(fg), luminance(tint)].toSorted(
-    (a, b) => b - a,
-  ) as [number, number];
-  return (light + 0.05) / (dark + 0.05);
+  const fg = token(block, 'destructive');
+  return contrast(fg, mix(fg, token(block, surface), alpha));
 }
 
 describe('the destructive colour', () => {
@@ -75,20 +80,37 @@ describe('the destructive colour', () => {
 describe('the chart colour of a single series', () => {
   const light = css.slice(css.indexOf(':root'), css.indexOf('\n.dark {'));
   const dark = css.slice(css.indexOf('\n.dark {'));
-  const chart2 = (block: string, surface: string) => {
-    const token = (name: string) =>
-      new RegExp(`--${name}: (oklch\\([^)]*\\))`).exec(block)![1]!;
-    const [a, b] = [
-      luminance(linear(token('chart-2'))),
-      luminance(linear(token(surface))),
-    ].toSorted((x, y) => y - x) as [number, number];
-    return (a + 0.05) / (b + 0.05);
-  };
+  const chart2 = (block: string, surface: string) =>
+    contrast(token(block, 'chart-2'), token(block, surface));
 
   // The bars use --chart-2, not --primary (near-white in the dark theme): WCAG
   // 1.4.11 asks 3:1 of a graphic against what it sits on.
   it('has 3:1 against the page and a card in both themes', () => {
     expect(chart2(light, 'background')).toBeGreaterThanOrEqual(3);
     expect(chart2(dark, 'card')).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('the focus indicator', () => {
+  const light = css.slice(css.indexOf(':root'), css.indexOf('\n.dark {'));
+  const dark = css.slice(css.indexOf('\n.dark {'));
+
+  // WCAG 1.4.11: 3:1 against what is around it. The border is `--ring`, the
+  // halo `ring-ring/50`, on some elements the only mark there is.
+  it.each([
+    ['light', 'ring', light, ['background', 'card', 'popover', 'muted']],
+    ['light', 'sidebar-ring', light, ['sidebar', 'sidebar-accent']],
+    ['dark', 'ring', dark, ['background', 'card', 'popover', 'muted']],
+    ['dark', 'sidebar-ring', dark, ['sidebar', 'sidebar-accent']],
+  ])('has 3:1 in the %s theme (--%s)', (_theme, name, block, surfaces) => {
+    for (const surface of surfaces) {
+      const ring = token(block, name);
+      const under = token(block, surface);
+      expect(contrast(ring, under), surface).toBeGreaterThanOrEqual(3);
+      expect(
+        contrast(mix(ring, under, 0.5), under),
+        `halo on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 });
