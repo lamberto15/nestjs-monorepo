@@ -42,7 +42,7 @@ application/problem+json`:
   the logs, found by `requestId`.
 - Two requests racing for one unique key: the database's index decides, and
   the loser gets 409 `conflict` (or the module's own code where it maps the
-  violation). A value the database cannot read as its column's type (most
+  violation). So does one that refers to what another just deleted. A value the database cannot read as its column's type (most
   often a malformed id), or that the type cannot hold (a number too large),
   is 400 `invalid_value`.
 - Other fields an exception carries are kept (`retryAfter`, `etag`).

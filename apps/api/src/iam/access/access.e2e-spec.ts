@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { TokenService } from '@nestjs/authentication';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   accessModules,
   member,
@@ -17,7 +17,7 @@ import { auditLog } from '../audit/audit.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { AccessService } from './access.service.js';
-import { rolePermissions, userRoles } from './access.tables.js';
+import { rolePermissions, roles, userRoles } from './access.tables.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -148,6 +148,37 @@ describe('access control (e2e)', () => {
 
     await call('PATCH', url, admin.headers, { roleIds: [roleId] });
     expect((await save([])).statusCode).toBe(204);
+  });
+
+  it('answers 409 when a role is deleted while it is being given', async () => {
+    const created = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `racing-${randomUUID().slice(0, 8)}`,
+      permissions: [],
+    });
+    const roleId = created.json().id as string;
+    const target = await member(app, admin.tenantId, []);
+    let save!: ReturnType<typeof call>;
+    await app.get(Tenancy).run(admin.tenantId, () =>
+      db().transaction(async (tx) => {
+        await tx.delete(roles).where(eq(roles.id, roleId));
+        // Found by the save's checks, which don't see the delete yet.
+        save = call('PATCH', `/v1/access/users/${target.id}`, admin.headers, {
+          roleIds: [roleId],
+        });
+        await vi.waitFor(async () => {
+          const waiting = await db()
+            .select({ query: sql`query` })
+            .from(sql`pg_stat_activity`)
+            .where(
+              sql`wait_event_type = 'Lock' and query like 'insert into "user_roles"%'`,
+            );
+          expect(waiting).toHaveLength(1);
+        });
+      }),
+    );
+    const answer = await save;
+    expect(answer.statusCode).toBe(409);
+    expect(answer.json().code).toBe('conflict');
   });
 
   it('refuses a role save or delete from a stale read: 412 with If-Match', async () => {

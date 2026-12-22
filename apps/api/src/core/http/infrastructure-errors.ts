@@ -17,9 +17,12 @@ const overloaded = (code: string, message: string, cause: unknown) =>
 /**
  * The overload errors of the database and the queue as 503 problems with
  * Retry-After, not 500s: the request was fine, the service could not take it
- * in time. Clients and load balancers retry. A unique violation no service
+ * in time, or took back what it had done of it (a deadlock). Clients and
+ * load balancers retry. A unique violation no service
  * mapped to its own code is a 409 `conflict`: two requests raced for the
  * same key, and the index decided (a service maps it where it can say more).
+ * So is a foreign key's: what the request names was deleted while it ran, or
+ * what it deletes was just put to use.
  * A value the database can't read as its column's type (bodies and queries
  * are validated first, so most often a malformed id in the path, but also
  * an enum, number or JSON text that got past validation) is a 400
@@ -43,6 +46,17 @@ export function infrastructureError(error: unknown) {
         },
         { cause: error },
       );
+    case 'foreign_key_violation':
+      return new ConflictException(
+        {
+          code: 'conflict',
+          message:
+            'Something it refers to was just deleted, or is still in use: reload and try again.',
+        },
+        { cause: error },
+      );
+    case 'deadlock':
+    case 'serialization_failure':
     case 'pool_exhausted':
       return overloaded(
         'database_busy',

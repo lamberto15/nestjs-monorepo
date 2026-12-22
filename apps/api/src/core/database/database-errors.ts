@@ -14,6 +14,8 @@
  *   that the type can't hold: a malformed id in a path (`/notes/abc` against
  *   a uuid, 22P02), a NUL character in a text (22021, in jsonb 22P05), a
  *   number (22003) or a date (22008) out of range.
+ * - `lock_timeout`: a lock was not to be had within `lock_timeout` (55P03);
+ *   retryable from the start of the transaction.
  * - `deadlock`: PostgreSQL aborted one of two conflicting transactions
  *   (40P01); retryable from the start of the transaction.
  * - `serialization_failure`: a concurrent commit conflicted with this
@@ -27,6 +29,7 @@ export type DatabaseErrorKind =
   | 'statement_timeout'
   | 'read_only'
   | 'invalid_text'
+  | 'lock_timeout'
   | 'deadlock'
   | 'serialization_failure';
 
@@ -41,6 +44,7 @@ const BY_SQLSTATE: Record<string, DatabaseErrorKind> = {
   '22P05': 'invalid_text',
   '22003': 'invalid_text',
   '22008': 'invalid_text',
+  '55P03': 'lock_timeout',
   '40P01': 'deadlock',
   '40001': 'serialization_failure',
 };

@@ -188,6 +188,27 @@ describe('ProblemDetailsFilter', () => {
     expect(answer(new Unmapped('internal')).status).toBe(500);
   });
 
+  it('answers a transaction PostgreSQL gave up as a 503 to try again', () => {
+    const error = new Error('Failed query', {
+      cause: Object.assign(new Error('deadlock detected'), { code: '40P01' }),
+    });
+    expect(answer(error)).toMatchObject({
+      status: 503,
+      code: 'database_busy',
+      retryAfter: 1,
+    });
+  });
+
+  it('answers a foreign key violation no service mapped as a 409 conflict', () => {
+    // A role deleted while it was being given to someone.
+    const error = new Error('Failed query: insert into "user_roles"', {
+      cause: Object.assign(new Error('violates foreign key'), {
+        code: '23503',
+      }),
+    });
+    expect(answer(error)).toMatchObject({ status: 409, code: 'conflict' });
+  });
+
   it('answers a unique violation no service mapped as a 409 conflict', () => {
     // Drizzle wraps the driver's error; the SQLSTATE is in its cause.
     const error = new Error('Failed query', {
