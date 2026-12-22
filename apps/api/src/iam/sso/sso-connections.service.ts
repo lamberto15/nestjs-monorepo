@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
   ConflictException,
@@ -107,7 +108,11 @@ export class SsoConnectionsService {
   }
 
   async create(actor: UserPrincipal, input: CreateConnection, ip?: string) {
-    await this.checkRoles(actor, input);
+    await this.checkRoles(
+      actor,
+      input,
+      await this.repository.heldRoleIds(this.tenancy.tenantId()),
+    );
     if (input.protocol === 'oauth2' && input.groupsAttribute) {
       throw fieldsRefused('oauth2', ['groupsAttribute']);
     }
@@ -172,21 +177,22 @@ export class SsoConnectionsService {
     actor: UserPrincipal,
     session: unknown,
     id: string,
-    changes: UpdateConnection,
+    input: UpdateConnection,
     ip?: string,
   ) {
     const before = await this.find(id);
     const own: readonly string[] = PROTOCOL_FIELDS[before.protocol];
     const wrong: string[] = ALL_PROTOCOL_FIELDS.filter(
-      (field) => !own.includes(field) && changes[field] !== undefined,
+      (field) => !own.includes(field) && input[field] !== undefined,
     );
     // An OAuth 2.0 connection's groups are `mapping.groups`.
-    if (before.protocol === 'oauth2' && changes.groupsAttribute) {
+    if (before.protocol === 'oauth2' && input.groupsAttribute) {
       wrong.push('groupsAttribute');
     }
     if (wrong.length > 0) {
       throw fieldsRefused(before.protocol, wrong);
     }
+    const changes = changesOf(before, input);
     if (before.protocol === 'oauth2') {
       const method =
         changes.tokenEndpointAuthMethod ?? before.tokenEndpointAuthMethod;
@@ -198,24 +204,28 @@ export class SsoConnectionsService {
         throw missingFields(['clientSecret']);
       }
     }
-    // Who the IdP is (its keys, URLs, client, claims) decides who gets the
-    // roles a connection hands out: whoever changes it takes those roles
-    // over, and must be able to grant them, as if they had mapped them.
+    // Who the IdP is (its keys, URLs, client, claims) decides which members
+    // a connection signs in, and who gets the roles it maps: whoever changes
+    // it takes those roles over, and must be able to grant them. Turning it
+    // on too: who set it up isn't known.
     const trustChanged =
+      changes.enabled ||
       ALL_PROTOCOL_FIELDS.some((field) => changes[field] !== undefined) ||
       changes.groupsAttribute !== undefined;
-    const kept = trustChanged
-      ? (await this.roleMappingsOf(id))
-          .filter((mapping) =>
-            mapping.group === null
-              ? changes.defaultRoleIds === undefined
-              : changes.roleMappings === undefined,
-          )
-          .map((mapping) => mapping.roleId)
+    const reached = trustChanged
+      ? [
+          ...(await this.repository.heldRoleIds(this.tenancy.tenantId())),
+          ...(await this.roleMappingsOf(id))
+            .filter((mapping) =>
+              mapping.group === null
+                ? changes.defaultRoleIds === undefined
+                : changes.roleMappings === undefined,
+            )
+            .map((mapping) => mapping.roleId),
+        ]
       : [];
-    await this.checkRoles(actor, changes, kept);
-    const issuerChanged =
-      changes.issuer !== undefined && changes.issuer !== before.issuer;
+    await this.checkRoles(actor, changes, reached);
+    const issuerChanged = changes.issuer !== undefined;
     const row = await this.txHost.withTransaction(async () => {
       const turnedOff =
         changes.enabled === false &&
@@ -581,17 +591,18 @@ export class SsoConnectionsService {
    * Whoever maps a group to a role, or gives one to just-in-time members,
    * must be able to grant it themselves (the access API's rule): else
    * `Access.manageSso` and an IdP of one's own would hand out any role.
-   * `kept`: the roles already mapped, when the IdP itself changes.
+   * `reached`: the roles that IdP gets at besides, when they choose it: the
+   * members' (it signs them in) and those already mapped.
    */
   private async checkRoles(
     actor: UserPrincipal,
     input: Partial<Pick<RoleSetup, 'roleMappings' | 'defaultRoleIds'>>,
-    kept: readonly string[] = [],
+    reached: readonly string[],
   ) {
     const roleIds = [
       ...(input.roleMappings ?? []).map((mapping) => mapping.roleId),
       ...(input.defaultRoleIds ?? []),
-      ...kept,
+      ...reached,
     ];
     if (roleIds.length > 0) {
       await this.roles.checkRoleGrant(actor, [...new Set(roleIds)]);
@@ -747,6 +758,19 @@ export class SsoConnectionsService {
     };
   }
 }
+
+/**
+ * What a PATCH changes: a field sent as it is stored is left out (the web
+ * app sends them all), so it asks for no right, and never undoes what
+ * someone else changes meanwhile.
+ */
+const changesOf = (before: SsoConnection, input: UpdateConnection) =>
+  Object.fromEntries(
+    Object.entries(input).filter(
+      ([field, value]) =>
+        !isDeepStrictEqual(value, before[field as keyof SsoConnection]),
+    ),
+  ) as UpdateConnection;
 
 /** The role setup of a change, for its audit entry. */
 const roleDetails = (

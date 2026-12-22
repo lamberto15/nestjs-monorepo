@@ -101,6 +101,10 @@ export class SsoController {
       "An OpenID Connect connection's discovery document is fetched on the queue: `oidc.metadataFetchedAt` says when it arrived, `oidc.metadataError` why not. It signs nobody in before.",
   })
   @ApiCreatedResponse({ standardSchema: connectionSchema })
+  @ApiForbiddenResponse({
+    description:
+      "Not allowed by your permissions, or you can't grant every role the tenant's members hold: the provider can sign them in.",
+  })
   @ApiConflictResponse({
     description: '`sso_connection_name_taken`: on the `name` field.',
   })
@@ -121,6 +125,10 @@ export class SsoController {
       'Change a connection: turn it on or off, rotate its secret or certificates',
   })
   @ApiOkResponse({ standardSchema: connectionSchema })
+  @ApiForbiddenResponse({
+    description:
+      "Not allowed by your permissions, or, to turn it on or change who its provider is (issuer, client, endpoints, keys, claims), you can't grant every role the tenant's members hold and the connection maps.",
+  })
   @ApiConflictResponse({
     description:
       '`sso_connection_name_taken`; `sso_lockout`: SSO is required, and turning this one off would leave none on, or you without the one you signed in through.',

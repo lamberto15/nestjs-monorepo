@@ -2,6 +2,8 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { userRoles } from '../access/access.tables.js';
+import { liveGrant } from '../access/roles.service.js';
 import { ssoConnections, ssoRoleMappings } from './sso.tables.js';
 
 type SsoConnection = typeof ssoConnections.$inferSelect;
@@ -138,6 +140,15 @@ export class SsoConnectionsRepository {
       )
       .returning();
     return row;
+  }
+
+  /** The roles the tenant's members hold, by grants still running. */
+  async heldRoleIds(tenantId: string) {
+    const rows = await this.db
+      .selectDistinct({ roleId: userRoles.roleId })
+      .from(userRoles)
+      .where(and(eq(userRoles.tenantId, tenantId), liveGrant(userRoles)));
+    return rows.map((row) => row.roleId);
   }
 
   roleMappingsOf(connectionId: string) {

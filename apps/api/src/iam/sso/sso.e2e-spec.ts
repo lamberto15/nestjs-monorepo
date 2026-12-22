@@ -218,18 +218,7 @@ describe('enterprise SSO (e2e)', () => {
       expect(String(row!.stored)).not.toContain(secret);
     });
 
-    it('take changing who the IdP is only from whoever may grant the roles it maps', async () => {
-      const [administrator] = await roleIds(app, tenantId, 'administrator');
-      const created = await call('POST', '/v1/sso/connections', admin.headers, {
-        protocol: 'oidc',
-        name: `mapped-${randomUUID().slice(0, 8)}`,
-        issuer: 'https://login.acme.test',
-        clientId: 'app',
-        clientSecret: newSecret(),
-        roleMappings: [{ group: 'admins', roleId: administrator }],
-      });
-      expect(created.statusCode, created.body).toBe(201);
-      const url = `/v1/sso/connections/${created.json().id}`;
+    it('take who signs people in only from whoever may grant every role members hold', async () => {
       const role = await call('POST', '/v1/access/roles', admin.headers, {
         name: `SSO manager ${randomUUID().slice(0, 6)}`,
         permissions: [
@@ -238,31 +227,54 @@ describe('enterprise SSO (e2e)', () => {
       });
       expect(role.statusCode, role.body).toBe(201);
       const manager = await member(app, tenantId, [role.json().id]);
+      const oidc = { issuer: 'https://login.acme.test', clientId: 'app' };
+      const create = (headers: Record<string, string>) =>
+        call('POST', '/v1/sso/connections', headers, {
+          protocol: 'oidc',
+          name: `managed-${randomUUID().slice(0, 8)}`,
+          ...oidc,
+          clientSecret: newSecret(),
+        });
 
-      // A name is not who the IdP is.
-      const renamed = await call('PATCH', url, manager.headers, {
-        name: `renamed-${randomUUID().slice(0, 8)}`,
-      });
-      expect(renamed.statusCode, renamed.body).toBe(200);
-      // An IdP of their own would hand out the administrator role.
+      // No role mapped: an IdP signs the members in with the roles they hold.
+      const theirs = await create(manager.headers);
+      expect(theirs.statusCode, theirs.body).toBe(403);
+      const created = await create(admin.headers);
+      expect(created.statusCode, created.body).toBe(201);
+      const change = (headers: Record<string, string>, changes: object) =>
+        call(
+          'PATCH',
+          `/v1/sso/connections/${created.json().id}`,
+          headers,
+          changes,
+        );
       for (const changes of [
         { issuer: 'https://evil.acme.test' },
         { clientId: 'theirs' },
+        { clientSecret: newSecret() },
+        { enabled: true },
       ]) {
-        const refused = await call('PATCH', url, manager.headers, changes);
-        expect(refused.statusCode, refused.body).toBe(403);
+        const refused = await change(manager.headers, changes);
+        expect(
+          refused.statusCode,
+          `${Object.keys(changes).join()}: ${refused.body}`,
+        ).toBe(403);
       }
-      const kept = await call('GET', url, admin.headers);
-      expect(kept.json().oidc).toMatchObject({
-        issuer: 'https://login.acme.test',
-        clientId: 'app',
+      // A new name, sent with the rest as it was (the web app does), and turning it off.
+      const renamed = await change(manager.headers, {
+        name: `renamed-${randomUUID().slice(0, 8)}`,
+        ...oidc,
       });
+      expect(renamed.statusCode, renamed.body).toBe(200);
+      expect(renamed.json()).toMatchObject({ enabled: false, oidc });
+      expect((await change(admin.headers, { enabled: true })).statusCode).toBe(
+        200,
+      );
+      const off = await change(manager.headers, { enabled: false });
+      expect(off.statusCode, off.body).toBe(200);
       expect(
-        (
-          await call('PATCH', url, admin.headers, {
-            issuer: 'https://login2.acme.test',
-          })
-        ).statusCode,
+        (await change(admin.headers, { issuer: 'https://login2.acme.test' }))
+          .statusCode,
       ).toBe(200);
     });
 

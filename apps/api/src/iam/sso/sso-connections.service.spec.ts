@@ -24,6 +24,7 @@ describe('SsoConnectionsService', () => {
   const repository = {
     findById: vi.fn(),
     lockEnabled: vi.fn(),
+    heldRoleIds: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -61,6 +62,7 @@ describe('SsoConnectionsService', () => {
     vi.resetAllMocks();
     repository.roleMappingsOfAll.mockResolvedValue([]);
     repository.lockEnabled.mockResolvedValue(['c1']);
+    repository.heldRoleIds.mockResolvedValue(['held']);
     const moduleRef = await Test.createTestingModule({
       providers: [
         SsoConnectionsService,
@@ -168,10 +170,18 @@ describe('SsoConnectionsService', () => {
         idpSsoUrl: 'https://x',
       } as never),
     ).rejects.toBeInstanceOf(BadRequestException);
+    // Its column holds that value on every connection: still not its field.
+    repository.findById.mockResolvedValue({
+      ...oidc,
+      allowIdpInitiated: false,
+    });
+    await expect(
+      service.update(actor, undefined, 'c1', { allowIdpInitiated: false }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(repository.update).not.toHaveBeenCalled();
   });
 
-  it('checks the kept roles when the IdP itself changes', async () => {
+  it("checks the members' roles and the mapped ones when the IdP itself changes", async () => {
     repository.findById.mockResolvedValue(oidc);
     repository.roleMappingsOf.mockResolvedValue([
       { group: 'admins', roleId: 'r1' },
@@ -180,8 +190,32 @@ describe('SsoConnectionsService', () => {
     await expect(
       service.update(actor, undefined, 'c1', { clientId: 'other' } as never),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(roles.checkRoleGrant).toHaveBeenCalledWith(actor, ['r1']);
+    expect(roles.checkRoleGrant).toHaveBeenCalledWith(actor, ['held', 'r1']);
     expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('leaves out what is sent again as it is, and asks for no role', async () => {
+    const oauth2 = {
+      ...oidc,
+      protocol: 'oauth2',
+      scopes: ['profile'],
+      mapping: { subject: 'id', email: 'mail', emailVerified: 'never' },
+    };
+    repository.findById.mockResolvedValue(oauth2);
+    repository.update.mockResolvedValue(oauth2);
+    await service.update(actor, undefined, 'c1', {
+      name: 'Lark',
+      enabled: true,
+      clientId: 'client',
+      scopes: ['profile'],
+      // jsonb keeps no key order.
+      mapping: { emailVerified: 'never', email: 'mail', subject: 'id' },
+    });
+    expect(repository.update).toHaveBeenCalledWith('c1', {
+      name: 'Lark',
+      updatedAt: expect.any(Date),
+    });
+    expect(roles.checkRoleGrant).not.toHaveBeenCalled();
   });
 
   it('ends the sessions a connection signed in once it is turned off', async () => {

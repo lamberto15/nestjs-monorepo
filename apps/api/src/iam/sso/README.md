@@ -25,10 +25,11 @@ tenant's audit log (`auth.sign-in-failed`). A first sign-in provisions the
 person just in time (`jitProvisioning`) or links the account of a
 verified address; roles come from the connection's default roles and its
 group mappings, granted only within what the mapping's author could grant.
-Changing who the IdP is (its protocol settings: issuer, client, endpoints,
-keys, claim mapping, groups attribute) takes being able to grant every role
-the connection already maps (403 otherwise): `Access.manageSso` over a
-connection mapping to administrators is as strong as administrator.
+Adding a connection, turning one on, or changing who its IdP is (its
+protocol settings: issuer, client, endpoints, keys, claim mapping, groups
+attribute) takes being able to grant every role the tenant's members hold
+and the connection maps (403 otherwise; in practice, an administrator):
+the IdP can sign in any member with an address of a verified domain.
 
 Jobs (queue `sso`, system job `sso`): an OIDC connection's discovery
 document, and a domain's TXT record (`_sso-verification.<domain>`).
