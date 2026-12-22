@@ -22,10 +22,10 @@ import {
   TableHeader,
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { PlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
@@ -36,6 +36,7 @@ import {
   formsQuery,
   useCreateForm,
 } from './api';
+import { LoadMore } from './load-more';
 
 /**
  * The tenant's forms (apps/api/src/modules/forms/README.md): each with its
@@ -46,7 +47,13 @@ import {
 export function FormsPage() {
   const { t } = useTranslation('forms');
   const enabled = useQuery(formsEnabledQuery);
-  const forms = useQuery({ ...formsQuery, enabled: enabled.data === true });
+  const [search, setSearch] = useState('');
+  const name = useDeferredValue(search.trim());
+  const forms = useInfiniteQuery({
+    ...formsQuery(name),
+    enabled: enabled.data === true,
+  });
+  const items = forms.data?.pages.flatMap((page) => page.items) ?? [];
   const mayEdit = useCan('Form.edit');
   const maySubmit = useCan('Form.submit');
   const mayRead = useCan('Form.readResponses');
@@ -74,14 +81,23 @@ export function FormsPage() {
           )
         }
       />
+      <Input
+        type="search"
+        className="max-w-xs"
+        value={search}
+        aria-label={t('search')}
+        placeholder={t('search')}
+        maxLength={200}
+        onChange={(event) => setSearch(event.target.value)}
+      />
       {forms.isPending ? (
         <Skeleton className="h-40 w-full" aria-busy />
-      ) : forms.isError ? (
+      ) : !forms.data ? (
         <p role="alert" className="text-sm text-destructive">
           {t('error')}
         </p>
-      ) : forms.data.items.length === 0 ? (
-        <EmptyState title={t('empty')} />
+      ) : items.length === 0 ? (
+        <EmptyState title={name ? t('noMatch') : t('empty')} />
       ) : (
         <div className="overflow-hidden rounded-md border">
           <Table aria-label={t('title')}>
@@ -96,7 +112,7 @@ export function FormsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {forms.data.items.map((form) => (
+              {items.map((form) => (
                 <TableRow key={form.id}>
                   <TableCell className="font-medium">
                     {mayEdit ? (
@@ -174,6 +190,7 @@ export function FormsPage() {
           </Table>
         </div>
       )}
+      <LoadMore list={forms} />
       <CreateFormDialog open={creating} onOpenChange={setCreating} />
     </Page>
   );

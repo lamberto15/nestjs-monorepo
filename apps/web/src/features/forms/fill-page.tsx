@@ -9,7 +9,11 @@ import {
   TableHeader,
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +39,7 @@ import {
   pagesOf,
   stateOf,
 } from './form-renderer';
+import { LoadMore } from './load-more';
 
 /** Whether an error's path (`answers.<key>…`) is one of these fields'. */
 const onPage = (path: string, keys: ReadonlySet<string>) =>
@@ -287,7 +292,8 @@ export function FormFill(props: {
 export function SubmissionsPage(props: { formId: string }) {
   const { t, i18n } = useTranslation('forms');
   const form = useQuery(formQuery(props.formId));
-  const submissions = useQuery(submissionsQuery(props.formId));
+  const submissions = useInfiniteQuery(submissionsQuery(props.formId));
+  const sent = submissions.data?.pages.flatMap((page) => page.items) ?? [];
   const everyone = useCan('Form.readResponses');
 
   return (
@@ -303,11 +309,11 @@ export function SubmissionsPage(props: { formId: string }) {
       />
       {submissions.isPending ? (
         <Skeleton className="h-40 w-full" aria-busy />
-      ) : submissions.isError ? (
+      ) : !submissions.data ? (
         <p role="alert" className="text-sm text-destructive">
           {t('error')}
         </p>
-      ) : submissions.data.items.length === 0 ? (
+      ) : sent.length === 0 ? (
         <EmptyState title={t('noSubmissions')} />
       ) : (
         <div className="overflow-hidden rounded-md border">
@@ -320,7 +326,7 @@ export function SubmissionsPage(props: { formId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {submissions.data.items.map((submission) => (
+              {sent.map((submission) => (
                 <TableRow key={submission.id}>
                   <TableCell>
                     {new Date(submission.createdAt).toLocaleString(
@@ -350,6 +356,7 @@ export function SubmissionsPage(props: { formId: string }) {
           </Table>
         </div>
       )}
+      <LoadMore list={submissions} />
     </Page>
   );
 }

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
@@ -733,6 +733,56 @@ describe('forms', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Something went wrong.')).toBeVisible();
+  });
+
+  it('pages the forms and the submissions, and searches forms by name', async () => {
+    useFormsApi({ can: ['Form.read', 'Form.submit'] });
+    const sent = (id: string, name: string) => ({
+      id,
+      version: 1,
+      createdAt: at,
+      answers: { name },
+    });
+    server.use(
+      http.get('/v1/forms', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('name.contains')) {
+          return HttpResponse.json({
+            items: [form({ name: 'Old audit' })],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json(
+          query.get('cursor')
+            ? { items: [form({ id: 'f2', name: 'Exit' })], nextCursor: null }
+            : { items: [form()], nextCursor: 'next' },
+        );
+      }),
+      http.get(`/v1/forms/${FORM_ID}/submissions`, ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get('cursor')
+            ? { items: [sent('s2', 'Bo')], nextCursor: null }
+            : { items: [sent('s1', 'Ada')], nextCursor: 'next' },
+        ),
+      ),
+    );
+    const { router } = await renderApp('/forms');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Exit')).toBeVisible();
+    expect(screen.getByText('Intake')).toBeVisible();
+    await user.type(screen.getByLabelText('Search by name'), 'audit');
+    expect(await screen.findByText('Old audit')).toBeVisible();
+
+    await act(() =>
+      router.navigate({
+        to: '/forms/$formId/submissions',
+        params: { formId: FORM_ID },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Bo')).toBeVisible();
+    expect(screen.getByText('Ada')).toBeVisible();
   });
 
   it('shows a group’s answers as text', async () => {

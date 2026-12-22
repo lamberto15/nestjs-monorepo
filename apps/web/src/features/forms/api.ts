@@ -4,6 +4,8 @@ import {
   type paths,
 } from '@nestjs-monorepo/api-client';
 import {
+  infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQueryClient,
@@ -57,11 +59,26 @@ export const formsEnabledQuery = queryOptions({
     items.find((s) => s.key === 'forms.enabled')?.value === true,
 });
 
-export const formsQuery = queryOptions({
-  queryKey: [...formsKey, 'list'],
-  queryFn: () =>
-    unwrap(api.GET('/v1/forms', { params: { query: { limit: 100 } } })),
-});
+/** The forms, newest first, cursor pages; `name`: those whose name contains it. */
+export const formsQuery = (name: string) =>
+  infiniteQueryOptions({
+    queryKey: [...formsKey, 'list', name],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/v1/forms', {
+          params: {
+            query: {
+              limit: 50,
+              ...(name && { 'name.contains': name }),
+              ...(pageParam && { cursor: pageParam }),
+            },
+          },
+        }),
+      ),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+  });
 
 export const formQuery = (id: string) =>
   queryOptions({
@@ -106,14 +123,19 @@ export const sourceOptionsQuery = (id: string, key: string, q: string) =>
   });
 
 export const submissionsQuery = (formId: string) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: [...formsKey, formId, 'submissions'],
-    queryFn: () =>
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/v1/forms/{formId}/submissions', {
-          params: { path: { formId }, query: { limit: 100 } },
+          params: {
+            path: { formId },
+            query: { limit: 50, ...(pageParam && { cursor: pageParam }) },
+          },
         }),
       ),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
 function useRefresh() {
