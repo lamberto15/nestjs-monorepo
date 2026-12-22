@@ -28,7 +28,7 @@ import { AttachmentsService } from '../attachments/attachments.service.js';
 import { BrandingService } from '../branding/branding.service.js';
 import { PeopleService } from '../people/people.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
-import { type RecordDeclaration, recordView } from '../records/record.js';
+import type { RecordDeclaration } from '../records/record.js';
 import { Records } from '../records/records.service.js';
 import { tenantFileKey } from '../storage/storage.keys.js';
 import { DocumentTemplates } from './document-templates.js';
@@ -172,10 +172,7 @@ export class DocumentsService {
       requestedBy: principalKey(principal),
       locale: request.locale,
     };
-    const shown = await presenter.one(
-      principal,
-      recordView(declaration, found) as Record<string, unknown>,
-    );
+    const shown = await presenter.one(principal, found);
     const issued = await this.repository.findIssued({
       subject: request.subject,
       recordId: request.recordId,
@@ -346,10 +343,7 @@ export class DocumentsService {
         visibleTo: principal,
       });
       updatedAt = found.updatedAt as Date;
-      shown = await presenter.one(
-        principal,
-        recordView(declaration, found) as Record<string, unknown>,
-      );
+      shown = await presenter.one(principal, found);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw new DocumentFailure(DOCUMENT_ERRORS.recordGone);

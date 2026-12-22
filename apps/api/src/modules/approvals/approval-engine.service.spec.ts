@@ -1,11 +1,13 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { Test } from '@nestjs/testing';
 import { WorkflowClient } from '@nestjs/workflows';
+import { createHash } from 'node:crypto';
 import { Events } from '../../core/outbox/events.js';
 import { SystemContext } from '../../iam/access/system-context.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
+import { Records } from '../records/records.service.js';
 import { ApprovalDelegationsRepository } from './approval-delegations.repository.js';
 import { AfterCommit, ApprovalEngine } from './approval-engine.service.js';
 import type { ApprovalPolicy } from './approval-policy.js';
@@ -66,6 +68,8 @@ describe('ApprovalEngine', () => {
   const events = { publish: vi.fn() };
   const workflows = { signal: vi.fn() };
   const system = { current: vi.fn() };
+  const store = { findOne: vi.fn() };
+  const records = { of: () => ({ store, declaration: { fields: {} } }) };
   const txHost = {
     tx: {},
     withTransaction: (...args: unknown[]) =>
@@ -93,13 +97,34 @@ describe('ApprovalEngine', () => {
         { provide: Events, useValue: events },
         { provide: WorkflowClient, useValue: workflows },
         { provide: SystemContext, useValue: system },
+        { provide: Records, useValue: records },
         { provide: TransactionHost, useValue: txHost },
       ],
     })
-      // The registry, the records and i18n: unused by these transitions.
+      // The registry and i18n: unused by these transitions.
       .useMocker(() => ({}))
       .compile();
     engine = moduleRef.get(ApprovalEngine);
+  });
+
+  it('hashes every column of the record, one the API does not show too', async () => {
+    const row = { id: 'i1', title: 'Invoice 1', taxSealed: 'v1.a' };
+    const hash = (over: object = {}) => {
+      store.findOne.mockResolvedValueOnce({
+        ...row,
+        tenantId: 't1',
+        search: "'invoice':1",
+        ...over,
+      });
+      return engine.fingerprint('Invoice', 'i1');
+    };
+    const before = await hash();
+    // What the release before stored: a request pending over an upgrade still matches.
+    expect(before).toBe(
+      createHash('sha256').update(JSON.stringify(row)).digest('base64url'),
+    );
+    await expect(hash({ taxSealed: 'v1.b' })).resolves.not.toBe(before);
+    await expect(hash({ search: "'other':1" })).resolves.toBe(before);
   });
 
   describe('startStage', () => {

@@ -6,7 +6,8 @@ import type { List, ListQuery } from '../../core/http/list-query.js';
 import { validationException } from '../../core/http/problem-details.filter.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal } from '../../iam/auth/principal.js';
-import { type RecordDeclaration, recordView } from './record.js';
+import { fieldView } from '../fields/fields.js';
+import { type RecordDeclaration, shownNames } from './record.js';
 import { RECORD } from './record-extension.js';
 import { includeNameOf, relationsFrom } from './record-relations.js';
 import { RecordFeature, Records } from './records.service.js';
@@ -76,8 +77,8 @@ export const includeQuery = () => ({
 
 /**
  * Records as a caller reads them: the API's view (money as objects, no
- * tenant), what the record's add-ons show (`present()`), less the fields
- * the caller may not see (field-level permissions), and with `?include=`
+ * column nobody declared), what the record's add-ons show (`present()`),
+ * less the fields the caller may not see (field-level permissions), and with `?include=`
  * what they asked for (`can`, the add-ons' includes), left out of the
  * ETag. The list query too: validated against the list with its add-ons'
  * filters, refused on a field the caller may not use. Provided by
@@ -123,12 +124,26 @@ export class RecordPresenter {
 
   /** Records, as the caller may see them (each add-on's part read once for them all). */
   async many(user: Principal, rows: Record<string, unknown>[]) {
+    const { extensions } = this.registration;
     let views = rows.map(
-      (row) => recordView(this.declaration, row) as Record<string, unknown>,
+      (row) =>
+        fieldView(this.declaration.fields, row) as Record<string, unknown>,
     );
-    for (const hooks of this.registration.extensions) {
+    for (const hooks of extensions) {
       if (hooks.present) views = await hooks.present(user, views);
     }
+    const names = shownNames(this.declaration, [
+      ...Object.keys(this.feature.schemas.response.shape),
+      ...extensions.flatMap((hooks) => hooks.shows ?? []),
+    ]);
+    // Left out last: `present()` may read a column only its add-on knows.
+    views = views.map((view, index) =>
+      Object.fromEntries(
+        Object.entries(view).filter(
+          ([name]) => names.has(name) || !Object.hasOwn(rows[index]!, name),
+        ),
+      ),
+    );
     // Conditions read the rows: a view has no `<name>Minor` nor `<name>Currency`.
     return this.access.redactAll(
       user,

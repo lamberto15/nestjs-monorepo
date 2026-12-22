@@ -313,8 +313,23 @@ export function recordBaseKeys(
 }
 
 /**
+ * What of a record may leave its table: the engine's columns, the declared
+ * fields and `shown` (what its add-ons show). Any other column (its tenant,
+ * its search vector, a ciphertext, a blind index) stays.
+ */
+export const shownNames = (
+  declaration: RecordDeclaration,
+  shown: readonly string[] = [],
+): ReadonlySet<string> =>
+  new Set([
+    ...recordBaseKeys(declaration),
+    ...Object.keys(declaration.fields),
+    ...shown,
+  ]);
+
+/**
  * A record as the API shows it (and events and the audit log carry it):
- * money as objects, without its tenant (the request's own) or search vector.
+ * money as objects, only the columns `shownNames()` gives.
  */
 export function recordView<
   D extends RecordDeclaration,
@@ -322,11 +337,11 @@ export function recordView<
 >(
   declaration: D,
   row: Row,
+  shown?: readonly string[],
 ): Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'> {
-  const {
-    search: _search,
-    tenantId: _tenantId,
-    ...view
-  } = fieldView(declaration.fields, row) as Record<string, unknown>;
-  return view as Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'>;
+  const names = shownNames(declaration, shown);
+  const view = fieldView(declaration.fields, row) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(view).filter(([name]) => names.has(name)),
+  ) as Omit<FieldView<D['fields'], Row>, 'search' | 'tenantId'>;
 }

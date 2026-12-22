@@ -681,29 +681,25 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   }
 
   /**
-   * The record as the audit entry and the domain event carry it: the engine's
-   * columns, the declared fields and what add-ons show. A column a feature or
-   * add-on put on the table only for itself (a ciphertext, a blind index,
-   * internal state) stays out, and so does any secret or encrypted column.
+   * The record as the audit entry and the domain event carry it: what
+   * `recordView()` gives with the add-ons' `shows`, less any secret or
+   * encrypted column, one they show too.
    */
   private publicView(row: Row): Record<string, unknown> {
-    const allowed = new Set([
-      ...recordBaseKeys(this.declaration),
-      ...Object.keys(this.declaration.fields),
-      ...this.hooks.flatMap((hook) => hook.shows ?? []),
-    ]);
+    const view = recordView(
+      this.declaration,
+      row,
+      this.hooks.flatMap((hook) => hook.shows ?? []),
+    ) as Record<string, unknown>;
     for (const key of secretColumnsOf(this.table as unknown as PgTable)) {
-      allowed.delete(key);
+      delete view[key];
     }
     for (const column of this.encryption?.columns() ?? []) {
       if (column.table !== (this.table as unknown)) continue;
-      allowed.delete(column.key);
-      if (column.blindIndex) allowed.delete(column.blindIndex.key);
+      delete view[column.key];
+      if (column.blindIndex) delete view[column.blindIndex.key];
     }
-    const view = recordView(this.declaration, row) as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.entries(view).filter(([key]) => allowed.has(key)),
-    );
+    return view;
   }
 
   /** The audit entry and the domain event of a change, in its transaction. */

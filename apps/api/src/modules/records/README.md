@@ -109,7 +109,7 @@ What every record gets from the engine, in the write's transaction:
   core/outbox), payload `{ subject, id, by, record }`. Both carry the
   engine's columns, the declared fields and an add-on's `shows`; another
   column on the table (a ciphertext, a blind index, an add-on's own state)
-  stays out, though responses still show it;
+  stays out;
 - 409 `<item>_taken` for a unique value taken (on create, update, restore);
 - 409 `legal_hold` on a delete of a held record (iam/holds);
 - relations: 422 `reference_not_found` (a reference to a record that is
@@ -131,9 +131,11 @@ What every record gets from the engine, in the write's transaction:
   go for good, never held ones (`store.purge(ids)` locks and checks them
   again: one restored or held after the job picked it stays).
 
-Responses: the API's view (no tenant, no vector), what add-ons show, less
-the fields the caller may not read; `?include=can` adds
-`can.update|delete|restore`, outside the ETag.
+Responses: the engine's columns, the declared fields and what add-ons show,
+less the fields the caller may not read; `?include=can` adds
+`can.update|delete|restore`, outside the ETag. Another column on the table
+is never in one, unless the response schema (`recordSchemas()`'s `response`)
+names it.
 
 ## Writing an add-on
 
@@ -182,7 +184,8 @@ The contract:
   create and update); hooks read `input.namingSeriesId`.
 - **Presenter**: `shows` (keys `fields=` may pick) and `present(principal, views)`
   (one query for a page), before field-level redaction; export the response
-  shape for `recordSchemas(ITEM, { response })`.
+  shape for `recordSchemas(ITEM, { response })`. `views` hold every column of
+  the row; one that neither names is left out after.
 - **`include=`**: `include: { name, values(principal, ids) }`, outside the ETag.
 - **List**: `filters(table)` (FilterFields, `?tag=`), merged into the list at startup;
   `listFields(principal)` (`{ fields, select? }`, the tenant's `custom.<key>`),

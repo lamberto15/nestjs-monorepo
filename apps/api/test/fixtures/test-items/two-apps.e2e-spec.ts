@@ -69,6 +69,23 @@ describe('records: two apps in one process (e2e)', () => {
     }
   });
 
+  it('shows a column only where something declares it, with ?include= too', async () => {
+    for (const [app, shown] of [
+      [first, true],
+      [second, false], // No marks add-on: its column is on the table all the same.
+    ] as const) {
+      const { editor } = await recordsTenant(app);
+      const item = await createTestItem(app, editor.headers);
+      const read = await app.inject({
+        method: 'GET',
+        url: `/v1/test-items/${item.id}?include=can`,
+        headers: editor.headers,
+      });
+      expect(read.json()).toMatchObject({ can: { update: true } });
+      expect('lastMark' in read.json()).toBe(shown);
+    }
+  });
+
   it("refuses a record's live records past its quota (422)", async () => {
     const { editor } = await recordsTenant(second);
     const a = await createTestItem(second, editor.headers);

@@ -20,7 +20,7 @@ import {
 } from '../../iam/auth/principal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
-import { recordView } from '../records/record.js';
+import { fieldView } from '../fields/fields.js';
 import { Records } from '../records/records.service.js';
 import { stageOutcome } from './approval-modes.js';
 import {
@@ -179,13 +179,20 @@ export class ApprovalEngine {
       });
   }
 
-  /** A hash of the record as the API shows it: a change behind the approvers isn't applied. */
+  /** A hash of the record, columns the API does not show included: a change behind the approvers isn't applied. */
   async fingerprint(subject: string, id: string) {
     const row = await this.recordOf(subject, id);
     if (!row) return null;
-    const { declaration } = this.records.of(subject);
+    const {
+      search: _search,
+      tenantId: _tenantId,
+      ...columns
+    }: Record<string, unknown> = fieldView(
+      this.records.of(subject).declaration.fields,
+      row,
+    );
     return createHash('sha256')
-      .update(JSON.stringify(recordView(declaration, row)))
+      .update(JSON.stringify(columns))
       .digest('base64url');
   }
 

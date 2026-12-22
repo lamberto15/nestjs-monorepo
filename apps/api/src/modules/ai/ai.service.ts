@@ -44,7 +44,6 @@ import {
 } from '../../iam/auth/principal.js';
 import { QuotasService } from '../quotas/quotas.service.js';
 import { periodOf } from '../quotas/quota.js';
-import { recordView } from '../records/record.js';
 import { Records } from '../records/records.service.js';
 import { Realtime } from '../realtime/realtime.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -986,10 +985,7 @@ export class AiService {
     let shown: Record<string, unknown>;
     try {
       const row = await store.findOne(recordId, { visibleTo: principal });
-      shown = await presenter.one(
-        principal,
-        recordView(declaration, row) as Record<string, unknown>,
-      );
+      shown = await presenter.one(principal, row);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw new AiFailure(AI_ERRORS.recordGone);
