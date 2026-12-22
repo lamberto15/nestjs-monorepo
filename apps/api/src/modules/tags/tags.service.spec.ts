@@ -6,6 +6,7 @@ import {
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { AuthorizationService } from '@nestjs/authorization';
 import { Test } from '@nestjs/testing';
+import type { ListQuery } from '../../core/http/list-query.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { Records } from '../records/records.service.js';
@@ -22,6 +23,7 @@ vi.mock('@nestjs-cls/transactional', async (actual) => ({
 /** TagsService's rules on a stubbed repository: no database. */
 describe('TagsService', () => {
   const repository = {
+    page: vi.fn(),
     findById: vi.fn(),
     insert: vi.fn(),
     lockRecord: vi.fn(),
@@ -57,6 +59,22 @@ describe('TagsService', () => {
     }).compile();
     service = moduleRef.get(TagsService);
     repository.tagsOf.mockResolvedValue([]);
+  });
+
+  it("counts the tags' records only where the count is asked for", async () => {
+    const at = new Date();
+    repository.page.mockResolvedValue([
+      [{ id: 'tag-1', name: 'Urgent', createdAt: at, updatedAt: at }],
+      1,
+    ]);
+    repository.usageOf.mockResolvedValue([{ tagId: 'tag-1', count: 3 }]);
+    const query = { limit: 20 } as ListQuery;
+    const { items } = await service.list(query);
+    expect(items[0]!.usageCount).toBe(3);
+    await service.list({ ...query, fields: ['name', 'usageCount'] });
+    expect(repository.usageOf).toHaveBeenCalledTimes(2);
+    await service.list({ ...query, fields: ['name'] });
+    expect(repository.usageOf).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a subject that takes no tags: 400', async () => {

@@ -27,7 +27,14 @@ async function fetchTags(subject?: string): Promise<TagsRead> {
     const result = await unwrap(
       api.GET('/v1/tags', {
         params: {
-          query: { subject, sort: 'name', limit: PAGE_SIZE, cursor },
+          query: {
+            subject,
+            sort: 'name',
+            limit: PAGE_SIZE,
+            cursor,
+            // Not `usageCount`, which nothing here shows and costs a count.
+            fields: 'subject,name,color,description,createdAt,updatedAt',
+          },
         },
       }),
     );

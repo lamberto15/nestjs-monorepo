@@ -62,8 +62,13 @@ export class TagsService {
   async list(query: ListQuery) {
     const [rows, total] = await this.repository.page(query);
     const page = toPage(rows, query, total);
-    // How many records carry each tag: one grouped query per page.
-    const usage = await this.usageOf(page.items.map((row) => row.id));
+    // How many records carry each tag: one grouped query per page, which
+    // reads every link of its tags, so only where it is shown.
+    const fields = query.fields as string[] | undefined;
+    const usage =
+      !fields || fields.includes('usageCount')
+        ? await this.usageOf(page.items.map((row) => row.id))
+        : new Map<string, number>();
     return {
       ...page,
       items: page.items.map((row) => view(row, usage.get(row.id) ?? 0)),
