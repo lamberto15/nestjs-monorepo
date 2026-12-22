@@ -77,6 +77,11 @@ const ANSWER_MARGIN_MS = 5_000;
               }
             : undefined,
           unscopedReads: tenancy.unscopedReads,
+          // Half, so one tenant's slow queries never take every connection.
+          tenantConnections:
+            tenancy.mode === 'multi'
+              ? Math.ceil(config.poolMax / 2)
+              : undefined,
         });
         return { db: drizzle({ client: pool }) };
       },

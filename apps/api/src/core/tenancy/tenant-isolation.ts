@@ -42,6 +42,8 @@ export interface TenantIsolation {
      * TenantScopeMissingError (UNSCOPED_TENANT_READS).
      */
     unscopedReads?: 'empty' | 'fail';
+    /** The most of `app`'s connections one tenant holds at once; unset, all of them. */
+    tenantConnections?: number;
   }): Promise<Pool>;
 
   /**

@@ -46,7 +46,7 @@ export const schema = z.object({
     `The maintenance role (BYPASSRLS), for work across every tenant (Tenancy.acrossTenants()); the migrations make it. Give it to workers only; unset, that work is refused. Unset outside production: DATABASE_URL as ${DEVELOPMENT.maintenance}.`,
   ),
   DATABASE_POOL_MAX: integer(10, { min: 1, max: 500 }).describe(
-    'Connections this process may hold: replicas × this must stay under max_connections.',
+    'Connections this process may hold: replicas × this must stay under max_connections. With TENANCY=multi, one tenant holds at most half of them (core/tenancy/README.md).',
   ),
   DATABASE_MAINTENANCE_POOL_MAX: integer(3, { min: 1, max: 500 }).describe(
     'Connections this process may hold as the maintenance role, on top of DATABASE_POOL_MAX, shared by every job of the process that works across tenants (core/tenancy/README.md).',

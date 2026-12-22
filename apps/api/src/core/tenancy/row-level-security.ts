@@ -19,6 +19,7 @@ import {
 } from './tenant-scope.js';
 import type { TenantIsolation, TenantRows } from './tenant-isolation.js';
 import { tenants } from './tenancy.tables.js';
+import { TenantShare } from './tenant-share.js';
 
 /** The transaction-local setting the policies read. */
 const SETTING = 'app.tenant_id';
@@ -265,7 +266,7 @@ function bindTransactions(client: pg.PoolClient, failUnscoped: boolean) {
  * that nobody waited for would run in the connection's next use, another
  * request's transaction and tenant.
  */
-function checkout(client: pg.PoolClient): pg.PoolClient {
+function checkout(client: pg.PoolClient, ended?: () => void): pg.PoolClient {
   // The pool makes one for each use.
   const release = client.release.bind(client);
   let released = false;
@@ -282,7 +283,8 @@ function checkout(client: pg.PoolClient): pg.PoolClient {
       : (client.query as (...a: QueryArgs) => unknown)(...args);
   use.release = (error) => {
     released = true;
-    release(error);
+    release(error); // refuses a second time
+    ended?.();
   };
   // Everything else is the connection's own, called on it (an event emitter keeps its listeners on `this`).
   return new Proxy(use, {
@@ -317,12 +319,15 @@ const insideTransaction = (client: pg.PoolClient) => {
  *   holds one that was given back is refused (checkout()).
  * - **Cross-tenant scope goes to the maintenance role's pool** (BYPASSRLS),
  *   and is refused without one: no setting of the app role opens every tenant.
+ * - **A tenant holds its share of the connections**, where there is one
+ *   (tenant-share.ts).
  */
 class TenantPool extends pg.Pool {
   constructor(
     config: pg.PoolConfig,
     private readonly acrossTenants?: pg.Pool,
     private readonly failUnscoped = false,
+    private readonly share?: TenantShare,
   ) {
     super({ ...config, pipeline: true });
     this.on('connect', (client) => bindTransactions(client, failUnscoped));
@@ -336,13 +341,15 @@ class TenantPool extends pg.Pool {
   }
 
   override connect(...args: unknown[]): never {
-    const pool = currentTenantScope()?.acrossTenants
-      ? this.maintenance()
-      : undefined;
+    const scope = currentTenantScope();
+    const pool = scope?.acrossTenants ? this.maintenance() : undefined;
     const connect = (
       pool ? pool.connect.bind(pool) : super.connect.bind(this)
     ) as (done?: Connected) => Promise<pg.PoolClient>;
     const done = args[0] as Connected | undefined;
+    if (!done && scope?.tenantId && this.share) {
+      return this.connectInShare(this.share, scope.tenantId, connect) as never;
+    }
     return (
       done
         ? connect((error, client, release) => {
@@ -384,6 +391,20 @@ class TenantPool extends pg.Pool {
 
   override async end() {
     await Promise.all([super.end(), this.acrossTenants?.end()]);
+  }
+
+  private async connectInShare(
+    share: TenantShare,
+    tenantId: string,
+    connect: () => Promise<pg.PoolClient>,
+  ) {
+    const end = await share.take(tenantId);
+    try {
+      return checkout(await connect(), end);
+    } catch (error) {
+      end();
+      throw error;
+    }
   }
 
   /**
@@ -612,11 +633,19 @@ async function assertWall(client: ClientBase) {
 export const rowLevelSecurity: TenantIsolation = {
   tableWall: tenantPolicies,
 
-  async connect({ app, acrossTenants, unscopedReads = 'empty' }) {
+  async connect({
+    app,
+    acrossTenants,
+    unscopedReads = 'empty',
+    tenantConnections,
+  }) {
     const pool = new TenantPool(
       app,
       acrossTenants && new pg.Pool(acrossTenants),
       unscopedReads === 'fail',
+      tenantConnections
+        ? new TenantShare(tenantConnections, app.connectionTimeoutMillis)
+        : undefined,
     );
     try {
       await assertBoundByPolicies(pool);

@@ -533,6 +533,27 @@ describe('tenancy (e2e)', () => {
       expect(Math.max(...held)).toBe(2);
     });
 
+    it('leaves the others their connections while one tenant is slow', async () => {
+      process.env.DATABASE_POOL_MAX = '2';
+      const other = await bootModules(DatabaseModule, TenancyModule);
+      delete process.env.DATABASE_POOL_MAX;
+      try {
+        const tenancy = other.get(Tenancy);
+        const db = other.get<Database>(getDrizzleToken());
+        const slow = [1, 2, 3].map(() =>
+          tenancy.run(a, async () => db.execute(sql`select pg_sleep(0.3)`)),
+        );
+        const start = performance.now();
+        await tenancy.run(b, async () => db.execute(sql`select 1`));
+        expect(performance.now() - start).toBeLessThan(250);
+        // One at a time, as half of two connections is one.
+        await Promise.all(slow);
+        expect(performance.now() - start).toBeGreaterThan(850);
+      } finally {
+        await other.close();
+      }
+    });
+
     it("logs a job's first run across every tenant, and its repeats at debug", async () => {
       const log = vi.spyOn(Logger.prototype, 'log');
       const debug = vi.spyOn(Logger.prototype, 'debug');
