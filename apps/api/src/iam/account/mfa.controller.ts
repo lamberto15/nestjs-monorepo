@@ -13,7 +13,6 @@ import {
   CurrentUser,
   MfaAlreadyEnrolledError,
   MfaService,
-  Public,
 } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -33,7 +32,7 @@ import { AllowInMaintenance } from '../../core/http/maintenance.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { RequiresSwitch } from '../auth/deployment-switch.js';
 import { RecentAuthentication } from '../auth/recent-authentication.js';
-import { UserOnly } from '../auth/user-only.decorator.js';
+import { SessionOnly, UserOnly } from '../auth/user-only.decorator.js';
 import { Captcha } from '../captcha/captcha.decorator.js';
 import { DuringMfaEnrollment } from '../auth/mfa-enrollment.guard.js';
 import { DuringOnboarding } from '../auth/onboarding.js';
@@ -172,13 +171,14 @@ export class MfaController {
     await this.account.disableMfa(user, ip);
   }
 
-  // The pending session of a sign-in: no user yet (its session is pending,
-  // which @Public() reads without letting it act anywhere).
+  // The pending session of a sign-in counts as nobody signed in. A user here
+  // is signed in already: refused, a code alone is no step-up.
   // A wrong code is a failed sign-in for bot protection: counted on the
   // address and on the pending session's account, and challenged the same way.
   // No limit per address: MfaService locks the account after five wrong
   // codes, and one shared by an office's people would refuse the sixth.
-  @Public()
+  @SessionOnly({ optional: true })
+  @Can.Anyone()
   @Captcha({ action: 'sign-in', count: 'failures', account: 'session' })
   @Post('verify')
   @AllowInMaintenance()
@@ -193,9 +193,10 @@ export class MfaController {
     description: 'No pending sign-in on this browser, or a wrong code.',
   })
   async verify(
+    @CurrentUser() user: UserPrincipal | null,
     @Body({ schema: verifySchema }) body: z.infer<typeof verifySchema>,
   ) {
-    if (!(await this.account.completeMfa(body))) {
+    if (!(await this.account.completeMfa(user, body))) {
       throw new UnauthorizedException(t('account.invalidCode'));
     }
     return { signedIn: true, mfaRequired: false };

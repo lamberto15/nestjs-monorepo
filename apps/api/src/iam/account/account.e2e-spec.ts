@@ -16,7 +16,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { AUTH_EVENTS } from '../auth/auth.events.js';
-import { users } from '../auth/auth.tables.js';
+import { sessions, users } from '../auth/auth.tables.js';
 import { passwordSha1 } from '../auth/password-sha1.js';
 import { TenantsModule } from '../tenants/tenants.module.js';
 import { AccountModule } from './account.module.js';
@@ -398,6 +398,42 @@ describe('account (e2e)', () => {
       (await browser(app).post('/v1/auth/token/refresh', { refreshToken }))
         .statusCode,
     ).toBe(401);
+  });
+
+  it('takes a second-factor code from a sign-in that waits for one only: an old session stays old', async () => {
+    const user = await signedIn();
+    const { secret } = (await user.agent.post('/v1/auth/mfa/enroll')).json<{
+      secret: string;
+    }>();
+    const [code] = (
+      await user.agent.post('/v1/auth/mfa/confirm', { code: totp(secret) })
+    ).json<{ recoveryCodes: string[] }>().recoveryCodes;
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, user.user.id));
+    await db
+      .update(sessions)
+      .set({
+        metadata: {
+          ...session!.metadata,
+          authenticatedAt: new Date(Date.now() - 3_600_000).toISOString(),
+        },
+      })
+      .where(eq(sessions.id, session!.id));
+
+    const verified = await user.agent.post('/v1/auth/mfa/verify', {
+      recoveryCode: code,
+    });
+    expect(verified.statusCode).toBe(401);
+    // Signed in as before, the code unspent.
+    expect((await user.agent.get('/v1/auth/mfa')).json()).toEqual({
+      enabled: true,
+      remainingRecoveryCodes: 10,
+    });
+    const off = await user.agent.delete('/v1/auth/mfa');
+    expect(off.statusCode).toBe(403);
+    expect(off.json()).toMatchObject({ code: 'reauthentication_required' });
   });
 
   it('never turns on two-factor with a token whose sign-in a password change ended', async () => {

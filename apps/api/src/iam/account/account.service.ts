@@ -481,10 +481,15 @@ export class AccountService {
    * The second step of a sign-in with two-factor on: the package verifies
    * the code and rotates the pending session to `verified`. The sign-in
    * completes now, so now is when the user proved who they are (step-up).
-   * `null`: no pending session, or a wrong code.
+   * `null`: no pending session (`signedIn`: this browser's is past that
+   * step), or a wrong code.
    */
-  async completeMfa(body: { code?: string; recoveryCode?: string }) {
-    const issued = await this.signInService.completeMfa(body);
+  async completeMfa(
+    signedIn: UserPrincipal | null,
+    body: { code?: string; recoveryCode?: string },
+  ) {
+    // Before the package, which takes any session's code and spends it.
+    const issued = signedIn ? null : await this.signInService.completeMfa(body);
     if (issued) {
       await this.reauthentication.stampAuthenticated(
         issued.session.id,
