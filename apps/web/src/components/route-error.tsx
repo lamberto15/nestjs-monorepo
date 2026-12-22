@@ -4,6 +4,7 @@ import { Button } from '@nestjs-monorepo/ui/components/button';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loadedSha } from '@/lib/build-version';
+import { reloadIfFileIsMissing } from '@/lib/preload-error';
 import { reportClientError, reportIdOf } from '@/lib/report-error';
 
 /**
@@ -19,7 +20,11 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   // A new error is a new report.
   const reportId = useMemo(() => reportIdOf(error), [error]);
-  useEffect(() => void reportClientError(error, 'route'), [error]);
+  useEffect(() => {
+    reportClientError(error, 'route');
+    // Nothing typed is left on this page: load it from the new build.
+    reloadIfFileIsMissing();
+  }, [error]);
   const requestId = isApiError(error) ? error.requestId : undefined;
 
   return (

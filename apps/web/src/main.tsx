@@ -12,9 +12,9 @@ import '@/lib/pwa';
 
 // From the first moment: an error before the app renders is reported too.
 listenForUncaughtErrors();
-listenForPreloadErrors();
 
 const { queryClient, router } = createApp();
+listenForPreloadErrors(router);
 const i18n = await initI18n();
 
 createRoot(document.getElementById('root')!, rootErrorHandlers).render(
