@@ -16,7 +16,8 @@ retried by the worker.
   (a user with `Webhooks.manageEndpoints` and authority over the client,
   API_CLIENTS on; audited as the user's), `GET /v1/webhook-event-types`.
 - The package's tenant is the API client: a client never sees another's
-  endpoint or delivery (404).
+  endpoint or delivery (404). A client can have 20 endpoints (409
+  `webhook_endpoint_limit`).
 - An endpoint's secret is shown once (create, `rotate-secret`) and stored
   encrypted under DATA_ENCRYPTION_KEYS. After a rotation both secrets sign
   for 24 hours.
@@ -29,6 +30,11 @@ retried by the worker.
   5 days is disabled. `POST …/webhook-deliveries/:id/retry` and
   `…/webhook-deliveries/retry` redeliver with the same `webhook-id`;
   `POST …/webhook-endpoints/:id/test` sends `webhook.test`.
+- An endpoint that never answers holds up its own deliveries only, however
+  many are due: all the workers together take two of an endpoint's at a time
+  (`webhooks.store.ts`), and send the next batch while one still waits for an
+  answer (`webhook-batches.ts`). So more workers don't speed up one endpoint,
+  and its deliveries may arrive out of order.
 - The log keeps each delivery's attempts and the last request sent (headers
   and which secrets signed it, never a secret). The request is a row of the
   client's tenant (`webhook_delivery_requests`): it moves with a tenant's

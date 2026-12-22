@@ -1,12 +1,14 @@
 import { randomUUIDv7 } from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { t } from '@nestjs/i18n';
 import {
   WebhookDeliveries,
   type WebhookDelivery,
@@ -33,6 +35,9 @@ import type {
 } from './webhooks.schemas.js';
 import { WebhooksRepository } from './webhooks.repository.js';
 import type { WebhookScope } from './webhooks.tables.js';
+
+/** How many endpoints a client may have: each takes a share of the worker of its own (webhooks.store.ts). */
+export const MAX_ENDPOINTS = 20;
 
 /** The delivery's times, which the package keeps in epoch milliseconds. */
 const DELIVERY_TIMES = [
@@ -149,6 +154,17 @@ export class WebhooksService {
 
   async createEndpoint(owner: WebhookOwner, dto: CreateEndpointDto) {
     await this.assertSubscribable(dto.url, dto.eventTypes);
+    // shortcut: counted, not locked, so creates sent at once may pass it by a few; a lock if that ever matters.
+    const existing = await this.endpoints.list({
+      tenant: owner.clientId,
+      limit: MAX_ENDPOINTS,
+    });
+    if (existing.length === MAX_ENDPOINTS) {
+      throw new ConflictException({
+        code: 'webhook_endpoint_limit',
+        message: t('webhooks.endpointLimit', { args: { max: MAX_ENDPOINTS } }),
+      });
+    }
     const endpoint = await this.endpoints.create({
       url: dto.url,
       eventTypes: dto.eventTypes,

@@ -23,13 +23,14 @@ export const webhookModules = () => [
 /**
  * Everything after the commit: the outbox relays the domain events (to
  * WebhookPublisher) and the messages they dispatched (the package's
- * fan-out), then the worker sends one batch.
+ * fan-out), then the worker sends what is due, batch after batch (a batch
+ * holds two deliveries of an endpoint at most: webhooks.store.ts).
  */
 export async function deliverWebhooks(app: NestNodeApplication) {
   const relay = app.get(OutboxRelay);
   await relay.runOnce();
   await relay.runOnce();
-  return app.get(WebhookWorker).runOnce();
+  while ((await app.get(WebhookWorker).runOnce()).claimed > 0);
 }
 
 export interface ReceivedWebhook {

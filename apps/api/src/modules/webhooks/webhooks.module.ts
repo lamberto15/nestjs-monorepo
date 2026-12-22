@@ -7,7 +7,7 @@ import {
   WebhooksModule as NestWebhooksModule,
   WebhooksStorage,
 } from '@nestjs/webhooks';
-import { fromDrizzle, PostgresWebhookStore } from '@nestjs/webhooks/postgres';
+import { PostgresWebhookStore } from '@nestjs/webhooks/postgres';
 import type { Database } from '../../core/database/database.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { encryptionConfig } from '../../core/encryption/encryption.config.js';
@@ -32,6 +32,7 @@ import {
 } from './tenant-sender.scheme.js';
 import { TenantSenderGuard } from './tenant-sender.guard.js';
 import { TenantWebhookReceiverController } from './tenant-webhook-receiver.controller.js';
+import { WebhookBatches } from './webhook-batches.js';
 import { WebhookCatalog } from './webhook-catalog.js';
 import { WebhookDeliveriesController } from './webhook-deliveries.controller.js';
 import { WebhookDeliveryRetentionJob } from './webhook-delivery-retention.job.js';
@@ -51,6 +52,7 @@ import { WebhooksRepository } from './webhooks.repository.js';
 import { WebhookEndpointsMove } from './webhooks.move.js';
 import { WebhookEndpointSecrets } from './webhooks.secrets.js';
 import { WebhooksService } from './webhooks.service.js';
+import { FairWebhookStore } from './webhooks.store.js';
 import { WebhooksAgentTools } from './webhooks.tools.js';
 
 /**
@@ -96,6 +98,8 @@ import { WebhooksAgentTools } from './webhooks.tools.js';
         worker: {
           enabled: webhooks.worker && runsWorkers(queues.role),
           pollInterval: '1s',
+          // As many as a batch holds: none waits for its turn behind endpoints that don't answer.
+          concurrency: 50,
         },
         // Endpoint secrets at rest, under the deployment's data keys (the
         // package derives its own key from each). Without keys the boot
@@ -133,10 +137,7 @@ import { WebhooksAgentTools } from './webhooks.tools.js';
       provide: PostgresWebhookStore,
       inject: [getDrizzleToken(), WebhooksStorage],
       useFactory: (db: Database, storage: WebhooksStorage) =>
-        new PostgresWebhookStore(
-          { executor: fromDrizzle(db), migrate: false },
-          storage,
-        ),
+        new FairWebhookStore(db, storage),
     },
     WebhookCatalog,
     WebhookPublisher,
@@ -148,6 +149,7 @@ import { WebhooksAgentTools } from './webhooks.tools.js';
     IncomingSendersService,
     IncomingEventHandlers,
     TenantSenderGuard,
+    WebhookBatches,
     WebhookDeliveryRetentionJob,
     WebhookMetrics,
     SecurityWebhooks,

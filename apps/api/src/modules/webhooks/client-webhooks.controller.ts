@@ -20,6 +20,7 @@ import {
   ApiBadRequestResponse,
   ApiCookieAuth,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -38,7 +39,10 @@ import { RecentAuthentication } from '../../iam/auth/recent-authentication.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
 import { IdempotentRoute } from '../../core/idempotency/idempotent-route.js';
 import { DELIVERY_LIST_DESCRIPTION } from './webhook-deliveries.controller.js';
-import { TEST_EVENT_DESCRIPTION } from './webhook-endpoints.controller.js';
+import {
+  ENDPOINT_LIMIT_DESCRIPTION,
+  TEST_EVENT_DESCRIPTION,
+} from './webhook-endpoints.controller.js';
 import { WebhooksService } from './webhooks.service.js';
 import { WebhookPolicy } from './webhooks.policy.js';
 import {
@@ -108,6 +112,7 @@ export class ClientWebhooksController {
     description:
       'A refused URL (not https, a private or cloud-metadata address) or an unknown event type.',
   })
+  @ApiConflictResponse({ description: ENDPOINT_LIMIT_DESCRIPTION })
   async create(
     @CurrentUser() user: UserPrincipal,
     @Param('clientId', ParseUUIDPipe) clientId: string,

@@ -14,6 +14,7 @@ import {
   ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -38,12 +39,15 @@ import {
   type CreateEndpointDto,
   type UpdateEndpointDto,
 } from './webhooks.schemas.js';
-import { WebhooksService } from './webhooks.service.js';
+import { MAX_ENDPOINTS, WebhooksService } from './webhooks.service.js';
 import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 
 /** What the test route says (the delegated one says the same). */
 export const TEST_EVENT_DESCRIPTION =
   'Sends the reserved `webhook.test` event (`data`: `{ endpointId, test: true }`) to this endpoint alone, whatever it subscribed to, signed and retried as any webhook. Returns the delivery, pending: follow it at GET …/webhook-deliveries/{id}. A disabled endpoint gets no request (the delivery fails: endpoint-disabled).';
+
+/** Why creating one is refused with a 409 (on the delegated route too). */
+export const ENDPOINT_LIMIT_DESCRIPTION = `The client has ${MAX_ENDPOINTS} endpoints already (webhook_endpoint_limit).`;
 
 /** An API client's subscriptions. Every call is scoped to the client: another client's endpoint is a 404. */
 @ApiTags('webhooks')
@@ -71,6 +75,7 @@ export class WebhookEndpointsController {
     description:
       'A refused URL (not https, a private or cloud-metadata address) or an unknown event type.',
   })
+  @ApiConflictResponse({ description: ENDPOINT_LIMIT_DESCRIPTION })
   create(
     @CurrentClient() client: Client,
     @Body({ schema: createEndpointSchema }) dto: CreateEndpointDto,

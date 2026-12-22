@@ -339,6 +339,34 @@ describe('outgoing webhooks (e2e)', () => {
     }
   });
 
+  it('refuses an endpoint past the 20 a client may have (409), on either route, until one is deleted', async () => {
+    const owner = await client();
+    const endpoints = app.get(WebhookEndpoints);
+    const url = 'https://hooks.example.com/many';
+    for (let i = 0; i < 19; i++) {
+      await endpoints.create({ url, eventTypes: ['*'], tenant: owner.id });
+    }
+    const create = (path: string, headers: Headers) =>
+      call('POST', path, headers, { url, eventTypes: ['*'] });
+    const last = await create('/v1/webhook-endpoints', owner.headers);
+    expect(last.statusCode).toBe(201);
+    for (const refused of [
+      await create('/v1/webhook-endpoints', owner.headers),
+      await create(`${base(owner.id)}/webhook-endpoints`, admin),
+    ]) {
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({
+        code: 'webhook_endpoint_limit',
+        detail: expect.stringContaining('20 webhook endpoints'),
+      });
+    }
+
+    await endpoints.delete(last.json().id);
+    expect(
+      (await create('/v1/webhook-endpoints', owner.headers)).statusCode,
+    ).toBe(201);
+  });
+
   it('refuses an API key (401), a user without the permission (403) and another tenant (404) on the delegated routes', async () => {
     const owner = await client();
     expect(

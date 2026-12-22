@@ -7,5 +7,8 @@
         "manageSenders": "Register, rotate and remove the senders of incoming webhooks"
       }
     }
+  },
+  "webhooks": {
+    "endpointLimit": "An API client can have {max} webhook endpoints: delete one first."
   }
 }
