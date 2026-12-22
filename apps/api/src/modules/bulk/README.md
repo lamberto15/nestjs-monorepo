@@ -16,9 +16,11 @@ Redis. `restore` is offered only with a recycle bin.
 
 - `POST /v1/<path>/bulk` `{ action, ids | filter, input? }`: `action` is
   `delete`, `restore` or `update`; `ids` are 1 to 500 record ids, `filter`
-  the list's own filters (`{ "status": "draft", "title.startsWith": "Old" }`,
-  at least one; `limit`, `sort`, `deleted`… are refused); `input` is the PATCH
-  body of the record's fields (`update` only). Idempotent as the record's
+  the list route's own filters, `custom.<key>` too
+  (`{ "status": "draft", "title.startsWith": "Old" }`, at least one; `limit`,
+  `sort`, `deleted`… are refused); `input` is the record's PATCH body, its
+  add-ons' keys too (`custom`; `update` only): a key it does not take is
+  refused by its name, never dropped. Idempotent as the record's
   create is. Up to `BULK_SYNC_LIMIT` ids (100) answer `200 { done, failed,
 skipped, results }`, one result per id in the order sent; more ids, and every
   filter, are a job: `202 { id, status: 'queued' }`.

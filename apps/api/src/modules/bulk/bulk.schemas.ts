@@ -14,33 +14,35 @@ import {
 export const actionsOf = (record: RecordDeclaration): readonly BulkAction[] =>
   BULK_ACTIONS.filter((action) => action !== 'restore' || record.softDelete);
 
-/** What `update` takes: the PATCH body of the record's fields, checked once for every item. */
-export const bulkInputSchema = (record: RecordDeclaration) =>
-  fieldSchemas(record.fields).update;
-
 /** The body of a record's `POST /<path>/bulk`. */
 export const bulkRequestSchema = (record: RecordDeclaration) =>
-  z.object({
-    action: z.enum(actionsOf(record) as [BulkAction, ...BulkAction[]]),
-    ids: z
-      .array(z.uuid())
-      .min(1)
-      .optional()
-      // Documented, not enforced here: BulkService answers bulk_too_many.
-      .meta({ maxItems: MAX_BULK_IDS })
-      .describe(
-        `These records (1 to ${MAX_BULK_IDS}); those you may not act on are skipped. Send ids or filter.`,
-      ),
-    filter: z
-      .record(z.string(), z.unknown())
-      .optional()
-      .describe(
-        'Every record matching these list filters, as on the list route: { "status": "draft", "title.startsWith": "Old" }. Always a background job.',
-      ),
-    input: bulkInputSchema(record)
-      .optional()
-      .describe('What the action takes (update: the PATCH body).'),
-  });
+  z
+    .object({
+      action: z.enum(actionsOf(record) as [BulkAction, ...BulkAction[]]),
+      ids: z
+        .array(z.uuid())
+        .min(1)
+        .optional()
+        // Documented, not enforced here: BulkService answers bulk_too_many.
+        .meta({ maxItems: MAX_BULK_IDS })
+        .describe(
+          `These records (1 to ${MAX_BULK_IDS}); those you may not act on are skipped. Send ids or filter.`,
+        ),
+      filter: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe(
+          'Every record matching these list filters, as on the list route: { "status": "draft", "title.startsWith": "Old" }. Always a background job.',
+        ),
+      // Loose: BulkService checks it whole, with what the record's add-ons take.
+      input: fieldSchemas(record.fields)
+        .update.loose()
+        .optional()
+        .describe(
+          "What the action takes: for update the record's PATCH body, its add-ons' keys too (`custom`). A key it does not take is refused.",
+        ),
+    })
+    .strict();
 
 const itemErrorSchema = z.object({
   code: z.string().meta({ example: 'field_forbidden' }),

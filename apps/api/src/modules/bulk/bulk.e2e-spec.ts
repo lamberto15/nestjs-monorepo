@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
+import { type DynamicModule, Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import {
@@ -15,10 +17,20 @@ import {
 } from '../../../test/records.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { testItems } from '../../../test/fixtures/test-items/test-items.tables.js';
 import type { Database } from '../../core/database/database.js';
+import type { FilterField } from '../../core/http/list-query.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
+import type { RecordDeclaration, RecordRow } from '../records/record.js';
+import {
+  InjectRecord,
+  RECORD,
+  RecordExtension,
+  type RecordHooks,
+} from '../records/record-extension.js';
+import { RecordsModule } from '../records/records.module.js';
 import { BulkModule } from './bulk.module.js';
 import { BULK, BULK_GROUP, type BulkResult } from './bulk.types.js';
 
@@ -29,6 +41,47 @@ vi.hoisted(() => {
   process.env.BULK_SYNC_LIMIT = '5';
   process.env.REDIS_PREFIX = `test-bulk-${process.pid}-${Date.now()}`;
 });
+
+/** What ExtrasProbe was given for each record, by id. */
+const extras = new Map<string, unknown>();
+
+/**
+ * An add-on as custom fields are one: a key of its own in the bodies
+ * (`extras`), and a list filter it gives per request (`extras.code`).
+ */
+@RecordExtension()
+@Injectable()
+class ExtrasProbe implements RecordHooks {
+  constructor(@InjectRecord() readonly record: RecordDeclaration) {}
+
+  updating({
+    before,
+    input,
+  }: {
+    before: RecordRow;
+    input: Record<string, unknown>;
+  }) {
+    if (input.extras) extras.set(before.id, input.extras);
+    return Promise.resolve();
+  }
+
+  listFields() {
+    const code: FilterField = {
+      column: testItems.code,
+      type: 'string',
+      ops: ['eq'],
+    };
+    return Promise.resolve({ fields: { 'extras.code': code } });
+  }
+}
+
+@Module({})
+class ProbeHost {}
+const probe: DynamicModule = {
+  module: ProbeHost,
+  imports: [RecordsModule],
+  providers: [{ provide: RECORD, useValue: TEST_ITEM }, ExtrasProbe],
+};
 
 /**
  * Bulk operations (README.md) on the test items: each item goes through the
@@ -48,7 +101,10 @@ describe('bulk operations (e2e)', () => {
     app = await bootModules(
       ...testItemModules(),
       QueuesModule,
-      testItemsModule({ imports: [BulkModule.forRecord(TEST_ITEM)] }),
+      testItemsModule({
+        imports: [BulkModule.forRecord(TEST_ITEM), probe],
+        body: { extras: z.record(z.string(), z.unknown()) },
+      }),
     );
     queue = app.get(getQueueToken(BULK));
     await queue.obliterate({ force: true });
@@ -165,6 +221,49 @@ describe('bulk operations (e2e)', () => {
     ).toBe(4);
   });
 
+  it('refuses a key an update does not take, by its name, and changes nothing', async () => {
+    const item = await create(editor.headers);
+    const refused = await bulk(editor.headers, {
+      action: 'update',
+      ids: [item.id],
+      // A typo and a read-only field, beside a key it takes.
+      input: { titel: 'New', words: 3, status: 'done' },
+    });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json()).toMatchObject({
+      code: 'validation_failed',
+      errors: [{ path: 'input.titel' }, { path: 'input.words' }],
+    });
+    const read = await call('GET', `/v1/test-items/${item.id}`, editor.headers);
+    expect(read.json().status).toBe('draft');
+  });
+
+  it("takes what the record's add-ons take: a key of the body, a filter of the list", async () => {
+    const code = `extras-${randomUUID().slice(0, 6)}`;
+    const item = await create(admin.headers, { code });
+    const updated = await bulk(admin.headers, {
+      action: 'update',
+      ids: [item.id],
+      input: { extras: { tier: 'gold' } },
+    });
+    expect(updated.json(), updated.body).toMatchObject({ done: 1 });
+    expect(extras.get(item.id)).toEqual({ tier: 'gold' });
+
+    const listed = await call(
+      'GET',
+      `/v1/test-items?extras.code=${code}`,
+      admin.headers,
+    );
+    expect(listed.json().items).toHaveLength(1);
+    const started = await bulk(admin.headers, {
+      action: 'delete',
+      filter: { 'extras.code': code },
+    });
+    expect(started.statusCode, started.body).toBe(202);
+    const run = await finished(admin.headers, started.json().id);
+    expect(run.result).toMatchObject({ done: 1, failed: 0 });
+  });
+
   it('restores deleted records', async () => {
     const item = await create(editor.headers);
     await call('DELETE', `/v1/test-items/${item.id}`, editor.headers);
@@ -234,6 +333,13 @@ describe('bulk operations (e2e)', () => {
         action: 'update',
         ids: [id],
         input: { status: 'nope' },
+      }),
+    ).toEqual([400, 'validation_failed']);
+    expect(
+      await code(editor.headers, {
+        action: 'update',
+        ids: [id],
+        inptu: { status: 'done' },
       }),
     ).toEqual([400, 'validation_failed']);
     expect(

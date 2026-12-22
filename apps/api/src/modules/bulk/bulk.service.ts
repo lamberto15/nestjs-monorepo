@@ -13,7 +13,7 @@ import type { ConfigType } from '@nestjs/config';
 import type { Job, Queue } from 'bullmq';
 import { z } from 'zod';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import type { ListQuery } from '../../core/http/list-query.js';
+import type { List, ListQuery } from '../../core/http/list-query.js';
 import { walkList } from '../../core/http/pagination.js';
 import { JobIndex, type JobPage } from '../../core/jobs/job-index.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
@@ -35,7 +35,7 @@ import {
 import { bulkConfig } from './bulk.config.js';
 import { BulkExtension } from './bulk.extension.js';
 import { BulkTally, itemError, skipped } from './bulk.results.js';
-import { actionsOf, bulkInputSchema } from './bulk.schemas.js';
+import { actionsOf } from './bulk.schemas.js';
 import {
   BULK,
   BULK_GROUP,
@@ -61,10 +61,17 @@ function parseAt<T>(schema: z.ZodType<T>, value: unknown, path: string): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     throw invalid(
-      parsed.error.issues.map((issue) => ({
-        path: [path, ...issue.path.map(String)].join('.'),
-        message: issue.message,
-      })),
+      parsed.error.issues.flatMap((issue) => {
+        // A key it does not take is named by its own path.
+        const paths =
+          issue.code === 'unrecognized_keys'
+            ? issue.keys.map((key) => [...issue.path, key])
+            : [issue.path];
+        return paths.map((at) => ({
+          path: [path, ...at.map(String)].join('.'),
+          message: issue.message,
+        }));
+      }),
     );
   }
   return parsed.data;
@@ -84,9 +91,10 @@ const NOT_FILTERS = new Set([
   'lang',
 ]);
 
-/** What a run acts on, parsed: these ids, or the records a list query matches. */
+/** What a run acts on, parsed: these ids, or the records a query of this list matches. */
 interface Selection {
   ids?: string[];
+  list?: List;
   query?: ListQuery;
 }
 
@@ -258,7 +266,8 @@ export class BulkService {
           },
         ]);
       }
-      selection.query = registration.list.parse(request.filter);
+      selection.list = await registration.listFor(principal);
+      selection.query = selection.list.parse(request.filter);
       // Field-level: which records a run acts on would tell a hidden field's values.
       await this.access.assertQueryFields(
         principal,
@@ -274,7 +283,11 @@ export class BulkService {
     }
     const input =
       request.action === 'update'
-        ? parseAt(bulkInputSchema(declaration), request.input ?? {}, 'input')
+        ? parseAt(
+            registration.feature.schemas.update.strict(),
+            request.input ?? {},
+            'input',
+          )
         : undefined;
     return { selection, input };
   }
@@ -353,9 +366,9 @@ export class BulkService {
    */
   private async *select(
     principal: Principal,
-    { declaration, feature, list }: RecordRegistration,
+    { declaration, feature }: RecordRegistration,
     action: BulkAction,
-    { ids, query }: Selection,
+    { ids, list, query }: Selection,
   ): AsyncGenerator<RecordRow[]> {
     const deleted = action === 'restore';
     const scope = {
@@ -374,7 +387,7 @@ export class BulkService {
       return;
     }
     yield* walkList<RecordRow>(feature.table.id, query!, (page) =>
-      this.repository.page(scope, list.where(query!), page),
+      this.repository.page(scope, list!.where(query!), page),
     );
   }
 

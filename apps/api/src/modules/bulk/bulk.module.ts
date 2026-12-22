@@ -90,7 +90,7 @@ export class BulkModule {
       @ApiAcceptedResponse({ standardSchema: bulkStartedSchema })
       @ApiBadRequestResponse({
         description:
-          'The body is invalid (validation_failed: ids and filter both or neither, an unknown action, a bad filter or input), more than 500 ids (bulk_too_many), or the Idempotency-Key is missing.',
+          'The body is invalid (validation_failed: ids and filter both or neither, an unknown action, a bad filter or input, a key it does not take), more than 500 ids (bulk_too_many), or the Idempotency-Key is missing.',
       })
       @ApiForbiddenResponse({
         description:
