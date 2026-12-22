@@ -42,8 +42,9 @@ goes over realtime to the watchers and the author who may read the record.
 Audit: `comment.added|edited|removed|resolved|reopened` (never the text).
 A person's comments are in their data export (`comments`); when their account
 is deleted they stay as "[deleted]" by `anonymous`, and mentions of them go.
-On a record under a legal hold they stay as they are; the person's own go when
-the hold is released, a mention by someone else stays.
+On a record under a legal hold they stay as they are until the night after its
+release; an address someone typed in full to mention them (the comment box
+writes `@user:<id>`) stays in that text.
 
 ## What it adds to the record
 

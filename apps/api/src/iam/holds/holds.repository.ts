@@ -1,6 +1,17 @@
 import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import {
+  and,
+  arrayContains,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  not,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
@@ -67,6 +78,38 @@ export class LegalHoldsRepository {
       .where(and(eq(legalHolds.id, id), isNull(legalHolds.releasedAt)))
       .returning();
     return released;
+  }
+
+  /** Adds the person to every active hold without them, locking those until the transaction ends. */
+  async noteErased(userId: string) {
+    await this.db
+      .update(legalHolds)
+      .set({
+        erasedUserIds: sql`array_append(${legalHolds.erasedUserIds}, ${userId}::uuid)`,
+      })
+      .where(
+        and(
+          isNull(legalHolds.releasedAt),
+          not(arrayContains(legalHolds.erasedUserIds, [userId])),
+        ),
+      );
+  }
+
+  /** The released holds that name anyone. */
+  toEraseAgain() {
+    return this.db
+      .select({ id: legalHolds.id, userIds: legalHolds.erasedUserIds })
+      .from(legalHolds)
+      .where(
+        and(isNotNull(legalHolds.releasedAt), ne(legalHolds.erasedUserIds, [])),
+      );
+  }
+
+  async erasedAgain(ids: string[]) {
+    await this.db
+      .update(legalHolds)
+      .set({ erasedUserIds: [] })
+      .where(inArray(legalHolds.id, ids));
   }
 
   /** The tenant's active holds. */

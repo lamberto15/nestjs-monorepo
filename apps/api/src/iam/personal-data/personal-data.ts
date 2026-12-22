@@ -26,7 +26,9 @@ export interface PersonalDataSection {
   ): Promise<PersonalRow[]> | AsyncIterable<PersonalRow[]>;
   /**
    * At the deletion: remove or anonymise what identifies the person in
-   * this scope. Business records usually stay, without the name.
+   * this scope. Business records usually stay, without the name. It runs
+   * again once a legal hold that kept some of it (`notHeld()` in its SQL,
+   * iam/holds) is released: by then the account has no address.
    */
   erase?(subject: PersonalDataSubject): Promise<void>;
 }

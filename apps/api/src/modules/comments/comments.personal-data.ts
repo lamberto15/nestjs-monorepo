@@ -1,9 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
-import {
-  LEGAL_HOLD_EVENTS,
-  type LegalHoldReleasedEvent,
-} from '../../iam/holds/holds.events.js';
 import {
   PersonalData,
   type PersonalDataSection,
@@ -24,7 +19,7 @@ const escapeRegExp = (text: string) =>
  * stay, so the conversation keeps its shape, with "[deleted]" as the text
  * and `anonymous` as the author. Where others mentioned the person, the
  * mention goes, and so does their address in the text. A record under a
- * legal hold keeps its comments; the person's own go when it is released.
+ * legal hold keeps its comments until the night after its release.
  */
 @PersonalData({ name: 'comments', scopes: ['tenant'] })
 @Injectable()
@@ -52,16 +47,5 @@ export class CommentsPersonalData implements PersonalDataSection {
     // The text too where the mention was dropped (they could not read the
     // record, or came after the twentieth): a scan, but the job is nightly.
     await this.repository.dropMentions(key, pattern);
-  }
-
-  /** The deletion runs once: what the hold kept of it goes in the release's transaction. */
-  @OnEvent(LEGAL_HOLD_EVENTS.released, { suppressErrors: false })
-  async holdReleased({ subject, recordId }: LegalHoldReleasedEvent) {
-    await this.repository.blankOfDeleted(
-      subject,
-      recordId,
-      DELETED_BODY,
-      ANONYMIZED_AUTHOR,
-    );
   }
 }

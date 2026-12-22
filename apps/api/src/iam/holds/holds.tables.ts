@@ -34,6 +34,12 @@ export const legalHolds = tenantTable(
     releasedAt: at('released_at'),
     releasedBy: text('released_by'),
     releaseNote: text('release_note'),
+    /**
+     * Whose account was deleted while the hold was active: the deletion job
+     * (iam/personal-data) erases what it kept of them once it is released,
+     * then empties this.
+     */
+    erasedUserIds: uuid('erased_user_ids').array().notNull().default([]),
     ...timestamps(),
   },
   (t) => [

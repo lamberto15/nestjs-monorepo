@@ -40,7 +40,9 @@ tenant, then the account's own sections, anonymises the account
 (`Deleted user`, a
 `deleted-<id>@anonymized.invalid` address, no password, inactive) and
 deletes its memberships (roles and units cascade), then ends its sessions
-and token families.
+and token families. What a legal hold on a record kept of the person meanwhile
+goes the night after its release: the job runs the sections' `erase` again in
+that tenant.
 
 `deleteNow(actor, userId)` carries out an operator's deletion at once
 (a moved tenant's accounts left in no tenant, modules/tenant-move): a
@@ -71,6 +73,8 @@ transaction ages out of the background stores, each by its own setting:
   approval workflows are deleted after the commit (modules/approvals).
 - **Event feed** entries about an erased account's records within
   FEED_RETENTION_DAYS (modules/feed); an erased tenant's go with it.
+- **What hangs on a record under a legal hold** (iam/holds) stays as it was
+  until the night after the hold's release.
 - **The audit log** (iam/audit) keeps a deleted account's entries for
   AUDIT_RETENTION_DAYS (400; longer for those a tenant's legal hold covers):
   under its id, with the IP address, a sign-in's browser and the person's id
@@ -78,9 +82,9 @@ transaction ages out of the background stores, each by its own setting:
   entry, except in a tenant it never belonged to: one that invited the
   address keeps it in its log as long. An erased tenant's entries go with it.
 
-So all of this is gone within the longest of these: 400 days with the
-defaults (the audit log; 30 for webhook deliveries, 14 or less for the
-others). Shorten or lengthen one of them and the window follows.
+So, legal holds aside, all of this is gone within the longest of these: 400
+days with the defaults (the audit log; 30 for webhook deliveries, 14 or less
+for the others). Shorten or lengthen one of them and the window follows.
 
 ## Non-account subjects: `@ExternalPersonalData()`
 
@@ -120,7 +124,10 @@ export class FavoritesPersonalData implements PersonalDataSection {
 
 `scopes`: `tenant` (called once per tenant the person belongs to, in that
 tenant) and/or `account` (once, in no tenant: global tables). `erase` runs
-in the job's transaction of that scope. Here: `account` (profile,
+in the job's transaction of that scope. For rows about a record it adds
+`notHeld(table.subject, table.recordId)` (iam/holds) to what it changes, and it
+may run again long after, when the account is anonymised: once a legal hold is
+released. Here: `account` (profile,
 memberships, sessions), `consents`, `audit` (entries relabelled
 `Deleted user`, which also replaces their address in everyone's entries),
 and `roles` and `organizational-units` (export only: they

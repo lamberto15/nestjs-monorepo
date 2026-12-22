@@ -4,6 +4,7 @@ import { SessionService, TokenService } from '@nestjs/authentication';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { SystemContext } from '../access/system-context.js';
 import type { SystemPrincipal } from '../auth/principal.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -35,7 +36,8 @@ export const DELETED_USER_NAME = 'Deleted user';
  * tenant, audited `account.deleted`; its sessions and token families end
  * after the commit. Records the person created stay. Every step can run
  * again: a run cut short leaves the request claimed and open, and the next
- * night finishes it.
+ * night finishes it. So they do for what a legal hold on a record kept of a
+ * person deleted while it was active, the night after its release.
  */
 @Injectable()
 export class AccountDeletionJob {
@@ -45,6 +47,7 @@ export class AccountDeletionJob {
     private readonly repository: AccountDeletionRepository,
     private readonly deletions: AccountDeletionService,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
+    private readonly tenancy: Tenancy,
     private readonly system: SystemContext,
     private readonly holds: LegalHoldsService,
     private readonly personalData: PersonalDataService,
@@ -63,6 +66,7 @@ export class AccountDeletionJob {
   /** The run itself, past the locks' decorators; `now` for tests. Resolves the accounts deleted. */
   async deleteDue(now = new Date()): Promise<number> {
     const failures: unknown[] = [];
+    await this.eraseReleased().catch((error: unknown) => failures.push(error));
     let deleted = 0;
     const due = await this.inNoTenant(() => this.repository.due(now));
     for (const request of due) {
@@ -85,7 +89,7 @@ export class AccountDeletionJob {
     if (failures.length > 0) {
       throw new AggregateError(
         failures,
-        `account-deletion failed for ${failures.length} account(s)`,
+        `account-deletion: ${failures.length} failure(s)`,
       );
     }
     return deleted;
@@ -178,6 +182,20 @@ export class AccountDeletionJob {
     await this.sessions.revokeAll(userId);
     await this.tokens.revokeAll(userId);
     return true;
+  }
+
+  /** In every tenant, what legal holds released since the last night had kept of deleted people. */
+  private eraseReleased() {
+    return this.tenancy.forEachTenant(
+      ACCOUNT_DELETION_JOB.key,
+      ({ id }) =>
+        this.system.run(
+          ACCOUNT_DELETION_JOB,
+          () => this.personalData.eraseReleased(id),
+          { transaction: false },
+        ),
+      { includeInactive: true },
+    );
   }
 
   /** Whether a tenant the person belongs to holds them (subject `User`). */

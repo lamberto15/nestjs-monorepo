@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DELETED_USER_NAME } from './account-deletion.job.js';
+import { anonymizedEmail } from './account-deletion.repository.js';
 import {
   PersonalData,
   type PersonalDataSection,
@@ -70,7 +71,8 @@ export class AuditSection implements PersonalDataSection {
   async erase({ userId, key, tenantId }: PersonalDataSubject) {
     await this.repository.relabelAuditEntries(key, DELETED_USER_NAME);
     const account = await this.repository.findUser(userId);
-    if (!account) return;
+    // Erased before: its address went then, and looking for one reads the whole log.
+    if (!account || account.email === anonymizedEmail(userId)) return;
     await this.repository.replaceInAuditEntries(
       tenantId,
       account.email,

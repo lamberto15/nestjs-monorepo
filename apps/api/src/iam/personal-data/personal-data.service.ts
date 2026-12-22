@@ -10,6 +10,7 @@ import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
+import { LegalHoldsService } from '../holds/holds.service.js';
 import {
   ExternalPersonalData,
   type ExternalPersonalDataOptions,
@@ -63,6 +64,7 @@ export class PersonalDataService implements OnModuleInit {
     private readonly events: Events,
     private readonly outboxRedaction: OutboxRedaction,
     private readonly secrets: Secrets,
+    private readonly holds: LegalHoldsService,
   ) {}
 
   /** The HMAC key of subjectKey(), its own secret in core/secrets. */
@@ -167,12 +169,41 @@ export class PersonalDataService implements OnModuleInit {
   /**
    * Every section's erasure in the current scope (`tenantId`: the one the
    * caller runs in, in its transaction). The deletion job calls it once
-   * per tenant, then once in no tenant.
+   * per tenant, then once in no tenant. What a legal hold of the tenant
+   * keeps meanwhile is left to eraseReleased().
    */
   async erase(userId: string, tenantId: string | null) {
     const subject = subjectOf(userId, tenantId);
+    if (tenantId) await this.holds.noteErased(userId);
     for (const { section } of this.in(tenantId)) {
       await section.erase?.(subject);
+    }
+    // Again, for a hold placed while the sections ran.
+    if (tenantId) await this.holds.noteErased(userId);
+  }
+
+  /**
+   * What the current tenant's legal holds, released since, had kept of
+   * people whose account is deleted: their erasure again, a transaction
+   * each. What another hold still keeps waits for that one. A failure stops
+   * no other person's, and the next night tries again.
+   */
+  async eraseReleased(tenantId: string) {
+    const released = await this.holds.toEraseAgain();
+    const failures: unknown[] = [];
+    for (const userId of new Set(released.flatMap((hold) => hold.userIds))) {
+      await this.txHost
+        .withTransaction(() => this.erase(userId, tenantId))
+        .catch((error: unknown) => failures.push(error));
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures,
+        `${failures.length} deleted account(s) not erased after a legal hold`,
+      );
+    }
+    if (released.length > 0) {
+      await this.holds.erasedAgain(released.map((hold) => hold.id));
     }
   }
 

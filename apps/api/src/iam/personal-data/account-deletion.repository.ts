@@ -9,6 +9,10 @@ export type Deletion = typeof accountDeletions.$inferSelect;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The address an account has once it is deleted. */
+export const anonymizedEmail = (userId: string) =>
+  `deleted-${userId}@anonymized.invalid`;
+
 /**
  * The queries of account deletions and of the account they delete, in no
  * tenant (the caller runs there) and the ambient transaction.
@@ -133,7 +137,7 @@ export class AccountDeletionRepository {
     await this.db
       .update(users)
       .set({
-        email: `deleted-${userId}@anonymized.invalid`,
+        email: anonymizedEmail(userId),
         name,
         passwordHash: null,
         emailVerified: false,

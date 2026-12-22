@@ -31,13 +31,18 @@ import { AccountModule } from '../account/account.module.js';
 import { userIdentities } from '../account/account.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { memberships, sessions, users } from '../auth/auth.tables.js';
+import { systemPrincipal } from '../auth/principal.js';
 import { HoldsModule } from '../holds/holds.module.js';
+import { LegalHoldsService } from '../holds/holds.service.js';
 import { legalHolds } from '../holds/holds.tables.js';
 import { AccountDeletionJob } from './account-deletion.job.js';
 import {
   ExternalPersonalData,
   type ExternalPersonalDataSection,
   type ExternalPersonalDataSubject,
+  PersonalData,
+  type PersonalDataSection,
+  type PersonalDataSubject,
 } from './personal-data.js';
 import { PersonalDataModule } from './personal-data.module.js';
 import {
@@ -64,10 +69,23 @@ class TestContactsErasure implements ExternalPersonalDataSection {
   }
 }
 
+@PersonalData({ name: 'test-notes', scopes: ['tenant'] })
+@Injectable()
+class TestNotesErasure implements PersonalDataSection {
+  readonly erased: PersonalDataSubject[] = [];
+  /** Whose erasure fails. */
+  failing?: string;
+
+  async erase(subject: PersonalDataSubject) {
+    if (subject.userId === this.failing) throw new Error('Not now');
+    this.erased.push(subject);
+  }
+}
+
 @Module({
-  providers: [TestContactsErasure],
+  providers: [TestContactsErasure, TestNotesErasure],
 })
-class TestExternalPersonalDataModule {}
+class TestPersonalDataModule {}
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -98,7 +116,7 @@ describe('personal data: consents, deletion, export (e2e)', () => {
       AccountModule,
       HoldsModule,
       PersonalDataModule,
-      TestExternalPersonalDataModule,
+      TestPersonalDataModule,
       CheapPasswordsModule,
     );
     db = app.get<Database>(getDrizzleToken());
@@ -396,6 +414,85 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     ).toBe(0);
     const state = (await agent.get('/v1/account')).json();
     expect(state.deletion).not.toBeNull();
+  });
+
+  it('erases again what a legal hold kept, once it is released, and what another still keeps after that one', async () => {
+    const { agent, user, tenantId, password } = await signedIn();
+    const inTenant = <T>(work: () => Promise<T>) =>
+      app.get(Tenancy).run(tenantId, work);
+    const hold = async () => {
+      const [placed] = await inTenant(() =>
+        db
+          .insert(legalHolds)
+          .values({
+            subject: 'Invoice',
+            reason: 'A case',
+            placedBy: 'user:someone',
+          })
+          .returning(),
+      );
+      return placed!.id;
+    };
+    const lawyer = systemPrincipal({ key: 'test', label: 'Test' });
+    const release = (id: string) =>
+      inTenant(() => app.get(LegalHoldsService).release(lawyer, id, {}));
+    /** How often the tenant's sections erased the person, after one more night. */
+    const erasures = async () => {
+      await app
+        .get(AccountDeletionJob)
+        .deleteDue(new Date(Date.now() + 15 * DAY));
+      return app
+        .get(TestNotesErasure)
+        .erased.filter((s) => s.userId === user.id && s.tenantId === tenantId)
+        .length;
+    };
+
+    const first = await hold();
+    await agent.post('/v1/account/deletion', { password });
+    expect(await erasures()).toBe(1);
+    expect(await erasures()).toBe(1);
+
+    const second = await hold();
+    await release(first);
+    expect(await erasures()).toBe(2);
+    expect(await erasures()).toBe(2);
+
+    await release(second);
+    expect(await erasures()).toBe(3);
+    expect(await erasures()).toBe(3);
+  });
+
+  it('erases the others again when one of them fails, and that one the next night', async () => {
+    const { tenantId } = await createUser(app);
+    const inTenant = <T>(work: () => Promise<T>) =>
+      app.get(Tenancy).run(tenantId, work);
+    // Of accounts this server never had: the tenant came from another one.
+    const [first, second] = [randomUUID(), randomUUID()];
+    await inTenant(() =>
+      db.insert(legalHolds).values({
+        subject: 'Invoice',
+        reason: 'A case',
+        placedBy: 'user:someone',
+        releasedAt: new Date(),
+        erasedUserIds: [first, second],
+      }),
+    );
+    const notes = app.get(TestNotesErasure);
+    const erased = () =>
+      notes.erased.filter((s) => s.tenantId === tenantId).map((s) => s.userId);
+
+    notes.failing = first;
+    await expect(app.get(AccountDeletionJob).deleteDue()).rejects.toThrow();
+    expect(erased()).toEqual([second]);
+
+    notes.failing = undefined;
+    await app.get(AccountDeletionJob).deleteDue();
+    expect(erased()).toEqual(expect.arrayContaining([first, second]));
+    expect(
+      await inTenant(() =>
+        db.select({ left: legalHolds.erasedUserIds }).from(legalHolds),
+      ),
+    ).toEqual([{ left: [] }]);
   });
 
   it('keeps the only administrator of a tenant: refused when asked, left open by the job, which tells them once, until the tenant is closed', async () => {

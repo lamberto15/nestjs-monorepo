@@ -5,17 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import { PermissionCatalog } from '../access/permission-catalog.js';
 import { AuditHoldSource, type AuditHolds } from '../audit/audit-holds.js';
 import { AuditService } from '../audit/audit.service.js';
 import { type Principal, principalKey } from '../auth/principal.js';
-import {
-  LEGAL_HOLD_EVENTS,
-  type LegalHoldReleasedEvent,
-} from './holds.events.js';
 import { LEGAL_HOLD_LIST } from './holds.lists.js';
 import type {
   PlaceLegalHoldDto,
@@ -52,7 +47,6 @@ export class LegalHoldsService implements AuditHolds {
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly audit: AuditService,
     private readonly catalog: PermissionCatalog,
-    private readonly events: EventEmitter2,
   ) {}
 
   /** A page of holds, newest first unless the query sorts, with the fields it picks. */
@@ -145,10 +139,6 @@ export class LegalHoldsService implements AuditHolds {
         },
         ip,
       });
-      await this.events.emitAsync(LEGAL_HOLD_EVENTS.released, {
-        subject: released.subject,
-        recordId: released.recordId,
-      } satisfies LegalHoldReleasedEvent);
       return released;
     });
     return view(row);
@@ -157,6 +147,25 @@ export class LegalHoldsService implements AuditHolds {
   /** The tenant's active holds: what the audit log's retention keeps. */
   activeHolds() {
     return this.repository.active();
+  }
+
+  /**
+   * For the deletion of a person's account (iam/personal-data), in its
+   * transaction: the active holds note them, since what one keeps of them
+   * (`notHeld()`) must be erased once it is released. None is released
+   * before that transaction ends.
+   */
+  noteErased(userId: string) {
+    return this.repository.noteErased(userId);
+  }
+
+  /** The released holds and whom they noted: their erasure runs again, then erasedAgain(). */
+  toEraseAgain() {
+    return this.repository.toEraseAgain();
+  }
+
+  erasedAgain(ids: string[]) {
+    return this.repository.erasedAgain(ids);
   }
 
   /** The ids among `ids` of `subject` under an active hold (one query). */

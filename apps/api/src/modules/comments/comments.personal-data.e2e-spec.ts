@@ -1,6 +1,4 @@
 import { eq } from 'drizzle-orm';
-import { legalHolds } from '../../iam/holds/holds.tables.js';
-import { accountDeletions } from '../../iam/personal-data/personal-data.tables.js';
 import { CommentsPersonalData } from './comments.personal-data.js';
 import { CommentsRepository } from './comments.repository.js';
 import { comments } from './comments.tables.js';
@@ -21,87 +19,54 @@ vi.hoisted(() => {
   });
 });
 
-/** Two records with the same comments: one free, one under a legal hold. */
+/** A comment of A's, and one of B's that mentions A and that A resolved. */
+const both = (c: SectionContext, recordId: string) =>
+  c.db.insert(comments).values([
+    {
+      subject: 'TestItem',
+      recordId,
+      author: c.a.key,
+      body: 'mine',
+      mentions: [],
+    },
+    {
+      subject: 'TestItem',
+      recordId,
+      author: c.b.key,
+      body: `hello @${c.a.key}`,
+      mentions: [c.a.key],
+      resolvedBy: c.a.key,
+      resolvedAt: new Date(),
+    },
+  ]);
+const said = async (c: SectionContext, recordId: string) =>
+  (
+    await c.db
+      .select()
+      .from(comments)
+      .where(eq(comments.recordId, recordId))
+      .orderBy(comments.id)
+  ).map((r) => [r.author, r.body, r.mentions, r.resolvedBy]);
+const erased = (c: SectionContext) => [
+  ['anonymous', '[deleted]', [], null],
+  [c.b.key, 'hello @[deleted]', [], 'anonymous'],
+];
 const free = uuid();
-const held = uuid();
-let holdId: string;
-
-const said = (c: SectionContext, recordId: string) =>
-  c.inTenant(async () =>
-    (await c.db.select().from(comments).where(eq(comments.recordId, recordId)))
-      .map((r) => [r.author, r.body, r.mentions])
-      .sort((x, y) => String(x).localeCompare(String(y))),
-  );
 
 /** The `comments` section (comments.personal-data.ts): what the person's export holds, and their deletion. */
 personalDataSection('comments', [CommentsPersonalData, CommentsRepository], {
   seed: async (c) => {
-    await c.inTenant(() =>
-      c.db.insert(comments).values(
-        [free, held].flatMap((recordId) => [
-          {
-            subject: 'TestItem',
-            recordId,
-            author: c.a.key,
-            body: 'mine',
-            mentions: [],
-          },
-          {
-            subject: 'TestItem',
-            recordId,
-            author: c.b.key,
-            body: `hello @${c.a.key}`,
-            mentions: [c.a.key],
-          },
-        ]),
-      ),
-    );
-    const [hold] = await c.inTenant(() =>
-      c.db
-        .insert(legalHolds)
-        .values({
-          subject: 'TestItem',
-          recordId: held,
-          reason: 'Case 12',
-          placedBy: c.b.key,
-        })
-        .returning(),
-    );
-    holdId = hold!.id;
-    // The nightly job claims the request before the sections erase.
-    const now = new Date();
-    await c.inNone(() =>
-      c.db
-        .insert(accountDeletions)
-        .values({ userId: c.a.id, scheduledFor: now, startedAt: now }),
-    );
+    await c.inTenant(() => both(c, free));
   },
   exported: async (c) => {
-    expect((await c.exported(c.a.id, 'comments')).map((r) => r.body)).toEqual([
-      'mine',
-      'mine',
-    ]);
+    const rows = await c.exported(c.a.id, 'comments');
+    expect(rows.map((r) => r.body)).toEqual(['mine']);
   },
   erased: async (c) => {
-    expect(await said(c, free)).toEqual([
-      ['anonymous', '[deleted]', []],
-      [c.b.key, 'hello @[deleted]', []],
-    ]);
-    // Under a legal hold, as they are; the person's own go once it is released.
-    expect(await said(c, held)).toHaveLength(2);
-    expect(await said(c, held)).toEqual(
-      expect.arrayContaining([
-        [c.a.key, 'mine', []],
-        [c.b.key, `hello @${c.a.key}`, [c.a.key]],
-      ]),
-    );
-    const released = await c.app.inject({
-      method: 'POST',
-      url: `/v1/legal-holds/${holdId}/release`,
-      headers: c.team.admin.headers,
-      payload: {},
-    });
-    expect(released.statusCode, released.body).toBe(200);
-    expect(await said(c, held)).toContainEqual(['anonymous', '[deleted]', []]);
+    expect(await c.inTenant(() => said(c, free))).toEqual(erased(c));
+  },
+  held: async (c, recordId) => {
+    await both(c, recordId);
+    return { rows: () => said(c, recordId), erased: erased(c) };
   },
 });
