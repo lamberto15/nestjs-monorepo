@@ -107,8 +107,13 @@ export class RolesRepository {
 
   /** The active members holding a system role by a grant with no end, counted. */
   async countActiveAdministrators() {
-    const [row] = await this.db
-      .select({ admins: count() })
+    return (await this.activeAdministrators()).length;
+  }
+
+  /** The same members, by their user ids. */
+  async activeAdministrators() {
+    const rows = await this.db
+      .select({ id: userRoles.userId })
       .from(userRoles)
       .innerJoin(roles, eq(roles.id, userRoles.roleId))
       .innerJoin(users, eq(users.id, userRoles.userId))
@@ -127,7 +132,7 @@ export class RolesRepository {
           isNull(userRoles.expiresAt),
         ),
       );
-    return row?.admins ?? 0;
+    return rows.map((row) => row.id);
   }
 
   /** The permissions of these roles. */

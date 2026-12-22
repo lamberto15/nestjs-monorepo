@@ -104,6 +104,10 @@ export class AccountController {
     description:
       'The password is wrong; or `reauthentication_required`; or `not_while_impersonating`.',
   })
+  @ApiConflictResponse({
+    description:
+      'You are the only administrator of a tenant: make someone else one first.',
+  })
   requestDeletion(
     @CurrentUser() user: UserPrincipal,
     @CurrentSession() session: SessionRecord | undefined,

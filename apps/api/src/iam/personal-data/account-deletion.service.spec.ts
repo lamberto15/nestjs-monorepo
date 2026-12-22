@@ -12,6 +12,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { MailQueue } from '../../core/mail/mail.queue.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { RolesService } from '../access/roles.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { AccountDeletionRepository } from './account-deletion.repository.js';
@@ -21,6 +22,7 @@ import { ConsentsService } from './consents.service.js';
 import { DeletionCancelLinks } from './deletion-cancel-links.js';
 import { personalDataConfig } from './personal-data.config.js';
 import { PersonalDataRepository } from './personal-data.repository.js';
+import { PersonalDataService } from './personal-data.service.js';
 
 const user = {
   kind: 'user',
@@ -55,6 +57,8 @@ describe('AccountDeletionService', () => {
         AccountDeletionService,
         { provide: AccountDeletionRepository, useValue: repository },
         { provide: Tenancy, useValue: tenancy },
+        { provide: PersonalDataService, useValue: {} },
+        { provide: RolesService, useValue: {} },
         { provide: AuditService, useValue: audit },
         { provide: PasswordHasher, useValue: hasher },
         { provide: SessionService, useValue: { revokeAll: vi.fn() } },

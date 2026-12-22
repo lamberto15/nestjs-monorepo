@@ -12,6 +12,7 @@ import {
   AccountDeletionRepository,
   type Deletion,
 } from './account-deletion.repository.js';
+import { AccountDeletionService } from './account-deletion.service.js';
 import { ACCOUNT_DELETION_JOB } from './personal-data.permissions.js';
 import { PersonalDataService } from './personal-data.service.js';
 
@@ -23,8 +24,9 @@ export const DELETED_USER_NAME = 'Deleted user';
  * night at 03:50 UTC, on one instance, as `system:account-deletion`.
  *
  * A legal hold on the person (subject `User`) in any of their tenants
- * keeps the account whole: the request stays open, still cancellable, and
- * the next night looks again. Otherwise the request is claimed under the
+ * keeps the account whole, and so does being the only administrator left
+ * in an active one: the request stays open, still cancellable, and the
+ * next night looks again. Otherwise the request is claimed under the
  * account's row lock (no cancel from then on), every section
  * (`@PersonalData()`) erases what it holds in each tenant, one
  * transaction per tenant in that tenant's scope, then the account's own
@@ -41,6 +43,7 @@ export class AccountDeletionJob {
 
   constructor(
     private readonly repository: AccountDeletionRepository,
+    private readonly deletions: AccountDeletionService,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly system: SystemContext,
     private readonly holds: LegalHoldsService,
@@ -94,7 +97,8 @@ export class AccountDeletionJob {
    * more, modules/tenant-move): a request due now (or the pending one),
    * audited `account.deletion-requested` with `actor`, then the same
    * carrying out as the nightly run, legal holds included. Resolves whether
-   * it was deleted (false: held, or deleted already).
+   * it was deleted (false: held, a tenant's only administrator, or deleted
+   * already).
    */
   async deleteNow(
     actor: SystemPrincipal,
@@ -128,6 +132,13 @@ export class AccountDeletionJob {
     const tenantIds = await this.personalData.tenantsOf(userId);
     if (await this.heldInAnyTenant(userId, tenantIds)) {
       this.logger.warn(`Account ${userId}: deletion kept by a legal hold`);
+      return false;
+    }
+    // shortcut: an administrator who steps down after this check is not seen, lock the tenants' Administrator role until the memberships are deleted if it happens
+    if (await this.deletions.isLastAdministrator(userId)) {
+      this.logger.warn(
+        `Account ${userId}: deletion kept, the only administrator of a tenant`,
+      );
       return false;
     }
     if (!(await this.claim(request.id, userId))) {

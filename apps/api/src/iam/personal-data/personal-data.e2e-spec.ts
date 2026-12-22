@@ -6,9 +6,13 @@ import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { and, eq, isNull } from 'drizzle-orm';
-import { accessModules } from '../../../test/access.js';
+import {
+  accessModules,
+  member,
+  tenantWithAdmin,
+} from '../../../test/access.js';
 import { browser, CheapPasswordsModule } from '../../../test/account.js';
-import { createUser } from '../../../test/auth.js';
+import { createUser, TEST_PASSWORD } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
 import { MAIL_QUEUE } from '../../core/mail/mail.queue.js';
@@ -20,7 +24,9 @@ import {
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
+import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { userRoles } from '../access/access.tables.js';
 import { AccountModule } from '../account/account.module.js';
 import { userIdentities } from '../account/account.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
@@ -390,6 +396,51 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     ).toBe(0);
     const state = (await agent.get('/v1/account')).json();
     expect(state.deletion).not.toBeNull();
+  });
+
+  it('keeps the only administrator of a tenant: refused when asked, left open by the job, until the tenant is closed', async () => {
+    const { tenantId, admin } = await tenantWithAdmin(app);
+    const agent = browser(app, '10.1.0.1');
+    await agent.post('/v1/auth/sign-in', {
+      email: admin.email,
+      password: TEST_PASSWORD,
+    });
+    const ask = () =>
+      agent.post('/v1/account/deletion', { password: TEST_PASSWORD });
+    const pending = async () =>
+      (await agent.get('/v1/account')).json<{ deletion: unknown }>().deletion;
+    const nightAfter = () =>
+      app.get(AccountDeletionJob).deleteDue(new Date(Date.now() + 15 * DAY));
+
+    const refused = await ask();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({
+      code: 'conflict',
+      detail: 'At least one active administrator must remain.',
+    });
+    expect(await pending()).toBeNull();
+
+    // With another one it is scheduled; that one steps down before it is due.
+    const second = await member(app, tenantId, ['administrator']);
+    expect((await ask()).statusCode).toBe(200);
+    await app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        db.delete(userRoles).where(eq(userRoles.userId, second.id)),
+      );
+    await nightAfter();
+    expect(await pending()).toBeTruthy();
+
+    // Nobody can name another in a closed tenant: it holds no one back.
+    await db
+      .update(tenants)
+      .set({ active: false })
+      .where(eq(tenants.id, tenantId));
+    await nightAfter();
+    const [account] = await inNoTenant(() =>
+      db.select().from(users).where(eq(users.id, admin.id)),
+    );
+    expect(account).toMatchObject({ name: 'Deleted user', active: false });
   });
 
   it('cancels nothing once the job claimed the request', async () => {

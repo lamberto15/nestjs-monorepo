@@ -9,9 +9,10 @@ their data, their account's deletion, and what they agreed to.
 - `POST /v1/account/deletion { password? }`: schedules the deletion after
   ACCOUNT_DELETION_GRACE_DAYS (14). Wants a recent sign-in and the
   password when the account has one; 5 tries per address and 10 per
-  account in 15 minutes. Signs out every other session and token client,
-  and mails a cancel link (`AccountDeletionMail`, essential). Asked again
-  while pending: the same request.
+  account in 15 minutes. 409 for the only administrator of an active
+  tenant: someone else is made one first. Signs out every other session
+  and token client, and mails a cancel link (`AccountDeletionMail`,
+  essential). Asked again while pending: the same request.
 - `DELETE /v1/account/deletion`: cancels it (404 when none, or once the
   job started on it).
 - `POST /v1/account/deletion/cancel { token }` (public): the mail's link
@@ -28,9 +29,10 @@ Users only, never while impersonating. Audited: `account.deletion-requested`,
 
 `AccountDeletionJob`, 03:50 UTC, one instance, as `system:account-deletion`.
 A legal hold on the person (`User`, iam/holds) in any of their tenants
-keeps the request open. Otherwise it claims the request under the
-account's row lock, runs every section's `erase` in each tenant, then the
-account's own sections, anonymises the account (`Deleted user`, a
+keeps the request open, and so does being the only administrator left in an
+active one. Otherwise it claims the request under the account's row lock,
+runs every section's `erase` in each tenant, then the account's own
+sections, anonymises the account (`Deleted user`, a
 `deleted-<id>@anonymized.invalid` address, no password, inactive) and
 deletes its memberships (roles and units cascade), then ends its sessions
 and token families.
