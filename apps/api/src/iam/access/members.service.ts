@@ -158,15 +158,16 @@ export class MembersService implements OnModuleInit {
     await this.txHost.withTransaction(async () => {
       // One change to the membership at a time.
       const membership = await this.repository.lockMembership(id);
-      if (changes.active !== undefined) {
-        await this.repository.setActive(id, changes.active);
-      }
-      if (changes.roleIds && grants) {
-        // Ended grants not given again are deleted here, never rewritten.
-        await this.repository.deleteGrants(id);
-        await this.writeRoles(id, changes.roleIds, grants.expiries);
-      }
-      await this.roles.assertAnAdministratorRemains();
+      await this.roles.keepingAnAdministrator(async () => {
+        if (changes.active !== undefined) {
+          await this.repository.setActive(id, changes.active);
+        }
+        if (changes.roleIds && grants) {
+          // Ended grants not given again are deleted here, never rewritten.
+          await this.repository.deleteGrants(id);
+          await this.writeRoles(id, changes.roleIds, grants.expiries);
+        }
+      });
       if (changes.active === false && membership?.active) {
         deactivated = true;
         await this.events.emitAsync(ACCESS_EVENTS.memberDeactivated, {

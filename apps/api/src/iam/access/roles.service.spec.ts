@@ -21,7 +21,7 @@ describe('RolesService', () => {
     existingIds: vi.fn(),
     lock: vi.fn(),
     lockByKey: vi.fn(),
-    countActiveAdministrators: vi.fn(),
+    administrators: vi.fn(),
     permissionsOf: vi.fn(),
     permissionRowsOf: vi.fn(),
     memberCounts: vi.fn(),
@@ -99,11 +99,27 @@ describe('RolesService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('keeps the last active administrator, under the built-in role’s lock', async () => {
-    repository.countActiveAdministrators.mockResolvedValue(0);
-    await expect(service.assertAnAdministratorRemains()).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+  it('leaves a tenant administered as before a change, under the built-in role’s lock', async () => {
+    const lasting = { userId: 'a', expiresAt: null };
+    const ending = { userId: 'b', expiresAt: new Date() };
+    for (const [before, after, refused] of [
+      [[lasting], [], true],
+      [[lasting, ending], [ending], true],
+      [[ending], [], true],
+      [[lasting, ending], [lasting], false],
+      [[ending], [ending], false],
+      [[], [], false],
+    ] as const) {
+      repository.administrators
+        .mockResolvedValueOnce(before)
+        .mockResolvedValueOnce(after);
+      const change = vi.fn();
+      const error: unknown = await service
+        .keepingAnAdministrator(change)
+        .catch((thrown: unknown) => thrown);
+      expect(error instanceof ConflictException).toBe(refused);
+      expect(change).toHaveBeenCalledOnce();
+    }
     expect(repository.lockByKey).toHaveBeenCalledWith('administrator');
   });
 

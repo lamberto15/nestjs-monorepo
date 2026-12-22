@@ -60,6 +60,10 @@ const nameTaken = (error: unknown) => {
     : error;
 };
 
+/** Who administers a tenant with these grants: 2, someone for good; 1, only until a grant ends; 0, nobody. */
+const administered = (grants: { expiresAt: Date | null }[]) =>
+  grants.some((grant) => !grant.expiresAt) ? 2 : grants.length > 0 ? 1 : 0;
+
 /** 409: the tenant would be left with no lasting administrator. */
 export const lastAdministrator = () =>
   new ConflictException(
@@ -404,27 +408,33 @@ export class RolesService {
     }
   }
 
-  /** In the caller's transaction: the tenant keeps at least one active administrator (409 otherwise). */
-  async assertAnAdministratorRemains() {
+  /**
+   * Makes a change to the members or their roles, in the caller's
+   * transaction: a 409 when it takes the tenant's last administrator, or the
+   * last one whose role has no end. Compared with before: where every
+   * administrator's role ends some day, other members can still be changed.
+   */
+  async keepingAnAdministrator(change: () => Promise<unknown>) {
+    const before = administered(await this.repository.administrators());
+    await change();
     // One at a time: two administrators demoting each other at once can't
     // both see "one left". The built-in role's row is the lock.
     await this.repository.lockByKey(ADMINISTRATOR_ROLE);
-    if (!(await this.repository.countActiveAdministrators())) {
+    if (administered(await this.repository.administrators()) < before) {
       throw lastAdministrator();
     }
   }
 
   /**
-   * Whether the user is the only active administrator the tenant's other
-   * members have: asked before their account is deleted (iam/personal-data).
-   * False for anyone who isn't an administrator, also in a tenant that has
-   * none, and for a tenant's only member.
+   * Whether the tenant's other members would lose their last administrator
+   * with the user, as `keepingAnAdministrator()` counts: asked before their
+   * account is deleted (iam/personal-data). Never for a tenant's only member.
    */
   async isLastAdministrator(userId: string) {
-    const administrators = await this.repository.activeAdministrators();
+    const administrators = await this.repository.administrators();
+    const others = administrators.filter((grant) => grant.userId !== userId);
     return (
-      administrators.length > 0 &&
-      administrators.every((id) => id === userId) &&
+      administered(others) < administered(administrators) &&
       (await this.repository.hasOtherActiveMember(userId))
     );
   }

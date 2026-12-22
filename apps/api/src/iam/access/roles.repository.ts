@@ -107,15 +107,10 @@ export class RolesRepository {
       .for('update');
   }
 
-  /** The active members holding a system role by a grant with no end, counted. */
-  async countActiveAdministrators() {
-    return (await this.activeAdministrators()).length;
-  }
-
-  /** The same members, by their user ids. */
-  async activeAdministrators() {
-    const rows = await this.db
-      .select({ id: userRoles.userId })
+  /** The active members' running grants of a system role: whose, and until when (null: no end). */
+  administrators() {
+    return this.db
+      .select({ userId: userRoles.userId, expiresAt: userRoles.expiresAt })
       .from(userRoles)
       .innerJoin(roles, eq(roles.id, userRoles.roleId))
       .innerJoin(users, eq(users.id, userRoles.userId))
@@ -131,10 +126,9 @@ export class RolesRepository {
           eq(roles.system, true),
           eq(users.active, true),
           eq(memberships.active, true),
-          isNull(userRoles.expiresAt),
+          liveGrant(userRoles),
         ),
       );
-    return rows.map((row) => row.id);
   }
 
   /** Whether the tenant has an active member besides the user. */

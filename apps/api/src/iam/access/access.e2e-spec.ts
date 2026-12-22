@@ -17,7 +17,7 @@ import { auditLog } from '../audit/audit.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import { AccessService } from './access.service.js';
-import { rolePermissions } from './access.tables.js';
+import { rolePermissions, userRoles } from './access.tables.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -424,6 +424,22 @@ describe('access control (e2e)', () => {
           })
         ).statusCode,
       ).toBe(409);
+    });
+
+    it('changes other members where every administrator role ends some day, and keeps the last one', async () => {
+      const { tenantId, admin: only } = await tenantWithAdmin(app);
+      await app.get(Tenancy).run(tenantId, () =>
+        db()
+          .update(userRoles)
+          .set({ expiresAt: new Date(Date.now() + 3_600_000) })
+          .where(eq(userRoles.userId, only.id)),
+      );
+      const someone = await member(app, tenantId, ['viewer']);
+      const patch = async (id: string, body: object) =>
+        (await call('PATCH', `/v1/access/users/${id}`, only.headers, body))
+          .statusCode;
+      expect(await patch(someone.id, { active: false })).toBe(204);
+      expect(await patch(only.id, { roleIds: [] })).toBe(409);
     });
 
     it('counts only lasting administrators: a grant with an end date does not keep another in place', async () => {

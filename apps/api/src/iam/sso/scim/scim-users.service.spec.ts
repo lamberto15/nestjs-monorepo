@@ -42,7 +42,9 @@ describe('ScimUsersService', () => {
   const domains = { isVerified: vi.fn() };
   const audit = { record: vi.fn() };
   const access = { invalidate: vi.fn() };
-  const roles = { assertAnAdministratorRemains: vi.fn() };
+  const roles = {
+    keepingAnAdministrator: vi.fn((change: () => unknown) => change()),
+  };
   const events = { emit: vi.fn(), emitAsync: vi.fn() };
   const sessions = { revokeAll: vi.fn() };
   const tokens = { revokeAll: vi.fn() };
@@ -230,7 +232,7 @@ describe('ScimUsersService', () => {
       ID,
       false,
     );
-    expect(roles.assertAnAdministratorRemains).toHaveBeenCalled();
+    expect(roles.keepingAnAdministrator).toHaveBeenCalled();
     expect(events.emitAsync).toHaveBeenCalledWith(
       ACCESS_EVENTS.memberDeactivated,
       expect.objectContaining({ userId: ID }),

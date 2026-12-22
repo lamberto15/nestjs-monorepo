@@ -425,9 +425,12 @@ export class ScimUsersService implements ScimMembers {
     userId: string,
     active: boolean,
   ) {
-    await this.repository.setMembershipActive(tenantId, userId, active);
-    if (!active) {
-      await this.roles.assertAnAdministratorRemains();
+    const set = () =>
+      this.repository.setMembershipActive(tenantId, userId, active);
+    if (active) {
+      await set();
+    } else {
+      await this.roles.keepingAnAdministrator(set);
       await this.events.emitAsync(ACCESS_EVENTS.memberDeactivated, {
         userId,
         tenantId,

@@ -269,10 +269,11 @@ export class SsoAccounts {
     if (taking.length > 0) {
       try {
         // A savepoint: refused, the grants stay and the sign-in goes on.
-        await this.txHost.withTransaction(Propagation.Nested, async () => {
-          await this.repository.revokeRoles(userId, taking);
-          await this.roles.assertAnAdministratorRemains();
-        });
+        await this.txHost.withTransaction(Propagation.Nested, () =>
+          this.roles.keepingAnAdministrator(() =>
+            this.repository.revokeRoles(userId, taking),
+          ),
+        );
         removed = taking;
       } catch (error) {
         if (!(error instanceof ConflictException)) {
