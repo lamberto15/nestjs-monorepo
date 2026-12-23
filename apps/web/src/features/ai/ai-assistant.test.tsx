@@ -7,6 +7,9 @@ import { createSession, type Features } from '@/lib/session';
 import { renderComponent } from '@/test/render-component';
 import { problem, server } from '@/test/server';
 import { AiAssistant } from './ai-assistant';
+// The app loads it on the first click; on a loaded machine that takes longer
+// than findBy* waits.
+import './ai-assistant-drawer';
 
 const encoder = new TextEncoder();
 
