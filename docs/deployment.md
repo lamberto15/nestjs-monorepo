@@ -243,6 +243,9 @@ dedicated ones of 2026; on others, measure.
 - **A worker** needs little until there is work: 2 GB as well. In a second, one
   sends 200 mails or writes 20,000 rows of an export, 140 of an import or 4
   PDFs.
+- **Redis** needs little: 35 MB after three hours of that mix. What grows is the
+  finished jobs, kept for a week so people can see how theirs ended: an import
+  or an export takes 23 KB, a bulk change of 1,000 records 45 KB.
 - **Storage**: a new record takes about 5 KB of the database with its history
   and audit trail, a change 2.5 KB. Files come on top.
 - **Sign-ins**: a process checks 6 passwords a second, on purpose slowly. Up to
