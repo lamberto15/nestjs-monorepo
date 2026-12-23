@@ -415,7 +415,8 @@ export function service(c) {
     c.R +
     ', dto, row);\n' +
     'assertUnchanged(ifMatch, await this.presenter.one(by, row));\n' +
-    '// Business logic: what a change must respect, on the locked row.\n' +
+    '// Business logic: what a change by this route must respect, on the\n' +
+    '// locked row. What every change must respect is a hook (above).\n' +
     '},\n});\n' +
     'return this.presenter.one(by, updated);\n}\n\n' +
     'async delete(by: Principal, id: string, ifMatch: string | undefined) {\n' +
@@ -424,7 +425,9 @@ export function service(c) {
     'await this.authorization.authorize(' +
     P +
     ", 'delete', by, row);\n" +
-    'assertUnchanged(ifMatch, await this.presenter.one(by, row));\n},\n});\n}\n}\n'
+    'assertUnchanged(ifMatch, await this.presenter.one(by, row));\n' +
+    '// As in update(): what every delete must respect is a hook.\n' +
+    '},\n});\n}\n}\n'
   );
 }
 

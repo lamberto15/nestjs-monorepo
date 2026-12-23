@@ -104,7 +104,8 @@ export class GeneratedItemsService {
             row,
           );
           assertUnchanged(ifMatch, await this.presenter.one(by, row));
-          // Business logic: what a change must respect, on the locked row.
+          // Business logic: what a change by this route must respect, on the
+          // locked row. What every change must respect is a hook (above).
         },
       },
     );
@@ -122,6 +123,7 @@ export class GeneratedItemsService {
           row,
         );
         assertUnchanged(ifMatch, await this.presenter.one(by, row));
+        // As in update(): what every delete must respect is a hook.
       },
     });
   }

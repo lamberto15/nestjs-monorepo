@@ -12,6 +12,12 @@ In the feature module's imports: `BulkModule.forRecord(ITEM)`. The record's
 list description then says `capabilities.bulk`. Needs `QueuesModule` and
 Redis. `restore` is offered only with a recycle bin.
 
+Bulk goes past the feature's service. A rule written there ("a record in use
+can't be deleted") holds on the record's own routes and not here: before you
+turn bulk on, move it to a hook, which both run
+(`deleting` or `updating` of a `@RecordExtension()`:
+[modules/records](../records/README.md), "Hooks").
+
 ## Routes
 
 - `POST /v1/<path>/bulk` `{ action, ids | filter, input? }`: `action` is
@@ -72,9 +78,8 @@ A watcher of changed records hears once per run (`record.bulk-changed`),
 linking to the record list filtered by `?bulkRun=<id>`, which every record
 list takes.
 
-Limit: an `update` writes the record's fields through the store, not
-through the feature's service, so a field the service derives (a read-only one)
-is not recomputed.
+Limit: for the same reason, a field the feature's service derives (a read-only
+one) is not recomputed by an `update`.
 
 Variable: `BULK_SYNC_LIMIT` (bulk.config.ts).
 

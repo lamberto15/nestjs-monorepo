@@ -119,7 +119,9 @@ parent's service.
 The business logic goes where the generated files say "Business logic": the
 service (checks before a write), a `@RecordExtension()` provider of the
 feature for what must hold on every write (records README, step 7), the
-policy and permissions, and the add-ons' files below.
+policy and permissions, and the add-ons' files below. A bulk run, an import, a
+merge and an agent's tool go past the service: a rule that must hold there too
+is a hook.
 
 ## Add-ons
 
