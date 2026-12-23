@@ -43,7 +43,3 @@ permissions:
     skills: true
   drizzle-kit:
     skills: true
-skills:
-  dirs:
-    - .agents/skills
-    - .claude/skills
