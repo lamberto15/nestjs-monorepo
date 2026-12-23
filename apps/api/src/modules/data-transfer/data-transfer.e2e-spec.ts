@@ -395,7 +395,9 @@ describe('data transfer (e2e)', () => {
         listed.json<{ items: Transfer[] }>().items.map((item) => item.id),
       ).toEqual([ids[1], ids[0]]);
 
-      expect((await startExport({}, headers)).statusCode).toBe(202);
+      const placed = await startExport({}, headers);
+      expect(placed.statusCode).toBe(202);
+      ids.push(placed.json().id);
     } finally {
       await queue.resume();
     }

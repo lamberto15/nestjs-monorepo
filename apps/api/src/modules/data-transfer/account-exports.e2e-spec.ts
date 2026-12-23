@@ -270,7 +270,9 @@ describe('account export (e2e)', () => {
     let goOn!: () => void;
     const cancelled = new Promise<void>((resolve) => (goOn = resolve));
     const read = vi.spyOn(personal, 'export');
-    read.mockImplementation(async (_userId, write) => {
+    read.mockImplementation(async (userId, write) => {
+      // Someone else's, still queued by the test before: it runs first.
+      if (userId !== person.id) return;
       await write({ section: 'one', tenantId: null, rows: [{ note: 'a' }] });
       begun();
       await cancelled;
@@ -285,13 +287,16 @@ describe('account export (e2e)', () => {
       ).toMatchObject({ id: runs, status: 'running' });
       goOn();
       for (const id of [waits, runs]) {
-        await vi.waitFor(async () => {
-          const ended = (await call('GET', `exports/${id}`)).json();
-          expect(ended.finishedAt).toEqual(expect.any(String));
-          expect(ended.status).toBe('cancelled');
-          expect(ended).not.toHaveProperty('result');
-          expect(ended).not.toHaveProperty('error');
-        });
+        await vi.waitFor(
+          async () => {
+            const ended = (await call('GET', `exports/${id}`)).json();
+            expect(ended.finishedAt).toEqual(expect.any(String));
+            expect(ended.status).toBe('cancelled');
+            expect(ended).not.toHaveProperty('result');
+            expect(ended).not.toHaveProperty('error');
+          },
+          { timeout: 10_000 },
+        );
         const entries = await tenancy().run(null, () =>
           db.select().from(auditLog).where(eq(auditLog.targetId, id)),
         );
@@ -301,7 +306,9 @@ describe('account export (e2e)', () => {
         ]);
       }
       // The one that waited was never begun.
-      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls.filter(([id]) => id === person.id)).toHaveLength(
+        1,
+      );
       const files = await app
         .get(StorageDisk)
         .list({ prefix: `accounts/${person.id}/exports/` });
