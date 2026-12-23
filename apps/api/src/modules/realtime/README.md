@@ -45,6 +45,8 @@ included (it publishes through `@socket.io/redis-emitter`).
   again, as at the handshake, four at a time: one a request would now be
   refused with ends, the others stay, under the new session limits. A unit
   membership dated ahead is asked at the session's next deadline.
+- Handshakes are judged four at a time, the others in their turn, so a thousand
+  browsers that come back at once leave database connections to the requests.
 - A tenant switch issues a new session: reconnect after switching.
 
 ## Pushing
