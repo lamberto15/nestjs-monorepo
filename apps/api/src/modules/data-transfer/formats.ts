@@ -174,7 +174,8 @@ export function createWriter(
           // A BOM: Excel then reads the file as UTF-8.
           await push(`\u{feff}${line(headers)}`);
         }
-        for (const row of rows) await push(line(values(row)));
+        // One chunk a batch: a disk writes each chunk on its own.
+        await push(rows.map((row) => line(values(row))).join(''));
       },
       end: async () => {
         if (!started) await push(`\u{feff}${line(headers)}`);

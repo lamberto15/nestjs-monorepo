@@ -56,6 +56,18 @@ describe('instantOf', () => {
   });
 });
 
+describe('a CSV', () => {
+  it('goes out one chunk a batch: a disk writes each chunk on its own', async () => {
+    const { output, write, end } = createWriter('csv', [{ key: 'n' }]);
+    const chunks: string[] = [];
+    output.on('data', (chunk) => chunks.push(String(chunk)));
+    await write([{ n: 1 }, { n: 2 }, { n: 3 }]);
+    await write([{ n: 4 }, { n: 5 }]);
+    await end();
+    expect(chunks).toEqual(['\u{feff}n\r\n', '1\r\n2\r\n3\r\n', '4\r\n5\r\n']);
+  });
+});
+
 describe('date-time columns', () => {
   const columns = [
     { key: 'title' },
