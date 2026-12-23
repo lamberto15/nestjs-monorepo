@@ -24,7 +24,7 @@ import {
   type FieldView,
   searchableFields,
 } from '../fields/fields.js';
-import { searchVector } from './full-text.js';
+import { searchIndex, searchVector } from './full-text.js';
 
 /**
  * A feature's records, declared once (`<item>.record.ts`): what the routes
@@ -201,9 +201,9 @@ export type RecordColumns<
  * A record's table (a tenant table, `{ referenced: true }`): id, owner,
  * (unit,) the fields, `columns` (what an add-on keeps on the row, spread
  * from its exported helper), timestamps, (the recycle bin,) and with
- * `.searchable()` fields a search vector; the owner's index, the fields'
- * unique indexes and keys, the unit's key. `extras` adds indexes of the
- * feature's own.
+ * `.searchable()` fields a search vector and its index; the owner's index,
+ * the fields' unique indexes and keys, the unit's key. `extras` adds
+ * indexes of the feature's own.
  *
  * ```ts
  * export const invoices = recordTable(INVOICE);
@@ -257,6 +257,15 @@ export function recordTable<
         index(`${name}_updated_at_idx`).on(t.tenantId!, t.updatedAt!, t.id!),
         ...(declaration.softDelete
           ? [index(`${name}_deleted_at_idx`).on(t.deletedAt!)]
+          : []),
+        ...(searched.length > 0
+          ? [
+              searchIndex(
+                `${name}_search_idx`,
+                { tenantId: t.tenantId!, search: t.search! },
+                declaration.softDelete ? sql`deleted_at is null` : undefined,
+              ),
+            ]
           : []),
         ...fieldExtras(name, t, declaration.fields, declaration.softDelete),
         ...(declaration.unit

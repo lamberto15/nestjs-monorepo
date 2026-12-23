@@ -1,3 +1,4 @@
+import type { SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgPolicy } from 'drizzle-orm/pg-core';
 import type { ClientBase, Pool, PoolConfig } from 'pg';
 import type { Database } from '../database/database.js';
@@ -47,11 +48,27 @@ export interface TenantIsolation {
   }): Promise<Pool>;
 
   /**
-   * After the migrations, as the tables' owner, in the migration's
-   * transaction: puts the wall in place where the migrations can't, and
-   * refuses (throws) when any tenant table lacks it.
+   * The tenant's rows of `table` whose words match `query` (a tsquery), for a
+   * FROM: one row, their `ids` newest first and whether they are `complete`
+   * (all of them when no more than `most` match, else the newest `newest`).
+   * For a table with a GIN index on (tenant_id, its tsvector), of the rows
+   * that index holds.
    */
-  secure(owner: ClientBase, log: (line: string) => void): Promise<void>;
+  matching(
+    table: string,
+    query: SQL,
+    limits: { newest: number; most: number },
+  ): SQL;
+
+  /**
+   * After the migrations, as the tables' owner, in the migration's
+   * transaction: puts the wall in place where the migrations can't, for the
+   * app's role `app`, and refuses (throws) when any tenant table lacks it.
+   */
+  secure(
+    owner: ClientBase,
+    settings: { app: string; log: (line: string) => void },
+  ): Promise<void>;
 
   /** A new tenant's own storage, in the transaction that adds its row. */
   provision(db: Database, tenantId: string): Promise<void>;

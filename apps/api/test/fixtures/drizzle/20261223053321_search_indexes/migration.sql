@@ -1,0 +1,2 @@
+CREATE INDEX "generated_items_search_idx" ON "generated_items" USING gin ("tenant_id","search") WITH (fastupdate=false) WHERE deleted_at is null;--> statement-breakpoint
+CREATE INDEX "test_record_items_search_idx" ON "test_record_items" USING gin ("tenant_id","search") WITH (fastupdate=false) WHERE deleted_at is null;

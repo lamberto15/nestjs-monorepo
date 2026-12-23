@@ -12,12 +12,16 @@
     "why": "keep: the statement and lock timeouts, the migration advisory lock, the session lock of a whole run (no Drizzle API), and a CONCURRENTLY migration's own statement, run outside a transaction as drizzle's migrator runs every other"
   },
   "apps/api/src/core/database/roles.ts": {
-    "count": 58,
+    "count": 59,
     "why": "keep: runtime and outside readers' roles, cross-tenant views, column withholding, grants and ownership checks (catalogs, CREATE/ALTER ROLE, GRANT/REVOKE, VIEW: drizzle-kit cannot emit them)"
   },
   "apps/api/src/core/tenancy/row-level-security.ts": {
     "count": 11,
     "why": "keep: the tenant setting expression of the policies, the pool wrapper that sends the tenant settings, the policy catalog reads and the tenant-wall probe (pg_policies, set_config: no Drizzle API)"
+  },
+  "apps/api/src/core/tenancy/tenant-search.ts": {
+    "count": 20,
+    "why": "keep: the word searches' functions, their role and its policies, made at migrate (CREATE FUNCTION/ROLE/POLICY, GRANT, the catalogs: drizzle-kit cannot emit them)"
   },
   "apps/api/src/demo/demo.guard.ts": {
     "count": 1,

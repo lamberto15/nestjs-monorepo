@@ -241,7 +241,7 @@ export async function migrateAll(
     }
     await ensureRoles(
       { ...urls, ownerUrl },
-      (owner, write) => isolation.secure(owner, write),
+      (owner, settings) => isolation.secure(owner, settings),
       log,
       readerRoles(readers ?? (await findDatabaseReaders()), log),
       withheld ?? (await findWithheldColumns()),

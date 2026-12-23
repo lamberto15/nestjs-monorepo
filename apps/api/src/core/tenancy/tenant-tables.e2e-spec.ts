@@ -125,7 +125,10 @@ describe('tables that name a tenant (e2e)', () => {
         await owner.query('begin');
         if (change) await owner.query(change);
         return await rowLevelSecurity
-          .secure(owner, () => {})
+          .secure(owner, {
+            app: new URL(process.env.DATABASE_URL!).username,
+            log: () => {},
+          })
           .then(() => 'passed')
           .catch((error: Error) => error.message);
       } finally {

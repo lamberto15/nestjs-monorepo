@@ -42,7 +42,7 @@ written only in its scope. Modules never know how the wall is built.
 
 - Every tenant table has four policies (`tenant_id` equals the
   transaction-local `app.tenant_id`; with `nullRows`, or both are null),
-  row-level security enabled and forced. A global table has one
+  row-level security enabled and forced (a searched table has a fifth, below). A global table has one
   `<table>_global` policy. The migrate-time check tells them apart by that
   policy and by whether `tenant_id` is required.
 - The app's pool (`row-level-security.ts`, used by DatabaseModule) sends
@@ -98,6 +98,28 @@ transaction read only` before its setting, so PostgreSQL refuses any write
   queries; parameters are against injection. An outside reader's role
   (core/database, "Outside readers") is bound the same way: it reads the
   tenant it names.
+
+## Word searches
+
+A match of words (`@@`) is no leakproof operator, so under row-level security
+PostgreSQL would read all the tenant's rows for it, whatever the index. A
+tenant table with a `search` column (a `tsvector`) and a GIN index on
+`(tenant_id, search)` (modules/records, `searchIndex()`) therefore gets a
+function at every migrate, `tenant_search.<table>(query, newest, most)`
+(tenant-search.ts): the ids of the tenant's rows that match, newest first. Ask it
+through the seam, `isolation.matching(table, query, { newest, most })`,
+and read the rows by those ids as any query does, under the wall.
+
+- It runs as a role of its own, `<owner role>_search`: no login, no
+  BYPASSRLS, SELECT on `id` and the index's columns alone. One more policy on
+  each searched table (`<table>_search`) lets that role read; the function
+  keeps to the tenant by the setting the policies read, and nothing else
+  runs as it. The check at migrate accepts that policy for that role only.
+- It looks at the tenant's 200 newest rows first: where the words are
+  common there, the newest matches are among the newest rows; else it takes
+  every match from the index. The planner can't tell: its statistics are of
+  all tenants together.
+- A `search` column without that index stops the migration.
 
 ## Other isolation modes
 

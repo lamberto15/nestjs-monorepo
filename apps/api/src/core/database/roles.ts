@@ -63,7 +63,10 @@ const INVALID_AUTH_SPEC = '28000';
  */
 export async function ensureRoles(
   urls: DatabaseUrls,
-  secure: (owner: ClientBase, log: (line: string) => void) => Promise<void>,
+  secure: (
+    owner: ClientBase,
+    settings: { app: string; log: (line: string) => void },
+  ) => Promise<void>,
   log: (line: string) => void = () => {},
   readerRoles: ReaderRole[] = [],
   withheldColumns: WithheldColumnRule[] = [],
@@ -196,8 +199,13 @@ export async function ensureRoles(
       await grantConnect(client, reader.credentials, log);
       await revokeRoleTemp(client, owner.database, reader.role);
       await grantViews(client, reader, schemas);
+      if (!reader.acrossTenants && (await bypassesWall(client))) {
+        log(
+          `Reader "${reader.role}" is not held to one tenant: its views run as "${owner.role}", which bypasses row-level security. Migrate as an owner that doesn't (core/database/README.md, "Roles").`,
+        );
+      }
     }
-    await secure(client, log);
+    await secure(client, { app: app.role, log });
     const allCheckedSchemas = (await schemaExists(
       client,
       READER_ACROSS_TENANTS_SCHEMA,
@@ -494,7 +502,7 @@ async function ensureRole(
       }
       if (bypassRls && code === INSUFFICIENT_PRIVILEGE) {
         throw new Error(
-          `The owner may not create "${role.role}" with BYPASSRLS (only a superuser may). Create it once as one: CREATE ROLE ${name} LOGIN BYPASSRLS PASSWORD '…'; then migrate again.`,
+          `The owner may not create "${role.role}" with BYPASSRLS (only a superuser may, or a role that has it). Create it once as one: CREATE ROLE ${name} LOGIN BYPASSRLS PASSWORD '…'; then migrate again.`,
           { cause: error },
         );
       }
@@ -670,6 +678,14 @@ async function grantSchema(
       }
     }
   }
+}
+
+/** Whether the tables' owner passes every policy, forced or not: a superuser, or an admin with BYPASSRLS. */
+async function bypassesWall(client: ClientBase) {
+  const { rows } = await client.query<{ bypasses: boolean }>(
+    'select rolsuper or rolbypassrls as bypasses from pg_roles where rolname = current_user',
+  );
+  return rows[0]!.bypasses;
 }
 
 /**

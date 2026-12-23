@@ -134,7 +134,8 @@ describe('the indexes', () => {
   it('hold none that the tenant wall keeps every search from', async () => {
     // Under row-level security PostgreSQL seeks an index by leakproof
     // operators only; a GIN index (`@@`, `@>`, `?`) has none, so it slows
-    // every write and serves no query of the app's role.
+    // every write and serves no query of the app's role. The word searches'
+    // starts with the tenant, whose `=` is one (core/tenancy/tenant-search.ts).
     const { rows } = await client.query<{ unused: string }>(`
       select i.indexrelid::regclass::text as unused
       from pg_index i

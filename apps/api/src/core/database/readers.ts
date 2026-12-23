@@ -15,7 +15,9 @@ import type { ReaderRole } from './roles.js';
  * tables' owner, the migrations' role), who is bound too (forced), so a
  * view over tenant tables shows a session nothing until it names a tenant,
  * `select set_config('app.tenant_id', '<tenant id>', false)`, and then that
- * tenant's rows alone. A view over tables without a wall shows every row.
+ * tenant's rows alone. An owner that is a superuser or has BYPASSRLS is not
+ * bound, nor is the view then (the migrate step says so). A view over
+ * tables without a wall shows every row.
  * The wall is against bugs, not against a reader that knows a tenant's id:
  * give a reader views of what it may see whichever tenant it names.
  */

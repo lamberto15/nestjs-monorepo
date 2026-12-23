@@ -70,7 +70,8 @@ export default async function setup(project: TestProject) {
       for (const { datname } of rows) {
         await client.query(`drop database "${datname}" with (force)`);
       }
-      for (const role of [app, maintenance, owner]) {
+      // `_search`: the word searches' role, made by the owner (core/tenancy/tenant-search.ts).
+      for (const role of [app, maintenance, `${owner}_search`, owner]) {
         await client.query(`drop role if exists "${role}"`);
       }
     } finally {

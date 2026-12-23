@@ -51,7 +51,7 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
 
 ## Roles
 
-Three roles on one database (`roles.ts`, run after every migration):
+The roles on one database (`roles.ts`, run after every migration):
 
 - **DATABASE_URL**, the app's role (api, worker): no superuser, no
   BYPASSRLS, member of nothing, owns nothing, may CREATE nowhere; reads and
@@ -63,8 +63,11 @@ Three roles on one database (`roles.ts`, run after every migration):
   roles (CREATEROLE is enough; a managed PostgreSQL's admin works). Only the
   migration needs it.
 - **DATABASE_MAINTENANCE_URL**, the maintenance role (BYPASSRLS): cross-tenant
-  maintenance (core/tenancy). Workers only. Only a superuser may create it:
-  elsewhere make it once by hand, as the error says.
+  maintenance (core/tenancy). Workers only. An owner that is a superuser or has
+  BYPASSRLS itself (the admin of some managed PostgreSQLs has) makes it; for
+  another, a superuser makes it once by hand, as the error says.
+- **`<owner role>_search`**, no login: the word searches run as it
+  ([core/tenancy](../tenancy/README.md#word-searches)). The owner makes it.
 
 - **Outside readers** (`readers.ts`): a read-only role for something
   outside the app (a BI tool, a reporting service, a proxy) that reads
@@ -91,7 +94,10 @@ Three roles on one database (`roles.ts`, run after every migration):
   owner, who is bound too, so a session sees nothing of a tenant table until
   it names a tenant, `select set_config('app.tenant_id', '<tenant id>', false)`,
   and then that tenant's rows alone (a view over tables without a wall shows
-  every row). The wall is against bugs, not against a reader that knows a
+  every row). Not where the owner is a superuser or has BYPASSRLS (a managed
+  PostgreSQL's admin may): the views then show every tenant's rows, and the
+  migrate step logs it. Give the migrations an owner of their own there,
+  `CREATE ROLE <owner> LOGIN CREATEROLE`, that owns the database. The wall is against bugs, not against a reader that knows a
   tenant's id: give a reader views of what it may see whichever tenant it
   names. Pass `acrossTenants: true` (requires `DATABASE_MAINTENANCE_URL`) to
   copy the views into `reader_across_tenants`, owned by the maintenance role

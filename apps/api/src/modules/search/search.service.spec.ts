@@ -68,7 +68,7 @@ describe('SearchService', () => {
     expect(repository.matches).toHaveBeenCalledWith(
       table,
       expect.objectContaining({
-        vector: 'search',
+        only: undefined,
         snippets: ['body', 'title'],
       }),
     );

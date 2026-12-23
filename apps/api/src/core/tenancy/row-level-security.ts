@@ -20,6 +20,7 @@ import {
 import { connectionError } from '../database/database-errors.js';
 import type { TenantIsolation, TenantRows } from './tenant-isolation.js';
 import { tenants } from './tenancy.tables.js';
+import { ensureSearch, searchFunction, searchPolicy } from './tenant-search.js';
 import { TenantShare } from './tenant-share.js';
 
 /** The transaction-local setting the policies read. */
@@ -59,9 +60,8 @@ function unscopedError(error: unknown) {
  * takes each for an average one, and in a big tenant reads all its rows to
  * find one person's.
  */
-const currentTenant = sql.raw(
-  `(nullif(current_setting('${SETTING}', true), '')::uuid)`,
-);
+const CURRENT_TENANT = `(nullif(current_setting('${SETTING}', true), '')::uuid)`;
+const currentTenant = sql.raw(CURRENT_TENANT);
 
 /**
  * The four policies of a tenant table: its rows are read and written in
@@ -563,10 +563,14 @@ const POLICY_PARTS = [
  * (true)`), stops the migration. Which declaration a table has is read
  * from the database: a `<table>_global` policy is globalTable()'s, a
  * `tenant_id` that may be null is tenantTable()'s `nullRows`, any other
- * is a tenant table's. Custom: drizzle-kit compares policies with its
- * snapshot, not with the database.
+ * is a tenant table's. One more is allowed: a searched table's, for the word
+ * searches' role alone (tenant-search.ts). Custom: drizzle-kit compares
+ * policies with its snapshot, not with the database.
  */
-async function assertWall(client: ClientBase) {
+async function assertWall(
+  client: ClientBase,
+  search: Awaited<ReturnType<typeof ensureSearch>>,
+) {
   const { rows } = await client.query<{
     name: string;
     enabled: boolean;
@@ -596,6 +600,11 @@ async function assertWall(client: ClientBase) {
           : ('tenant-or-none' as const),
     })),
   );
+  const searches = (table: string, policy: LivePolicy) =>
+    policy.name === searchPolicy(table) &&
+    policy.command === 'r' &&
+    policy.roles.join() === search.role &&
+    search.tables.has(table);
   const problems = rows.flatMap((row) => {
     const found = live.get(row.name) ?? new Map<string, LivePolicy>();
     const want = wanted.get(row.name) ?? new Map<string, LivePolicy>();
@@ -616,7 +625,12 @@ async function assertWall(client: ClientBase) {
           : [];
       }),
       ...[...found.values()]
-        .filter((policy) => policy.permissive && !want.has(policy.name))
+        .filter(
+          (policy) =>
+            policy.permissive &&
+            !want.has(policy.name) &&
+            !searches(row.name, policy),
+        )
         .map((policy) => `unexpected permissive policy ${policy.name}`),
     ].filter(Boolean);
     return wrong.length ? [`${row.name} (${wrong.join(', ')})`] : [];
@@ -655,7 +669,9 @@ export const rowLevelSecurity: TenantIsolation = {
     return pool;
   },
 
-  async secure(owner, log) {
+  matching: searchFunction,
+
+  async secure(owner, { app, log }) {
     // drizzle-kit emits ENABLE ROW LEVEL SECURITY with the policies, never
     // FORCE, without which the tables' owner would pass them.
     const { rows } = await owner.query<{ name: string }>(
@@ -669,7 +685,8 @@ export const rowLevelSecurity: TenantIsolation = {
       );
       log(`Row-level security forced on ${name}.`);
     }
-    await assertWall(owner);
+    const search = await ensureSearch(owner, { app, tenant: CURRENT_TENANT });
+    await assertWall(owner, search);
   },
 
   // A tenant is a row of `tenants`: its rows need no storage of their own.

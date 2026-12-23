@@ -4,7 +4,7 @@ import {
   tenantReference,
   tenantTable,
 } from '../../core/tenancy/tenant-tables.js';
-import { searchVector } from '../records/full-text.js';
+import { searchIndex, searchVector } from '../records/full-text.js';
 import { attachments } from './attachments.tables.js';
 
 /**
@@ -38,6 +38,7 @@ export const attachmentTexts = tenantTable(
       t.tenantId,
       t.attachmentId,
     ),
+    searchIndex('attachment_texts_search_idx', t),
     tenantReference(
       'attachment_texts_attachment_fk',
       [t.tenantId, t.attachmentId],

@@ -178,6 +178,12 @@ describe('generated-items query plans (e2e)', () => {
       'admin',
     ],
     ['a viewer sorts by due date', '/v1/generated-items?sort=-dueOn', 'viewer'],
+    // Words of a few records (modules/records, "What a search costs").
+    [
+      'an administrator searches words',
+      '/v1/generated-items?q=Item+7&count=true',
+      'admin',
+    ],
     // The sequences add-on's number (numberIndex()).
     [
       'an administrator sorts by number',

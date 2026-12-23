@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { Principal } from '../../iam/auth/principal.js';
-import { vectorOf } from '../records/full-text.js';
 import { type RecordDeclaration, searchedFields } from '../records/record.js';
 import {
   type RecordRegistration,
@@ -87,13 +86,8 @@ export class SearchService {
     const unmatchable = new Set([...denied, ...conditional]);
     const visible = searchable.filter((name) => !unmatchable.has(name));
     if (visible.length === 0) return [];
-    // A vector of the fields they may read, made now.
-    const vector =
-      visible.length === searchable.length
-        ? table.search!
-        : vectorOf(visible.map((name) => table[name]!));
     const rows = await this.repository.matches(table, {
-      vector,
+      only: visible.length < searchable.length ? visible : undefined,
       q,
       filter: await this.access.sqlFilter(principal, subject, 'read', {
         deleted: false,

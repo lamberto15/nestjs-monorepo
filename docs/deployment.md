@@ -78,8 +78,11 @@ makes it when its password variable is set
 readers").
 
 The migration makes the app role from its URL if it is missing. A superuser or
-BYPASSRLS app role is refused at start. Only a superuser can create the
-maintenance role: elsewhere make it once by hand, as the error says. Outside
+BYPASSRLS app role is refused at start. The maintenance role is made by an
+owner that is a superuser or has BYPASSRLS itself (the admin of some managed
+PostgreSQLs has); for another, a superuser makes it once by hand, as the error
+says. The migration also makes `<owner role>_search`, which can't log in: the
+word searches run as it. Outside
 production the owner and maintenance URLs default to the development
 database's; in production they have no default.
 
@@ -387,8 +390,8 @@ To restore, with the API and the workers stopped:
 
 1. Make the roles of your three URLs, same names and passwords (a dump holds
    none): the owner `LOGIN CREATEROLE`, the app's `LOGIN`, maintenance
-   `LOGIN BYPASSRLS` (only a superuser can), and any outside reader's. Then
-   `CREATE DATABASE app OWNER <owner>`.
+   `LOGIN BYPASSRLS`, and any outside reader's; then, as the owner,
+   `CREATE ROLE <owner>_search`. Then `CREATE DATABASE app OWNER <owner>`.
 2. `pg_restore -d 'postgres://<superuser>…/app' app.dump`
 3. `node dist/migrate`
 4. Start the app with the same key lists.

@@ -29,9 +29,9 @@ import {
 import { notHeld } from '../../iam/holds/holds.tables.js';
 import {
   headline,
-  matches,
   rank,
   rankedMatches,
+  textSearch,
 } from '../records/full-text.js';
 import type { RecordTable } from '../records/record.js';
 import { ATTACHMENT_LIST } from './attachments.lists.js';
@@ -458,28 +458,33 @@ export class AttachmentsRepository {
   ) {
     // On attachment_texts alone, as rankedMatches() caps one table; the
     // record's read filter decides per match.
-    const where = and(
-      matches(attachmentTexts.search, q),
-      exists(
-        this.db
-          .select({ id: attachments.id })
-          .from(attachments)
-          .innerJoin(
-            table as unknown as PgTable,
-            eq(table.id, attachments.recordId),
-          )
-          .where(
-            and(
-              eq(attachments.id, attachmentTexts.attachmentId),
-              eq(attachments.key, attachmentTexts.key),
-              eq(attachments.subject, subject),
-              eq(attachments.scanStatus, 'clean'),
-              eq(attachments.locked, false),
-              isNull(attachments.fields),
-              readable,
-            ),
+    const rest = exists(
+      this.db
+        .select({ id: attachments.id })
+        .from(attachments)
+        .innerJoin(
+          table as unknown as PgTable,
+          eq(table.id, attachments.recordId),
+        )
+        .where(
+          and(
+            eq(attachments.id, attachmentTexts.attachmentId),
+            eq(attachments.key, attachmentTexts.key),
+            eq(attachments.subject, subject),
+            eq(attachments.scanStatus, 'clean'),
+            eq(attachments.locked, false),
+            isNull(attachments.fields),
+            readable,
           ),
-      ),
+        ),
+    );
+    const { id } = attachmentTexts;
+    const search = await textSearch(
+      this.db,
+      attachmentTexts,
+      attachmentTexts,
+      q,
+      rest,
     );
     const score = rank(attachmentTexts.search, q);
     return this.db
@@ -492,8 +497,8 @@ export class AttachmentsRepository {
       })
       .from(attachmentTexts)
       .innerJoin(attachments, eq(attachments.id, attachmentTexts.attachmentId))
-      .where(rankedMatches(this.db, attachmentTexts, attachmentTexts.id, where))
-      .orderBy(desc(score), desc(attachmentTexts.id))
+      .where(await rankedMatches(this.db, attachmentTexts, id, search))
+      .orderBy(desc(score), desc(id))
       .limit(limit);
   }
 

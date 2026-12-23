@@ -34,7 +34,12 @@ import { notHeld } from '../../iam/holds/holds.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
 import { type AnyField, referenceTargetOf } from '../fields/field.js';
 import { QuotasService } from '../quotas/quotas.service.js';
-import { RANK_CAP, refuseBroadRank } from './full-text.js';
+import {
+  countMatches,
+  refuseBroadRank,
+  type TextSearch,
+  textSearch,
+} from './full-text.js';
 import {
   aNoun,
   recordBaseKeys,
@@ -178,37 +183,39 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
    */
   async findPage(user: Principal, list: List, query: ListQuery) {
     const t = this.table;
-    const where = and(
-      await this.access.sqlFilter(
-        user,
-        this.declaration.subject,
-        query.deleted ? 'restore' : 'read',
-        { deleted: query.deleted === true },
-      ),
-      list.where(query),
+    const table = t as unknown as PgTable;
+    const readable = await this.access.sqlFilter(
+      user,
+      this.declaration.subject,
+      query.deleted ? 'restore' : 'read',
+      { deleted: query.deleted === true },
     );
-    await refuseBroadRank(this.db, t as unknown as PgTable, where, query);
+    const { q } = query;
+    const search: TextSearch =
+      t.search && typeof q === 'string' && !query.deleted
+        ? await textSearch(
+            this.db,
+            table,
+            { id: t.id, search: t.search },
+            q,
+            and(readable, list.where({ ...query, q: undefined })),
+          )
+        : // No words, or the recycle bin's, which the index doesn't hold.
+          { where: and(readable, list.where(query)) };
+    await refuseBroadRank(this.db, table, t.id, search, query);
     const rows = (await this.db
-      .select({
-        ...getColumns(t as unknown as PgTable),
-        ...list.sortSelect(query),
-      })
-      .from(t as unknown as PgTable)
-      .where(and(where, afterCursor(t.id, query)))
+      .select({ ...getColumns(table), ...list.sortSelect(query) })
+      .from(table)
+      .where(and(search.where, afterCursor(t.id, query)))
       .orderBy(...pageOrder(t.id, query))
       .limit(query.limit + 1)
       .offset(pageOffset(query))) as Row[];
-    // After the page, not next to it: a search with few matches has read
-    // every row by then, and the page is the total.
+    // After the page, not next to it: a page that holds every match is the total.
     const total =
       totalOf(rows, query) ??
-      (await countPage(
-        this.db,
-        t as unknown as PgTable,
-        where,
-        query,
-        query.q === undefined ? undefined : RANK_CAP,
-      ));
+      (await (q === undefined
+        ? countPage(this.db, table, search.where, query)
+        : countMatches(this.db, table, t.id, search, query)));
     return toPage(rows, query, total);
   }
 

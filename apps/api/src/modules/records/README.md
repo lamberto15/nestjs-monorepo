@@ -139,17 +139,24 @@ names it.
 
 ## What a search costs
 
-A text search (`?q=`, `GET /v1/search`, the text of files), a filter on a
-custom field and what is typed in a record's picker read all the tenant's rows,
-never another tenant's (20 to 40 ms for 40,000 records, 0.2 s for 100,000, 1 to
-3 s for a million). No index
-helps: under row-level security PostgreSQL seeks one only by operators that
-can't leak a hidden row's value ("leakproof"), and `@@`, `@>` and `?` are not.
-A GIN index would slow every write and serve no query of the app. So a word
-that many records have is quick (the list stops at a page of them, its count at
-1,000) and one that few have costs the whole read. A tenant that searches
-millions of records needs a search engine of its own, fed by the record's
-events.
+A text search (`?q=`, `GET /v1/search`, the text of files) goes by an index:
+a record with `.searchable()` fields has a GIN index on its tenant and its
+words (`searchIndex()`), read through a function of its own past row-level
+security ([core/tenancy](../../core/tenancy/README.md#word-searches)). Up to
+5,000 matches are taken from it and read by id; of more, the list stops at a
+page of them, walked in its own order. In a tenant of two million records a
+word that none or a few have took under 1 ms to find, one that 4,000 have
+16 ms, the worst (one in fifty) 80 ms. The list's count and the ranking stop at
+1,000 matches.
+
+What still reads all the tenant's rows, never another tenant's (0.2 s for
+100,000 records, 1 to 3 s for a million): a filter on a custom field, what is
+typed in a record's picker, a search in the recycle bin, a search of excluded
+words alone (`-legacy`), and a very common word with another filter that few
+of its records pass. Under row-level security PostgreSQL seeks an index only by
+operators that can't leak a hidden row's value ("leakproof"), and `@@`,
+`@>`, `?` and `ILIKE` are not, so an index of your own on them serves no query
+of the app.
 
 An ascending sort of a field with few different values (`?sort=status`) reads
 every record with the first of them: 0.4 s for a million.
