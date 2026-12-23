@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { type AddressInfo, createServer } from 'node:net';
+import { type AddressInfo, connect, createServer } from 'node:net';
 import { Controller, Get, Module, Post, VERSION_NEUTRAL } from '@nestjs/common';
 import { getStorageToken, SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -101,6 +101,29 @@ describe('throttling (e2e)', () => {
     expect(answers).toEqual([201]);
   });
 
+  it('counts the first request of an app that just started, however slow Redis is', async () => {
+    const url = process.env.REDIS_URL;
+    const redis = new URL(url ?? '');
+    const slow = createServer((client) => {
+      const server = connect(Number(redis.port || 6379), redis.hostname);
+      for (const socket of [client, server]) socket.on('error', () => {});
+      setTimeout(() => client.pipe(server).pipe(client), 300);
+    }).listen(0, '127.0.0.1');
+    await once(slow, 'listening');
+    const { port } = slow.address() as AddressInfo;
+    process.env.REDIS_URL = `redis://127.0.0.1:${port}${redis.pathname}`;
+    const started = await bootModules(ProbeModule).finally(() => {
+      process.env.REDIS_URL = url;
+    });
+    const { statusCode } = await started.inject({
+      method: 'POST',
+      url: '/probe/other',
+    });
+    await started.close();
+    slow.close();
+    expect(statusCode).toBe(201);
+  });
+
   it('answers 503 at once while Redis is unreachable, and closes its connection', async () => {
     const server = createServer().listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -131,6 +154,6 @@ describe('throttling (e2e)', () => {
     } finally {
       await down.close();
     }
-    expect(storage.redis.status).toBe('end');
+    await vi.waitFor(() => expect(storage.redis.status).toBe('end'));
   });
 });

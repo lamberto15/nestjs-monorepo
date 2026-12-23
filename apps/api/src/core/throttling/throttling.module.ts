@@ -1,5 +1,10 @@
+import { once } from 'node:events';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
-import { Module, type OnApplicationShutdown } from '@nestjs/common';
+import {
+  Module,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import {
@@ -67,10 +72,22 @@ import { throttlingConfig } from './throttling.config.js';
     { provide: APP_GUARD, useExisting: ScaledThrottlerGuard },
   ],
 })
-export class ThrottlingModule implements OnApplicationShutdown {
+export class ThrottlingModule implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @InjectThrottlerStorage() private readonly storage: ThrottlerStorage,
   ) {}
+
+  /**
+   * Before the first request, which a connection still opening answers with
+   * a 503. Without Redis the app starts all the same, 2 s later at most.
+   */
+  async onModuleInit() {
+    if (!(this.storage instanceof ThrottlerStorageRedisService)) return;
+    const redis = this.storage.redis as Redis;
+    if (redis.status === 'ready') return;
+    const signal = AbortSignal.timeout(2000);
+    await once(redis, 'ready', { signal }).catch(() => {});
+  }
 
   /** After the server closed: every request until then is counted. */
   async onApplicationShutdown() {
