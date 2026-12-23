@@ -7,7 +7,7 @@
 // starts from: the list on ListPage (`?bulkRun=<id>` narrows it to what a
 // bulk run changed, the link of its notification), a form of the fields, the
 // detail with RecordPanels (it shows the panels the record's add-ons have).
-// Bulk actions, import, watching, favorites and the rest are added by hand.
+// Import, watching, favorites and the rest are added by hand.
 import { ADDONS } from '../feature/addons.js';
 import { titleField } from '../feature/fields.js';
 import { names } from '../feature/names.js';
@@ -976,6 +976,7 @@ export function listPage({ t, fields, softDelete, addons }) {
   const item = t.singularCamel;
   const title = titleField(fields);
   const withBadge = fields.some((f) => f.type === 'enum');
+  const bulk = addons.includes('bulk');
   // Its parents: ?<ref>=<id> narrows the list to one (a parent's "Open all").
   const refs = fields.filter((f) => f.type === 'ref');
   const columns = fields.filter(
@@ -1003,7 +1004,9 @@ export function listPage({ t, fields, softDelete, addons }) {
       ? `import { ${P}_BIN_QUERY, ${P}_LIST_QUERY, ${P}_PATH } from '@/features/${t.plural}/api';`
       : `import { ${P}_LIST_QUERY, ${P}_PATH } from '@/features/${t.plural}/api';`,
     `import { use${S}Delete } from '@/features/${t.plural}/use-${t.singular}-delete';`,
-    `import { Can } from '@/lib/features';`,
+    bulk &&
+      `import { useBulkActions } from '@/features/bulk/use-bulk-actions';`,
+    `import { Can${bulk ? ', useCan' : ''} } from '@/lib/features';`,
     `import { useDateTimeFormat } from '@/lib/date-time';`,
     `import type { DataTableFeatures } from '@/lib/data-table-features';`,
     `import type { ListColumn } from '@/lib/list-query';`,
@@ -1033,6 +1036,21 @@ export function listPage({ t, fields, softDelete, addons }) {
     softDelete
       ? `  const { ask, restore, dialog } = use${S}Delete();`
       : `  const { ask, dialog } = use${S}Delete();`,
+    bulk && [
+      '',
+      `  // The ticked rows: delete${softDelete ? ', or restore in the recycle bin' : ''}. No checkboxes for who may not.`,
+      softDelete && `  const action = bin.deleted ? 'restore' : 'delete';`,
+      `  const canBulk = useCan(${softDelete ? tpl(`${S}.@{action}`) : `'${S}.delete'`});`,
+      '  const bulk = useBulkActions(',
+      `    '/v1/${t.plural}/bulk',`,
+      '    useMemo(',
+      softDelete
+        ? `      () => [{ action, label: t(${tpl('actions.@{action}')}), confirm: action === 'delete' }],`
+        : `      () => [{ action: 'delete', label: t('actions.delete'), confirm: true }],`,
+      `      [${softDelete ? 'action, ' : ''}t],`,
+      '    ),',
+      '  );',
+    ],
     '',
     '  // Cells and headers only: whether a column filters or sorts, and how, comes',
     `  // from GET /v1/lists/${S} (see withListMeta).`,
@@ -1129,6 +1147,7 @@ export function listPage({ t, fields, softDelete, addons }) {
       ? `        rowHref={bin.deleted ? undefined : (${item}) => ${tpl(`/${t.plural}/@{${item}.id}`)}}`
       : `        rowHref={(${item}) => ${tpl(`/${t.plural}/@{${item}.id}`)}}`,
     '        rowActions={rowActions}',
+    bulk && '        bulkActions={canBulk ? bulk.render : undefined}',
     softDelete && '        exportable={!bin.deleted}',
     '        toolbarActions={',
     '          <>',
@@ -1150,6 +1169,7 @@ export function listPage({ t, fields, softDelete, addons }) {
     '        }',
     '      />',
     '      {dialog}',
+    bulk && '      {bulk.dialogs}',
     '    </>',
     '  );',
     '}',
@@ -1520,6 +1540,8 @@ export function test({ t, fields, softDelete, addons, unit }) {
       `import { field } from '@/features/custom-fields/test/custom-fields-api';`,
     on('sequences') &&
       `import { series } from '@/features/naming-series/test/naming-series-api';`,
+    on('bulk') &&
+      `import { confirmDelete, expectRunText, runDialog } from '@/test/bulk-steps';`,
     `import { panelsDescription } from '@/test/panels-api';`,
     unit === 'fromRequest' && `import { unitsHandler } from '@/test/people';`,
     `import { renderApp } from '@/test/render-app';`,
@@ -1545,6 +1567,7 @@ export function test({ t, fields, softDelete, addons, unit }) {
     '    created: [] as unknown[],',
     '    patched: [] as { body: unknown; ifMatch: string | null }[],',
     '    listed: [] as URL[],',
+    on('bulk') && '    bulk: [] as unknown[],',
     '  };',
     '  server.use(',
     `    http.get('/v1/lists/:subject', () =>`,
@@ -1588,6 +1611,12 @@ export function test({ t, fields, softDelete, addons, unit }) {
     on('merge') && [
       `    http.post('${route}/duplicates', () => HttpResponse.json({ items: [] })),`,
       `    http.get('${route}/:id/duplicates', () => HttpResponse.json({ items: [] })),`,
+    ],
+    on('bulk') && [
+      `    http.post('${route}/bulk', async ({ request }) => {`,
+      '      calls.bulk.push(await request.json());',
+      '      return HttpResponse.json({ done: 1, failed: 0, skipped: 0, results: [] });',
+      '    }),',
     ],
     `    http.get('${route}', ({ request }) => {`,
     '      calls.listed.push(new URL(request.url));',
@@ -1719,9 +1748,40 @@ export function test({ t, fields, softDelete, addons, unit }) {
       '  });',
       '});',
     ],
-    ['custom-fields', 'merge', 'recents', 'sequences'].some(on) && [
+    ['bulk', 'custom-fields', 'merge', 'recents', 'sequences'].some(on) && [
       '',
       `describe('the add-ons of ${t.nouns}', () => {`,
+      on('bulk') && [
+        "  it('bulk: deletes the ticked rows', async () => {",
+        '    const calls = useApi(ALL);',
+        `    await renderApp('/${t.plural}');`,
+        '    const user = userEvent.setup();',
+        "    await user.click(await screen.findByRole('checkbox', { name: 'Select row' }));",
+        "    await confirmDelete(user, 'Delete 1 record?');",
+        "    await expectRunText(await runDialog('Deleting'), '1 done, 0 failed, 0 skipped.');",
+        "    expect(calls.bulk).toEqual([{ action: 'delete', ids: [ID] }]);",
+        '  });',
+        softDelete && [
+          '',
+          "  it('bulk: restores the ticked rows of the recycle bin', async () => {",
+          '    const calls = useApi(ALL);',
+          `    await renderApp('/${t.plural}?deleted=true');`,
+          '    const user = userEvent.setup();',
+          "    await user.click(await screen.findByRole('checkbox', { name: 'Select row' }));",
+          "    await user.click(await screen.findByRole('button', { name: 'Restore' }));",
+          "    await expectRunText(await runDialog('Restoring'), '1 done, 0 failed, 0 skipped.');",
+          "    expect(calls.bulk).toEqual([{ action: 'restore', ids: [ID] }]);",
+          '  });',
+        ],
+        '',
+        "  it('bulk: has no checkboxes for who may not delete', async () => {",
+        `    useApi(['${S}.read']);`,
+        `    await renderApp('/${t.plural}');`,
+        "    await screen.findAllByText('Oct 17, 2026');",
+        "    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();",
+        '  });',
+        '',
+      ],
       on('custom-fields') && [
         "  it('custom fields: the form sends their values', async () => {",
         '    const calls = useApi(ALL);',

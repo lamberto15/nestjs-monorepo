@@ -42,12 +42,13 @@ or not yours is `skipped` (`not_found`).
 
 ## In the web app
 
-`pnpm feature:add` writes a list without a selection. Give the page
-`useBulkActions('/v1/<path>/bulk', ACTIONS)`
-(`apps/web/src/features/bulk/use-bulk-actions.tsx`; `ACTIONS` a constant,
-`[{ action: 'delete', label: 'Delete', confirm: true }]`), its `render` as
-`ListPage`'s `bulkActions` and its `dialogs` beside the list. A run's dialog
-shows its progress, with Cancel; "Downloads & jobs" lists the runs.
+`pnpm feature:add` with this add-on writes a list with checkboxes: the ticked
+rows, or everything the filter matches, are deleted, or restored in the recycle
+bin. A run's dialog shows its progress, with Cancel; "Downloads & jobs" lists
+the runs. For a page of your own, and for a change (`update`, with its
+`input`), give `useBulkActions()`
+(`apps/web/src/features/bulk/use-bulk-actions.tsx`) the actions, its `render`
+to `ListPage` as `bulkActions`, and put its `dialogs` beside the list.
 
 ## How it works
 

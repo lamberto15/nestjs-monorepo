@@ -100,7 +100,8 @@ repository.
       (`notes` is not ported: AGENTS.md, "Decisions").
 - [x] the web pages of a generated feature (`pnpm feature:add` from the
       root, `--web-root`; the list page reads `?bulkRun=<id>`, the link of a
-      bulk run's notification), proved in CI by generating one
+      bulk run's notification, and has checkboxes with the bulk add-on), proved
+      in CI by generating one
 
 ## Around the API
 
