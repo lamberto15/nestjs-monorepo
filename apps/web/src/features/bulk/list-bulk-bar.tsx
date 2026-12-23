@@ -71,6 +71,8 @@ function BarContent<TData extends RowData>(
       open
       onOpenChange={(open) => !open && clear()}
       aria-label={t('list.bulk.label')}
+      // As wide as it needs; on a phone above the menu along the bottom, in rows.
+      className="w-max max-w-[calc(100vw-0.5rem)] max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]! max-md:flex-wrap max-md:justify-center max-md:gap-1"
     >
       <ActionBarSelection>
         {t('list.bulk.selected', {
@@ -91,7 +93,7 @@ function BarContent<TData extends RowData>(
           {t('list.bulk.onlyChosen')}
         </Button>
       )}
-      <ActionBarSeparator />
+      <ActionBarSeparator className="max-md:hidden" />
       {tooMany ? (
         <p role="alert" className="text-xs text-destructive">
           {t('list.bulk.tooMany', { max: MAX_BULK_IDS })}
