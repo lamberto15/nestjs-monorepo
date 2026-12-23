@@ -68,8 +68,11 @@ const CONCURRENTLY = /\bconcurrently\b/i;
  * times: an ALTER TABLE queued behind a long transaction holds up every query
  * of its table meanwhile. Under PostgreSQL's `deadlock_timeout` (1 s), so a
  * request that waits for one table and has another is never the one aborted.
+ * Every fifth attempt waits past it: only then does PostgreSQL stop an
+ * autovacuum that is in the way, which can take hours on a large table.
  */
 const LOCK_TIMEOUT = '500ms';
+const LOCK_TIMEOUT_PAST_VACUUM = '1500ms';
 const LOCK_ATTEMPTS = 30;
 const LOCK_PAUSE_MS = 1_000;
 
@@ -119,7 +122,9 @@ export async function migrateDatabase(
       try {
         return await db.transaction(async (tx) => {
           await tx.execute(
-            sql.raw(`set local lock_timeout = '${LOCK_TIMEOUT}'`),
+            sql.raw(
+              `set local lock_timeout = '${attempt % 5 ? LOCK_TIMEOUT : LOCK_TIMEOUT_PAST_VACUUM}'`,
+            ),
           );
           // In the transaction: the migrator's own transaction becomes a savepoint.
           await migrate(migrations, tx as unknown as NodePgDatabase, config);
