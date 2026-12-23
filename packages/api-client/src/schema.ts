@@ -8359,6 +8359,45 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        JournalPage: {
+            items: components["schemas"]["JournalEntry"][];
+            /** @description Pass it as `cursor` for the next page; null: no more (and with `page`). */
+            nextCursor: string | null;
+            /** @description With `page`: this page. */
+            page?: number;
+            /** @description With `page`: the next page; null: no more. */
+            nextPage?: number | null;
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
+            pageCount?: number;
+            /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
+            total?: number;
+            /** @description true: there are more than `total` (show "10,000+"). */
+            totalCapped?: boolean;
+        };
+        JournalEntry: {
+            id: string;
+            /** @example Note */
+            subject: string;
+            recordId: string;
+            /**
+             * Format: date-time
+             * @description When it happened.
+             */
+            at: string;
+            /** @example call */
+            kind: string;
+            text: string | null;
+            data: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Who wrote it: `user:<id>`, `client:<id>` or `system:<job>`. */
+            author: string;
+            /**
+             * @description The author's name now; null for a system job, a deleted account, or anyone the tenant never had.
+             * @example Maya Patel
+             */
+            authorName: string | null;
+        };
         DuplicateList: {
             items: components["schemas"]["Duplicate"][];
         };

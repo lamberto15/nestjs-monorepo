@@ -16,6 +16,7 @@ Each is one import in `generated-items.module.ts`; its README in `src/modules/<n
 - comments: threads, mentions and replies on a record
 - attachments: files on a record, scanned and stored on the private disk
 - revisions: history of every change, comparable and restorable
+- journal: what happened to a record (calls, messages, statuses), split by month
 - favorites: people pin records they open often
 - recents: the records a person opened lately
 - templates: saved values that prefill a create

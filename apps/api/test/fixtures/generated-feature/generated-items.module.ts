@@ -6,6 +6,7 @@ import { TagsModule } from '../../../src/modules/tags/tags.module.js';
 import { CommentsModule } from '../../../src/modules/comments/comments.module.js';
 import { AttachmentsModule } from '../../../src/modules/attachments/attachments.module.js';
 import { RevisionsModule } from '../../../src/modules/revisions/revisions.module.js';
+import { JournalModule } from '../../../src/modules/journal/journal.module.js';
 import { FavoritesModule } from '../../../src/modules/favorites/favorites.module.js';
 import { RecentsModule } from '../../../src/modules/recents/recents.module.js';
 import { TemplatesModule } from '../../../src/modules/templates/templates.module.js';
@@ -61,6 +62,7 @@ import { GeneratedItemsService } from './generated-items.service.js';
     CommentsModule.forRecord(GENERATED_ITEM),
     AttachmentsModule.forRecord(GENERATED_ITEM),
     RevisionsModule.forRecord(GENERATED_ITEM),
+    JournalModule.forRecord(GENERATED_ITEM),
     FavoritesModule.forRecord(GENERATED_ITEM),
     RecentsModule.forRecord(GENERATED_ITEM),
     TemplatesModule.forRecord(GENERATED_ITEM),

@@ -25,6 +25,9 @@ import { DuplicatesPanel } from '@/features/merge/duplicates-panel';
 // capability:revisions begin
 import { RevisionsPanel } from '@/features/revisions/revisions-panel';
 // capability:revisions end
+// capability:journal begin
+import { JournalPanel } from '@/features/journal/journal-panel';
+// capability:journal end
 import { DocumentsPanel } from './documents-panel';
 import { RelatedPanel } from './related-panel';
 
@@ -103,6 +106,9 @@ export function RecordPanels(props: {
     // capability:revisions begin
     capabilities.revisions && 'revisions',
     // capability:revisions end
+    // capability:journal begin
+    capabilities.journal && 'journal',
+    // capability:journal end
     // PDFs: the subject has them and the deployment has Gotenberg.
     capabilities.pdf && documentsOn && 'documents',
     related.length > 0 && 'related',
@@ -117,6 +123,7 @@ export function RecordPanels(props: {
       | 'comments'
       | 'attachments'
       | 'revisions'
+      | 'journal'
       | 'documents'
       | 'related'
       | 'duplicates' => !!tab,
@@ -194,6 +201,17 @@ export function RecordPanels(props: {
             </TabsContent>
           )}
           {/* capability:revisions end */}
+          {/* capability:journal begin */}
+          {capabilities.journal && (
+            <TabsContent value="journal" className="pt-4">
+              <JournalPanel
+                base={props.path}
+                id={props.id}
+                canWrite={canUpdate}
+              />
+            </TabsContent>
+          )}
+          {/* capability:journal end */}
           {capabilities.pdf && documentsOn && (
             <TabsContent value="documents" className="pt-4">
               <DocumentsPanel base={props.path} id={props.id} />

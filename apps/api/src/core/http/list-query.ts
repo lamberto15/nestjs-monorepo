@@ -407,6 +407,8 @@ export interface ListOptions {
    * deliveries' `dlv_<UUIDv7>`, ordered the same way).
    */
   cursorId?: z.ZodType<string>;
+  /** The order when the query names none, as `?sort=` writes it (`-at`): the id, newest first, unless this says otherwise. */
+  sort?: string;
 }
 
 const describeOps = (fields: Record<string, FilterField>) =>
@@ -486,12 +488,13 @@ export function listQuery(
 
   const sortable = Object.keys(fields).filter((name) => fields[name].sortable);
   if (sortable.length) {
-    shape.sort = sortSchema(fields)
-      .optional()
-      .describe(
-        `The order: fields comma-separated, - for descending; the newest first on ties. ` +
-          `Example: -${sortable[0]}. Sortable: ${sortable.join(', ')}.`,
-      );
+    const sort = sortSchema(fields);
+    shape.sort = (
+      options.sort ? sort.prefault(options.sort) : sort.optional()
+    ).describe(
+      `The order: fields comma-separated, - for descending; the newest first on ties. ` +
+        `Example: -${sortable[0]}. Sortable: ${sortable.join(', ')}.`,
+    );
   }
 
   const selectable = options.select ?? [];

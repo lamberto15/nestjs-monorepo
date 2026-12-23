@@ -274,6 +274,13 @@ dedicated ones of 2026; on others, measure.
   or an export takes 23 KB, a bulk change of 1,000 records 45 KB.
 - **Storage**: a new record takes about 5 KB of the database with its history
   and audit trail, a change 2.5 KB. Files come on top.
+- **A billion entries of a journal**
+  ([modules/journal](../apps/api/src/modules/journal/README.md)), a year of
+  calls and messages about five million records, took 231 GB. PostgreSQL with
+  6 shared cores and 16 GB answered 300 requests a second beside them, 132 of
+  them new entries, 95% within 50 ms; 600 within 0.1 s, at 60% of its cores.
+  The API filled up first: where half the requests write, and each comes from
+  another person, plan for 100 a second a process.
 - **Sign-ins**: a process checks 6 passwords a second, on purpose slowly. Up to
   20 more wait, 5 s at most; any beyond them get a 503 `server_busy` at once.
 - **Traces** (Nestrix) add about a fifth to an API process's work, and 50 KB a

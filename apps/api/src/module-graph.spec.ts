@@ -99,6 +99,10 @@ const MAY_QUERY: Record<string, string> = {
     "the isolation seam's interface (Drizzle types only)",
   'core/tenancy/table-paging.ts':
     'a key-paging helper over any table, for tenant export and move',
+  'core/tenancy/tenant-search.ts':
+    "the call of a table's word search, that other repositories' queries embed",
+  'core/database/months.ts':
+    'empties a month on the database it is given, for the retention of any table split by month',
   'core/database/migrations.ts':
     'applies the migrations on a connection of its own',
   'core/database/readers.ts':

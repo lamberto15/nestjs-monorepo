@@ -28,6 +28,10 @@ export type PanelCapabilities = {
   tags: boolean;
   // capability:tags end
   revisions: boolean;
+  // capability:journal begin
+  /** The record's journal (`…/{id}/journal`); off unless a test asks. */
+  journal?: boolean;
+  // capability:journal end
   /** PDF documents of the record; off unless a test asks. */
   pdf?: boolean;
   /** Watching the record (`…/{id}/watch`); off unless a test asks. */
@@ -76,6 +80,9 @@ export function panelsDescription(
     capabilities: {
       ...all,
       pdf: all.pdf ?? false,
+      // capability:journal begin
+      journal: all.journal ?? false,
+      // capability:journal end
       bulk: false,
       watch: all.watch ?? false,
       search: false,
@@ -144,6 +151,18 @@ export const sampleRevisions: TestRevision[] = [
 ];
 // capability:revisions end
 
+// capability:journal begin
+export type TestJournalEntry = {
+  id: string;
+  at: string;
+  kind: string;
+  text?: string | null;
+  data?: Record<string, unknown> | null;
+  author?: string;
+  authorName?: string | null;
+};
+// capability:journal end
+
 export function panelHandlers(
   options: {
     /**
@@ -184,6 +203,9 @@ export function panelHandlers(
     /** The ETag the restore must carry; another is a 412. */
     restoreEtag?: string;
     // capability:revisions end
+    // capability:journal begin
+    journal?: TestJournalEntry[];
+    // capability:journal end
     // capability:attachments begin
     uploadStatus?: number;
     /** What an upload is stored as: `pending` as with MALWARE_SCANNER on. */
@@ -226,6 +248,9 @@ export function panelHandlers(
     restored: [] as { number: string; ifMatch: string | null }[],
     diffs: [] as string[],
     // capability:revisions end
+    // capability:journal begin
+    journaled: [] as unknown[],
+    // capability:journal end
     /** The `q` of each `GET /v1/people` ('' without one). */
     peopleQueries: [] as string[],
     /** How often the test-only subject's `GET /v1/lists/{subject}` was asked. */
@@ -284,6 +309,9 @@ export function panelHandlers(
   // capability:revisions begin
   const revisions = options.revisions ?? [];
   // capability:revisions end
+  // capability:journal begin
+  const journal: TestJournalEntry[] = [...(options.journal ?? [])];
+  // capability:journal end
   // capability:attachments begin
   /** The file the last presign announced: what its completion attaches. */
   let announced:
@@ -548,6 +576,40 @@ export function panelHandlers(
       return HttpResponse.json({}, { headers: { etag: '"restored"' } });
     }),
     // capability:revisions end
+    // capability:journal begin
+    http.get(`${route}/journal`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      // The cursor is just the offset here.
+      const from = Number(query.get('cursor') ?? 0);
+      const to = from + Number(query.get('limit'));
+      const sorted = [...journal].sort((a, b) => b.at.localeCompare(a.at));
+      return HttpResponse.json({
+        items: sorted.slice(from, to).map((entry) => ({
+          subject,
+          recordId: 'x',
+          text: null,
+          data: null,
+          author: `user:${MAYA.id}`,
+          authorName: MAYA.name,
+          ...entry,
+        })),
+        nextCursor: to < sorted.length ? String(to) : null,
+      });
+    }),
+    http.post(`${route}/journal`, async ({ request }) => {
+      const body = (await request.json()) as { kind: string; text: string };
+      calls.journaled.push(body);
+      const entry = {
+        id: `j${journal.length}`,
+        at: new Date().toISOString(),
+        author: `user:${signedInUser.user.id}`,
+        authorName: signedInUser.user.name,
+        ...body,
+      };
+      journal.push(entry);
+      return HttpResponse.json(entry, { status: 201 });
+    }),
+    // capability:journal end
   ];
   return { calls, handlers };
 }

@@ -39,8 +39,8 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
 - **Migrations:** change a `*.tables.ts`, `pnpm db:generate`, commit
   `drizzle/`. Applied as the owner at start when MIGRATE_ON_START is on (the
   default outside production), else once per deploy with `node dist/migrate`;
-  under an advisory lock either way, then the roles and the tenant wall
-  (`migrateAll()`, `migrations.ts`). The pending migrations run in one
+  under an advisory lock either way, then the months (below), the roles and
+  the tenant wall (`migrateAll()`, `migrations.ts`). The pending migrations run in one
   transaction, started again when a lock isn't free within half a second (30
   times at most; every fifth waits long enough for PostgreSQL to stop an
   autovacuum); a migration whose one statement says
@@ -48,6 +48,37 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
   its own, outside it.
 - **Tenancy:** the pool is core/tenancy's (`isolation.connect()`): every
   query is bound to the tenant scope of its context.
+
+## Tables split by month
+
+A log that grows by the million a day (calls, readings, events) is better kept
+as one table a month: the newest month's index stays in memory however long
+the history, and an old month goes at once instead of row by row. Below some
+tens of millions of rows a plain table is as fast and simpler. `months.ts`
+does the rest once the table is declared so
+([modules/journal](../../modules/journal/README.md) is one):
+
+1. In `*.tables.ts`, a `tenantTable()` with an `at()` column in its primary
+   key, after what the table is read by:
+   `primaryKey({ columns: [t.tenantId, t.recordId, t.at, t.id] })`.
+2. `pnpm db:generate`, then by hand in the new migration, at the end of the
+   `CREATE TABLE`: `) PARTITION BY RANGE ("at");`. drizzle-kit has no such
+   clause; the table's later changes it writes as any other's.
+3. Every migrate makes the months ahead: this one and the next 24,
+   `partitions.<table>_2026_12`, in UTC. `partitions.<table>_rest` takes a row
+   whose month has no table, and the next migrate moves it to one.
+
+- **Give a query a range of `at`** where it has one: PostgreSQL opens only
+  those months. Without, it opens them all, and a thousand of those a second
+  is a lot of work.
+- **To empty old months**, `monthsBefore()` and `emptyMonth()` in a job's
+  `Tenancy.acrossTenants()`: the maintenance role may `TRUNCATE` a month, and
+  that is all any role may do to one by its own name. Mind the legal holds
+  first (`iam/holds`).
+- **What such a table can't have:** a unique index or a foreign key to it
+  without `at`, and an index built `CONCURRENTLY` (build it on each month,
+  then on the table). A plain table doesn't become one: make a new table and
+  copy the rows.
 
 ## Roles
 
@@ -63,9 +94,10 @@ The roles on one database (`roles.ts`, run after every migration):
   roles (CREATEROLE is enough; a managed PostgreSQL's admin works). Only the
   migration needs it.
 - **DATABASE_MAINTENANCE_URL**, the maintenance role (BYPASSRLS): cross-tenant
-  maintenance (core/tenancy). Workers only. An owner that is a superuser or has
-  BYPASSRLS itself (the admin of some managed PostgreSQLs has) makes it; for
-  another, a superuser makes it once by hand, as the error says.
+  maintenance (core/tenancy); it alone may empty a month (above). Workers
+  only. An owner that is a superuser or has BYPASSRLS itself (the admin of
+  some managed PostgreSQLs has) makes it; for another, a superuser makes it
+  once by hand, as the error says.
 - **`<owner role>_search`**, no login: the word searches run as it
   ([core/tenancy](../tenancy/README.md#word-searches)). The owner makes it.
 
@@ -133,6 +165,6 @@ seconds after the failover at the latest; a shorter statement timeout brings
 it back sooner.
 
 Tests: `database.e2e-spec.ts`, `migrations.e2e-spec.ts`,
-`readers.e2e-spec.ts`, on the e2e harness
+`months.e2e-spec.ts`, `readers.e2e-spec.ts`, on the e2e harness
 in `test/` (a template database per run, a copy per file, every app
 connecting as the run's app role).

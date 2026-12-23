@@ -237,6 +237,25 @@ describe('generated-items (e2e)', () => {
     expect(revisions.json().items).toHaveLength(1);
   });
 
+  it('journal: an entry is added and listed', async () => {
+    const item = await create();
+    const added = await call(
+      'POST',
+      `/v1/generated-items/${item.id}/journal`,
+      team.editor.headers,
+      { kind: 'call', text: 'No answer' },
+    );
+    expect(added.statusCode, added.body).toBe(201);
+    const listed = await call(
+      'GET',
+      `/v1/generated-items/${item.id}/journal`,
+      team.editor.headers,
+    );
+    expect(listed.json().items).toMatchObject([
+      { kind: 'call', text: 'No answer' },
+    ]);
+  });
+
   it('favorites: a record is pinned', async () => {
     const item = await create();
     const pinned = await call('POST', '/v1/favorites', team.editor.headers, {

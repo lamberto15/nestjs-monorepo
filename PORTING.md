@@ -82,7 +82,8 @@ repository.
       recents, templates, choices, custom fields, computed fields, saved
       views, shares, approvals, acknowledgments, bulk, merge, data-transfer,
       reports, data-quality, and the record side of sequences, webhooks,
-      notifications, recurrence and retention
+      notifications, recurrence and retention; journal (new: what happened to
+      a record, split by month)
 - [x] automations, ai, documents, branding, people, config-bundles, ops
       (dead letters, job admin, diagnostics, backlog), encryption admin
 - [x] forms

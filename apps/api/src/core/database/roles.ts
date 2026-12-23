@@ -1,5 +1,6 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { Client, type ClientBase, escapeIdentifier, escapeLiteral } from 'pg';
+import { MONTHS_SCHEMA } from './months.js';
 
 /**
  * The roles of one database (README.md, "Roles"): the owner's, which owns
@@ -179,6 +180,14 @@ export async function ensureRoles(
           role.withheld,
         );
       }
+    }
+    // A month of a table is emptied by its own name (emptyMonth()); nothing else goes past its table.
+    if (maintenance && (await schemaExists(client, MONTHS_SCHEMA))) {
+      const m = escapeIdentifier(maintenance.role);
+      await client.query(
+        `grant usage on schema ${MONTHS_SCHEMA} to ${m};
+         grant truncate on all tables in schema ${MONTHS_SCHEMA} to ${m}`,
+      );
     }
     if (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)) {
       const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
@@ -538,17 +547,17 @@ async function ensureRole(
 /**
  * The schemas the app's roles use: `public` and the ones the owner made
  * (a store's), never `drizzle` (the migrations' journal),
- * `reader_across_tenants`, the system's or another role's (a managed
- * PostgreSQL's own).
+ * `reader_across_tenants`, `partitions` (months.ts), the system's or another
+ * role's (a managed PostgreSQL's own).
  */
 async function applicationSchemas(client: ClientBase, owner: string) {
   const { rows } = await client.query<{ nspname: string }>(
     `select nspname from pg_namespace
      where (nspname = 'public' or nspowner = $1::regrole)
-       and nspname not in ('drizzle', 'information_schema', $2)
+       and nspname not in ('drizzle', 'information_schema', $2, $3)
        and nspname not like 'pg\\_%'
      order by 1`,
-    [owner, READER_ACROSS_TENANTS_SCHEMA],
+    [owner, READER_ACROSS_TENANTS_SCHEMA, MONTHS_SCHEMA],
   );
   return rows.map((row) => row.nspname);
 }

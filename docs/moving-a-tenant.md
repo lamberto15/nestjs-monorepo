@@ -88,9 +88,12 @@ reads each back against its checksum, and checks every table's count and
 content (as PostgreSQL stored it, before the rows are committed). The
 encrypted columns are sealed with this server's keys. It says `verified` at
 the end; run it again after any failure: it inserts nothing twice and copies
-only the files that are missing. Then start the app. People sign in with the
-passwords, two-factor and passkeys they had ([unless the domain
-changes](#if-the-domain-changes)); their sessions did not move.
+only the files that are missing. Then run `node dist/migrate` once more, which
+gives the past months of a record's journal their own tables
+([core/database](../apps/api/src/core/database/README.md#tables-split-by-month)),
+and start the app. People sign in with the passwords, two-factor and passkeys
+they had ([unless the domain changes](#if-the-domain-changes)); their sessions
+did not move.
 
 Back on the source, once the target said verified:
 

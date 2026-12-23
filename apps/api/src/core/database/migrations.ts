@@ -16,6 +16,7 @@ import { migrate } from 'drizzle-orm/pg-core/async/session';
 import { Client } from 'pg';
 import { isolation } from '../tenancy/tenant-isolation.js';
 import { databaseErrorKind } from './database-errors.js';
+import { ensureMonths } from './months.js';
 import {
   type DatabaseReader,
   findDatabaseReaders,
@@ -197,7 +198,8 @@ async function applyOutsideTransaction(
 /**
  * Brings the database up to this version, as its owner, one run at a time:
  * drops the cross-tenant readers' copies (made again after), applies every
- * migration folder (drizzle/ by default), then the app's roles, the declared
+ * migration folder (drizzle/ by default), then the months of the tables split
+ * by month (months.ts), the app's roles, the declared
  * readers' (readers.ts: every `*.readers.ts` by default) and the tenant
  * wall (roles.ts), which stop it when they don't hold. What `node
  * dist/migrate` and MIGRATE_ON_START run, and the e2e tests' template.
@@ -239,6 +241,7 @@ export async function migrateAll(
     for (const config of migrations) {
       await migrateDatabase(ownerUrl, config);
     }
+    await ensureMonths(client, log);
     await ensureRoles(
       { ...urls, ownerUrl },
       (owner, settings) => isolation.secure(owner, settings),
