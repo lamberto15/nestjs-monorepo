@@ -31,6 +31,7 @@ export const channelKey = (redis: Redis) =>
  * one as a network error, so it goes on trying until maintenance has ended.
  */
 class RedisIoAdapter extends IoAdapter {
+  private closing = false;
   private readonly clients: Redis[];
   private readonly adapter: ReturnType<typeof createAdapter>;
 
@@ -40,10 +41,37 @@ class RedisIoAdapter extends IoAdapter {
     private readonly maintenance?: MaintenanceSource,
   ) {
     super(app);
-    const pub = redis.duplicate();
-    const sub = redis.duplicate();
+    const pub = this.connection(redis);
+    const sub = this.connection(redis);
     this.clients = [pub, sub];
     this.adapter = createAdapter(pub, sub, { key: channelKey(redis) });
+  }
+
+  /**
+   * A connection for socket.io's adapter, which drops the promises of what it
+   * sends: one that is rejected (Redis is gone, the app closes) would end the
+   * process.
+   */
+  private connection(redis: Redis) {
+    const client = redis.duplicate();
+    for (const name of [
+      'publish',
+      'subscribe',
+      'psubscribe',
+      'unsubscribe',
+      'punsubscribe',
+    ] as const) {
+      const send = client[name].bind(client) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      client[name] = ((...args: unknown[]) =>
+        send(...args).catch((error: unknown) => {
+          if (!this.closing) {
+            this.logger.error(`Redis refused ${name}: ${String(error)}`);
+          }
+        })) as never;
+    }
+    return client;
   }
 
   override createIOServer(port: number, options?: ServerOptions): Server {
@@ -67,6 +95,7 @@ class RedisIoAdapter extends IoAdapter {
   }
 
   override async close(server: Server) {
+    this.closing = true;
     await super.close(server);
     await Promise.all(this.clients.map((client) => closeRedis(client)));
   }

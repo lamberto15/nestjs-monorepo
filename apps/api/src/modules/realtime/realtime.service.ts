@@ -36,7 +36,16 @@ export class Realtime implements BeforeApplicationShutdown {
   private closing = false;
 
   constructor(@Inject(REDIS) redis: Redis) {
-    this.emitter = new Emitter(redis, { key: channelKey(redis) }).of(
+    // The emitter drops the promise it gets: a rejected one would end the process.
+    const client = {
+      publish: (channel: string, message: string | Buffer) =>
+        redis.publish(channel, message).catch((error: unknown) => {
+          if (!this.closing) {
+            this.logger.warn(`An event was not pushed: ${String(error)}`);
+          }
+        }),
+    };
+    this.emitter = new Emitter(client, { key: channelKey(redis) }).of(
       `/${REALTIME_NAMESPACE}`,
     );
   }
