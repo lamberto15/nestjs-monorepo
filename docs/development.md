@@ -150,8 +150,12 @@ outside production), and in a deployment once per deploy with
 run under an advisory lock, the pending migrations in one transaction. A
 statement that waits half a second for a lock gives up all the locks and
 starts the transaction again, 30 times at most, so people who are using the
-app wait no longer than that. When it still fails, a long transaction is in
-its way (a backup, a report): run it again once that has ended.
+app don't wait behind it for as long as what is in its way. (Every fifth time
+it waits a second and a half: PostgreSQL then stops an autovacuum that has the
+table.) When it still fails, a long transaction is in its way (a backup, a
+report): run it again once that has ended. The locks it did get it keeps until
+the last migration is done: an index on a large table goes in a migration of
+its own ("Indexes").
 
 ### Indexes
 

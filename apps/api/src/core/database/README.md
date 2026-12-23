@@ -32,7 +32,7 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
   `.returning({ id: t.id })`) and is no record feature's table.
 - **Errors:** `databaseErrorKind(error)` (`database-errors.ts`):
   `unique_violation`, `foreign_key_violation`, `pool_exhausted`,
-  `connection_lost` (down, restarting, out of reach), `statement_timeout`,
+  `connection_lost` (down, restarting, out of reach, silent), `statement_timeout`,
   `read_only` (a frozen tenant or a break-glass read,
   core/tenancy), `invalid_text`, `deadlock` (`40P01`), `serialization_failure`
   (`40001`), or undefined.
@@ -42,7 +42,8 @@ follow the call (nestjs-cls, `@nestjs-cls/transactional`).
   under an advisory lock either way, then the roles and the tenant wall
   (`migrateAll()`, `migrations.ts`). The pending migrations run in one
   transaction, started again when a lock isn't free within half a second (30
-  times at most); a migration whose one statement says
+  times at most; every fifth waits long enough for PostgreSQL to stop an
+  autovacuum); a migration whose one statement says
   `CONCURRENTLY` (an index on a large table, docs/development.md) runs on
   its own, outside it.
 - **Tenancy:** the pool is core/tenancy's (`isolation.connect()`): every

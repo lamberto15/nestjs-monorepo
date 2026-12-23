@@ -63,8 +63,8 @@ true)`; a query outside a transaction in a tenant's scope gets a
 - **A tenant holds at most half of a process's connections** (`tenant-share.ts`,
   with `TENANCY=multi`), so its slow queries, a search in a million records say,
   keep its own requests waiting and never every tenant's. Past that, its work
-  waits its turn for as long as anyone waits for a connection
-  (DATABASE_POOL_TIMEOUT_MS), then answers 503 `database_busy`.
+  waits its turn (DATABASE_POOL_TIMEOUT_MS), then for a connection as anyone
+  does (as long again), and answers 503 `database_busy` when either takes longer.
 - Work started in a transaction and not awaited fails once the transaction
   is over ("This work was not waited for"): its connection is another
   request's by then. Await it, or start it with `afterCommit()`
