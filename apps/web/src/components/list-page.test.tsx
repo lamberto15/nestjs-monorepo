@@ -785,9 +785,11 @@ describe('ListPage', () => {
     // Ref columns the list may select start hidden: `fields=` is unchanged.
     expect(list?.searchParams.get('fields')).toBe('title,status');
     await userEvent.click(screen.getByRole('button', { name: /Filter/ }));
-    expect(
-      await screen.findByRole('button', { name: /Unit filter value/i }),
-    ).toHaveTextContent('North');
+    const value = await screen.findByRole('button', {
+      name: /Unit filter value/i,
+    });
+    // Its name comes with a request of its own.
+    await waitFor(() => expect(value).toHaveTextContent('North'));
     // The units come from the route any member may read.
     expect(
       urls().some((url) => url.pathname === '/v1/access/organizational-units'),
@@ -823,9 +825,10 @@ describe('ListPage', () => {
     await renderList(`?ownerId=eq.user:${ADA}`);
     expect(await screen.findByText('First')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Filter/ }));
-    expect(
-      await screen.findByRole('button', { name: /Owner filter value/i }),
-    ).toHaveTextContent('Ada Lovelace');
+    const value = await screen.findByRole('button', {
+      name: /Owner filter value/i,
+    });
+    await waitFor(() => expect(value).toHaveTextContent('Ada Lovelace'));
     expect(urls().some((url) => url.pathname === '/v1/access/principals')).toBe(
       false,
     );
