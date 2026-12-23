@@ -199,7 +199,10 @@ of it** for two years. No variable changes it; a proxy can override the header.
   The app only records and sends: the Nestrix server, its dashboard and
   its database are a service of their own, which every API and worker
   instance sends to and which is sized and scaled on its own, like
-  PostgreSQL and Redis.
+  PostgreSQL and Redis. Several apps can share one, each by its
+  `SERVICE_NAME`. Reached over the internet, it takes a key
+  (`OTEL_EXPORTER_OTLP_HEADERS`), and `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`
+  sends it a fraction of the bytes.
 - Logs go to standard output, one JSON object per line, with secrets masked
   and the trace id when tracing is on
   ([core/logging](../apps/api/src/core/logging/README.md)).

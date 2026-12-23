@@ -142,8 +142,8 @@ from the template (`pnpm create nestjs-monorepo`), not the template. There:
   Observe (hosted) or Nestrix (the owner's open-source, self-hosted server).
   Modules use the OpenTelemetry API only, never a backend's SDK. Sentry is not
   ported. Gaps found in Nestrix are filed on its repository
-  (nestrix-js/nestrix#49 tracks them) and fixed there with a pull request,
-  not worked around here.
+  (nestrix-js/nestrix) and fixed there with a pull request, not worked around
+  here.
 - **No bundled operations:** no monitoring, backups, load tests, proxies or
   deploy pipelines. The exceptions: `publish.yml` publishes the image to
   GHCR (the owner, 2026-11-19); `release.yml` publishes

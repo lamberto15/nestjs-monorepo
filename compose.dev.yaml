@@ -89,7 +89,7 @@ services:
   # apps/api/.env. Dashboard: http://localhost:4318, the password below.
   # Development values only: no ingest key (it listens on loopback alone).
   nestrix:
-    image: ghcr.io/nestrix-js/nestrix-server:0.11.0@sha256:00b035c65e1c3648504b0057e2d1741e226b3a496e047ff26ea55687fd53ec01
+    image: ghcr.io/nestrix-js/nestrix-server:0.13.0@sha256:95cb7549c51650dc0e5996007c16350b1ee0b1d15e0073a32233f448e372ac30
     profiles: [traces]
     restart: unless-stopped
     depends_on:

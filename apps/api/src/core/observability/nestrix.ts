@@ -70,6 +70,10 @@ export const nestrixModule = () =>
       // A collector that refuses the data (401, 403, 429) is counted in
       // telemetry_rejected (core/metrics), so an alert sees it.
       export: {
+        // A request makes about 60 spans and a send takes a round trip: with
+        // the default queue (2,048), 40 requests at once lose spans unseen
+        // (nestrix-js/nestrix#109).
+        queue: { maxQueueSize: 20_000, maxExportBatchSize: 2_048 },
         onFailure: (failure) =>
           recordTelemetryFailure('otlp', failure.httpStatus ?? undefined),
       },
@@ -90,9 +94,10 @@ export const nestrixModule = () =>
       http: { responseHeaders: ['x-request-id'] },
       // Health probes every few seconds are no trace worth keeping.
       ignore: { paths: ['/health', /^\/health\//] },
-      // Called around every query, microseconds each: 45 of a request's 112
-      // spans, with nothing to see in them.
-      methods: { exclude: ['MetricsService', 'Tenancy'] },
+      // Nothing to see in a call of microseconds, nor in a BEGIN or COMMIT:
+      // half of a request's spans. The two classes are called around every query.
+      methods: { exclude: ['MetricsService', 'Tenancy'], minDurationMs: 0.05 },
+      integrations: { pg: { transactions: false } },
       // The dashboard is the Nestrix server's; this process keeps no copy.
       ui: false,
     }),

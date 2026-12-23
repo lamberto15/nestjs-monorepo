@@ -1,5 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout } from 'node:timers/promises';
+import { trace } from '@opentelemetry/api';
 import {
   type CanActivate,
   Controller,
@@ -70,9 +72,27 @@ class PingController {
   @Get('ping')
   // As core/http/request-id.ts answers every request.
   @Header('X-Request-Id', 'the-request-id-1234')
-  ping() {
+  async ping() {
     this.metrics.databaseQuery.record(0.001);
+    for (let i = 0; i < 100; i += 1) this.quick();
+    await setTimeout(1);
     return 'ok';
+  }
+
+  quick() {
+    return 'ok';
+  }
+
+  /** As much at once as fifty requests: 5 traces of 600 spans. */
+  @Get('burst')
+  burst() {
+    const tracer = trace.getTracer('spec');
+    for (let i = 0; i < 5; i += 1) {
+      tracer.startActiveSpan('burst', { root: true }, (root) => {
+        for (let j = 1; j < 600; j += 1) tracer.startSpan('burst').end();
+        root.end();
+      });
+    }
   }
 
   @Get('fail')
@@ -144,6 +164,7 @@ describe('Nestrix against a collector', () => {
       // An OIDC callback's query: the code and the state are secrets.
       await fetch(`${url}/ping?code=THE-CODE-1234&state=THE-STATE-5678&page=2`);
       await fetch(`${url}/fail`);
+      await fetch(`${url}/burst`);
       await fetch(`${url}/health`);
       const refused: number[] = [];
       const stop = onTelemetryRejected((target, status) => {
@@ -163,6 +184,12 @@ describe('Nestrix against a collector', () => {
       // The app's own methods, but not those called around every query.
       expect(exported).toContain('PingController.ping');
       expect(exported).not.toContain('MetricsService');
+      // Nor those of microseconds, though the first one may take longer.
+      expect(exported.split('PingController.quick').length).toBeLessThan(50);
+      // None is lost of more spans at once than the default queue holds.
+      expect(exported.match(/\bburst\b/g)!.length).toBeGreaterThanOrEqual(
+        3_000,
+      );
       expect(exported).toContain('page=2');
       expect(exported).not.toContain('THE-CODE-1234');
       expect(exported).not.toContain('THE-STATE-5678');

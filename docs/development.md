@@ -294,8 +294,9 @@ the slow checks. To format a Markdown file:
 restart `pnpm dev`: the API and the worker send their traces and runtime
 metrics there. Open http://localhost:4318 and sign in with
 `nestrix-dev-password` (or `NESTRIX_ADMIN_PASSWORD` when you start it). The
-routes view lists each route's calls and their slowest time; a trace shows
-where one request went: its queries, outgoing calls and jobs.
+Overview says what to fix first: the routes that fail and the slow ones. Under
+Requests, a request shows where its time went: its queries, outgoing calls and
+jobs.
 
 Queries that run outside any request, job or traced method (the migrations
 at start, the workflow engine's polling) get no trace: Nestrix drops them.
