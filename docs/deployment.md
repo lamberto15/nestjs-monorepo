@@ -227,6 +227,30 @@ disk: with `APP_ROLE` `api` or `worker`, the local storage driver refuses to
 start unless `STORAGE_SHARED=on` says `STORAGE_ROOT` is a volume every
 process mounts. Use S3 (`STORAGE_DRIVER=s3`) otherwise.
 
+## How much it takes
+
+Measured with a mix of work in which four requests in five only read, on 15 GB
+of data: 2,000 tenants, one of them with a million records. The cores were
+dedicated ones of 2026; on others, measure.
+
+- **An API process** fills one core at about 280 requests a second, and is
+  quick up to 230 (95% answered within 60 ms): about 600 people at work at the
+  same moment. Run one a core, at least two, and give each 2 GB of memory: it
+  holds about half of that, and more while many files are uploaded at once.
+- **PostgreSQL fills up first**: a request takes 6 ms of its core, so four
+  cores answer about 550 requests a second, two or three API processes. More
+  API processes than that only wait for it.
+- **A worker** needs little until there is work: 2 GB as well. In a second, one
+  sends 200 mails or writes 20,000 rows of an export, 140 of an import or 4
+  PDFs.
+- **Storage**: a new record takes about 5 KB of the database with its history
+  and audit trail, a change 2.5 KB. Files come on top.
+- **Sign-ins**: a process checks 6 passwords a second, on purpose slowly. More
+  at once wait up to 5 s, then get a 503 `server_busy`.
+- **Traces** (Nestrix) add about a fifth to an API process's work, and 50 KB a
+  request to the Nestrix server's disk:
+  [core/observability](../apps/api/src/core/observability/README.md).
+
 ## More than one instance
 
 Run several API instances and several workers freely. What they share:

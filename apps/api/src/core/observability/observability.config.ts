@@ -30,6 +30,10 @@ export const schema = z.object({
   OTEL_EXPORTER_OTLP_HEADERS: secret(optional()).describe(
     "The collector's credential, as `name=value,name=value`.",
   ),
+  // Read by Nestrix itself, which refuses anything but a number from 0 to 1.
+  NESTRIX_SAMPLE_RATE: optional().describe(
+    'The share of requests whose trace Nestrix sends, 0 to 1 (0.1: a tenth). One that failed is always sent. Unset, all are. Less to store, not less work for the app.',
+  ),
   TRACE_USERS: flag('on').describe(
     "Who made a request on its trace: the caller's id (Nestrix and Observe), and with Nestrix its kind and tenant. Personal data, as ids only: `off` keeps every trace anonymous.",
   ),
