@@ -128,7 +128,7 @@
     "vite": "8.4.5",
     "vitest": "5.1.2",
     "xml-crypto": "6.4.0",
-    "xml-encryption": "3.1.0"
+    "xml-encryption": "6.0.2"
   },
   "engines": {
     "node": ">=26"
