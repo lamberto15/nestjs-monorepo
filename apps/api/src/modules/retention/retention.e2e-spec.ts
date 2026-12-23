@@ -5,6 +5,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import pg from 'pg';
 import {
   accessModules,
   member,
@@ -15,6 +16,7 @@ import {
   createRetentionItems,
   retentionItems,
 } from '../../../test/fixtures/retention/retention-items.js';
+import { captured, indexConditions } from '../../../test/query-plans.js';
 import type { Database } from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -577,5 +579,26 @@ describe('retention (e2e)', () => {
       `/v1/retention/rules/unit-item/units/${shortUnit}`,
       t.admin.headers,
     );
+  });
+
+  it('seeks the due rows by their age, however many the statistics say there are', async () => {
+    const t = await tenantWithAdmin(app);
+    await items(40, 1_500, t.tenantId);
+    await items(5, 3_500, t.tenantId);
+    const owner = new pg.Client(process.env.DATABASE_OWNER_URL);
+    await owner.connect();
+    await owner.query('analyze e2e_retention_items').finally(() => owner.end());
+    await setRule('item', { enabled: true }, t.admin.headers);
+
+    const batches = (await captured(() => runRetention())).filter(({ text }) =>
+      /e2e_retention_items.* for update skip locked/s.test(text),
+    );
+    // Three full batches and the one that finds no more.
+    expect(batches).toHaveLength(4);
+    const sought = await indexConditions(batches, [process.env.DATABASE_URL!]);
+    expect(
+      sought.filter((condition) => condition.includes('created_at <')),
+    ).toHaveLength(4);
+    await setRule('item', { enabled: false }, t.admin.headers);
   });
 });

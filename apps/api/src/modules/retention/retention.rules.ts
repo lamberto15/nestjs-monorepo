@@ -1,7 +1,11 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { getColumnTable, type SQL } from 'drizzle-orm';
-import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
+import {
+  type AnyPgColumn,
+  getTableConfig,
+  type PgTable,
+} from 'drizzle-orm/pg-core';
 
 /**
  * How long a kind of record is kept, declared by the module that owns it in
@@ -31,9 +35,9 @@ export interface RetentionRule {
   readonly label: string;
   /** The records' permission subject, what a legal hold names: `Note`. */
   readonly subject: string;
-  /** The tenant table (it needs an `id`). */
-  readonly table: PgTable & { id: AnyPgColumn };
-  /** How old a record is: the column that dates it. */
+  /** The tenant table (it needs an `id`; `deletedAt`: it has a recycle bin). */
+  readonly table: PgTable & { id: AnyPgColumn; deletedAt?: AnyPgColumn };
+  /** How old a record is: the column that dates it. An index on (tenant_id, it) gives the due rows. */
   readonly ageColumn: AnyPgColumn;
   /**
    * `purge` deletes the rows (and what refers to them: `@RecordPurge()`);
@@ -84,9 +88,21 @@ export class RetentionRegistration {
   }
 }
 
+/** Whether an index gives a tenant's rows by age: all of them, or the live ones of a table with a recycle bin. */
+const readByAge = ({ table, ageColumn }: RetentionRule) =>
+  getTableConfig(table).indexes.some(({ config: { columns, where } }) => {
+    const [tenant, age] = columns.map((c) => ('name' in c ? c.name : ''));
+    return (
+      tenant === 'tenant_id' &&
+      age === ageColumn.name &&
+      (!where || table.deletedAt !== undefined)
+    );
+  });
+
 /** The declared rules, found at startup and refused when inconsistent. */
 @Injectable()
 export class RetentionRules implements OnModuleInit {
+  private readonly logger = new Logger('Retention');
   private readonly rules = new Map<string, RetentionRule>();
 
   constructor(private readonly discovery: DiscoveryService) {}
@@ -126,6 +142,11 @@ export class RetentionRules implements OnModuleInit {
       if (rule.defaultDays < (rule.minDays ?? 1)) {
         throw new Error(
           `The retention rule "${rule.name}" starts below its minimum.`,
+        );
+      }
+      if (!readByAge(rule)) {
+        this.logger.warn(
+          `The retention rule "${rule.name}" reads its whole table for every batch: give it an index on (tenant_id, ${rule.ageColumn.name}), modules/retention/README.md, "Declaring a rule".`,
         );
       }
       this.rules.set(rule.name, rule);

@@ -8,6 +8,7 @@ import {
   exists,
   getColumns,
   inArray,
+  isNotNull,
   isNull,
   lt,
   not,
@@ -101,6 +102,13 @@ const needs = (rule: RetentionRule): SQL[] =>
       );
     }),
   );
+
+/**
+ * A rule's rows in the parts its table's indexes hold: the live ones, then
+ * the recycle bin's (the records engine's indexes leave those out).
+ */
+const parts = ({ table: { deletedAt } }: RetentionRule) =>
+  deletedAt ? [isNull(deletedAt), isNotNull(deletedAt)] : [undefined];
 
 /** The rows a run may take: not under a legal hold, and needed by no other. */
 const free = (rule: RetentionRule) =>
@@ -267,20 +275,26 @@ export class RetentionRepository {
         free(rule),
         not(unheld),
         and(unheld, or(...needs(rule)) ?? sql`false`),
-      ].map((which) =>
-        this.db
-          .select({ count: count() })
-          .from(table)
-          .where(and(condition, which))
-          .then((rows) => rows[0]?.count ?? 0),
-      ),
+      ].map(async (which) => {
+        const counts = await Promise.all(
+          parts(rule).map((part) =>
+            this.db
+              .select({ count: count() })
+              .from(table)
+              .where(and(condition, which, part)),
+          ),
+        );
+        return counts.reduce((sum, [row]) => sum + row!.count, 0);
+      }),
     );
     return { due: taken!, held: held!, referenced: referenced! };
   }
 
   /**
    * The ids of up to `limit` due rows nothing keeps, locked (and checked) in
-   * the same statement; rows another batch holds are skipped.
+   * the same statement; rows another batch holds are skipped. By age, as the
+   * rule's index gives them: by id, PostgreSQL may walk the whole table to
+   * find the last few.
    */
   async lockDue(
     rule: RetentionRule,
@@ -289,14 +303,19 @@ export class RetentionRepository {
     scope?: RetentionUnitScope,
   ) {
     const id = rule.table.id;
-    const rows = await this.db
-      .select({ id })
-      .from(rule.table as PgTable)
-      .where(and(due(rule, cutoff, scope), free(rule)))
-      .orderBy(asc(id))
-      .limit(limit)
-      .for('update', { skipLocked: true });
-    return rows.map((row) => row.id as string);
+    const ids: string[] = [];
+    for (const part of parts(rule)) {
+      const rows = await this.db
+        .select({ id })
+        .from(rule.table as PgTable)
+        .where(and(due(rule, cutoff, scope), free(rule), part))
+        .orderBy(asc(rule.ageColumn), asc(id))
+        .limit(limit - ids.length)
+        .for('update', { skipLocked: true });
+      ids.push(...rows.map((row) => row.id as string));
+      if (ids.length === limit) break;
+    }
+    return ids;
   }
 
   async deleteRows(rule: RetentionRule, ids: string[]) {

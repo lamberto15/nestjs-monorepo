@@ -1,16 +1,28 @@
-import { sql } from 'drizzle-orm';
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { Logger } from '@nestjs/common';
+import { isNotNull, sql } from 'drizzle-orm';
+import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { type RetentionRule, RetentionRules } from './retention.rules.js';
 import {
   previewRetentionSchema,
   setRetentionSchema,
 } from './retention.schemas.js';
 
-const things = pgTable('things', {
-  id: uuid('id').primaryKey(),
-  email: text('email'),
-  createdAt: timestamp('created_at'),
-});
+const things = pgTable(
+  'things',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id'),
+    email: text('email'),
+    createdAt: timestamp('created_at'),
+    closedAt: timestamp('closed_at'),
+  },
+  (t) => [
+    index('things_age_idx').on(t.tenantId, t.createdAt),
+    index('things_closed_idx')
+      .on(t.tenantId, t.closedAt)
+      .where(isNotNull(t.email)),
+  ],
+);
 
 const rule = (over: Partial<RetentionRule> = {}): RetentionRule => ({
   name: 'thing',
@@ -33,6 +45,21 @@ describe('RetentionRules', () => {
     expect(registry.all().map((r) => r.name)).toEqual(['thing', 'other']);
     expect(registry.find('thing')?.subject).toBe('Thing');
     expect(registry.find('missing')).toBeUndefined();
+  });
+
+  it('warns of a rule whose age no index of every row gives', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockReturnValue();
+    try {
+      rules().load([rule()]);
+      expect(warn).not.toHaveBeenCalled();
+      // Its index leaves rows out.
+      rules().load([rule({ ageColumn: things.closedAt })]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/"thing".*\(tenant_id, closed_at\)/),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('refuses two rules of one name', () => {

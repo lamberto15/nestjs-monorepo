@@ -68,6 +68,14 @@ describe('a record retention rule (e2e)', () => {
     });
     expect(on.statusCode).toBe(200);
   };
+  const preview = async (rule = 'test-items') =>
+    (
+      await app.inject({
+        method: 'GET',
+        url: `/v1/retention/rules/${rule}/preview`,
+        headers: team.admin.headers,
+      })
+    ).json();
   /** The scheduler's run of a night of its own and the batches it queues, to the end. */
   let night = 0;
   async function runRetention() {
@@ -165,6 +173,24 @@ describe('a record retention rule (e2e)', () => {
     expect(marks).toEqual([]);
   });
 
+  it('takes what is old out of the recycle bin too', async () => {
+    team = await recordsTenant(app);
+    const live = await createTestItem(app, team.editor.headers);
+    const binned = await createTestItem(app, team.editor.headers);
+    await makeOld(live.id, binned.id);
+    await inTenant(() =>
+      db()
+        .update(testItems)
+        .set({ deletedAt: new Date() })
+        .where(eq(testItems.id, binned.id)),
+    );
+    expect(await preview()).toMatchObject({ due: 2, held: 0, referenced: 0 });
+
+    await turnOn();
+    await runRetention();
+    expect(await left(live.id, binned.id)).toEqual([]);
+  });
+
   it('keeps an old record another one requires, says so, and purges the others', async () => {
     team = await recordsTenant(app);
     const alone = await createTestItem(app, team.editor.headers);
@@ -185,14 +211,6 @@ describe('a record retention rule (e2e)', () => {
           ownerId: `user:${team.editor.id}`,
         }),
     );
-    const preview = async (rule = 'test-items') =>
-      (
-        await app.inject({
-          method: 'GET',
-          url: `/v1/retention/rules/${rule}/preview`,
-          headers: team.admin.headers,
-        })
-      ).json();
     expect(await preview()).toMatchObject({ due: 1, held: 0, referenced: 1 });
     // Anonymising deletes nothing, so nothing stands in its way.
     expect(await preview('test-item-bodies')).toMatchObject({

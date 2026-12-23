@@ -35,6 +35,11 @@ RetentionModule.forFeature({
   `pending` is the condition of a row not yet anonymised, so each row is
   written once.
 - `where` limits which rows are ever due (a closed record, say).
+- `ageColumn` needs an index on `(tenant_id, <it>)`. A run takes the oldest
+  500 at a time; without the index each batch reads the whole table, which on
+  a large one is past the statement timeout. The app names such a rule in a
+  warning when it starts. A record's `createdAt` and its `.sortable()` dates
+  have theirs; in a table of your own, declare it.
 - `unitColumn` (e.g. `notes.unitId`) lets a tenant override the rule per
   organizational unit: the unit itself, not its sub-units (a row of a
   sub-unit falls under the tenant's rule, or its own unit's override).

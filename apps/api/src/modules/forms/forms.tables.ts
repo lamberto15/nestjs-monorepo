@@ -108,6 +108,8 @@ export const formSubmissions = tenantTable(
       t.formId,
     ),
     index('form_submissions_version_idx').on(t.tenantId, t.versionId),
+    // The retention rule's.
+    index('form_submissions_created_at_idx').on(t.tenantId, t.createdAt, t.id),
     tenantReference(
       'form_submissions_form_fk',
       [t.tenantId, t.formId],
