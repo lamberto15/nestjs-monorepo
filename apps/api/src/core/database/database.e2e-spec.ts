@@ -211,7 +211,7 @@ describe('the pool (e2e)', () => {
 });
 
 describe('a connection that went silent (e2e)', () => {
-  it('is dropped once its answer is overdue, and the next query opens another', async () => {
+  it('is dropped once its answer is overdue, and the next query opens another; with none to be had, a transaction says so', async () => {
     const server = await silenceable(process.env.DATABASE_URL!);
     const at = (name: string) => server.through(process.env[name]!);
     const app = await bootWith({
@@ -226,8 +226,13 @@ describe('a connection that went silent (e2e)', () => {
       await db.select().from(testItems);
       server.silence();
       const error = await caught(db.select().from(testItems));
-      expect(databaseErrorKind(error)).toBe('statement_timeout');
+      expect(databaseErrorKind(error)).toBe('connection_lost');
       await db.select().from(testItems);
+      await server.close();
+      const refused = await caught(
+        db.transaction((tx) => tx.select().from(testItems)),
+      );
+      expect(databaseErrorKind(refused)).toBe('connection_lost');
     } finally {
       await app.close();
       await server.close();

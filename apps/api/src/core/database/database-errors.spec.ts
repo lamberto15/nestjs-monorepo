@@ -1,5 +1,5 @@
 import { DrizzleQueryError } from 'drizzle-orm';
-import { databaseErrorKind } from './database-errors.js';
+import { connectionError, databaseErrorKind } from './database-errors.js';
 
 const pgError = (code: string) => Object.assign(new Error('pg'), { code });
 const wrapped = (cause: unknown) =>
@@ -33,7 +33,7 @@ describe('databaseErrorKind', () => {
 
   it('recognizes an answer that never came by its message', () => {
     const error = new Error('Query read timeout');
-    expect(databaseErrorKind(wrapped(error))).toBe('statement_timeout');
+    expect(databaseErrorKind(wrapped(error))).toBe('connection_lost');
   });
 
   it('tells a lost connection from a network error of something else', () => {
@@ -48,6 +48,7 @@ describe('databaseErrorKind', () => {
         wrapped(new Error('Connection terminated unexpectedly')),
       ),
     ).toBe('connection_lost');
+    expect(databaseErrorKind(connectionError(refused))).toBe('connection_lost');
     expect(
       databaseErrorKind(new TypeError('fetch failed', { cause: refused })),
     ).toBeUndefined();

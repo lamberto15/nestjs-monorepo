@@ -9,14 +9,15 @@ import {
   pgTable,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { CLS_REQ, ClsServiceManager } from 'nestjs-cls';
 import pg, { type ClientBase, escapeIdentifier } from 'pg';
 import {
   assertTenantId,
   currentTenantScope,
+  inRequest,
   type TenantScope,
   TenantScopeMissingError,
 } from './tenant-scope.js';
+import { connectionError } from '../database/database-errors.js';
 import type { TenantIsolation, TenantRows } from './tenant-isolation.js';
 import { tenants } from './tenancy.tables.js';
 import { TenantShare } from './tenant-share.js';
@@ -34,11 +35,7 @@ const SETTING = 'app.tenant_id';
 const UNSCOPED = 'tenant_required';
 
 /** Work outside every scope and every request: a job or a listener that never entered its tenant. */
-function unscoped() {
-  if (currentTenantScope()) return false;
-  const cls = ClsServiceManager.getClsService();
-  return !(cls.isActive() && cls.get(CLS_REQ));
-}
+const unscoped = () => !currentTenantScope() && !inRequest();
 
 /** The policies' refusal of UNSCOPED, as the error a missing tenant gives. */
 function unscopedError(error: unknown) {
@@ -356,7 +353,9 @@ class TenantPool extends pg.Pool {
             const use = client && checkout(client);
             done(error, use, use ? (broken) => use.release(broken) : release);
           })
-        : connect().then(checkout)
+        : connect().then(checkout, (error: unknown) => {
+            throw connectionError(error);
+          })
     ) as never;
   }
 
@@ -403,7 +402,7 @@ class TenantPool extends pg.Pool {
       return checkout(await connect(), end);
     } catch (error) {
       end();
-      throw error;
+      throw connectionError(error);
     }
   }
 

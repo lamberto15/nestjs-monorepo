@@ -7,9 +7,10 @@
  *   23001 for an `ON DELETE RESTRICT` key).
  * - `pool_exhausted`: no free connection within DATABASE_POOL_TIMEOUT_MS.
  * - `connection_lost`: PostgreSQL is down, restarting (57P01 to 57P03), full
- *   (53300) or out of reach. What a write that was under way did is not known.
+ *   (53300), out of reach, or silent for longer than a statement may take.
+ *   What a write that was under way did is not known.
  * - `statement_timeout`: PostgreSQL cancelled the statement after
- *   DATABASE_STATEMENT_TIMEOUT_MS (57014), or didn't answer at all by then.
+ *   DATABASE_STATEMENT_TIMEOUT_MS (57014).
  * - `read_only`: a write in a read-only transaction (25006): a frozen
  *   tenant's, or a break-glass read's (core/tenancy).
  * - `invalid_text`: a value PostgreSQL can't read as its column's type, or
@@ -68,9 +69,21 @@ const NETWORK = new Set([
   'ETIMEDOUT',
 ]);
 
-/** node-postgres on a connection that ended under a query, or was used after. */
+/** node-postgres on a connection that ended under a query, was used after, or never answered. */
 const NO_CONNECTION =
-  /^(Connection terminated|Client has encountered a connection error)/;
+  /^(Connection terminated|Client has encountered a connection error|Query read timeout$)/;
+
+/**
+ * The error of a connection that could not be made. Drizzle wraps a query's,
+ * not that of a transaction's connection, and a network error alone could be
+ * any server's: this one says that it is the database's.
+ */
+export const connectionError = (error: unknown) =>
+  NETWORK.has(String((error as { code?: unknown } | null)?.code))
+    ? new Error('Connection terminated: PostgreSQL is out of reach', {
+        cause: error,
+      })
+    : error;
 
 /**
  * The kind of a database error, or undefined for any other error. Drizzle
@@ -98,7 +111,6 @@ export function databaseErrorKind(
       if (message.includes('timeout exceeded when trying to connect')) {
         return 'pool_exhausted';
       }
-      if (message === 'Query read timeout') return 'statement_timeout';
       if (NO_CONNECTION.test(message)) return 'connection_lost';
     }
     e = cause;
