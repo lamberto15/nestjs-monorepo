@@ -12,7 +12,7 @@
     "why": "keep: the statement and lock timeouts, the migration advisory lock, the session lock of a whole run (no Drizzle API), and a CONCURRENTLY migration's own statement, run outside a transaction as drizzle's migrator runs every other"
   },
   "apps/api/src/core/database/roles.ts": {
-    "count": 59,
+    "count": 60,
     "why": "keep: runtime and outside readers' roles, cross-tenant views, column withholding, grants and ownership checks (catalogs, CREATE/ALTER ROLE, GRANT/REVOKE, VIEW: drizzle-kit cannot emit them)"
   },
   "apps/api/src/core/tenancy/row-level-security.ts": {

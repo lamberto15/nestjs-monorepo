@@ -93,6 +93,21 @@ finds nothing to do. It needs `DATABASE_OWNER_URL` and `DATABASE_URL` (and
 `DATABASE_MAINTENANCE_URL` for the maintenance role). Write migrations so the
 previous release keeps working while they run.
 
+**A managed PostgreSQL.** Its admin is the owner role: the migration makes the
+rest, and leaves alone what the provider's extensions keep in `public`. Three
+things to look at:
+
+- **TLS that checks the server**: save the provider's CA certificate, and end
+  each of the three URLs with
+  `?sslmode=verify-full&sslrootcert=/path/to/ca.pem`.
+- **`SHOW synchronous_commit`**: some providers turn it `off`. The server then
+  answers before a save is on disk, and what people saved in the last half
+  second is gone, with no error, when it crashes. Once the migration has made
+  the roles, run as the owner `ALTER ROLE <role> SET synchronous_commit = on`
+  for the app's and the maintenance role.
+- **`max_connections`** is low on a small plan (25 on the smallest of some):
+  see [More than one instance](#more-than-one-instance).
+
 ## What a production start needs
 
 Set `NODE_ENV=production` (the image does). It turns off migrations at start,

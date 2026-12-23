@@ -627,6 +627,28 @@ async function revokeRoleTemp(
   }
 }
 
+/**
+ * Whether the relation `c` is an extension's (PostGIS's, pg_stat_statements'):
+ * who may use it is the extension's to say, and on a managed PostgreSQL it
+ * isn't the owner's to grant.
+ */
+const OF_AN_EXTENSION = `exists (select from pg_depend d
+  where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')`;
+
+/** The schema's tables and views, and its sequences, as a GRANT lists them (null: none); an extension's left out. */
+async function relationsOf(client: ClientBase, schema: string) {
+  const { rows } = await client.query<{
+    tables: string | null;
+    sequences: string | null;
+  }>(
+    `select string_agg(c.oid::regclass::text, ', ') filter (where c.relkind in ('r', 'p', 'v', 'm', 'f')) as tables,
+            string_agg(c.oid::regclass::text, ', ') filter (where c.relkind = 'S') as sequences
+     from pg_class c where c.relnamespace = $1::regnamespace and not ${OF_AN_EXTENSION}`,
+    [escapeIdentifier(schema)],
+  );
+  return rows[0]!;
+}
+
 /** Usage, DML on every table (respecting withheld columns), every sequence, the same on what the owner creates later; never CREATE. */
 async function grantSchema(
   client: ClientBase,
@@ -638,11 +660,14 @@ async function grantSchema(
   const s = escapeIdentifier(schema);
   const r = escapeIdentifier(role);
   const later = `alter default privileges for role ${escapeIdentifier(owner)} in schema ${s}`;
+  const { tables, sequences } = await relationsOf(client, schema);
   for (const statement of [
     `grant usage on schema ${s} to ${r}`,
     `revoke create on schema ${s} from ${r}`,
-    `grant select, insert, update, delete on all tables in schema ${s} to ${r}`,
-    `grant usage, select on all sequences in schema ${s} to ${r}`,
+    ...(tables
+      ? [`grant select, insert, update, delete on ${tables} to ${r}`]
+      : []),
+    ...(sequences ? [`grant usage, select on ${sequences} to ${r}`] : []),
     `${later} grant select, insert, update, delete on tables to ${r}`,
     `${later} grant usage, select on sequences to ${r}`,
   ]) {
@@ -700,9 +725,10 @@ async function grantViews(
 ) {
   const r = escapeIdentifier(reader.role);
   for (const schema of schemas) {
-    await client.query(
-      `revoke all on all tables in schema ${escapeIdentifier(schema)} from ${r}`,
-    );
+    const { tables } = await relationsOf(client, schema);
+    if (tables) {
+      await client.query(`revoke all on ${tables} from ${r}`);
+    }
   }
   if (reader.acrossTenants) {
     const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
@@ -833,7 +859,7 @@ async function assertFit(
   }
 }
 
-/** The tables and sequences of the app's schemas the role can't use, accounting for withheld columns. */
+/** The tables and sequences of the app's schemas the role can't use, accounting for withheld columns; not an extension's. */
 async function unusable(
   client: ClientBase,
   role: string,
@@ -847,6 +873,7 @@ async function unusable(
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = any($2::text[])
        and not ((n.nspname || '.' || c.relname) = any($3::text[]))
+       and not ${OF_AN_EXTENSION}
        and ((c.relkind in ('r', 'p', 'v', 'm')
              and not (has_table_privilege($1, c.oid, 'SELECT')
                       and has_table_privilege($1, c.oid, 'INSERT')

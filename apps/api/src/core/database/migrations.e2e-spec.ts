@@ -99,6 +99,35 @@ describe('migrations (e2e)', () => {
     return root;
   }
 
+  it("leaves an extension's tables to it, as a managed PostgreSQL's admin makes them", async () => {
+    const database = await empty();
+    const admin = new pg.Client({
+      connectionString: databaseUrl(inject('postgresUrl'), database.name),
+    });
+    try {
+      await admin.connect();
+      // Views of the superuser's in `public`: one anyone may read, one the owner may not touch.
+      await admin.query(
+        'create extension pg_stat_statements; create extension pg_buffercache',
+      );
+      await migrateAll(database, { migrations: ALL });
+      const role = new URL(database.appUrl).username;
+      const { rows } = await admin.query<{ name: string; may: boolean }>(
+        `select name, has_table_privilege($1, name, 'insert') as may
+         from unnest(array['tenants', 'pg_stat_statements', 'pg_buffercache']) as name order by 1`,
+        [role],
+      );
+      expect(rows).toEqual([
+        { name: 'pg_buffercache', may: false },
+        { name: 'pg_stat_statements', may: false },
+        { name: 'tenants', may: true },
+      ]);
+    } finally {
+      await admin.end();
+      await database.drop();
+    }
+  }, 60_000);
+
   it('lets go of its locks when a transaction in progress has one it needs, and starts again', async () => {
     const database = await empty();
     const first = {
