@@ -39,7 +39,7 @@ export class OpenTransfers {
    * each person: two at once can't both take the last place.
    */
   start<T>(
-    queue: Pick<Queue, 'name' | 'getJobState'>,
+    queue: Pick<Queue, 'name' | 'getJob'>,
     tenantId: string | null,
     principal: RequestPrincipal,
     start: (list: string) => Promise<T>,
@@ -54,12 +54,10 @@ export class OpenTransfers {
           tenantId,
           principal,
           { limit: MAX_OPEN_TRANSFERS },
-          async (id) =>
-            ['completed', 'failed', 'unknown'].includes(
-              await queue.getJobState(id),
-            )
-              ? null
-              : { id },
+          async (id) => {
+            const job = await queue.getJob(id);
+            return !job || job.finishedOn || job.data.cancelled ? null : { id };
+          },
         );
         if (open.items.length >= MAX_OPEN_TRANSFERS) {
           throw new HttpException(

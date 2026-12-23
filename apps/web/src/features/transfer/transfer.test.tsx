@@ -749,6 +749,33 @@ describe('your exports and imports', () => {
     expect(await screen.findByText('Nothing with this status.')).toBeVisible();
   });
 
+  it('cancels one that waits, and offers it for no account export', async () => {
+    useSignedIn(ALL);
+    const waiting = (id: string, name: string) => ({
+      ...exported(id, name),
+      status: 'queued',
+      finishedAt: null,
+      expiresAt: null,
+      result: undefined,
+    });
+    const list: Transfer[] = [waiting('w', 'slow-export')];
+    useTransferApi({ list, account: [waiting('acc', 'account-export')] });
+    server.use(
+      http.post('/v1/data/transfers/w/cancel', () => {
+        list[0] = { ...list[0], status: 'cancelled' };
+        return HttpResponse.json(list[0]);
+      }),
+    );
+    await renderApp('/transfers');
+    expect(await screen.findByText('account-export')).toBeVisible();
+    // One button: the tenant's export has it, the account's does not.
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Cancelled.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
   it('does not offer the link of a transfer the API no longer keeps', async () => {
     useSignedIn(ALL);
     useTransferApi({

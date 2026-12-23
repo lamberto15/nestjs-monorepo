@@ -52,7 +52,8 @@
       "queued": "Waiting",
       "running": "Running",
       "completed": "Done",
-      "failed": "Failed"
+      "failed": "Failed",
+      "cancelled": "Cancelled"
     }
   },
   "import": {
@@ -117,6 +118,8 @@
     "running_other": "Working… {{count}} rows so far.",
     "progressLabel": "Progress",
     "failed": "It failed. Try again.",
+    "cancelled": "Cancelled.",
+    "cancel": "Cancel",
     "notFound": "This transfer is no longer available.",
     "error": "Its status could not be loaded.",
     "expired": "This transfer is no longer kept. Start it again for a new file."

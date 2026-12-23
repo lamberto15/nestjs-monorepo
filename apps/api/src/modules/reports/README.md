@@ -27,5 +27,6 @@ list export.
 - When the export ends (`transferFinished`), the recipients get the
   `report-ready` or `report-failed` mail, once per transfer, in the
   owner's language. The link works for `REPORT_LINK_TTL_HOURS` (default 24).
+  A run its owner cancels mails nobody.
 - Audited: `report.created`, `.updated`, `.deleted`, `.ran`,
   `.finished`, `.skipped` and `.deactivated`.

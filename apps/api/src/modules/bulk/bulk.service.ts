@@ -16,6 +16,7 @@ import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { List, ListQuery } from '../../core/http/list-query.js';
 import { walkList } from '../../core/http/pagination.js';
 import { JobIndex, type JobPage } from '../../core/jobs/job-index.js';
+import type { JOB_STATUSES } from '../../core/jobs/job-status.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { inAuditRun } from '../../iam/audit/audit-run.js';
@@ -461,7 +462,7 @@ export class BulkService {
   async list(
     principal: RequestPrincipal,
     query: {
-      status?: BulkRunView['status'];
+      status?: (typeof JOB_STATUSES)[number];
       kind?: BulkAction;
       limit: number;
       cursor?: string;

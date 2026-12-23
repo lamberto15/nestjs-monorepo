@@ -25,6 +25,10 @@ export const catalogQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
+/** Whether the workers still have it. */
+export const isOpen = ({ status }: { status: string }) =>
+  status === 'queued' || status === 'running';
+
 /** Without realtime a running job is asked for this often (ms). */
 export const POLL = 1000;
 
@@ -40,12 +44,16 @@ export const transferQuery = (id: string, poll: JobPoll = () => POLL) =>
     // the socket is up, the events do the rest); a finished
     // transfer stays as it is.
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === 'completed' || status === 'failed'
-        ? false
-        : poll(status);
+      const job = query.state.data;
+      return job && !isOpen(job) ? false : poll(job?.status);
     },
   });
+
+/** Cancels an export or import that waits or runs; its worker ends one that runs, moments later. */
+export const cancelTransfer = (id: string) =>
+  unwrap(
+    api.POST('/v1/data/transfers/{id}/cancel', { params: { path: { id } } }),
+  );
 
 /**
  * The export of a subject's list, if the caller may run one (`GET /v1/data`
@@ -146,10 +154,6 @@ export type BulkRun = GetResponse<'/v1/bulk'>['items'][number];
 
 const PAGE = 20;
 
-/** The runs the worker still has. */
-const activeJobs = (items: { id: string; status: string }[]) =>
-  items.filter((item) => item.status === 'queued' || item.status === 'running');
-
 /** A list's poll: ms for the runs still with the worker (never, with none). */
 type ListPoll = (active: { id: string; status: string }[]) => number | false;
 const LIST_POLL: ListPoll = () => 2000;
@@ -186,9 +190,9 @@ export const transfersListQuery = (
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchInterval: (query) => {
-      const active = activeJobs(
-        query.state.data?.pages.flatMap((page) => page.items) ?? [],
-      );
+      const active = (
+        query.state.data?.pages.flatMap((page) => page.items) ?? []
+      ).filter(isOpen);
       return active.length > 0 ? poll(active) : false;
     },
   });
@@ -216,9 +220,9 @@ export const bulkListQuery = (
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchInterval: (query) => {
-      const active = activeJobs(
-        query.state.data?.pages.flatMap((page) => page.items) ?? [],
-      );
+      const active = (
+        query.state.data?.pages.flatMap((page) => page.items) ?? []
+      ).filter(isOpen);
       return active.length > 0 ? poll(active) : false;
     },
   });

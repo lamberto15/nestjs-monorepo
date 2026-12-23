@@ -4,8 +4,8 @@ import { defineRealtimeEvent } from '../realtime/realtime.events.js';
 import type { TransferJob, TransferResult } from './data-transfer.types.js';
 
 /**
- * A transfer that ended: completed with its result, or failed for good with
- * a reason for people. Published on the worker in its tenant, in the
+ * A transfer that ended: completed with its result, or failed for good (or
+ * cancelled by its person) with a reason for people. Published on the worker in its tenant, in the
  * transaction of its audit entry; whoever started one in code (a scheduled
  * report, by its `tag`) subscribes with `@OnDomainEvent()`.
  */
@@ -16,7 +16,12 @@ export type TransferFinished =
       status: 'completed';
       result: TransferResult;
     }
-  | { id: string; job: TransferJob; status: 'failed'; error: string };
+  | {
+      id: string;
+      job: TransferJob;
+      status: 'failed' | 'cancelled';
+      error: string;
+    };
 
 export const transferFinished = defineEvent<TransferFinished>(
   'data.transfer-finished',
@@ -60,9 +65,9 @@ export const dataProgress = defineRealtimeEvent(
   'An export or import is running: processed rows so far (an import also imported and failed). Throttled; GET /v1/data/transfers/{id} has the same numbers.',
 );
 
-/** A transfer failed for good (not a few refused rows: that is data.import-finished). */
+/** A transfer failed for good (not a few refused rows: that is data.import-finished), or was cancelled. */
 export const dataFailed = defineRealtimeEvent(
   'data.failed',
   z.object({ ...transfer, kind, error: z.string() }),
-  'An export or import failed for good; error says why, for people. The transfer reads failed at GET /v1/data/transfers/{id} by now.',
+  'An export or import failed for good, or was cancelled; error says why, for people. The transfer reads failed or cancelled at GET /v1/data/transfers/{id} by now.',
 );

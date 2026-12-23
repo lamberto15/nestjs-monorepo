@@ -45,7 +45,13 @@ type JobItem = {
 type Show = 'all' | TransferKind | 'account' | 'bulk';
 type StatusFilter = 'all' | TransferState;
 
-const STATES: TransferState[] = ['queued', 'running', 'completed', 'failed'];
+const STATES: TransferState[] = [
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+];
 
 /**
  * The caller's exports, imports and bulk runs in this tenant, and their
@@ -321,7 +327,7 @@ function TransferRows(props: {
               </span>
             )}
           </p>
-          <TransferView transfer={item} />
+          <TransferView transfer={item} cancellable={!props.account} />
         </li>
       ))}
     </ul>

@@ -59,8 +59,10 @@ export interface ImportLimits {
  * runs it there, TenantWorkerHost) and the work. The principal is data: the
  * worker looks it up again before anything runs.
  */
-export type TransferJob = TenantEnvelope &
-  (
+export type TransferJob = TenantEnvelope & {
+  /** Its person cancelled it: its worker, which reads this at each batch, ends it. */
+  cancelled?: true;
+} & (
     | {
         kind: 'export';
         /** The record's path: `test-items`. */

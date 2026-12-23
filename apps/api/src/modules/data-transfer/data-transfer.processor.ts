@@ -4,7 +4,7 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { StorageDisk } from '@nestjs/storage';
-import type { Job } from 'bullmq';
+import { Job } from 'bullmq';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { reportError } from '../../core/observability/report-error.js';
 import { Events } from '../../core/outbox/events.js';
@@ -23,12 +23,14 @@ import {
   type TransferFinished,
 } from './data-transfer.events.js';
 import {
+  CANCELLED,
   createdOrUpdated,
   DATA_TRANSFERS,
   failureOf,
   publicReason,
   ROW_NUMBERS,
   shownReason,
+  TransferCancelled,
   TransferRefused,
   transferKey,
 } from './data-transfer.service.js';
@@ -188,11 +190,17 @@ export class DataTransferProcessor extends TenantWorkerHost<
     return result;
   }
 
-  /** Failed for good (one attempt), or by BullMQ, its worker lost twice: the event says so. */
+  /** Failed for good (one attempt), cancelled, or failed by BullMQ, its worker lost twice: the event says so. */
   @OnWorkerEvent('failed')
   async onFailed(job: Job<TransferJob> | undefined, error: Error) {
     if (!job) return;
-    this.logger.warn('A transfer failed', { id: job.id, error: error.message });
+    const cancelled = error.message === CANCELLED;
+    if (!cancelled) {
+      this.logger.warn('A transfer failed', {
+        id: job.id,
+        error: error.message,
+      });
+    }
     await inTenantOf(job.data, async () => {
       // After the queue marked it failed, so a refetch says `failed`; before
       // the event, whose database may be what failed.
@@ -205,7 +213,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       await this.finished({
         id: job.id!,
         job: job.data,
-        status: 'failed',
+        status: cancelled ? 'cancelled' : 'failed',
         error: error.message,
       });
     }).catch((failure: unknown) =>
@@ -214,6 +222,12 @@ export class DataTransferProcessor extends TenantWorkerHost<
         error: String(failure),
       }),
     );
+  }
+
+  /** Ends a transfer its person cancelled since the last batch: the mark is on the job, which every process reads. */
+  private async endIfCancelled(job: Job<TransferJob>) {
+    const now = await Job.fromId<TransferJob>(this.worker, job.id!);
+    if (now?.data.cancelled) throw new TransferCancelled();
   }
 
   private finished(event: TransferFinished) {
@@ -264,10 +278,12 @@ export class DataTransferProcessor extends TenantWorkerHost<
       format,
       columns,
       async (write) => {
+        await this.endIfCancelled(job);
         for await (const batch of pages) {
           await write(batch);
           rows += batch.length;
           await job.updateProgress({ processed: rows });
+          await this.endIfCancelled(job);
           if (Date.now() - toldAt >= PROGRESS_INTERVAL) {
             toldAt = Date.now();
             this.realtime.toPrincipal(principal, dataProgress, {
@@ -351,6 +367,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
           'This import was interrupted: it is not run again from the start.',
         );
       }
+      await this.endIfCancelled(job);
       await this.read(run, rules, rows);
       await rows.end();
       await this.save(run, pending);
@@ -414,6 +431,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
   private async save(run: ImportRun, groups: readonly ImportGroup[]) {
     if (!groups.length) return;
     const { job, principal, registration } = run;
+    await this.endIfCancelled(job);
     const { dryRun, matchOn, childMode = 'merge' } = job.data;
     for await (const saved of dryRun
       ? [
@@ -458,10 +476,10 @@ export class DataTransferProcessor extends TenantWorkerHost<
   }
 
   /**
-   * An import that broke. With records saved it is not a failure: they stay,
-   * so it finishes, and its result says what went in and where to go on,
-   * rather than a bare failure inviting a re-import. Else, or when what is
-   * saved is not known, it throws what broke it.
+   * An import that broke, or was cancelled. With records saved it is not a
+   * failure: they stay, so it finishes, and its result says what went in and
+   * where to go on, rather than a bare failure inviting a re-import. Else, or
+   * when what is saved is not known, it throws what broke it.
    */
   private stopPartWay(run: ImportRun, error: unknown) {
     const { row, cause, inDoubt } =
@@ -477,6 +495,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
       path: '',
       message: `${publicReason((marked(cause) as Error).message)} It got as far as row ${row}: the rows from row ${savedTo + 1} on are left to import. ${ROW_NUMBERS}`,
     };
+    if (cause instanceof TransferCancelled) return;
     this.logger.warn('An import stopped part-way', {
       id: run.job.id,
       row,

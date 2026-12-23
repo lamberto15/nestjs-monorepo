@@ -88,6 +88,14 @@ export class TransferRefused extends Error {}
 const SHOWN_REASON = /^\[shown\] /;
 /** A failure's message as the job keeps it: marked when it is one for people. */
 export const shownReason = (message: string) => `[shown] ${message}`;
+/** Ends a transfer its person cancelled (DataTransferService.cancel). */
+export class TransferCancelled extends TransferRefused {
+  constructor() {
+    super('You cancelled it.');
+  }
+}
+/** The reason its job keeps, which tells it from one that failed. */
+export const CANCELLED = shownReason(new TransferCancelled().message);
 export const publicReason = (reason: string | undefined) =>
   reason && SHOWN_REASON.test(reason)
     ? reason.replace(SHOWN_REASON, '')
@@ -133,6 +141,26 @@ export const createdOrUpdated = (imported: number, matchOn?: string) => ({
   created: matchOn ? 0 : imported,
   updated: matchOn ? imported : 0,
 });
+
+/**
+ * A job's state, as people are told it. One cancelled while it waits is over
+ * for them at once; the worker that takes it later only ends it.
+ */
+const statusOf = (
+  state: string,
+  { data, failedReason }: Pick<Job<TransferJob>, 'data' | 'failedReason'>,
+): TransferStatus['status'] => {
+  switch (state) {
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return failedReason === CANCELLED ? 'cancelled' : 'failed';
+    case 'active':
+      return 'running';
+    default:
+      return data.cancelled ? 'cancelled' : 'queued';
+  }
+};
 
 const notFound = (kind: 'export' | 'import', name: string) =>
   new NotFoundException(`Nothing to ${kind} named "${name}".`);
@@ -520,11 +548,37 @@ export class DataTransferService {
    * person's), is a 404.
    */
   async status(principal: Principal, id: string) {
+    return this.view(principal, await this.own(principal, id));
+  }
+
+  /**
+   * Cancels a transfer of this principal: one that waits never runs, one
+   * that runs is ended by its worker at the next batch, and one that has
+   * ended stays as it is. What an import has saved by then stays saved.
+   */
+  async cancel(principal: RequestPrincipal, id: string) {
+    const job = await this.own(principal, id);
+    if (!job.finishedOn && !job.data.cancelled) {
+      await job.updateData({ ...job.data, cancelled: true });
+      await this.audit.record(principal, {
+        action: `data.${job.data.kind}-cancelled`,
+        targetType: 'data-transfer',
+        targetId: id,
+        details: { name: job.data.name },
+      });
+    }
+    return this.view(principal, job);
+  }
+
+  private async own(
+    principal: Principal,
+    id: string,
+  ): Promise<Job<TransferJob, TransferResult>> {
     const job = await this.queue.getJob(id);
     if (!job || !this.isOwn(principal, job)) {
       throw new NotFoundException(`Transfer ${id} not found.`);
     }
-    return this.view(principal, job);
+    return job;
   }
 
   /** The transfers this principal started in this tenant, newest first, by cursor. */
@@ -607,20 +661,13 @@ export class DataTransferService {
         finishedAt === null
           ? null
           : new Date(keptUntil(finishedAt)).toISOString(),
-      status:
-        state === 'completed'
-          ? ('completed' as const)
-          : state === 'failed'
-            ? ('failed' as const)
-            : state === 'active'
-              ? ('running' as const)
-              : ('queued' as const),
+      status: statusOf(state, job),
       progress:
         typeof job.progress === 'object'
           ? (job.progress as Record<string, number>)
           : { processed: 0 },
     };
-    if (state === 'failed') {
+    if (base.status === 'failed') {
       return { ...base, error: failureOf(job, job.failedReason) };
     }
     if (state !== 'completed') return base;

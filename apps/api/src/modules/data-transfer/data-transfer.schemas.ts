@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { jobStatusFilter } from '../../core/jobs/job-status.js';
+import { JOB_STATUSES, jobStatusFilter } from '../../core/jobs/job-status.js';
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../core/http/pagination.js';
 import {
   CHILD_DELIMITERS,
@@ -210,7 +210,7 @@ export const statusSchema = z.object({
   kind: z.enum(['export', 'import']),
   name: z.string(),
   format: z.enum(TRANSFER_FORMATS),
-  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  status: z.enum(JOB_STATUSES),
   progress: z.record(z.string(), z.number()),
   createdAt: z.iso.datetime(),
   finishedAt: z.iso.datetime().nullable(),

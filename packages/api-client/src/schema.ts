@@ -5922,6 +5922,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/data/transfers/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an export or import you started
+         * @description One that waits never runs. One that runs reads `running` until its worker ends it, moments later (`data.failed` tells you); an export leaves no file, and what an import had saved stays: it then reads `completed`, `stopped` saying from which row to go on. One that has ended stays as it is. Audited (`data.export-cancelled`, `data.import-cancelled`).
+         */
+        post: operations["DataTransferController_cancel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/data/imports/{name}/mappings": {
         parameters: {
             query?: never;
@@ -32069,8 +32089,8 @@ export interface operations {
     BulkController_list_v1: {
         parameters: {
             query?: {
-                /** @description Only those in this state: queued (waiting for a worker), running, completed or failed. Default: all. */
-                status?: "queued" | "running" | "completed" | "failed";
+                /** @description Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all. */
+                status?: "queued" | "running" | "completed" | "failed" | "cancelled";
                 /** @description Only runs of this action. Default: all. */
                 kind?: "delete" | "restore" | "update";
                 limit?: number;
@@ -32503,8 +32523,8 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: "export" | "import";
-                /** @description Only those in this state: queued (waiting for a worker), running, completed or failed. Default: all. */
-                status?: "queued" | "running" | "completed" | "failed";
+                /** @description Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all. */
+                status?: "queued" | "running" | "completed" | "failed" | "cancelled";
                 limit?: number;
                 /** @description `nextCursor` of the previous page (the same `kind`). */
                 cursor?: string;
@@ -32529,7 +32549,7 @@ export interface operations {
                             /** @enum {string} */
                             format: "csv" | "xlsx";
                             /** @enum {string} */
-                            status: "queued" | "running" | "completed" | "failed";
+                            status: "queued" | "running" | "completed" | "failed" | "cancelled";
                             progress: {
                                 [key: string]: number;
                             };
@@ -32619,7 +32639,90 @@ export interface operations {
                         /** @enum {string} */
                         format: "csv" | "xlsx";
                         /** @enum {string} */
-                        status: "queued" | "running" | "completed" | "failed";
+                        status: "queued" | "running" | "completed" | "failed" | "cancelled";
+                        progress: {
+                            [key: string]: number;
+                        };
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        finishedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When it is no longer kept (7 days after it ended).
+                         */
+                        expiresAt: string | null;
+                        result?: {
+                            rows: number;
+                            /**
+                             * Format: uri
+                             * @description The file, for 30 minutes at most and never past `expiresAt`. Absent once the transfer has expired, or when you no longer hold the right it was started with.
+                             */
+                            url?: string;
+                            imported?: number;
+                            /** @description Of the imported rows, those that made a new record (in a dry run, would make). */
+                            created?: number;
+                            /** @description Of the imported rows, those that changed the record their match key names (in a dry run, would change). */
+                            updated?: number;
+                            childrenImported?: number;
+                            /** @description Rows refused, and the one it stopped at. */
+                            failed?: number;
+                            dryRun?: boolean;
+                            /**
+                             * Format: uri
+                             * @description A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.
+                             */
+                            errorsUrl?: string;
+                            /** @description Set when the import ended before the end of its file, and why: this row and the ones after it are not imported. */
+                            stopped?: {
+                                row: number;
+                                message: string;
+                            };
+                        };
+                        error?: string;
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DataTransferController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "export" | "import";
+                        name: string;
+                        /** @enum {string} */
+                        format: "csv" | "xlsx";
+                        /** @enum {string} */
+                        status: "queued" | "running" | "completed" | "failed" | "cancelled";
                         progress: {
                             [key: string]: number;
                         };
@@ -33218,7 +33321,7 @@ export interface operations {
                             /** Format: date-time */
                             lastRunAt: string | null;
                             /** @enum {string|null} */
-                            lastStatus: "completed" | "failed" | null;
+                            lastStatus: "completed" | "failed" | "cancelled" | null;
                             /** @description The last run: `GET /v1/data/transfers/{id}`. */
                             lastTransferId: string | null;
                             /** Format: date-time */
@@ -33375,7 +33478,7 @@ export interface operations {
                         /** Format: date-time */
                         lastRunAt: string | null;
                         /** @enum {string|null} */
-                        lastStatus: "completed" | "failed" | null;
+                        lastStatus: "completed" | "failed" | "cancelled" | null;
                         /** @description The last run: `GET /v1/data/transfers/{id}`. */
                         lastTransferId: string | null;
                         /** Format: date-time */
@@ -33473,7 +33576,7 @@ export interface operations {
                         /** Format: date-time */
                         lastRunAt: string | null;
                         /** @enum {string|null} */
-                        lastStatus: "completed" | "failed" | null;
+                        lastStatus: "completed" | "failed" | "cancelled" | null;
                         /** @description The last run: `GET /v1/data/transfers/{id}`. */
                         lastTransferId: string | null;
                         /** Format: date-time */
@@ -33645,7 +33748,7 @@ export interface operations {
                         /** Format: date-time */
                         lastRunAt: string | null;
                         /** @enum {string|null} */
-                        lastStatus: "completed" | "failed" | null;
+                        lastStatus: "completed" | "failed" | "cancelled" | null;
                         /** @description The last run: `GET /v1/data/transfers/{id}`. */
                         lastTransferId: string | null;
                         /** Format: date-time */

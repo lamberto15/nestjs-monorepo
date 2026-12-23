@@ -1,8 +1,9 @@
 import { isApiError } from '@nestjs-monorepo/api-client';
 import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
-import { buttonVariants } from '@nestjs-monorepo/ui/components/button';
+import { Button, buttonVariants } from '@nestjs-monorepo/ui/components/button';
 import { Progress } from '@nestjs-monorepo/ui/components/progress';
 import { Skeleton } from '@nestjs-monorepo/ui/components/skeleton';
+import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
 import {
   Table,
   TableBody,
@@ -11,13 +12,19 @@ import {
   TableHeader,
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlertIcon, DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLivePoll, useRealtimeEvent, withProgress } from '@/lib/realtime';
 import { useIsPast } from '@/lib/use-is-past';
 import { parseRowErrors } from './csv';
-import { POLL, transferQuery, type Transfer } from './api';
+import {
+  cancelTransfer,
+  isOpen,
+  POLL,
+  transferQuery,
+  type Transfer,
+} from './api';
 
 /** The report shows this many refused rows; the CSV has all of them. */
 const SHOWN_ERRORS = 100;
@@ -79,7 +86,7 @@ export function TransferStatus(props: { id: string }) {
       </p>
     );
   }
-  return <TransferView transfer={query.data} />;
+  return <TransferView transfer={query.data} cancellable />;
 }
 
 /**
@@ -87,9 +94,13 @@ export function TransferStatus(props: { id: string }) {
  * then the file to download (an export) or the counts and the refused rows
  * (an import). A list's item is one (it carries the same fields), and so is
  * the answer of the single route. Once `expiresAt` has passed the links are
- * not offered: the API no longer gives them.
+ * not offered: the API no longer gives them. `cancellable`: one that waits or
+ * runs has a button to cancel it (an account export has none).
  */
-export function TransferView(props: { transfer: Transfer }) {
+export function TransferView(props: {
+  transfer: Transfer;
+  cancellable?: boolean;
+}) {
   const { t } = useTranslation('transfer');
   const { transfer } = props;
   // The API stops giving the links after `expiresAt`; a page left open past
@@ -106,26 +117,29 @@ export function TransferView(props: { transfer: Transfer }) {
       </Alert>
     );
   }
-  if (transfer.status !== 'completed') {
+  if (isOpen(transfer)) {
     const processed = transfer.progress.processed ?? 0;
     return (
-      <Progress
-        value={null}
-        aria-label={t('status.progressLabel')}
-        className="flex-col"
-      >
-        <p role="status" className="text-sm text-muted-foreground">
-          {transfer.status === 'queued'
-            ? t('status.queued')
-            : t('status.running', { count: processed })}
-        </p>
-      </Progress>
+      <div className="flex items-center gap-3">
+        <Progress
+          value={null}
+          aria-label={t('status.progressLabel')}
+          className="flex-1 flex-col"
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            {transfer.status === 'queued'
+              ? t('status.queued')
+              : t('status.running', { count: processed })}
+          </p>
+        </Progress>
+        {props.cancellable && <CancelButton id={transfer.id} />}
+      </div>
     );
   }
-  if (expired) {
+  if (transfer.status === 'cancelled' || expired) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        {t('status.expired')}
+        {t(expired ? 'status.expired' : 'status.cancelled')}
       </p>
     );
   }
@@ -133,6 +147,31 @@ export function TransferView(props: { transfer: Transfer }) {
     <ExportDone transfer={transfer} />
   ) : (
     <ImportReport transfer={transfer} />
+  );
+}
+
+/** Busy until the transfer has ended: a running one ends at its worker's next batch, as its event or the poll tells. */
+function CancelButton(props: { id: string }) {
+  const { t } = useTranslation('transfer');
+  const queryClient = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => cancelTransfer(props.id),
+    onSuccess: (transfer) => {
+      queryClient.setQueryData(transferQuery(props.id).queryKey, transfer);
+      void queryClient.invalidateQueries({ queryKey: ['data', 'transfers'] });
+    },
+  });
+  const busy = cancel.isPending || cancel.isSuccess;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={busy}
+      onClick={() => cancel.mutate()}
+    >
+      {busy && <Spinner />}
+      {t('status.cancel')}
+    </Button>
   );
 }
 

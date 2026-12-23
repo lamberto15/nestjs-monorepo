@@ -51,6 +51,7 @@ import { DataTransferProcessor } from './data-transfer.processor.js';
 import { DATA_TRANSFERS, transferKey } from './data-transfer.service.js';
 import { ImportLimits } from './import-limits.js';
 import { TransferFilesSweep } from './transfer-files.sweep.js';
+import { RecordTransfers } from './record-transfers.js';
 import { TRANSFER_KEPT_MS } from './transfer-retention.js';
 
 vi.hoisted(() => {
@@ -149,7 +150,9 @@ describe('data transfer (e2e)', () => {
       const transfer = (
         await get(`/v1/data/transfers/${id}`, headers)
       ).json<Transfer>();
-      if (['completed', 'failed'].includes(transfer.status)) return transfer;
+      if (['completed', 'failed', 'cancelled'].includes(transfer.status)) {
+        return transfer;
+      }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error(`Transfer ${id} did not end`);
@@ -185,6 +188,25 @@ describe('data transfer (e2e)', () => {
       payload: body.payload,
     });
   };
+
+  const cancel = (id: string, headers: Headers = team.editor.headers) =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/data/transfers/${id}/cancel`,
+      headers,
+    });
+
+  /** What the audit log says was done to a transfer. */
+  const audited = (id: string) =>
+    app.get(Tenancy).run(team.tenantId, async () => {
+      const entries = await app
+        .get<Database>(getDrizzleToken())
+        .select({ action: auditLog.action })
+        .from(auditLog)
+        .where(eq(auditLog.targetId, id))
+        .orderBy(asc(auditLog.id));
+      return entries.map((entry) => entry.action);
+    });
 
   const titles = async (headers = team.editor.headers) =>
     (await get('/v1/test-items?limit=100', headers))
@@ -347,6 +369,125 @@ describe('data transfer (e2e)', () => {
     const again = await importOf('title\nRoom again\n', {}, headers);
     expect(again.statusCode, again.body).toBe(202);
     await settled(again.json<{ id: string }>().id, headers);
+  });
+
+  it('cancels what waits before it runs, and gives its place back', async () => {
+    const { headers } = await member(app, team.tenantId, ['editor']);
+    const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+    const ids: string[] = [];
+    await queue.pause();
+    try {
+      ids.push((await importOf('title\nNever\n', {}, headers)).json().id);
+      for (let i = 0; i < 4; i++) {
+        ids.push((await startExport({}, headers)).json().id);
+      }
+      expect((await startExport({}, headers)).statusCode).toBe(429);
+
+      // Its own person's alone.
+      expect((await cancel(ids[0]!)).statusCode).toBe(404);
+      for (const id of ids.slice(0, 2)) {
+        const answer = await cancel(id, headers);
+        expect(answer.statusCode, answer.body).toBe(200);
+        expect(answer.json()).toMatchObject({ id, status: 'cancelled' });
+      }
+      const listed = await get('/v1/data/transfers?status=cancelled', headers);
+      expect(
+        listed.json<{ items: Transfer[] }>().items.map((item) => item.id),
+      ).toEqual([ids[1], ids[0]]);
+
+      expect((await startExport({}, headers)).statusCode).toBe(202);
+    } finally {
+      await queue.resume();
+    }
+    // The worker that takes them only ends them.
+    await vi.waitFor(
+      async () => {
+        for (const id of ids.slice(0, 2)) {
+          const over = (await get(`/v1/data/transfers/${id}`, headers)).json();
+          expect(over.finishedAt).toEqual(expect.any(String));
+          expect(over.status).toBe('cancelled');
+          expect(over).not.toHaveProperty('result');
+        }
+      },
+      { timeout: 10_000 },
+    );
+    expect(await titles(headers)).toEqual([]);
+    expect(await audited(ids[0]!)).toEqual([
+      'data.import-started',
+      'data.import-cancelled',
+    ]);
+    const uploads = await app
+      .get(StorageDisk)
+      .list({ prefix: transferKey(team.tenantId, 'uploads/') });
+    expect(uploads.entries).toEqual([]);
+    for (const id of ids.slice(2)) {
+      expect(await settled(id, headers)).toMatchObject({ status: 'completed' });
+    }
+  });
+
+  it('cancels a running export at its next page, leaving no file', async () => {
+    const push = vi.spyOn(app.get(Realtime), 'toPrincipal');
+    let onePage!: () => void;
+    const firstPage = new Promise<void>((resolve) => (onePage = resolve));
+    let goOn!: () => void;
+    const cancelled = new Promise<void>((resolve) => (goOn = resolve));
+    let pages = 0;
+    const read = vi
+      .spyOn(app.get(RecordTransfers), 'pages')
+      .mockImplementationOnce(async function* () {
+        for (; pages < 5; pages++) {
+          yield [{ title: `Page ${pages}` }];
+          onePage();
+          await cancelled;
+        }
+      });
+    try {
+      const { id } = (await startExport()).json<{ id: string }>();
+      await firstPage;
+      const answer = await cancel(id);
+      expect(answer.json()).toMatchObject({ id, status: 'running' });
+      goOn();
+
+      const ended = await settled(id);
+      expect(ended).toMatchObject({ status: 'cancelled' });
+      expect(ended).not.toHaveProperty('result');
+      expect(pages).toBe(1);
+      expect(
+        await app
+          .get(StorageDisk)
+          .exists(transferKey(team.tenantId, `${id}.csv`)),
+      ).toBe(false);
+      await vi.waitFor(() =>
+        expect(push).toHaveBeenCalledWith(expect.anything(), dataFailed, {
+          id,
+          name: 'test-items',
+          kind: 'export',
+          error: 'You cancelled it.',
+        }),
+      );
+
+      // Asked again, it stays as it is.
+      expect((await cancel(id)).json()).toMatchObject({ status: 'cancelled' });
+      expect(await audited(id)).toEqual([
+        'data.export-started',
+        'data.export-cancelled',
+      ]);
+    } finally {
+      goOn();
+      read.mockRestore();
+      push.mockRestore();
+    }
+  });
+
+  it('leaves a transfer that has ended as it is when it is cancelled', async () => {
+    const { id } = await exportOf({});
+    const answer = await cancel(id);
+    expect(answer.statusCode).toBe(200);
+    expect(answer.json()).toMatchObject({
+      status: 'completed',
+      result: { url: expect.any(String) },
+    });
+    expect(await audited(id)).toEqual(['data.export-started', 'data.exported']);
   });
 
   it('leaves its file to an import that is queued when the request then fails', async () => {
@@ -1150,6 +1291,43 @@ describe('data transfer (e2e)', () => {
       expect(report.body).toMatch(
         /^201,,.*from row 201 on are left.*Row 1 is the first under the header/m,
       );
+    });
+
+    it('keeps what a cancelled one had saved, and says from which row to go on', async () => {
+      allowRows(1_000);
+      // Cancelled while the second group of 200 is written: that group is
+      // saved whole, the third never is.
+      let started!: Promise<{ id: string }>;
+      const { store } = app.get(Records).of('TestItem');
+      const create = store.create.bind(store);
+      vi.spyOn(store, 'create').mockImplementation(
+        async (by, values, options) => {
+          if ((values as { title?: string }).title === 'Halted 203') {
+            expect((await cancel((await started).id)).statusCode).toBe(200);
+          }
+          return create(by, values, options);
+        },
+      );
+      started = start('Halted', 410);
+      const { id } = await started;
+      expect(await settled(id)).toMatchObject({
+        status: 'completed',
+        result: {
+          imported: 400,
+          stopped: {
+            row: 401,
+            message: expect.stringMatching(
+              /^You cancelled it\. .*from row 401 on are left to import/,
+            ),
+          },
+        },
+      });
+      expect(await saved('Halted')).toBe(400);
+      expect(await audited(id)).toEqual([
+        'data.import-started',
+        'data.import-cancelled',
+        'data.imported',
+      ]);
     });
 
     it('says from which row to go on when its file cannot be read to the end', async () => {

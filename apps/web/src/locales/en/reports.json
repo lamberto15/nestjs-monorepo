@@ -29,7 +29,8 @@
   },
   "lastStatus": {
     "completed": "Sent",
-    "failed": "Failed"
+    "failed": "Failed",
+    "cancelled": "Cancelled"
   },
   "columns": {
     "name": "Report",

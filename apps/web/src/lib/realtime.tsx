@@ -266,7 +266,7 @@ export function useLivePoll(fast: number) {
 export function withProgress<
   T extends { status: string; progress: Record<string, number> },
 >(job: T, progress: Record<string, number | undefined>): T {
-  if (job.status === 'completed' || job.status === 'failed') {
+  if (job.status !== 'queued' && job.status !== 'running') {
     return job;
   }
   const counters = Object.fromEntries(

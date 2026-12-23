@@ -47845,15 +47845,16 @@
             "name": "status",
             "required": false,
             "in": "query",
-            "description": "Only those in this state: queued (waiting for a worker), running, completed or failed. Default: all.",
+            "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
             "schema": {
-              "description": "Only those in this state: queued (waiting for a worker), running, completed or failed. Default: all.",
+              "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
               "type": "string",
               "enum": [
                 "queued",
                 "running",
                 "completed",
-                "failed"
+                "failed",
+                "cancelled"
               ]
             }
           },
@@ -48824,15 +48825,16 @@
             "name": "status",
             "required": false,
             "in": "query",
-            "description": "Only those in this state: queued (waiting for a worker), running, completed or failed. Default: all.",
+            "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
             "schema": {
-              "description": "Only those in this state: queued (waiting for a worker), running, completed or failed. Default: all.",
+              "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
               "type": "string",
               "enum": [
                 "queued",
                 "running",
                 "completed",
-                "failed"
+                "failed",
+                "cancelled"
               ]
             }
           },
@@ -48899,7 +48901,8 @@
                               "queued",
                               "running",
                               "completed",
-                              "failed"
+                              "failed",
+                              "cancelled"
                             ]
                           },
                           "progress": {
@@ -49116,7 +49119,8 @@
                         "queued",
                         "running",
                         "completed",
-                        "failed"
+                        "failed",
+                        "cancelled"
                       ]
                     },
                     "progress": {
@@ -49242,6 +49246,186 @@
           }
         ],
         "summary": "An export or import you started: progress, then the result and its links",
+        "tags": [
+          "data"
+        ]
+      }
+    },
+    "/v1/data/transfers/{id}/cancel": {
+      "post": {
+        "description": "One that waits never runs. One that runs reads `running` until its worker ends it, moments later (`data.failed` tells you); an export leaves no file, and what an import had saved stays: it then reads `completed`, `stopped` saying from which row to go on. One that has ended stays as it is. Audited (`data.export-cancelled`, `data.import-cancelled`).",
+        "operationId": "DataTransferController_cancel_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "export",
+                        "import"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "csv",
+                        "xlsx"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "completed",
+                        "failed",
+                        "cancelled"
+                      ]
+                    },
+                    "progress": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "finishedAt": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "expiresAt": {
+                      "nullable": true,
+                      "description": "When it is no longer kept (7 days after it ended).",
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "rows": {
+                          "type": "number"
+                        },
+                        "url": {
+                          "description": "The file, for 30 minutes at most and never past `expiresAt`. Absent once the transfer has expired, or when you no longer hold the right it was started with.",
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "imported": {
+                          "type": "number"
+                        },
+                        "created": {
+                          "description": "Of the imported rows, those that made a new record (in a dry run, would make).",
+                          "type": "number"
+                        },
+                        "updated": {
+                          "description": "Of the imported rows, those that changed the record their match key names (in a dry run, would change).",
+                          "type": "number"
+                        },
+                        "childrenImported": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "description": "Rows refused, and the one it stopped at.",
+                          "type": "number"
+                        },
+                        "dryRun": {
+                          "type": "boolean"
+                        },
+                        "errorsUrl": {
+                          "description": "A CSV of the refused rows: row (1 is the first under the header, blank rows are not counted), field, message. Absent when `url` would be.",
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "stopped": {
+                          "description": "Set when the import ended before the end of its file, and why: this row and the ones after it are not imported.",
+                          "type": "object",
+                          "properties": {
+                            "row": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "row",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "name",
+                    "format",
+                    "status",
+                    "progress",
+                    "createdAt",
+                    "finishedAt",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session."
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "user-session": []
+          },
+          {
+            "user-token": []
+          },
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Cancel an export or import you started",
         "tags": [
           "data"
         ]
@@ -50478,7 +50662,8 @@
                             "type": "string",
                             "enum": [
                               "completed",
-                              "failed"
+                              "failed",
+                              "cancelled"
                             ]
                           },
                           "lastTransferId": {
@@ -50899,7 +51084,8 @@
                       "type": "string",
                       "enum": [
                         "completed",
-                        "failed"
+                        "failed",
+                        "cancelled"
                       ]
                     },
                     "lastTransferId": {
@@ -51136,7 +51322,8 @@
                       "type": "string",
                       "enum": [
                         "completed",
-                        "failed"
+                        "failed",
+                        "cancelled"
                       ]
                     },
                     "lastTransferId": {
@@ -51517,7 +51704,8 @@
                       "type": "string",
                       "enum": [
                         "completed",
-                        "failed"
+                        "failed",
+                        "cancelled"
                       ]
                     },
                     "lastTransferId": {
@@ -72967,7 +73155,7 @@
       }
     },
     "data.failed": {
-      "description": "An export or import failed for good; error says why, for people. The transfer reads failed at GET /v1/data/transfers/{id} by now.",
+      "description": "An export or import failed for good, or was cancelled; error says why, for people. The transfer reads failed or cancelled at GET /v1/data/transfers/{id} by now.",
       "payload": {
         "$ref": "#/components/schemas/RealtimeDataFailedEvent"
       }

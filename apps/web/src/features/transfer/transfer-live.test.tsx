@@ -1,7 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-// capability:bulk begin
 import userEvent from '@testing-library/user-event';
-// capability:bulk end
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 // capability:bulk begin
@@ -153,6 +151,38 @@ describe('an export or import on screen', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Stopped at row 11: The database went away.',
     );
+  });
+
+  it('cancels one that runs: busy until its worker ends it, then says so', async () => {
+    const state: State = { a: running('a') };
+    useTransfers(state);
+    const cancelled: unknown[] = [];
+    server.use(
+      http.post('/v1/data/transfers/:id/cancel', ({ params }) => {
+        cancelled.push(params.id);
+        return HttpResponse.json(state[params.id as string]);
+      }),
+    );
+    await mountStatus(['a']);
+    const fake = await socket();
+    connect(fake);
+    const button = await screen.findByRole('button', { name: 'Cancel' });
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(cancelled).toEqual(['a']));
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/Working… 40 rows/)).toBeVisible();
+
+    state.a = { ...running('a'), status: 'cancelled' };
+    act(() =>
+      fake.emit('data.failed', {
+        id: 'a',
+        name: 'test-items',
+        kind: 'export',
+        error: 'You cancelled it.',
+      }),
+    );
+    expect(await screen.findByText('Cancelled.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
   it('does not poll while the socket is connected', async () => {

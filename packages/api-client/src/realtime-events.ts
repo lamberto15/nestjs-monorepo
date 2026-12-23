@@ -25,7 +25,7 @@ export interface RealtimeEventPayloads {
   'bulk.progress': components['schemas']['RealtimeBulkProgressEvent'];
   /** An export is ready: url is a signed link to the file. */
   'data.export-ready': components['schemas']['RealtimeDataExportReadyEvent'];
-  /** An export or import failed for good; error says why, for people. The transfer reads failed at GET /v1/data/transfers/{id} by now. */
+  /** An export or import failed for good, or was cancelled; error says why, for people. The transfer reads failed or cancelled at GET /v1/data/transfers/{id} by now. */
   'data.failed': components['schemas']['RealtimeDataFailedEvent'];
   /** An import ended: how many rows were imported (created or updated) and how many refused; stopped when it ended before the end of the file, at the first row not imported. */
   'data.import-finished': components['schemas']['RealtimeDataImportFinishedEvent'];

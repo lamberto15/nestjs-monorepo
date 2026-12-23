@@ -58,7 +58,7 @@ export const reportSchema = z.object({
   recipients: z.array(z.string()),
   active: z.boolean(),
   lastRunAt: z.iso.datetime().nullable(),
-  lastStatus: z.enum(['completed', 'failed']).nullable(),
+  lastStatus: z.enum(['completed', 'failed', 'cancelled']).nullable(),
   lastTransferId: z
     .string()
     .nullable()

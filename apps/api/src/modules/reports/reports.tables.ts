@@ -34,8 +34,10 @@ export const reportSchedules = tenantTable(
     lastRunAt: at('last_run_at'),
     /** The last run's transfer (`GET /v1/data/transfers/{id}`). */
     lastTransferId: text('last_transfer_id'),
-    /** `completed` or `failed`, once the last run's export ended. */
-    lastStatus: text('last_status').$type<'completed' | 'failed'>(),
+    /** How the last run's export ended, once it has. */
+    lastStatus: text('last_status').$type<
+      'completed' | 'failed' | 'cancelled'
+    >(),
     nextRunAt: at('next_run_at').notNull(),
     ...timestamps(),
   },

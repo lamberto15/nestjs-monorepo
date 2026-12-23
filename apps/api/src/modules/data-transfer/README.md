@@ -132,7 +132,8 @@ answers 404 for it.
 A person, or an API client, starts at most 10 exports and 10 imports a minute
 (429 `rate_limited`), and has at most 5 of both waiting or running at once in a
 tenant (`MAX_OPEN_TRANSFERS`, 429 `too_many_transfers`): the workers run two at
-a time, for everyone. A report run by hand is one of them. An account export has
+a time, for everyone. A cancelled one no longer counts. A report run by hand is
+one of them. An account export has
 the same two limits, counted on its own. Neither counted nor
 refused: a scheduled report's runs (`startExport({ scheduled: true })`) and an
 operator's export of a tenant.
@@ -163,6 +164,16 @@ it hears `data.progress`, `data.export-ready`, `data.import-finished` or
 `data.import-checked` (a dry run); saved mappings `importMapping.created|deleted`.
 Started by an administrator acting as its person, a transfer and the records it
 writes say so there, as a request does.
+
+`POST /v1/data/transfers/{id}/cancel` cancels one of the caller's own, and
+answers with the transfer. One that waits reads `cancelled` from then on and
+never runs. One that runs is ended by its worker, which looks for the mark on
+the job at each page of an export and every 200 records of an import: an export
+leaves no file and reads `cancelled`, and so does an import that had saved
+nothing. What an import had saved stays: it reads `completed`, and `stopped`
+says from which row of the file to go on. One that has ended stays as it is.
+Its person hears `data.failed`, and `transferFinished` says `cancelled`.
+Audited: `data.export-cancelled`, `data.import-cancelled`.
 
 The links (`url`, `errorsUrl`) are signed in one place, each time a
 transfer is read, and only:

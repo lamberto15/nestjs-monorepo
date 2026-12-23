@@ -214,6 +214,22 @@ export class DataTransferController {
   ) {
     return this.transfers.status(user, id);
   }
+
+  @Post('transfers/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel an export or import you started',
+    description:
+      'One that waits never runs. One that runs reads `running` until its worker ends it, moments later (`data.failed` tells you); an export leaves no file, and what an import had saved stays: it then reads `completed`, `stopped` saying from which row to go on. One that has ended stays as it is. Audited (`data.export-cancelled`, `data.import-cancelled`).',
+  })
+  @ApiOkResponse({ standardSchema: statusSchema })
+  @ApiNotFoundResponse()
+  cancel(
+    @CurrentUser() user: RequestPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.transfers.cancel(user, id);
+  }
 }
 
 /** The `mapping` field: undefined when absent, null when it is no mapping. */

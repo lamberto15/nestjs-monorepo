@@ -111,7 +111,7 @@ describe('scheduled reports (e2e)', () => {
           (await call('GET', `/v1/data/transfers/${id}`)).json<{
             status: string;
           }>().status,
-        ).toMatch(/^(completed|failed)$/),
+        ).toMatch(/^(completed|failed|cancelled)$/),
       { timeout: 15_000, interval: 25 },
     );
     await app.get(OutboxRelay).runOnce();
@@ -287,6 +287,31 @@ describe('scheduled reports (e2e)', () => {
     });
     // Its schedule stays as it was.
     expect(after.nextRunAt).toBe(report.nextRunAt);
+  });
+
+  it('mails nobody when its owner cancels a run', async () => {
+    const report = (
+      await call('POST', '/v1/reports', { ...daily, name: 'Called off' })
+    ).json<Report>();
+    const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+    await queue.pause();
+    const { id } = (await call('POST', `/v1/reports/${report.id}/run`)).json<{
+      id: string;
+    }>();
+    await call('POST', `/v1/data/transfers/${id}/cancel`);
+    await queue.resume();
+    await vi.waitFor(
+      async () => {
+        await app.get(OutboxRelay).runOnce();
+        expect(
+          (await call('GET', `/v1/reports/${report.id}`)).json(),
+        ).toMatchObject({ lastStatus: 'cancelled' });
+      },
+      { timeout: 10_000 },
+    );
+    expect(
+      await app.get<Queue>(getQueueToken(MAIL_QUEUE)).getJob(`report-${id}`),
+    ).toBeUndefined();
   });
 
   it('mails a report whose name has a line break: the subject keeps it on one line', async () => {
