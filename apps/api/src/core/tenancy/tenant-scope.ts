@@ -1,4 +1,4 @@
-import { ClsServiceManager } from 'nestjs-cls';
+import { CLS_REQ, ClsServiceManager } from 'nestjs-cls';
 
 /**
  * Whose rows the current work may touch: one tenant (`tenantId`), or every
@@ -93,6 +93,12 @@ export function currentTenantScope(): TenantScope | undefined {
   return cls.isActive()
     ? (cls.get(TENANT_SCOPE) as TenantScope | undefined)
     : undefined;
+}
+
+/** Whether this runs in an HTTP request, and not in a job, a listener of one, or a command. */
+export function inRequest(): boolean {
+  const cls = ClsServiceManager.getClsService();
+  return cls.isActive() && Boolean(cls.get(CLS_REQ));
 }
 
 /** The tenant of the current context, or a TenantScopeMissingError. */

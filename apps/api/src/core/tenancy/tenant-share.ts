@@ -5,7 +5,8 @@ type Line = { held: number; waiting: (() => void)[] };
  * What one tenant may hold of a process's connections, so its slow queries (a
  * search in a million records) keep its own requests waiting, never another
  * tenant's. Past its share, work waits its turn within the tenant for as long
- * as it would for the pool, and fails the same way.
+ * as it would for the pool, and fails the same way. modules/storage shares the
+ * uploads on their way to S3 so too.
  *
  * Custom: @nestjs/resilience's BulkheadPolicy limits one call, in an async
  * context and with an AbortController of its own each time. This holds from a

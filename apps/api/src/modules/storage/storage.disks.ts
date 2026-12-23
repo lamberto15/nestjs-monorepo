@@ -11,44 +11,67 @@ import {
 } from '@nestjs/storage';
 import type { httpConfig } from '../../core/http/http.config.js';
 import type { Secrets } from '../../core/secrets/secrets.service.js';
+import {
+  currentTenantScope,
+  inRequest,
+} from '../../core/tenancy/tenant-scope.js';
+import { TenantShare } from '../../core/tenancy/tenant-share.js';
 import type { storageConfig } from './storage.config.js';
 
 /** The route that serves the local disk's signed URLs (FilesController). */
 export const FILES_ROUTE = 'files';
 
+/** How long a request's stream waits for its turn. */
+const TURN_MS = 30_000;
+
 /**
  * A stream goes to S3 in parts, each held in memory while it is sent (several
  * times over, by the copies of the client): thirty files of 25 MB sent through
- * one instance at once took 3 GB, and its memory limit killed it. So a process
- * sends five streams at once. The next aren't read until their turn; one that
- * would wait too long is a 503 `server_busy`.
+ * one instance at once took 3 GB, and its memory limit killed it. So the
+ * requests of a process send five at once, and those of one tenant three: a
+ * stream is as slow as its sender, and a tenant's slow ones may not hold every
+ * tenant's place. The next aren't read until their turn; one that would wait
+ * too long is a 503 `server_busy`. A job's stream (an export) waits for none:
+ * its queue has its own limit.
  */
 export class LimitedS3Disk extends S3Disk {
   private readonly streams = new BulkheadPolicy({
     name: 'storage-streams',
     maxConcurrent: 5,
     maxQueue: 100,
-    queueTimeout: '30s',
+    queueTimeout: TURN_MS,
   });
+  private readonly shares = new TenantShare(3, TURN_MS);
 
   override async put(...[key, body, options]: Parameters<S3Disk['put']>) {
     const put = () => super.put(key, body, options);
-    if (typeof body === 'string' || body instanceof Uint8Array) return put();
+    const bytes = typeof body === 'string' || body instanceof Uint8Array;
+    if (bytes || !inRequest()) return put();
+    const tenantId = currentTenantScope()?.tenantId;
+    const end = tenantId
+      ? await this.shares.take(tenantId).catch(busy)
+      : undefined;
     try {
       return await this.streams.execute(put);
     } catch (error) {
-      if (!(error instanceof BulkheadFullError)) throw error;
-      throw new HttpException(
-        {
-          code: 'server_busy',
-          message: 'The service is busy: try again shortly.',
-          retryAfter: 5,
-        },
-        HttpStatus.SERVICE_UNAVAILABLE,
-        { cause: error },
-      );
+      if (error instanceof BulkheadFullError) busy(error);
+      throw error;
+    } finally {
+      end?.();
     }
   }
+}
+
+function busy(cause: unknown): never {
+  throw new HttpException(
+    {
+      code: 'server_busy',
+      message: 'The service is busy: try again shortly.',
+      retryAfter: 5,
+    },
+    HttpStatus.SERVICE_UNAVAILABLE,
+    { cause },
+  );
 }
 
 /**

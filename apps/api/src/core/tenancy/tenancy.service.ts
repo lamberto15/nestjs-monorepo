@@ -7,7 +7,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import { CLS_REQ, ClsService } from 'nestjs-cls';
+import { ClsService } from 'nestjs-cls';
 import type { DatabaseTransactions } from '../database/database.js';
 import { tenancyConfig } from './tenancy.config.js';
 import { TenancyRepository } from './tenancy.repository.js';
@@ -17,6 +17,7 @@ import {
   currentTenantScope,
   describeScope,
   inheritScope,
+  inRequest,
   NO_TENANT,
   readOnlyTenantScope,
   requireTenantId,
@@ -134,10 +135,7 @@ export class Tenancy implements OnApplicationBootstrap {
    * (approvals.metrics) would fill the logs.
    */
   acrossTenants<T>(job: string, work: () => Promise<T>): Promise<T> {
-    if (
-      (this.cls.isActive() && this.cls.get(CLS_REQ)) ||
-      currentTenantScope()?.readOnly
-    ) {
+    if (inRequest() || currentTenantScope()?.readOnly) {
       throw new Error(
         `${job}: work across every tenant never runs in a request.`,
       );

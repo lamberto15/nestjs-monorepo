@@ -1,5 +1,11 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setImmediate } from 'node:timers/promises';
+import { CLS_REQ, ClsService, ClsServiceManager } from 'nestjs-cls';
+import { TENANT_SCOPE, tenantScope } from '../../core/tenancy/tenant-scope.js';
 import { LimitedS3Disk } from './storage.disks.js';
+
+const A = '0199a000-0000-7000-8000-00000000000a';
+const B = '0199a000-0000-7000-8000-00000000000b';
 
 describe('LimitedS3Disk', () => {
   const disk = () =>
@@ -26,15 +32,28 @@ describe('LimitedS3Disk', () => {
     return { open, body, end };
   }
 
-  it('reads five streams at once, the next in their turn, and bytes at any time', async () => {
+  const cls = new ClsService(new AsyncLocalStorage());
+  beforeEach(() => {
+    vi.spyOn(ClsServiceManager, 'getClsService').mockReturnValue(cls);
+  });
+
+  /** Runs `work` as a request does: of a tenant, or of none. */
+  const inRequest = <T>(work: () => T, tenantId?: string) =>
+    cls.run(() => {
+      cls.set(CLS_REQ, {});
+      if (tenantId) cls.set(TENANT_SCOPE, tenantScope(tenantId));
+      return work();
+    });
+
+  it('reads five streams of requests at once, the next in their turn, and bytes at any time', async () => {
     const files = disk();
     const { open, body, end } = bodies();
     const puts = Array.from({ length: 12 }, (_, i) =>
-      files.put(`${i}`, body()),
+      inRequest(() => files.put(`${i}`, body())),
     );
     await setImmediate();
     expect(open.now).toBe(5);
-    await files.put('bytes', Buffer.from('a thumbnail'));
+    await inRequest(() => files.put('bytes', Buffer.from('a thumbnail')));
     end();
     expect(await Promise.all(puts)).toHaveLength(12);
     expect(open.most).toBe(5);
@@ -44,13 +63,47 @@ describe('LimitedS3Disk', () => {
     const files = disk();
     const { body, end } = bodies();
     const puts = Array.from({ length: 105 }, (_, i) =>
-      files.put(`${i}`, body()),
+      inRequest(() => files.put(`${i}`, body())),
     );
-    await expect(files.put('one more', body())).rejects.toMatchObject({
+    await expect(
+      inRequest(() => files.put('one more', body())),
+    ).rejects.toMatchObject({
       status: 503,
       response: { code: 'server_busy', retryAfter: 5 },
     });
     end();
     await Promise.all(puts);
+  });
+
+  it('keeps the slow senders of one tenant from another tenant, and from a job', async () => {
+    vi.useFakeTimers();
+    try {
+      const files = disk();
+      const slow = bodies();
+      const puts = Array.from({ length: 3 }, (_, i) =>
+        inRequest(() => files.put(`${i}`, slow.body()), A),
+      );
+      const fourth = inRequest(() => files.put('fourth', slow.body()), A);
+      const refused = expect(fourth).rejects.toMatchObject({
+        status: 503,
+        response: { code: 'server_busy' },
+      });
+      const other = bodies();
+      other.end();
+      await inRequest(() => files.put('another', other.body()), B);
+      // Its own requests wait, and give up; never a job's export.
+      await cls.run(() => {
+        cls.set(TENANT_SCOPE, tenantScope(A));
+        return files.put('export', other.body());
+      });
+      expect(slow.open.now).toBe(3);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await refused;
+      slow.end();
+      await Promise.all(puts);
+      await inRequest(() => files.put('next', other.body()), A);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
