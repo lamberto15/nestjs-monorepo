@@ -414,6 +414,7 @@ describe('ListPage', () => {
     expect(list?.searchParams.get('q')).toBe('hello');
   });
 
+  // capability:bulk begin
   it("selects all matching within the page's own scope, not the whole tenant", async () => {
     mocks.fetch.mockImplementation(async (request?: Request) =>
       request?.url.includes('/v1/lists/')
@@ -440,6 +441,7 @@ describe('ListPage', () => {
       JSON.parse(screen.getByLabelText('Run on').textContent ?? 'null'),
     ).toEqual({ filter: { 'status.in': 'draft', q: 'quarterly' } });
   });
+  // capability:bulk end
 
   it('says so when there is nothing, and when the API fails', async () => {
     mocks.fetch.mockImplementation(async (request?: Request) =>
