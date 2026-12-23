@@ -34319,7 +34319,7 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991,
-                          "description": "`count=true` counts up to this (then `totalCapped`)."
+                          "description": "`count=true` counts up to this (then `totalCapped`); a search (`q`) up to 1,000."
                         },
                         "maxSort": {
                           "type": "integer",
