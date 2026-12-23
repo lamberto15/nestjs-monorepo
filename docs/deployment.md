@@ -245,8 +245,8 @@ dedicated ones of 2026; on others, measure.
   PDFs.
 - **Storage**: a new record takes about 5 KB of the database with its history
   and audit trail, a change 2.5 KB. Files come on top.
-- **Sign-ins**: a process checks 6 passwords a second, on purpose slowly. More
-  at once wait up to 5 s, then get a 503 `server_busy`.
+- **Sign-ins**: a process checks 6 passwords a second, on purpose slowly. Up to
+  20 more wait, 5 s at most; any beyond them get a 503 `server_busy` at once.
 - **Traces** (Nestrix) add about a fifth to an API process's work, and 50 KB a
   request to the Nestrix server's disk:
   [core/observability](../apps/api/src/core/observability/README.md).
@@ -267,7 +267,8 @@ Run several API instances and several workers freely. What they share:
   server itself, as it holds a lock for its whole session. PgBouncer refuses a
   connection that brings its own timeouts, so it needs
   `ignore_startup_parameters = statement_timeout,idle_in_transaction_session_timeout`;
-  set the two on the app's role instead (`ALTER ROLE … SET`).
+  set the two on the app's and the maintenance role instead
+  (`ALTER ROLE … SET`).
 - **Keys.** Secrets the app makes for itself (the access tokens' signing key,
   the cursor key, the idempotency and signed-URL keys, and others) are kept
   once in the database (`app_secrets`), so every instance reads the same
