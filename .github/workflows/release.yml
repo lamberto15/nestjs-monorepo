@@ -84,5 +84,12 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG has a release already."
           else
-            gh release create "$TAG" --verify-tag --notes-file "docs/releases/$VERSION.md" --title "$TAG"
+            # The file's relative links would open nothing on the page: each becomes the tag's file.
+            node -e '
+              const { GITHUB_REPOSITORY: repo, TAG: tag, VERSION: version } = process.env;
+              const from = "https://github.com/" + repo + "/blob/" + tag + "/docs/releases/";
+              const notes = require("node:fs").readFileSync("docs/releases/" + version + ".md", "utf8");
+              console.log(notes.replace(/\]\((?!#)([^)\s]+)\)/g, (_, to) => "](" + new URL(to, from) + ")"));
+            ' > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "$TAG"
           fi

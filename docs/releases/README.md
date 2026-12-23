@@ -5,7 +5,7 @@ Each release tag (`v0.10.0`) has a hand-written `<version>.md` here
 know, which commit messages alone don't say. A project reads it from the tag
 before merging (`git show v0.10.0:docs/releases/0.10.0.md`,
 [upgrading](../upgrading.md)); the release's page on GitHub carries the same
-text.
+text, its links opening the tag's files.
 
 It has these sections, each left out when empty:
 
