@@ -55,13 +55,14 @@ import { documents } from './documents.tables.js';
  * (GOTENBERG_URL). It records each page it is sent, and answers each
  * request as the next of `state.answers` says (`ok` once they run out): a
  * PDF, a refusal (400), a failure (503), nothing at all (`hang`, until the
- * client gives up), or a PDF after 250 ms (`slow`).
+ * client gives up), or a PDF once the test calls `release()` (`held`).
  */
 const gotenberg = await vi.hoisted(async () => {
   const { createServer } = await import('node:http');
   const { randomUUID: uuid } = await import('node:crypto');
-  type Answer = 'ok' | 'reject' | 'down' | 'hang' | 'slow';
+  type Answer = 'ok' | 'reject' | 'down' | 'hang' | 'held';
   const state = { answers: [] as Answer[] };
+  const held: (() => void)[] = [];
   const pages: { html: string; trace: string | undefined; path: string }[] = [];
   const pdfs: Buffer[] = [];
   const server = createServer((req, res) => {
@@ -88,8 +89,8 @@ const gotenberg = await vi.hoisted(async () => {
           res.writeHead(503).end('Chromium crashed');
           return;
         }
-        if (answer === 'slow') {
-          await new Promise((resolve) => setTimeout(resolve, 250));
+        if (answer === 'held') {
+          await new Promise<void>((resolve) => held.push(resolve));
         }
         const pdf = Buffer.from(`%PDF-1.7\n% stub ${uuid()}\n%%EOF\n`);
         pdfs.push(pdf);
@@ -110,7 +111,7 @@ const gotenberg = await vi.hoisted(async () => {
     APP_ROLE: 'all',
     GOTENBERG_URL: `http://127.0.0.1:${port}`,
     // Short, so the timeout tests wait a moment, not 30 s; long enough for
-    // a `slow` answer on a busy machine.
+    // a `held` answer on a busy machine.
     GOTENBERG_TIMEOUT_MS: '1500',
     DOCUMENTS_RENDER_ATTEMPTS: '2',
   });
@@ -118,6 +119,7 @@ const gotenberg = await vi.hoisted(async () => {
     state,
     pages,
     pdfs,
+    release: () => held.splice(0).forEach((answer) => answer()),
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
@@ -404,9 +406,11 @@ describe('documents (e2e)', () => {
 
   it('refuses a second request while the first is rendering (409 document_pending)', async () => {
     const record = await createTestItem(app, team.editor.headers);
-    gotenberg.state.answers.push('slow');
+    gotenberg.state.answers.push('held');
     const first = await ask(team.editor.headers, record.id);
+    await vi.waitFor(() => expect(pageOf(first.json().id)).toBeTruthy());
     const again = await ask(team.editor.headers, record.id);
+    gotenberg.release();
     expect(again.statusCode).toBe(409);
     expect(again.json()).toMatchObject({
       code: 'document_pending',
@@ -771,7 +775,7 @@ describe('documents (e2e)', () => {
       headers,
       payload: { title: 'Acme Limited' },
     });
-    gotenberg.state.answers.push('slow');
+    gotenberg.state.answers.push('held');
     const rendering = (await ask(headers, duplicate.id)).json().id as string;
     await vi.waitFor(() => expect(pageOf(rendering)).toBeTruthy());
 
@@ -780,6 +784,7 @@ describe('documents (e2e)', () => {
       app.get(AttachmentsService).merge('TestItem', earlier.id, survivor.id),
     );
     await mergeTestItems(app, team.tenantId, duplicate.id, survivor.id);
+    gotenberg.release();
     for (const { id } of [duplicate, earlier, gone]) {
       const deleted = await app.inject({
         method: 'DELETE',
@@ -883,11 +888,14 @@ describe('documents (e2e)', () => {
 
     it('issues one PDF when a document is rendered twice at once (a stalled job run again)', async () => {
       const { row, principal, job } = await queued();
-      gotenberg.state.answers.push('slow', 'slow');
+      gotenberg.state.answers.push('held', 'held');
       const service = app.get(DocumentsService);
       const run = () =>
         inTenant(() => service.issue(job, principal, { final: true }));
-      const results = await Promise.allSettled([run(), run()]);
+      const runs = Promise.allSettled([run(), run()]);
+      await vi.waitFor(() => expect(gotenberg.pages).toHaveLength(2));
+      gotenberg.release();
+      const results = await runs;
 
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       const lost = results.find((r) => r.status === 'rejected');
