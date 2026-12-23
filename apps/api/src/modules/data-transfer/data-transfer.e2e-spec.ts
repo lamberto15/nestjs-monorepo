@@ -1285,5 +1285,19 @@ describe('data transfer (e2e)', () => {
       expect(failed.status).toBe('failed');
       expect(await saved('Late')).toBe(0);
     });
+
+    it('leaves the file of a check to the worker that took it over', async () => {
+      const queue = app.get<Queue>(getQueueToken(DATA_TRANSFERS));
+      const stored = async (started: Awaited<ReturnType<typeof importOf>>) => {
+        const { id } = started.json<{ id: string }>();
+        await settled(id);
+        const job = (await queue.getJob(id))!;
+        return app.get(StorageDisk).exists((job.data as { key: string }).key);
+      };
+      const check = () => importOf('title\nChecked\n', { dryRun: 'true' });
+      expect(await stored(await check())).toBe(false);
+      vi.spyOn(Job.prototype, 'extendLock').mockResolvedValue(0);
+      expect(await stored(await check())).toBe(true);
+    });
   });
 });

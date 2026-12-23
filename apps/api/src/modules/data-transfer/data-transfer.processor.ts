@@ -358,8 +358,11 @@ export class DataTransferProcessor extends TenantWorkerHost<
       this.stopPartWay(run, error);
     } finally {
       // The upload was only a means: it goes, whatever happened, unless
-      // another worker took the job over and reads it.
-      if (!run.lost) await this.disk.delete(key).catch(() => undefined);
+      // another worker took the job over and reads it. Not known (Redis is
+      // away): the nightly sweep takes it.
+      if (await this.holds(run).catch(() => false)) {
+        await this.disk.delete(key).catch(() => undefined);
+      }
     }
     return this.finishImport(run, rows.usesChildren);
   }
@@ -424,10 +427,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
           childMode,
           committing: async (to) => {
             // Taken for lost, it was already told as failed: it saves no more.
-            run.lost = !(await job.extendLock(
-              run.token,
-              this.worker.opts.lockDuration!,
-            ));
+            run.lost = !(await this.holds(run));
             if (run.lost) throw new Error('The import lost its lock.');
             await this.progress(run, to);
           },
@@ -439,6 +439,11 @@ export class DataTransferProcessor extends TenantWorkerHost<
       // Never what ends an import: its next commit needs Redis to answer anyway.
       await this.progress(run).catch(() => undefined);
     }
+  }
+
+  /** Whether the job is still this worker's: its lock, kept for another while. */
+  private holds({ job, token }: ImportRun) {
+    return job.extendLock(token, this.worker.opts.lockDuration!);
   }
 
   private progress(run: ImportRun, savingTo?: number) {
