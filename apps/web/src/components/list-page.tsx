@@ -348,6 +348,7 @@ function ListTable<P extends ListPath>({
               <ListBulkBar
                 table={table}
                 total={query.data?.total}
+                totalCapped={query.data?.totalCapped}
                 filter={exported.filters}
                 actions={bulkActions}
               />

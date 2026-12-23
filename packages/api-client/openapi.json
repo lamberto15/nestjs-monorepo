@@ -1958,7 +1958,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -2942,7 +2942,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -3210,7 +3210,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -16415,7 +16415,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -23673,7 +23673,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -25302,7 +25302,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -26542,7 +26542,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -28288,7 +28288,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -29517,7 +29517,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -30305,7 +30305,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -33151,7 +33151,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -38081,7 +38081,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -39122,7 +39122,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -48022,7 +48022,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -49023,7 +49023,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -50542,7 +50542,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -56852,7 +56852,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -60524,7 +60524,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -66026,7 +66026,7 @@
                       "maximum": 9007199254740991
                     },
                     "pageCount": {
-                      "description": "With `page` and `count=true`: ceil(total / limit).",
+                      "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
@@ -67501,7 +67501,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -67611,7 +67611,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -67739,7 +67739,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -68142,7 +68142,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -69869,7 +69869,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -70031,7 +70031,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -70297,7 +70297,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -70935,7 +70935,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -72070,7 +72070,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -72223,7 +72223,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -72347,7 +72347,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -72640,7 +72640,7 @@
             "maximum": 9007199254740991
           },
           "pageCount": {
-            "description": "With `page` and `count=true`: ceil(total / limit).",
+            "description": "With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991

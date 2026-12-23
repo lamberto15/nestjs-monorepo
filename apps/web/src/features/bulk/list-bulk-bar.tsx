@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { MAX_BULK_IDS } from '@/features/bulk/api';
 import type { BulkContext } from '@/features/bulk/types';
 import type { DataTableFeatures } from '@/lib/data-table-features';
+import { formatTotal } from '@/lib/format';
 
 /**
  * The action bar of a list with row selection (Dice UI's action-bar, as its
@@ -24,6 +25,8 @@ export function ListBulkBar<TData extends RowData>(props: {
   table: ReactTable<DataTableFeatures, TData, unknown>;
   /** How many records the list's filter matches (`count=true`). */
   total?: number;
+  /** It matches more than `total`. */
+  totalCapped?: boolean;
   /** The list's filter and search: what a run by filter acts on. */
   filter: Record<string, string>;
   actions: (context: BulkContext) => ReactNode;
@@ -60,6 +63,7 @@ function BarContent<TData extends RowData>(
   const context: BulkContext = {
     selection: matching ? { filter: props.filter } : { ids },
     count: matching ? total : ids.length,
+    capped: matching && props.totalCapped,
     clear,
   };
   return (
@@ -69,11 +73,17 @@ function BarContent<TData extends RowData>(
       aria-label={t('list.bulk.label')}
     >
       <ActionBarSelection>
-        {t('list.bulk.selected', { count: context.count })}
+        {t('list.bulk.selected', {
+          count: context.count,
+          replace: { count: formatTotal(context.count, context.capped) },
+        })}
       </ActionBarSelection>
       {offerAll && !matching && (
         <Button size="sm" variant="ghost" onClick={() => setMatching(true)}>
-          {t('list.bulk.selectAll', { count: total })}
+          {t('list.bulk.selectAll', {
+            count: total,
+            replace: { count: formatTotal(total, props.totalCapped) },
+          })}
         </Button>
       )}
       {matching && (

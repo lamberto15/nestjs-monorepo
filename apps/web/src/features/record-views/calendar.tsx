@@ -33,6 +33,7 @@ import {
 } from './dates';
 import { RecordSummary, titleOf, useRecordRows, type ViewProps } from './rows';
 import { useMe } from '@/lib/features';
+import { formatTotal } from '@/lib/format';
 import { fetchPage, listFilters, type ListPageData } from '@/lib/list-query';
 import { useInvalidateRecords, useRecordCan, recordKeys } from '@/lib/records';
 
@@ -324,7 +325,7 @@ export function Calendar(
         <p className="text-sm text-muted-foreground">
           {t('calendar.truncated', {
             shown: items.length,
-            total: result.data.total,
+            total: formatTotal(result.data.total, result.data.totalCapped),
           })}
         </p>
       )}

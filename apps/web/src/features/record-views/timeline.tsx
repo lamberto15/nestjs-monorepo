@@ -16,6 +16,7 @@ import {
 } from './dates';
 import { RowLink, titleOf, useRecordRows, type ViewProps } from './rows';
 import { useMe } from '@/lib/features';
+import { formatTotal } from '@/lib/format';
 import { fetchPage, listFilters, type ListPageData } from '@/lib/list-query';
 import { recordKeys } from '@/lib/records';
 
@@ -321,7 +322,7 @@ export function Timeline(props: ViewProps & { start: string; end: string }) {
         <p className="text-sm text-muted-foreground">
           {t('timeline.truncated', {
             shown: items.length,
-            total: result.data.total,
+            total: formatTotal(result.data.total, result.data.totalCapped),
           })}
         </p>
       )}

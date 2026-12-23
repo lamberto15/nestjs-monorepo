@@ -4,6 +4,7 @@ import { sortSchema } from './list-sort.js';
 import {
   COUNT_CAP,
   pageOffset,
+  toPage,
   totalOf,
   WALK_BATCH,
   walkList,
@@ -95,6 +96,28 @@ describe('totalOf (the total a page tells by itself)', () => {
     expect(totalOf(rows(0), { ...query, page: 3 })).toBeUndefined();
     expect(totalOf(rows(1), { ...query, cursor: 'x' })).toBeUndefined();
     expect(totalOf(rows(1), { limit: 2 })).toBeUndefined();
+  });
+});
+
+describe('toPage (how many pages a list says it has)', () => {
+  // Pages of 20 in a search of more than 1,000 matches.
+  const page = (page: number, rows: number) =>
+    toPage(
+      Array.from({ length: rows }, (_, n) => ({ id: String(n) })),
+      { page, limit: 20 },
+      { total: 1_000, totalCapped: true },
+    );
+
+  it('goes on past a capped total while there is a next page', () => {
+    expect(page(1, 21)).toMatchObject({ pageCount: 50 });
+    expect(page(50, 21)).toMatchObject({ pageCount: 51 });
+    expect(page(70, 3)).toMatchObject({ pageCount: 50 });
+  });
+
+  it('never names a page that starts past COUNT_CAP', () => {
+    expect(page(COUNT_CAP / 20, 21)).toMatchObject({
+      pageCount: COUNT_CAP / 20,
+    });
   });
 });
 

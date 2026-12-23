@@ -6872,7 +6872,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -6907,7 +6907,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -6952,7 +6952,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -7087,7 +7087,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -7586,7 +7586,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -7642,7 +7642,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -7723,7 +7723,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -7929,7 +7929,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -8200,7 +8200,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -8268,7 +8268,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -8317,7 +8317,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -8420,7 +8420,7 @@ export interface components {
             page?: number;
             /** @description With `page`: the next page; null: no more. */
             nextPage?: number | null;
-            /** @description With `page` and `count=true`: ceil(total / limit). */
+            /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
             pageCount?: number;
             /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
             total?: number;
@@ -9320,7 +9320,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -9749,7 +9749,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -9831,7 +9831,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -16172,7 +16172,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -19679,7 +19679,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -20569,7 +20569,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -21107,7 +21107,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -21888,7 +21888,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -22661,7 +22661,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -22971,7 +22971,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -24667,7 +24667,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -27432,7 +27432,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -27999,7 +27999,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -32094,7 +32094,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -32538,7 +32538,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -33195,7 +33195,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -35404,7 +35404,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -36755,7 +36755,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;
@@ -38907,7 +38907,7 @@ export interface operations {
                         page?: number;
                         /** @description With `page`: the next page; null: no more. */
                         nextPage?: number | null;
-                        /** @description With `page` and `count=true`: ceil(total / limit). */
+                        /** @description With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page. */
                         pageCount?: number;
                         /** @description With `count=true`: the rows matching the filters, all pages; the cap when totalCapped. */
                         total?: number;

@@ -133,6 +133,7 @@ function useBulkApi(
     answer?: BulkAnswer;
     job?: unknown[];
     total?: number;
+    totalCapped?: boolean;
     deleted?: boolean;
     /** The API refuses to start the run (503). */
     refuse?: boolean;
@@ -301,6 +302,19 @@ describe('bulk delete', () => {
     expect(bodiesOf(calls)).toEqual([
       { action: 'delete', filter: { q: 'plan' } },
     ]);
+  });
+
+  it('says there are more than the API counted, before it acts on them all', async () => {
+    useBulkApi({ total: 1000, totalCapped: true });
+    await renderList('q=plan');
+    const { user, toolbar } = await selectPage('Old plan', 2);
+    await user.click(
+      within(toolbar).getByRole('button', {
+        name: 'Select all 1,000+ matching',
+      }),
+    );
+    expect(within(toolbar).getByText('1,000+ selected')).toBeVisible();
+    await askDelete(user, 'Delete 1,000+ records?');
   });
 
   it('offers no "all matching" without a filter (a run needs one)', async () => {

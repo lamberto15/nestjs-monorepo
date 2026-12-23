@@ -74,6 +74,8 @@ export function bulkHandlers(options: {
   answer?: BulkAnswer;
   job?: unknown[];
   total?: number;
+  /** The API stopped counting at `total`. */
+  totalCapped?: boolean;
   /** The API refuses to start the run (503). */
   refuse?: boolean;
 }) {
@@ -98,6 +100,7 @@ export function bulkHandlers(options: {
         page: 1,
         pageCount: 1,
         total: options.total ?? items.length,
+        totalCapped: options.totalCapped ?? false,
       });
     }),
     http.post(`${options.path}/bulk`, async ({ request }) => {

@@ -113,6 +113,7 @@ export const listRelated = (
         items: Record<string, unknown>[];
         nextCursor?: string | null;
         total?: number | null;
+        totalCapped?: boolean;
       };
       response: Response;
     }>,

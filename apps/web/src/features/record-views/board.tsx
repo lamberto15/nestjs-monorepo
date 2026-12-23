@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { changeField, withConditions, withFields } from './api';
 import { RecordSummary, titleOf, useRecordRows, type ViewProps } from './rows';
+import { formatTotal } from '@/lib/format';
 import {
   DEFAULT_PER_PAGE,
   fetchPage,
@@ -145,7 +146,9 @@ export function Board(
           >
             <h3 id={heading} className="px-1 text-sm font-medium">
               {value}{' '}
-              <span className="font-normal text-muted-foreground">{total}</span>
+              <span className="font-normal text-muted-foreground">
+                {formatTotal(total, result?.data?.totalCapped)}
+              </span>
             </h3>
             {result?.isError ? (
               <p role="alert" className="px-1 text-sm text-destructive">

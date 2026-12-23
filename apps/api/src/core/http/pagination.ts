@@ -103,7 +103,9 @@ export const pageSchema = <T extends z.ZodType>(item: T) =>
       .number()
       .int()
       .optional()
-      .describe('With `page` and `count=true`: ceil(total / limit).'),
+      .describe(
+        'With `page` and `count=true`: ceil(total / limit); when totalCapped, at least the next page.',
+      ),
     total: z
       .number()
       .int()
@@ -176,13 +178,17 @@ export function toPage<T extends { id: string }>(
   const items = rows.slice(0, query.limit);
   const more = rows.length > query.limit;
   if (query.page) {
+    const pages = (count: number) => Math.ceil(count / query.limit);
+    // A capped total ends before the matches do: a pager goes on past it, as
+    // far as a page may start (pageOffset).
+    const next = more ? Math.min(query.page + 1, pages(COUNT_CAP)) : 0;
     return {
       items,
       nextCursor: null,
       page: query.page,
       nextPage: more ? query.page + 1 : null,
       ...total,
-      ...(total && { pageCount: Math.ceil(total.total / query.limit) }),
+      ...(total && { pageCount: Math.max(pages(total.total), next) }),
     };
   }
   const last = items[items.length - 1];

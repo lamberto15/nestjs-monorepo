@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { PersonName, RecordName, UnitName } from '@/components/person-name';
 import { recordLinkOf } from '@/features/watching/record-links';
 import { useMe } from '@/lib/features';
+import { formatTotal } from '@/lib/format';
 import { customValue, fieldLabel } from '@/lib/list-columns';
 import { type ListDescription, useListDescription } from '@/lib/list-query';
 import { isRecordRef } from '@/lib/list-refs';
@@ -212,7 +213,10 @@ export function RelatedPanel(props: {
                   : t('related.range', {
                       from: first + 1,
                       to: first + page.data.items.length,
-                      total: page.data.total,
+                      total: formatTotal(
+                        page.data.total,
+                        page.data.totalCapped,
+                      ),
                     })}
               </span>
               <Button

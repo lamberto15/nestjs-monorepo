@@ -6,6 +6,8 @@ export interface BulkContext {
   selection: BulkSelection;
   /** How many records the selection stands for. */
   count: number;
+  /** There are more than `count`: the API stopped counting. */
+  capped?: boolean;
   /** Clears the selection (call it when a run ends). */
   clear: () => void;
 }

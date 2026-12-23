@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { formatTotal } from '@/lib/format';
 import { useWritesPaused } from '@/lib/mode';
 import type { BulkAction, BulkPath } from './api';
 import type { BulkContext } from './types';
@@ -75,6 +76,14 @@ export function useBulkActions(path: BulkPath, actions: BulkActionSpec[]) {
     [actions, go, paused],
   );
 
+  const question = (part: 'title' | 'description') => {
+    if (!asking) return '';
+    const { count, capped } = asking.context;
+    return t(`confirm.${asking.spec.action}.${part}`, {
+      count,
+      replace: { count: formatTotal(count, capped) },
+    });
+  };
   const dialogs = (
     <>
       <ConfirmDialog
@@ -82,20 +91,8 @@ export function useBulkActions(path: BulkPath, actions: BulkActionSpec[]) {
         onOpenChange={(open) => {
           if (!open) setAsking(undefined);
         }}
-        title={
-          asking
-            ? t(`confirm.${asking.spec.action}.title`, {
-                count: asking.context.count,
-              })
-            : ''
-        }
-        description={
-          asking
-            ? t(`confirm.${asking.spec.action}.description`, {
-                count: asking.context.count,
-              })
-            : ''
-        }
+        title={question('title')}
+        description={question('description')}
         confirm={asking?.spec.label ?? ''}
         onConfirm={async () => {
           if (asking) go(asking.spec, asking.context);
