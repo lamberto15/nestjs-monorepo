@@ -7,6 +7,7 @@ import {
 } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { OnEvent } from '@nestjs/event-emitter';
+import { BulkheadPolicy } from '@nestjs/resilience';
 import {
   ConnectedSocket,
   type OnGatewayConnection,
@@ -56,6 +57,13 @@ import { SocketTimers } from './realtime.timers.js';
  * the end of a rotation's grace period, ends it within this long.
  */
 export const KEY_RECHECK_MS = 10 * 60_000;
+
+/**
+ * How many handshakes are judged at once. When an instance ends, its thousands
+ * of browsers come to the others within seconds: judged all together, they took
+ * every database connection, and each request waited behind them for seconds.
+ */
+const HANDSHAKES_AT_ONCE = 4;
 
 /** What the credential's session is, whichever provider made it. */
 interface ConnectionSession {
@@ -111,6 +119,11 @@ export class RealtimeGateway
   private readonly checks = new SocketChecks((client) =>
     this.recheckUser(client),
   );
+  private readonly handshakes = new BulkheadPolicy({
+    name: 'realtime-handshakes',
+    maxConcurrent: HANDSHAKES_AT_ONCE,
+    maxQueue: Infinity,
+  });
   /** This instance's sockets of the namespace. */
   private server?: Namespace;
   /** The changes that had sockets judged again: one during a handshake asks that socket too. */
@@ -152,7 +165,12 @@ export class RealtimeGateway
       next();
     });
     server.use((socket, next) => {
-      void this.authenticate(socket).then(
+      const judge = async () =>
+        // One that left while it waited: socket.io lets go of it, whatever the answer.
+        socket.conn.readyState === 'open'
+          ? this.authenticate(socket)
+          : undefined;
+      void this.handshakes.execute(judge).then(
         (user) =>
           user
             ? next()

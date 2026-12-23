@@ -53,10 +53,11 @@ describe('RealtimeGateway and token families', () => {
     } as unknown as Namespace);
 
     /** The handshake, then the connection: the error, or the rooms joined. */
-    const connect = async () => {
+    const connect = async (conn = { readyState: 'open' }) => {
       const join = vi.fn();
       const disconnect = vi.fn();
       const socket = {
+        conn,
         handshake: { auth: { token: 'a.b.c' }, headers: {} },
         data: {},
         join,
@@ -73,8 +74,31 @@ describe('RealtimeGateway and token families', () => {
       await new Promise((resolve) => setImmediate(resolve));
       return { rooms: join.mock.calls[0]?.[0] as string[], disconnect };
     };
-    return { familyRevoked, connect };
+    return { authenticateConnection, familyRevoked, connect };
   }
+
+  it('judges four handshakes at once, the next in their turn, and none that left meanwhile', async () => {
+    const { authenticateConnection, connect } = gateway({});
+    const answers: (() => void)[] = [];
+    authenticateConnection.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          answers.push(() => resolve({ user: principal, session: {} })),
+        ),
+    );
+    const left = { readyState: 'open' };
+    const arrivals = [1, 2, 3, 4].map(() => connect());
+    arrivals.push(connect(left), connect());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(authenticateConnection).toHaveBeenCalledTimes(4);
+    left.readyState = 'closed';
+    for (const answer of answers.splice(0)) answer();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]!();
+    const errors = (await Promise.all(arrivals)).map(({ error }) => !!error);
+    expect(errors).toEqual([false, false, false, false, true, false]);
+    expect(authenticateConnection).toHaveBeenCalledTimes(5);
+  });
 
   it("puts a token client's socket in its family's room", async () => {
     const { connect, familyRevoked } = gateway({ sub: 'u1', sid: 'family-1' });
@@ -207,6 +231,7 @@ describe('RealtimeGateway and browser sessions', () => {
     } as unknown as Namespace);
     const disconnect = vi.fn();
     const socket = {
+      conn: { readyState: 'open' },
       handshake: { auth: {}, headers: { host: 'app.example.com' } },
       data: {},
       join: vi.fn(),
@@ -396,6 +421,7 @@ describe('RealtimeGateway and delegated principals', () => {
     } as unknown as Namespace);
     const join = vi.fn();
     const socket = {
+      conn: { readyState: 'open' },
       handshake: { auth: {}, headers: {} },
       data: {},
       join,
