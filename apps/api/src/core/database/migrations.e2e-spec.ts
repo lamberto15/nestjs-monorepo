@@ -172,6 +172,48 @@ ALTER TABLE "probe_other" ADD COLUMN "a" integer;`,
     }
   });
 
+  it('lets go of its locks when a read holds up a search policy, and starts again', async () => {
+    const database = await empty();
+    const read = new pg.Client({ connectionString: database.ownerUrl });
+    const another = new pg.Client({ connectionString: database.ownerUrl });
+    try {
+      await migrateAll(database, { migrations: ALL });
+      await Promise.all([read.connect(), another.connect()]);
+      const searched = async () =>
+        (
+          await another.query<{ table: string }>(
+            `select tablename as "table" from pg_policies where policyname = tablename || '_search' order by 1`,
+          )
+        ).rows.map(({ table }) => table);
+      const tables = await searched();
+      const last = pg.escapeIdentifier(tables.at(-1)!);
+      // As in a database that never had them (before 0.15.0).
+      for (const table of tables) {
+        await another.query(
+          `drop policy ${pg.escapeIdentifier(`${table}_search`)} on ${pg.escapeIdentifier(table)}`,
+        );
+      }
+
+      await read.query(`begin; select from ${last}`);
+      const migrated = migrateAll(database, { migrations: ALL });
+      await vi.waitFor(async () => {
+        const { rowCount } = await another.query(
+          `select from pg_locks where relation = $1::regclass and not granted`,
+          [last],
+        );
+        expect(rowCount).toBe(1);
+      }, 10_000);
+      // Queues behind the migration, for no longer than that waits.
+      await another.query(`set lock_timeout = '5s'; select from ${last}`);
+      await read.query('commit');
+      await migrated;
+      expect(await searched()).toEqual(tables);
+    } finally {
+      await Promise.all([read.end(), another.end()]);
+      await database.drop();
+    }
+  }, 60_000);
+
   describe('a CONCURRENTLY migration', () => {
     it('runs outside the transaction, in order, once; the others with a lock timeout', async () => {
       const database = await empty();

@@ -77,6 +77,26 @@ const LOCK_TIMEOUT_PAST_VACUUM = '1500ms';
 const LOCK_ATTEMPTS = 30;
 const LOCK_PAUSE_MS = 1_000;
 
+/** Runs a transaction, which sets the lock timeout it is given, again until it has its locks. */
+async function untilLocked<T>(run: (lockTimeout: string) => Promise<T>) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run(
+        `set local lock_timeout = '${attempt % 5 ? LOCK_TIMEOUT : LOCK_TIMEOUT_PAST_VACUUM}'`,
+      );
+    } catch (error) {
+      const kind = databaseErrorKind(error);
+      if (
+        attempt === LOCK_ATTEMPTS ||
+        (kind !== 'lock_timeout' && kind !== 'deadlock')
+      ) {
+        throw error;
+      }
+      await setTimeout(LOCK_PAUSE_MS);
+    }
+  }
+}
+
 /** Drizzle's bookkeeping table (`drizzle.__drizzle_migrations` by default). */
 const migrationsTable = (config: MigrationConfig) =>
   pgSchema(config.migrationsSchema ?? 'drizzle').table(
@@ -118,30 +138,14 @@ export async function migrateDatabase(
   });
   await client.connect();
   const db = drizzle({ client });
-  const inTransaction = async (migrations: MigrationMeta[]) => {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await db.transaction(async (tx) => {
-          await tx.execute(
-            sql.raw(
-              `set local lock_timeout = '${attempt % 5 ? LOCK_TIMEOUT : LOCK_TIMEOUT_PAST_VACUUM}'`,
-            ),
-          );
-          // In the transaction: the migrator's own transaction becomes a savepoint.
-          await migrate(migrations, tx as unknown as NodePgDatabase, config);
-        });
-      } catch (error) {
-        const kind = databaseErrorKind(error);
-        if (
-          attempt === LOCK_ATTEMPTS ||
-          (kind !== 'lock_timeout' && kind !== 'deadlock')
-        ) {
-          throw error;
-        }
-        await setTimeout(LOCK_PAUSE_MS);
-      }
-    }
-  };
+  const inTransaction = (migrations: MigrationMeta[]) =>
+    untilLocked((lockTimeout) =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql.raw(lockTimeout));
+        // In the transaction: the migrator's own transaction becomes a savepoint.
+        await migrate(migrations, tx as unknown as NodePgDatabase, config);
+      }),
+    );
   try {
     // None has a query-builder form. Session-wide: a CONCURRENTLY migration
     // runs outside a transaction.
@@ -242,12 +246,20 @@ export async function migrateAll(
       await migrateDatabase(ownerUrl, config);
     }
     await ensureMonths(client, log);
-    await ensureRoles(
-      { ...urls, ownerUrl },
-      (owner, settings) => isolation.secure(owner, settings),
-      log,
-      readerRoles(readers ?? (await findDatabaseReaders()), log),
-      withheld ?? (await findWithheldColumns()),
+    const roles = readerRoles(readers ?? (await findDatabaseReaders()), log);
+    const columns = withheld ?? (await findWithheldColumns());
+    await untilLocked((lockTimeout) =>
+      ensureRoles(
+        { ...urls, ownerUrl },
+        async (owner, settings) => {
+          // A policy locks its table until the transaction ends.
+          await owner.query(lockTimeout);
+          await isolation.secure(owner, settings);
+        },
+        log,
+        roles,
+        columns,
+      ),
     );
   } finally {
     await client.end();
