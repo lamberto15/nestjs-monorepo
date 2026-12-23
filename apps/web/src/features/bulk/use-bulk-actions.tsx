@@ -55,7 +55,7 @@ export function useBulkActions(path: BulkPath, actions: BulkActionSpec[]) {
     (context: BulkContext): ReactNode =>
       actions.map((spec) => (
         <ActionBarItem
-          key={spec.action}
+          key={spec.label}
           variant={spec.confirm ? 'destructive' : 'secondary'}
           disabled={paused}
           onSelect={(event) => {
@@ -78,11 +78,14 @@ export function useBulkActions(path: BulkPath, actions: BulkActionSpec[]) {
 
   const question = (part: 'title' | 'description') => {
     if (!asking) return '';
-    const { count, capped } = asking.context;
-    return t(`confirm.${asking.spec.action}.${part}`, {
-      count,
-      replace: { count: formatTotal(count, capped) },
-    });
+    const { count, capped, recycleBin } = asking.context;
+    const { action } = asking.spec;
+    return t(
+      part === 'description' && action === 'delete' && !recycleBin
+        ? 'confirm.delete.forGood'
+        : `confirm.${action}.${part}`,
+      { count, replace: { count: formatTotal(count, capped) } },
+    );
   };
   const dialogs = (
     <>

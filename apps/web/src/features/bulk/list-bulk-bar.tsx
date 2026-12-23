@@ -29,6 +29,8 @@ export function ListBulkBar<TData extends RowData>(props: {
   totalCapped?: boolean;
   /** The list's filter and search: what a run by filter acts on. */
   filter: Record<string, string>;
+  /** The records have a recycle bin. */
+  recycleBin: boolean;
   actions: (context: BulkContext) => ReactNode;
 }) {
   const { table } = props;
@@ -64,6 +66,7 @@ function BarContent<TData extends RowData>(
     selection: matching ? { filter: props.filter } : { ids },
     count: matching ? total : ids.length,
     capped: matching && props.totalCapped,
+    recycleBin: props.recycleBin,
     clear,
   };
   return (

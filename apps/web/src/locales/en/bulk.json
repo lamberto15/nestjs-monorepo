@@ -29,7 +29,9 @@
       "title_one": "Delete {{count}} record?",
       "title_other": "Delete {{count}} records?",
       "description_one": "It goes to the recycle bin, where it can be restored.",
-      "description_other": "They go to the recycle bin, where they can be restored."
+      "description_other": "They go to the recycle bin, where they can be restored.",
+      "forGood_one": "It is deleted for good.",
+      "forGood_other": "They are deleted for good."
     },
     "restore": {
       "title_one": "Restore {{count}} record?",

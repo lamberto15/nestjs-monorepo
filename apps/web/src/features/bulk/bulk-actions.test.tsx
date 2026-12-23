@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { ArchiveRestoreIcon, Trash2Icon } from 'lucide-react';
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
 import { useMemo, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ListPage, type ListPageProps } from '@/components/list-page';
 import { useRecycleBin } from '@/components/records/recycle-bin';
 import { useCan } from '@/lib/features';
@@ -73,7 +73,7 @@ const items = (deletedAt: string | null) => [
 /**
  * A list as a feature's route builds it: the actions follow the permissions
  * and the recycle bin (`?deleted=true`), the dialogs sit next to the list.
- * `update` is a third action with an `input`, which asks nothing first.
+ * `withUpdate`: two more of one kind, with an `input`, which ask nothing first.
  */
 function ItemsList(props: { withUpdate?: boolean }) {
   const bin = useRecycleBin();
@@ -102,6 +102,11 @@ function ItemsList(props: { withUpdate?: boolean }) {
                     action: 'update',
                     label: 'Publish',
                     input: { status: 'published' },
+                  } satisfies BulkActionSpec,
+                  {
+                    action: 'update',
+                    label: 'Unpublish',
+                    input: { status: 'draft' },
                   } satisfies BulkActionSpec,
                 ]
               : []),
@@ -137,6 +142,7 @@ function useBulkApi(
     deleted?: boolean;
     /** The API refuses to start the run (503). */
     refuse?: boolean;
+    recycleBin?: boolean;
   } = {},
 ) {
   const { deleted, ...run } = options;
@@ -225,6 +231,20 @@ describe('bulk delete', () => {
     // The run ended: the selection is gone.
     await expectNoBar();
   });
+
+  it.each([
+    [true, 'They go to the recycle bin, where they can be restored.'],
+    [false, 'They are deleted for good.'],
+  ])(
+    'says what becomes of them (a recycle bin: %s)',
+    async (recycleBin, text) => {
+      useBulkApi({ recycleBin });
+      await renderList();
+      const user = await choose('Old plan', 'Older plan');
+      const confirm = await askDelete(user, 'Delete 2 records?');
+      expect(within(confirm).getByText(text)).toBeVisible();
+    },
+  );
 
   it('sends nothing when the question is answered with Cancel, and keeps the selection', async () => {
     const calls = useBulkApi();
@@ -344,12 +364,19 @@ describe('bulk delete', () => {
 
 describe('bulk update', () => {
   it("sends the action's input, and asks nothing first", async () => {
+    const error = vi.spyOn(console, 'error');
     const calls = useBulkApi();
     await renderList('', ALL, { withUpdate: true });
     const user = await choose('Old plan', 'Older plan');
     await user.click(
       within(await bar()).getByRole('button', { name: 'Publish' }),
     );
+    // React's, for two buttons of one key.
+    expect(error).not.toHaveBeenCalledWith(
+      expect.stringContaining('same key'),
+      expect.anything(),
+    );
+    error.mockRestore();
 
     await expectRunDone('Changing');
     expect(bodiesOf(calls)).toEqual([

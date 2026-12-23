@@ -20,13 +20,13 @@ const TITLE_FIELD = {
   custom: false,
 };
 
-/** What `GET /v1/lists/{subject}` says of a list with a search and a recycle bin. */
-const describeList = (subject: string) => ({
+/** What `GET /v1/lists/{subject}` says of a list with a search, and a recycle bin or none. */
+const describeList = (subject: string, recycleBin: boolean) => ({
   subject,
   fields: [TITLE_FIELD],
-  select: ['id', 'title', 'createdAt'],
+  select: ['id', 'title', 'createdAt', ...(recycleBin ? ['deletedAt'] : [])],
   search: true,
-  recycleBin: true,
+  recycleBin,
   defaultSort: '-createdAt',
   limits: { defaultLimit: 50, maxLimit: 100 },
 });
@@ -78,6 +78,8 @@ export function bulkHandlers(options: {
   totalCapped?: boolean;
   /** The API refuses to start the run (503). */
   refuse?: boolean;
+  /** Whether the records have one; true unless told. */
+  recycleBin?: boolean;
 }) {
   const calls = {
     bulk: [] as { body: unknown; key: string | null }[],
@@ -86,7 +88,9 @@ export function bulkHandlers(options: {
   };
   const handlers = [
     http.get('/v1/lists/:subject', () =>
-      HttpResponse.json(describeList(options.subject)),
+      HttpResponse.json(
+        describeList(options.subject, options.recycleBin ?? true),
+      ),
     ),
     http.get(options.path, ({ request }) => {
       const url = new URL(request.url);

@@ -350,6 +350,8 @@ function ListTable<P extends ListPath>({
                 total={query.data?.total}
                 totalCapped={query.data?.totalCapped}
                 filter={exported.filters}
+                // Not its `recycleBin`: that is false for who may not restore.
+                recycleBin={description.select.includes('deletedAt')}
                 actions={bulkActions}
               />
             ) : undefined

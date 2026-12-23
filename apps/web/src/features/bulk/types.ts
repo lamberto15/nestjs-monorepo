@@ -8,6 +8,8 @@ export interface BulkContext {
   count: number;
   /** There are more than `count`: the API stopped counting. */
   capped?: boolean;
+  /** What is deleted goes to a recycle bin; without one, it is gone for good. */
+  recycleBin: boolean;
   /** Clears the selection (call it when a run ends). */
   clear: () => void;
 }
