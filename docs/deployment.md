@@ -235,13 +235,19 @@ Measured with a mix of work in which four requests in five only read, on 15 GB
 of data: 2,000 tenants, one of them with a million records. The cores were
 dedicated ones of 2026; on others, measure.
 
-- **An API process** fills one core at about 280 requests a second, and is
-  quick up to 230 (95% answered within 60 ms): about 600 people at work at the
-  same moment. Run one a core, at least two, and give each 2 GB of memory: it
-  holds about half of that, and more while many files are uploaded at once.
+- **An API process** fills one core at about 280 requests a second. Plan for
+  180 (95% answered within 40 ms), about 480 people at work at the same moment:
+  from 230 on, one busy second makes everyone wait. Run one a core, at least
+  two, and give each 2 GB of memory: it holds about half of that, and more
+  while many files are uploaded at once.
+- **One server for everything** (PostgreSQL, Redis, the API, a worker) will do
+  to start with. While there was little data (1 GB), two cores and 4 GB served
+  480 people at work at the same moment, and four cores and 8 GB, with two API
+  processes, 960: 95% answered within 0.1 s. Shared cores were 1.4 to 6 times
+  slower, each server differently.
 - **PostgreSQL fills up first**: a request takes 6 ms of its core, so four
-  cores answer about 550 requests a second, two or three API processes. More
-  API processes than that only wait for it.
+  cores answer about 550 requests a second, three or four API processes. More
+  of them only wait for it.
 - **A worker** needs little until there is work: 2 GB as well. In a second, one
   sends 200 mails or writes 20,000 rows of an export, 140 of an import or 4
   PDFs.
