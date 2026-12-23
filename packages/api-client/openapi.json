@@ -47845,9 +47845,9 @@
             "name": "status",
             "required": false,
             "in": "query",
-            "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
+            "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled. Default: all.",
             "schema": {
-              "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
+              "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled. Default: all.",
               "type": "string",
               "enum": [
                 "queued",
@@ -47931,7 +47931,8 @@
                               "queued",
                               "running",
                               "completed",
-                              "failed"
+                              "failed",
+                              "cancelled"
                             ]
                           },
                           "progress": {
@@ -47956,7 +47957,7 @@
                           },
                           "finishedAt": {
                             "nullable": true,
-                            "description": "When it completed or failed; null while it waits or runs.",
+                            "description": "When it ended; null while it waits or runs.",
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -48112,7 +48113,8 @@
                         "queued",
                         "running",
                         "completed",
-                        "failed"
+                        "failed",
+                        "cancelled"
                       ]
                     },
                     "progress": {
@@ -48137,12 +48139,13 @@
                     },
                     "finishedAt": {
                       "nullable": true,
-                      "description": "When it completed or failed; null while it waits or runs.",
+                      "description": "When it ended; null while it waits or runs.",
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                     },
                     "result": {
+                      "description": "What it did; of a cancelled run, what it had done by then.",
                       "type": "object",
                       "properties": {
                         "done": {
@@ -48267,6 +48270,211 @@
           }
         ],
         "summary": "A bulk run you started: progress, then the result per item",
+        "tags": [
+          "bulk"
+        ]
+      }
+    },
+    "/v1/bulk/{id}/cancel": {
+      "post": {
+        "description": "One that waits changes nothing. One that runs reads `running` until its worker ends it, before its next 100 records (`bulk.finished` tells you): what it had done stays done, and `result` says what that was. One that has ended stays as it is. Audited (`bulk.cancelled`).",
+        "operationId": "BulkController_cancel_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "subject": {
+                      "type": "string",
+                      "description": "The record it acts on: TestItem."
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "delete",
+                        "restore",
+                        "update"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "completed",
+                        "failed",
+                        "cancelled"
+                      ]
+                    },
+                    "progress": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "description": "processed, done, failed: every 100 items."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "description": "When it was handed to the workers."
+                    },
+                    "startedAt": {
+                      "nullable": true,
+                      "description": "When a worker took it up; null while it is queued.",
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "finishedAt": {
+                      "nullable": true,
+                      "description": "When it ended; null while it waits or runs.",
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "result": {
+                      "description": "What it did; of a cancelled run, what it had done by then.",
+                      "type": "object",
+                      "properties": {
+                        "done": {
+                          "type": "number"
+                        },
+                        "failed": {
+                          "type": "number"
+                        },
+                        "skipped": {
+                          "type": "number",
+                          "description": "Ids not found, or not yours to act on (code not_found)."
+                        },
+                        "results": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "done",
+                                  "failed",
+                                  "skipped"
+                                ]
+                              },
+                              "error": {
+                                "description": "Why it failed: the problem the record's own route would have answered.",
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string",
+                                    "example": "field_forbidden"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "errors": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "message": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "path",
+                                        "message"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "truncated": {
+                          "description": "A background job keeps 10000 results; true when there were more.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "done",
+                        "failed",
+                        "skipped",
+                        "results"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "subject",
+                    "action",
+                    "status",
+                    "progress",
+                    "createdAt",
+                    "startedAt",
+                    "finishedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid API key or session."
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "api-key": []
+          },
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Cancel a bulk run you started",
         "tags": [
           "bulk"
         ]
@@ -48825,9 +49033,9 @@
             "name": "status",
             "required": false,
             "in": "query",
-            "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
+            "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled. Default: all.",
             "schema": {
-              "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all.",
+              "description": "Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled. Default: all.",
               "type": "string",
               "enum": [
                 "queued",
@@ -49964,7 +50172,8 @@
                               "queued",
                               "running",
                               "completed",
-                              "failed"
+                              "failed",
+                              "cancelled"
                             ]
                           },
                           "progress": {
@@ -50111,7 +50320,8 @@
                         "queued",
                         "running",
                         "completed",
-                        "failed"
+                        "failed",
+                        "cancelled"
                       ]
                     },
                     "progress": {
@@ -50195,6 +50405,146 @@
           }
         ],
         "summary": "One copy of your data: progress, then its link",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/v1/account/exports/{id}/cancel": {
+      "post": {
+        "description": "One that waits never runs. One that runs reads `running` until its worker ends it, moments later, with no file. One that has ended stays as it is.",
+        "operationId": "AccountExportsController_cancel_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "export"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "account"
+                      ]
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "csv",
+                        "xlsx"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "completed",
+                        "failed",
+                        "cancelled"
+                      ]
+                    },
+                    "progress": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "description": "Rows written so far: `{ processed }`."
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "finishedAt": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "expiresAt": {
+                      "nullable": true,
+                      "description": "When it is no longer kept (7 days after it ended).",
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "rows": {
+                          "type": "number"
+                        },
+                        "url": {
+                          "description": "The file, for 30 minutes at most and never past `expiresAt`. Absent once the export has expired.",
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "name",
+                    "format",
+                    "status",
+                    "progress",
+                    "createdAt",
+                    "finishedAt",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in as a user."
+          },
+          "403": {
+            "description": "`not_while_impersonating`."
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Cancel a copy of your data that waits or runs",
         "tags": [
           "account"
         ]
@@ -73137,7 +73487,7 @@
       }
     },
     "bulk.finished": {
-      "description": "A queued bulk operation ended; its item results: GET /v1/bulk/{id}.",
+      "description": "A queued bulk operation ended, or was cancelled part-way; its item results: GET /v1/bulk/{id}.",
       "payload": {
         "$ref": "#/components/schemas/RealtimeBulkFinishedEvent"
       }

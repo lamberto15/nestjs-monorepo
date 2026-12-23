@@ -1,4 +1,13 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -62,5 +71,22 @@ export class BulkController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.bulk.status(user, id);
+  }
+
+  @Post(':id/cancel')
+  @Can.Anyone() // Only the principal who started it may.
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel a bulk run you started',
+    description:
+      'One that waits changes nothing. One that runs reads `running` until its worker ends it, before its next 100 records (`bulk.finished` tells you): what it had done stays done, and `result` says what that was. One that has ended stays as it is. Audited (`bulk.cancelled`).',
+  })
+  @ApiOkResponse({ standardSchema: bulkStatusSchema })
+  @ApiNotFoundResponse()
+  cancel(
+    @CurrentUser() user: RequestPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.bulk.cancel(user, id);
   }
 }

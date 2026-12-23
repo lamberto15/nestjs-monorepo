@@ -1,6 +1,7 @@
 import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
+import { isCancelled } from '../../core/jobs/job-cancel.js';
 import { inTenantOf, TenantWorkerHost } from '../../core/tenancy/tenant-job.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { inAuditRun } from '../../iam/audit/audit-run.js';
@@ -13,7 +14,7 @@ import { PRINCIPAL_GONE, BulkService, publicReason } from './bulk.service.js';
 import {
   BULK,
   type BulkJob,
-  type BulkResult,
+  type BulkJobResult,
   MAX_BULK_RESULTS,
 } from './bulk.types.js';
 
@@ -27,7 +28,7 @@ import {
 // maxStalledCount 0: a run whose worker was lost (a redeploy mid-way) fails
 // instead of starting over; items done stay done (the audit says which).
 @Processor(BULK, { concurrency: 2, maxStalledCount: 0 })
-export class BulkProcessor extends TenantWorkerHost<BulkJob, BulkResult> {
+export class BulkProcessor extends TenantWorkerHost<BulkJob, BulkJobResult> {
   private readonly logger = new Logger('Bulk');
 
   constructor(
@@ -39,7 +40,7 @@ export class BulkProcessor extends TenantWorkerHost<BulkJob, BulkResult> {
     super();
   }
 
-  async handle(job: Job<BulkJob>): Promise<BulkResult> {
+  async handle(job: Job<BulkJob>): Promise<BulkJobResult> {
     const principal = await this.stillActive(job.data.principal);
     if (!principal) throw new Error(PRINCIPAL_GONE);
     const { subject, action } = job.data;
@@ -55,6 +56,7 @@ export class BulkProcessor extends TenantWorkerHost<BulkJob, BulkResult> {
     const result = await inAuditRun(job.id!, () =>
       this.bulk.execute(principal, registration, action, selection, input, {
         cap: MAX_BULK_RESULTS,
+        cancelled: () => isCancelled(this.worker, job.id!),
         progress: async (tally) => {
           const counts = {
             processed: tally.processed,

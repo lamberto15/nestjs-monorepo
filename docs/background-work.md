@@ -39,8 +39,9 @@ consume it with `TenantWorkerHost` (`handle()` runs in the job's tenant,
 `recurrence.module.ts` registers the queue.
 
 A long job a person asked for (an export, an import, a bulk run) is listed
-for them by `JobIndex` ([core/jobs](../apps/api/src/core/jobs/README.md)). An add
-refused while Redis is down is a 503 (`queueUnavailable()`).
+for them by `JobIndex`, and they may cancel it (`cancelJob()`)
+([core/jobs](../apps/api/src/core/jobs/README.md)). An add refused while Redis
+is down is a 503 (`queueUnavailable()`).
 `QUEUE_CONCURRENCY_<QUEUE>` sets one queue's concurrency. The operators see
 and manage queues at `/v1/ops/queues` (pause, resume, retry failed;
 [modules/ops](../apps/api/src/modules/ops/README.md)), and with `pnpm ops queue:list`.

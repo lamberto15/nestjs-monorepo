@@ -3,7 +3,13 @@ import { InjectQueue, OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { StorageDisk } from '@nestjs/storage';
 import type { Job, Queue } from 'bullmq';
+import {
+  type Cancellable,
+  cancelJob,
+  isCancelled,
+} from '../../core/jobs/job-cancel.js';
 import { JobIndex } from '../../core/jobs/job-index.js';
+import { jobStatusOf } from '../../core/jobs/job-status.js';
 import {
   type TenantEnvelope,
   TenantWorkerHost,
@@ -29,13 +35,17 @@ export const ACCOUNT_EXPORTS = 'account-exports';
 /** Where a person's export is written (`accounts/<id>/exports/…`). */
 const exportsOf = (userId: string) => accountFileKey(userId, 'exports/');
 
-type ExportJob = TenantEnvelope & { userId: string; format: TransferFormat };
+type ExportJob = TenantEnvelope &
+  Cancellable & { userId: string; format: TransferFormat };
 /** The deletion of a finished export's file once it is no longer kept. */
 type ExpiryJob = TenantEnvelope & { key: string };
 
 /** The name and id of an export's expiry job: one per export, however often it runs. */
 const EXPIRY = 'expire';
 export const expiryOf = (exportId: string) => `${exportId}-expiry`;
+
+/** Why the job of a cancelled export ended, which tells it from one that failed. */
+const CANCELLED = 'The export was cancelled.';
 
 interface ExportResult {
   key: string;
@@ -113,11 +123,31 @@ export class AccountExports {
   }
 
   async status(user: UserPrincipal, id: string) {
+    return this.view(await this.own(user, id));
+  }
+
+  /** Cancels one that waits (it never runs) or runs (its worker ends it at the next batch, with no file). */
+  async cancel(user: UserPrincipal, id: string) {
+    const job = await this.own(user, id);
+    if (await cancelJob(job)) {
+      await this.tenancy.run(null, () =>
+        this.audit.record(user, {
+          action: 'data.export-cancelled',
+          targetType: 'data-transfer',
+          targetId: id,
+          details: { name: 'account' },
+        }),
+      );
+    }
+    return this.view(job);
+  }
+
+  private async own(user: UserPrincipal, id: string) {
     const job = await this.queue.getJob(id);
     if (!job || job.data.userId !== user.id) {
       throw new NotFoundException(`Export ${id} not found.`);
     }
-    return this.view(job);
+    return job;
   }
 
   private async view(read: Job<ExportJob, ExportResult>) {
@@ -138,19 +168,16 @@ export class AccountExports {
       state === 'completed' && finishedAt
         ? await linkWhileKept(this.disk, job.returnvalue.key, finishedAt)
         : undefined;
+    const status = jobStatusOf(state, {
+      asked: job.data.cancelled,
+      ended: job.failedReason === CANCELLED,
+    });
     return {
       id: job.id!,
       kind: 'export' as const,
       name: 'account' as const,
       format: job.data.format,
-      status:
-        state === 'completed'
-          ? ('completed' as const)
-          : state === 'failed'
-            ? ('failed' as const)
-            : state === 'active'
-              ? ('running' as const)
-              : ('queued' as const),
+      status,
       progress:
         typeof job.progress === 'object'
           ? (job.progress as Record<string, number>)
@@ -158,7 +185,7 @@ export class AccountExports {
       createdAt: new Date(job.timestamp).toISOString(),
       finishedAt: finishedAt && new Date(finishedAt).toISOString(),
       expiresAt: finishedAt && new Date(keptUntil(finishedAt)).toISOString(),
-      ...(state === 'failed' && { error: 'The export failed: ask again.' }),
+      ...(status === 'failed' && { error: 'The export failed: ask again.' }),
       ...(state === 'completed' && {
         result: { rows: job.returnvalue.rows, ...(url && { url }) },
       }),
@@ -202,6 +229,7 @@ export class AccountExportProcessor extends TenantWorkerHost<
     if (!(await this.users.findActive(userId))) {
       throw new Error('The account is no longer active.');
     }
+    await this.endIfCancelled(job);
     const key = `${exportsOf(userId)}${job.id}.${format}`;
     const writer = createWriter(format, COLUMNS);
     const stored = this.disk.put(key, writer.output, {
@@ -222,6 +250,7 @@ export class AccountExportProcessor extends TenantWorkerHost<
             );
             rows += batch.rows.length;
             await job.updateProgress({ processed: rows });
+            await this.endIfCancelled(job);
           });
           await writer.end();
         })(),
@@ -251,8 +280,13 @@ export class AccountExportProcessor extends TenantWorkerHost<
     return { key, rows };
   }
 
+  private async endIfCancelled(job: Job<ExportJob>) {
+    if (await isCancelled(this.worker, job.id!)) throw new Error(CANCELLED);
+  }
+
   @OnWorkerEvent('failed')
   onFailed(job: Job<ExportJob | ExpiryJob> | undefined, error: Error) {
+    if (error.message === CANCELLED) return;
     this.logger.warn('An account export job failed', {
       id: job?.id,
       name: job?.name,

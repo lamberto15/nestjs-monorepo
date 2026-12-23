@@ -53,6 +53,10 @@ export async function runBulk(
     : { kind: 'job', id: data.id };
 }
 
+/** Cancels a run that waits or runs; its worker ends one that runs, moments later. */
+export const cancelBulkRun = (id: string) =>
+  unwrap(api.POST('/v1/bulk/{id}/cancel', { params: { path: { id } } }));
+
 export const bulkJobQuery = (
   id: string,
   poll: (status: string | undefined) => number | false = () => 1000,
@@ -65,8 +69,8 @@ export const bulkJobQuery = (
     // reports the progress, `bulk.finished` and `bulk.failed` the end.
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status === 'completed' || status === 'failed'
-        ? false
-        : poll(status);
+      return !status || status === 'queued' || status === 'running'
+        ? poll(status)
+        : false;
     },
   });

@@ -119,7 +119,6 @@
     "progressLabel": "Progress",
     "failed": "It failed. Try again.",
     "cancelled": "Cancelled.",
-    "cancel": "Cancel",
     "notFound": "This transfer is no longer available.",
     "error": "Its status could not be loaded.",
     "expired": "This transfer is no longer kept. Start it again for a new file."
@@ -128,6 +127,7 @@
     "queued": "Waiting for a worker…",
     "running": "Working… {{count}} processed so far.",
     "result": "{{done}} done, {{failed}} failed, {{skipped}} skipped.",
+    "cancelled": "Cancelled: {{done}} done, {{failed}} failed.",
     "failed": "The run stopped."
   },
   "mapping": {

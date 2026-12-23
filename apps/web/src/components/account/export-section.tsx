@@ -1,8 +1,6 @@
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
-import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
-import { Button, buttonVariants } from '@nestjs-monorepo/ui/components/button';
+import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Field, FieldLabel } from '@nestjs-monorepo/ui/components/field';
-import { Progress } from '@nestjs-monorepo/ui/components/progress';
 import {
   Select,
   SelectContent,
@@ -17,17 +15,19 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
-import { CircleAlertIcon, DownloadIcon } from 'lucide-react';
+import { DownloadIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Section } from '@/components/account/section';
 import {
   ACCOUNT_EXPORTS_KEY,
   accountExportsQuery,
+  cancelAccountExport,
   startAccountExport,
   type AccountExport,
 } from '@/components/account/privacy-api';
 import type { TransferFormat } from '@/features/transfer/api';
+import { TransferView } from '@/features/transfer/transfer-status';
 import { useDateTimeFormat } from '@/lib/date-time';
 import { useIsPast } from '@/lib/use-is-past';
 
@@ -129,6 +129,7 @@ export function ExportSection() {
 
 /** One export: when it started, its state, and its file when it is ready. */
 function ExportRow(props: { item: AccountExport }) {
+  const queryClient = useQueryClient();
   const { t } = useTranslation('privacy');
   const { t: tt } = useTranslation('transfer');
   const format = useDateTimeFormat();
@@ -145,61 +146,15 @@ function ExportRow(props: { item: AccountExport }) {
           <span>{t('export.expiresAt', { date: format(item.expiresAt) })}</span>
         )}
       </div>
-      <ExportState item={item} expired={expired} />
+      <TransferView
+        transfer={item}
+        cancel={async () => {
+          await cancelAccountExport(item.id);
+          await queryClient.invalidateQueries({
+            queryKey: ACCOUNT_EXPORTS_KEY,
+          });
+        }}
+      />
     </li>
-  );
-}
-
-function ExportState(props: { item: AccountExport; expired: boolean }) {
-  const { t } = useTranslation('privacy');
-  const { t: tt } = useTranslation('transfer');
-  const { item } = props;
-  if (item.status === 'failed') {
-    return (
-      <Alert variant="destructive" role="alert">
-        <CircleAlertIcon />
-        <AlertDescription>{item.error ?? tt('status.failed')}</AlertDescription>
-      </Alert>
-    );
-  }
-  if (item.status !== 'completed') {
-    return (
-      <Progress
-        value={null}
-        aria-label={tt('status.progressLabel')}
-        className="flex-col"
-      >
-        <p role="status" className="text-sm text-muted-foreground">
-          {item.status === 'queued'
-            ? tt('status.queued')
-            : tt('status.running', { count: item.progress.processed ?? 0 })}
-        </p>
-      </Progress>
-    );
-  }
-  if (props.expired) {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        {t('export.expired')}
-      </p>
-    );
-  }
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p role="status" className="text-sm">
-        {tt('export.done', { count: item.result?.rows ?? 0 })}
-      </p>
-      {item.result?.url && (
-        // A signed link (30 minutes from this answer) that names the file.
-        <a
-          href={item.result.url}
-          download
-          className={buttonVariants({ variant: 'default', size: 'sm' })}
-        >
-          <DownloadIcon />
-          {tt('export.download', { format: item.format })}
-        </a>
-      )}
-    </div>
   );
 }

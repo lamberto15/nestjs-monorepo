@@ -544,5 +544,8 @@
   },
   "form": {
     "pickDate": "Pick a date for {{label}}"
+  },
+  "jobs": {
+    "cancel": "Cancel"
   }
 }

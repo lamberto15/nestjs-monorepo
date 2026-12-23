@@ -28,12 +28,26 @@ skipped, results }`, one result per id in the order sent; more ids, and every
   runs you queued in this tenant, with progress (after every group of 100 items), times and
   result (10 000 item results kept; counts exact). Only the principal who
   started a run sees it; kept 7 days.
+- `POST /v1/bulk/{id}/cancel` cancels a run of yours and answers with it. One
+  that waits reads `cancelled` from then on and changes nothing. One that runs
+  is ended by its worker before the next group of 100: what is done stays done,
+  `result` counts it, and the run reads `cancelled`. One that has ended stays
+  as it is.
 
 Errors: `validation_failed`, `bulk_too_many`, `forbidden` (no permission for
 the action at all), `field_forbidden` (a filter on a field hidden from you).
 A failed item carries the code its own route would answer
 (`legal_hold`, `record_referenced`, `field_forbidden`…); an id that is missing
 or not yours is `skipped` (`not_found`).
+
+## In the web app
+
+`pnpm feature:add` writes a list without a selection. Give the page
+`useBulkActions('/v1/<path>/bulk', ACTIONS)`
+(`apps/web/src/features/bulk/use-bulk-actions.tsx`; `ACTIONS` a constant,
+`[{ action: 'delete', label: 'Delete', confirm: true }]`), its `render` as
+`ListPage`'s `bulkActions` and its `dialogs` beside the list. A run's dialog
+shows its progress, with Cancel; "Downloads & jobs" lists the runs.
 
 ## How it works
 
@@ -51,7 +65,8 @@ principal is checked again when the job starts. Audit: `bulk.started` (the
 run's one line in the log, `targetId` the run id), then each record's own
 entry and `bulk.finished` (or `bulk.failed`, with its reason, when a
 queued run fails for good), all carrying the run id (`runId`, from
-`inAuditRun()`); realtime `bulk.progress`, `bulk.finished`, `bulk.failed`.
+`inAuditRun()`); a cancelled run has `bulk.cancelled` too, and ends with
+`bulk.finished`. Realtime: `bulk.progress`, `bulk.finished`, `bulk.failed`.
 A watcher of changed records hears once per run (`record.bulk-changed`),
 linking to the record list filtered by `?bulkRun=<id>`, which every record
 list takes.

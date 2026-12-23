@@ -31,6 +31,7 @@ import {
   type RecordHooks,
 } from '../records/record-extension.js';
 import { RecordsModule } from '../records/records.module.js';
+import { Records } from '../records/records.service.js';
 import { BulkModule } from './bulk.module.js';
 import { BULK, BULK_GROUP, type BulkResult } from './bulk.types.js';
 
@@ -134,7 +135,7 @@ describe('bulk operations (e2e)', () => {
   async function finished(headers: Headers, id: string) {
     for (let i = 0; i < 200; i++) {
       const run = (await call('GET', `/v1/bulk/${id}`, headers)).json();
-      if (run.status === 'completed' || run.status === 'failed') return run;
+      if (run.finishedAt) return run;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     throw new Error(`Bulk run ${id} did not end.`);
@@ -510,6 +511,114 @@ describe('bulk operations (e2e)', () => {
     expect(items.filter((e) => e.action === 'testItem.deleted')).toHaveLength(
       BULK_GROUP + 1,
     );
+  });
+
+  describe('cancelling a run', () => {
+    const cancel = (id: string, headers = editor.headers) =>
+      call('POST', `/v1/bulk/${id}/cancel`, headers);
+    /** What the audit log has of a run after its start, each action once. */
+    const actions = async (id: string) => {
+      const entries = await inTenant(() =>
+        db()
+          .select({ action: auditLog.action })
+          .from(auditLog)
+          .where(eq(auditLog.runId, id)),
+      );
+      return [...new Set(entries.map((entry) => entry.action))].sort();
+    };
+    const some = (count: number) =>
+      Promise.all(Array.from({ length: count }, () => create(editor.headers)));
+    const exists = async (id: string) =>
+      (await call('GET', `/v1/test-items/${id}`, editor.headers)).statusCode ===
+      200;
+
+    it('changes nothing when it still waits', async () => {
+      const ids = (await some(6)).map((item) => item.id);
+      let id = '';
+      await queue.pause();
+      try {
+        ({ id } = (
+          await bulk(editor.headers, { action: 'delete', ids })
+        ).json());
+        // Its own person's alone.
+        expect((await cancel(id, other.headers)).statusCode).toBe(404);
+        const answer = await cancel(id);
+        expect(answer.statusCode, answer.body).toBe(200);
+        expect(answer.json()).toMatchObject({ id, status: 'cancelled' });
+        const listed = await call(
+          'GET',
+          '/v1/bulk?status=cancelled',
+          editor.headers,
+        );
+        expect(listed.json().items).toMatchObject([
+          { id, status: 'cancelled' },
+        ]);
+      } finally {
+        await queue.resume();
+      }
+      // The worker that takes it only ends it.
+      const run = await finished(editor.headers, id);
+      expect(run).toMatchObject({ status: 'cancelled' });
+      expect(run.result).toEqual({
+        done: 0,
+        failed: 0,
+        skipped: 0,
+        results: [],
+      });
+      expect(await Promise.all(ids.map(exists))).not.toContain(false);
+      expect(await actions(id)).toEqual(['bulk.cancelled', 'bulk.finished']);
+    });
+
+    it('stops one that runs before its next group, and keeps what is done', async () => {
+      const ids = (await some(BULK_GROUP + 1)).map((item) => item.id);
+      // Cancelled while the first record of the first group is deleted.
+      let started!: Promise<string>;
+      const { store } = app.get(Records).of('TestItem');
+      const remove = store.delete.bind(store);
+      const first = vi
+        .spyOn(store, 'delete')
+        .mockImplementationOnce(async (...args) => {
+          const answer = await cancel(await started);
+          expect(answer.json()).toMatchObject({ status: 'running' });
+          return remove(...args);
+        });
+      try {
+        started = bulk(editor.headers, { action: 'delete', ids }).then(
+          (response) => response.json().id,
+        );
+        const id = await started;
+        const run = await finished(editor.headers, id);
+        expect(run).toMatchObject({
+          status: 'cancelled',
+          progress: { processed: BULK_GROUP, done: BULK_GROUP, failed: 0 },
+          result: { done: BULK_GROUP, failed: 0, skipped: 0 },
+        });
+        expect(run.result.results).toHaveLength(BULK_GROUP);
+        expect((await Promise.all(ids.map(exists))).filter(Boolean)).toEqual([
+          true,
+        ]);
+        expect(await actions(id)).toEqual([
+          'bulk.cancelled',
+          'bulk.finished',
+          'testItem.deleted',
+        ]);
+      } finally {
+        first.mockRestore();
+      }
+    });
+
+    it('leaves one that has ended as it is', async () => {
+      const ids = (await some(6)).map((item) => item.id);
+      const { id } = (
+        await bulk(editor.headers, { action: 'delete', ids })
+      ).json();
+      await finished(editor.headers, id);
+      expect((await cancel(id)).json()).toMatchObject({
+        status: 'completed',
+        result: { done: 6 },
+      });
+      expect(await actions(id)).toEqual(['bulk.finished', 'testItem.deleted']);
+    });
   });
 
   it('closes a run that fails for good with bulk.failed, in the run', async () => {

@@ -20,19 +20,23 @@ import { useTranslation } from 'react-i18next';
 import {
   ACCOUNT_EXPORTS_KEY,
   accountExportsQuery,
+  cancelAccountExport,
 } from '@/components/account/privacy-api';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
 import { useDateTimeFormat } from '@/lib/date-time';
 import { useLivePoll, useRealtimeEvent, withProgress } from '@/lib/realtime';
 import {
+  cancelTransfer,
   transfersListQuery,
   type Transfer,
   type TransferKind,
   type TransferState,
 } from './api';
 // capability:bulk begin
-import { bulkListQuery, type BulkRun } from './api';
+import { CancelJobButton } from '@/components/cancel-job-button';
+import { cancelBulkRun } from '@/features/bulk/api';
+import { bulkListQuery, isOpen, type BulkRun } from './api';
 // capability:bulk end
 import { TransferView } from './transfer-status';
 
@@ -102,6 +106,12 @@ export function TransfersPage() {
     // capability:bulk end
     void queryClient.invalidateQueries({ queryKey: ACCOUNT_EXPORTS_KEY });
   };
+  /** `ask`s the API to cancel one, then follows it to its end. */
+  const cancelWith =
+    (ask: (id: string) => Promise<unknown>) => async (id: string) => {
+      await ask(id);
+      ended({ id });
+    };
   useRealtimeEvent('data.export-ready', ended);
   useRealtimeEvent('data.import-finished', ended);
   // capability:bulk begin
@@ -244,7 +254,9 @@ export function TransfersPage() {
         />
       ) : (
         <>
-          {items.length > 0 && <TransferRows items={items} />}
+          {items.length > 0 && (
+            <TransferRows items={items} cancel={cancelWith(cancelTransfer)} />
+          )}
           {showTransfers && transfers.hasNextPage && (
             <MoreButton
               busy={transfers.isFetchingNextPage}
@@ -254,6 +266,7 @@ export function TransfersPage() {
           {accountItems.length > 0 && (
             <TransferRows
               items={accountItems}
+              cancel={cancelWith(cancelAccountExport)}
               account
               label={t('mine.accountTitle')}
             />
@@ -265,7 +278,9 @@ export function TransfersPage() {
             />
           )}
           {/* capability:bulk begin */}
-          {runs.length > 0 && <BulkRows runs={runs} />}
+          {runs.length > 0 && (
+            <BulkRows runs={runs} cancel={cancelWith(cancelBulkRun)} />
+          )}
           {showBulk && bulk.hasNextPage && (
             <MoreButton
               busy={bulk.isFetchingNextPage}
@@ -296,6 +311,7 @@ function MoreButton(props: { busy: boolean; onClick: () => void }) {
 
 function TransferRows(props: {
   items: Transfer[];
+  cancel: (id: string) => Promise<unknown>;
   account?: boolean;
   label?: string;
 }) {
@@ -327,7 +343,7 @@ function TransferRows(props: {
               </span>
             )}
           </p>
-          <TransferView transfer={item} cancellable={!props.account} />
+          <TransferView transfer={item} cancel={() => props.cancel(item.id)} />
         </li>
       ))}
     </ul>
@@ -335,7 +351,10 @@ function TransferRows(props: {
 }
 
 // capability:bulk begin
-function BulkRows(props: { runs: BulkRun[] }) {
+function BulkRows(props: {
+  runs: BulkRun[];
+  cancel: (id: string) => Promise<unknown>;
+}) {
   const { t } = useTranslation('transfer');
   return (
     <ul className="flex flex-col gap-3" aria-label={t('mine.bulkTitle')}>
@@ -347,14 +366,14 @@ function BulkRows(props: { runs: BulkRun[] }) {
               {run.subject} · {run.action}
             </span>
           </div>
-          <BulkState run={run} />
+          <BulkState run={run} cancel={() => props.cancel(run.id)} />
         </li>
       ))}
     </ul>
   );
 }
 
-function BulkState(props: { run: BulkRun }) {
+function BulkState(props: { run: BulkRun; cancel: () => Promise<unknown> }) {
   const { t } = useTranslation('transfer');
   const { run } = props;
   if (run.status === 'failed') {
@@ -364,19 +383,21 @@ function BulkState(props: { run: BulkRun }) {
       </p>
     );
   }
-  if (run.status === 'queued') {
-    return <p className="text-sm text-muted-foreground">{t('bulk.queued')}</p>;
-  }
-  if (run.status === 'running') {
+  if (isOpen(run)) {
     return (
-      <p className="text-sm text-muted-foreground">
-        {t('bulk.running', { count: run.progress.processed ?? 0 })}
-      </p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {run.status === 'queued'
+            ? t('bulk.queued')
+            : t('bulk.running', { count: run.progress.processed ?? 0 })}
+        </p>
+        <CancelJobButton cancel={props.cancel} />
+      </div>
     );
   }
   return (
     <p className="text-sm">
-      {t('bulk.result', {
+      {t(run.status === 'cancelled' ? 'bulk.cancelled' : 'bulk.result', {
         done: run.result?.done ?? 0,
         failed: run.result?.failed ?? 0,
         skipped: run.result?.skipped ?? 0,

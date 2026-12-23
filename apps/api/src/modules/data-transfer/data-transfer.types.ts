@@ -1,3 +1,4 @@
+import type { Cancellable } from '../../core/jobs/job-cancel.js';
 import type { TenantEnvelope } from '../../core/tenancy/tenant-job.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 import type { ImportMapping } from './import-mapping.js';
@@ -59,10 +60,9 @@ export interface ImportLimits {
  * runs it there, TenantWorkerHost) and the work. The principal is data: the
  * worker looks it up again before anything runs.
  */
-export type TransferJob = TenantEnvelope & {
-  /** Its person cancelled it: its worker, which reads this at each batch, ends it. */
-  cancelled?: true;
-} & (
+export type TransferJob = TenantEnvelope &
+  Cancellable &
+  (
     | {
         kind: 'export';
         /** The record's path: `test-items`. */

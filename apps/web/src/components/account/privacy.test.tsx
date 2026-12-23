@@ -281,9 +281,31 @@ describe('the privacy page', () => {
     );
     // Expired: said so, with no link.
     expect(
-      within(rows[3]!).getByText('Expired. Export again for a new file.'),
+      within(rows[3]!).getByText(/^This transfer is no longer kept/),
     ).toBeVisible();
     expect(within(rows[3]!).queryByRole('link')).toBeNull();
+  });
+
+  it('cancels an export that waits', async () => {
+    const waiting = exportItem({
+      status: 'queued',
+      finishedAt: null,
+      expiresAt: null,
+      result: undefined,
+    });
+    const state = useAccountApi({ exports: [waiting] });
+    server.use(
+      http.post('/v1/account/exports/export-0/cancel', () => {
+        state.exports = [{ ...waiting, status: 'cancelled' }];
+        return HttpResponse.json(state.exports[0]);
+      }),
+    );
+    await renderApp('/account/privacy');
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Cancelled.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
   it('says so when there is no export yet', async () => {
@@ -343,16 +365,14 @@ describe('the privacy page', () => {
     expect(
       await screen.findByRole('link', { name: 'Download (json)' }),
     ).toBeVisible();
-    expect(
-      screen.queryByText('Expired. Export again for a new file.'),
-    ).toBeNull();
+    expect(screen.queryByText(/^This transfer is no longer kept/)).toBeNull();
 
     const expiry = timers.find((timer) => timer.ms === lifetime);
     expect(expiry).toBeDefined();
     vi.setSystemTime(Date.now() + lifetime + 1000);
     act(() => expiry!.run());
     expect(
-      await screen.findByText('Expired. Export again for a new file.'),
+      await screen.findByText(/^This transfer is no longer kept/),
     ).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Download (json)' })).toBeNull();
   });

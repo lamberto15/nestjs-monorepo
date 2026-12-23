@@ -14,10 +14,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlertIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CancelJobButton } from '@/components/cancel-job-button';
 import { useLivePoll, useRealtimeEvent, withProgress } from '@/lib/realtime';
 import { recordKeys } from '@/lib/records';
 import {
   bulkJobQuery,
+  cancelBulkRun,
   runBulk,
   type BulkBody,
   type BulkOutcome,
@@ -29,7 +31,7 @@ import {
 const SHOWN_ITEMS = 20;
 
 interface View {
-  status: 'queued' | 'running' | 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   processed: number;
   done: number;
   failed: number;
@@ -188,6 +190,12 @@ function JobView(props: { id: string; onFinished: () => void }) {
   return (
     <RunView
       onFinished={props.onFinished}
+      cancel={async () =>
+        queryClient.setQueryData(
+          bulkJobQuery(props.id).queryKey,
+          await cancelBulkRun(props.id),
+        )
+      }
       view={{
         status: job?.status ?? 'queued',
         processed: job?.progress.processed ?? 0,
@@ -200,10 +208,14 @@ function JobView(props: { id: string; onFinished: () => void }) {
   );
 }
 
-function RunView(props: { view: View; onFinished: () => void }) {
+function RunView(props: {
+  view: View;
+  onFinished: () => void;
+  cancel?: () => Promise<unknown>;
+}) {
   const { t } = useTranslation('bulk');
   const { view } = props;
-  const ended = view.status === 'completed' || view.status === 'failed';
+  const ended = view.status !== 'queued' && view.status !== 'running';
   const notified = useRef(false);
   const { onFinished } = props;
   useEffect(() => {
@@ -215,21 +227,24 @@ function RunView(props: { view: View; onFinished: () => void }) {
 
   if (!ended) {
     return (
-      <Progress
-        value={null}
-        aria-label={t('run.progressLabel')}
-        className="flex-col"
-      >
-        <p role="status" className="text-sm text-muted-foreground">
-          {view.status === 'queued'
-            ? t('run.queued')
-            : t('run.progress', {
-                processed: view.processed,
-                done: view.done,
-                failed: view.failed,
-              })}
-        </p>
-      </Progress>
+      <div className="flex items-center gap-3">
+        <Progress
+          value={null}
+          aria-label={t('run.progressLabel')}
+          className="flex-1 flex-col"
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            {view.status === 'queued'
+              ? t('run.queued')
+              : t('run.progress', {
+                  processed: view.processed,
+                  done: view.done,
+                  failed: view.failed,
+                })}
+          </p>
+        </Progress>
+        {props.cancel && <CancelJobButton cancel={props.cancel} />}
+      </div>
     );
   }
   const result = view.result;
@@ -241,6 +256,9 @@ function RunView(props: { view: View; onFinished: () => void }) {
           <CircleAlertIcon />
           <AlertDescription>{view.error ?? t('run.failed')}</AlertDescription>
         </Alert>
+      )}
+      {view.status === 'cancelled' && (
+        <p className="text-sm text-muted-foreground">{t('run.cancelled')}</p>
       )}
       <p role="status" className="text-sm font-medium">
         {t('run.result', {

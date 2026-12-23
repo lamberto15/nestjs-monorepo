@@ -19,7 +19,7 @@ export interface RealtimeEventPayloads {
   'approval.decided': components['schemas']['RealtimeApprovalDecidedEvent'];
   /** A queued bulk run failed for good; items done stay done. error says why, for people. */
   'bulk.failed': components['schemas']['RealtimeBulkFailedEvent'];
-  /** A queued bulk operation ended; its item results: GET /v1/bulk/{id}. */
+  /** A queued bulk operation ended, or was cancelled part-way; its item results: GET /v1/bulk/{id}. */
   'bulk.finished': components['schemas']['RealtimeBulkFinishedEvent'];
   /** A queued bulk run is running: items processed so far, every few items. */
   'bulk.progress': components['schemas']['RealtimeBulkProgressEvent'];

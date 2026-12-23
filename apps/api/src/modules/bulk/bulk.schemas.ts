@@ -89,7 +89,7 @@ export const bulkStatusSchema = z.object({
   id: z.string(),
   subject: z.string().describe('The record it acts on: TestItem.'),
   action: z.enum(BULK_ACTIONS),
-  status: z.enum(JOB_STATUSES).exclude(['cancelled']),
+  status: z.enum(JOB_STATUSES),
   progress: z
     .record(z.string(), z.number())
     .describe('processed, done, failed: every 100 items.'),
@@ -101,8 +101,10 @@ export const bulkStatusSchema = z.object({
   finishedAt: z.iso
     .datetime()
     .nullable()
-    .describe('When it completed or failed; null while it waits or runs.'),
-  result: bulkResultSchema.optional(),
+    .describe('When it ended; null while it waits or runs.'),
+  result: bulkResultSchema
+    .optional()
+    .describe('What it did; of a cancelled run, what it had done by then.'),
   error: z.string().optional(),
 });
 

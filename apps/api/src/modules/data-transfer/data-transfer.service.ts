@@ -12,7 +12,9 @@ import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import { StorageDisk } from '@nestjs/storage';
 import type { Job, Queue } from 'bullmq';
+import { cancelJob } from '../../core/jobs/job-cancel.js';
 import { JobIndex, type JobPage } from '../../core/jobs/job-index.js';
+import { jobStatusOf } from '../../core/jobs/job-status.js';
 import { withTenant } from '../../core/tenancy/tenant-job.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
@@ -141,26 +143,6 @@ export const createdOrUpdated = (imported: number, matchOn?: string) => ({
   created: matchOn ? 0 : imported,
   updated: matchOn ? imported : 0,
 });
-
-/**
- * A job's state, as people are told it. One cancelled while it waits is over
- * for them at once; the worker that takes it later only ends it.
- */
-const statusOf = (
-  state: string,
-  { data, failedReason }: Pick<Job<TransferJob>, 'data' | 'failedReason'>,
-): TransferStatus['status'] => {
-  switch (state) {
-    case 'completed':
-      return 'completed';
-    case 'failed':
-      return failedReason === CANCELLED ? 'cancelled' : 'failed';
-    case 'active':
-      return 'running';
-    default:
-      return data.cancelled ? 'cancelled' : 'queued';
-  }
-};
 
 const notFound = (kind: 'export' | 'import', name: string) =>
   new NotFoundException(`Nothing to ${kind} named "${name}".`);
@@ -558,8 +540,7 @@ export class DataTransferService {
    */
   async cancel(principal: RequestPrincipal, id: string) {
     const job = await this.own(principal, id);
-    if (!job.finishedOn && !job.data.cancelled) {
-      await job.updateData({ ...job.data, cancelled: true });
+    if (await cancelJob(job)) {
       await this.audit.record(principal, {
         action: `data.${job.data.kind}-cancelled`,
         targetType: 'data-transfer',
@@ -661,7 +642,10 @@ export class DataTransferService {
         finishedAt === null
           ? null
           : new Date(keptUntil(finishedAt)).toISOString(),
-      status: statusOf(state, job),
+      status: jobStatusOf(state, {
+        asked: job.data.cancelled,
+        ended: job.failedReason === CANCELLED,
+      }),
       progress:
         typeof job.progress === 'object'
           ? (job.progress as Record<string, number>)

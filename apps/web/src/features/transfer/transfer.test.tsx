@@ -749,30 +749,35 @@ describe('your exports and imports', () => {
     expect(await screen.findByText('Nothing with this status.')).toBeVisible();
   });
 
-  it('cancels one that waits, and offers it for no account export', async () => {
+  it.each([
+    ['list', '/v1/data/transfers'],
+    ['account', '/v1/account/exports'],
+    // capability:bulk begin
+    ['bulk', '/v1/bulk'],
+    // capability:bulk end
+  ])('cancels one that waits (%s)', async (kind, path) => {
     useSignedIn(ALL);
-    const waiting = (id: string, name: string) => ({
-      ...exported(id, name),
+    const item = {
+      ...exported('w', 'slow'),
+      action: 'delete',
       status: 'queued',
       finishedAt: null,
       expiresAt: null,
       result: undefined,
-    });
-    const list: Transfer[] = [waiting('w', 'slow-export')];
-    useTransferApi({ list, account: [waiting('acc', 'account-export')] });
+    };
+    const items = [item];
+    useTransferApi({ [kind]: items });
     server.use(
-      http.post('/v1/data/transfers/w/cancel', () => {
-        list[0] = { ...list[0], status: 'cancelled' };
-        return HttpResponse.json(list[0]);
+      http.post(`${path}/w/cancel`, () => {
+        items[0] = { ...item, status: 'cancelled' };
+        return HttpResponse.json(items[0]);
       }),
     );
     await renderApp('/transfers');
-    expect(await screen.findByText('account-export')).toBeVisible();
-    // One button: the tenant's export has it, the account's does not.
     await userEvent
       .setup()
       .click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByText('Cancelled.')).toBeVisible();
+    expect(await screen.findByText(/^Cancelled/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 

@@ -1,3 +1,4 @@
+import type { Cancellable } from '../../core/jobs/job-cancel.js';
 import type { TenantEnvelope } from '../../core/tenancy/tenant-job.js';
 import type { RequestPrincipal } from '../../iam/auth/principal.js';
 
@@ -63,12 +64,15 @@ export interface BulkResult {
   truncated?: boolean;
 }
 
+/** A queued run's result as its job keeps it: `cancelled` when that ended it before its last record. */
+export type BulkJobResult = BulkResult & Cancellable;
+
 /**
  * A queued run. The selection and input travel raw: the worker parses them
  * again. It names the tenant it was started in (TenantEnvelope): the worker
  * runs it there and nowhere else.
  */
-export interface BulkJob extends TenantEnvelope, BulkRequest {
+export interface BulkJob extends TenantEnvelope, BulkRequest, Cancellable {
   readonly tenantId: string;
   /** Never the system principal: a queued job's principal is data. */
   principal: RequestPrincipal;

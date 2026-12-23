@@ -5811,6 +5811,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bulk/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a bulk run you started
+         * @description One that waits changes nothing. One that runs reads `running` until its worker ends it, before its next 100 records (`bulk.finished` tells you): what it had done stays done, and `result` says what that was. One that has ended stays as it is. Audited (`bulk.cancelled`).
+         */
+        post: operations["BulkController_cancel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/data": {
         parameters: {
             query?: never;
@@ -6057,6 +6077,26 @@ export interface paths {
         get: operations["AccountExportsController_status_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/exports/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a copy of your data that waits or runs
+         * @description One that waits never runs. One that runs reads `running` until its worker ends it, moments later, with no file. One that has ended stays as it is.
+         */
+        post: operations["AccountExportsController_cancel_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -32089,7 +32129,7 @@ export interface operations {
     BulkController_list_v1: {
         parameters: {
             query?: {
-                /** @description Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all. */
+                /** @description Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled. Default: all. */
                 status?: "queued" | "running" | "completed" | "failed" | "cancelled";
                 /** @description Only runs of this action. Default: all. */
                 kind?: "delete" | "restore" | "update";
@@ -32116,7 +32156,7 @@ export interface operations {
                             /** @enum {string} */
                             action: "delete" | "restore" | "update";
                             /** @enum {string} */
-                            status: "queued" | "running" | "completed" | "failed";
+                            status: "queued" | "running" | "completed" | "failed" | "cancelled";
                             /** @description processed, done, failed: every 100 items. */
                             progress: {
                                 [key: string]: number;
@@ -32133,7 +32173,7 @@ export interface operations {
                             startedAt: string | null;
                             /**
                              * Format: date-time
-                             * @description When it completed or failed; null while it waits or runs.
+                             * @description When it ended; null while it waits or runs.
                              */
                             finishedAt: string | null;
                             /** @description The counts; GET /v1/bulk/{id} has the result per item. */
@@ -32194,7 +32234,7 @@ export interface operations {
                         /** @enum {string} */
                         action: "delete" | "restore" | "update";
                         /** @enum {string} */
-                        status: "queued" | "running" | "completed" | "failed";
+                        status: "queued" | "running" | "completed" | "failed" | "cancelled";
                         /** @description processed, done, failed: every 100 items. */
                         progress: {
                             [key: string]: number;
@@ -32211,9 +32251,96 @@ export interface operations {
                         startedAt: string | null;
                         /**
                          * Format: date-time
-                         * @description When it completed or failed; null while it waits or runs.
+                         * @description When it ended; null while it waits or runs.
                          */
                         finishedAt: string | null;
+                        /** @description What it did; of a cancelled run, what it had done by then. */
+                        result?: {
+                            done: number;
+                            failed: number;
+                            /** @description Ids not found, or not yours to act on (code not_found). */
+                            skipped: number;
+                            results: {
+                                id: string;
+                                /** @enum {string} */
+                                status: "done" | "failed" | "skipped";
+                                /** @description Why it failed: the problem the record's own route would have answered. */
+                                error?: {
+                                    /** @example field_forbidden */
+                                    code: string;
+                                    message: string;
+                                    errors?: {
+                                        path: string;
+                                        message: string;
+                                    }[];
+                                };
+                            }[];
+                            /** @description A background job keeps 10000 results; true when there were more. */
+                            truncated?: boolean;
+                        };
+                        error?: string;
+                    };
+                };
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BulkController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** @description The record it acts on: TestItem. */
+                        subject: string;
+                        /** @enum {string} */
+                        action: "delete" | "restore" | "update";
+                        /** @enum {string} */
+                        status: "queued" | "running" | "completed" | "failed" | "cancelled";
+                        /** @description processed, done, failed: every 100 items. */
+                        progress: {
+                            [key: string]: number;
+                        };
+                        /**
+                         * Format: date-time
+                         * @description When it was handed to the workers.
+                         */
+                        createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description When a worker took it up; null while it is queued.
+                         */
+                        startedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When it ended; null while it waits or runs.
+                         */
+                        finishedAt: string | null;
+                        /** @description What it did; of a cancelled run, what it had done by then. */
                         result?: {
                             done: number;
                             failed: number;
@@ -32523,7 +32650,7 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: "export" | "import";
-                /** @description Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled (exports and imports). Default: all. */
+                /** @description Only those in this state: queued (waiting for a worker), running, completed, failed or cancelled. Default: all. */
                 status?: "queued" | "running" | "completed" | "failed" | "cancelled";
                 limit?: number;
                 /** @description `nextCursor` of the previous page (the same `kind`). */
@@ -33091,7 +33218,7 @@ export interface operations {
                             /** @enum {string} */
                             format: "csv" | "xlsx";
                             /** @enum {string} */
-                            status: "queued" | "running" | "completed" | "failed";
+                            status: "queued" | "running" | "completed" | "failed" | "cancelled";
                             /** @description Rows written so far: `{ processed }`. */
                             progress: {
                                 [key: string]: number;
@@ -33160,7 +33287,80 @@ export interface operations {
                         /** @enum {string} */
                         format: "csv" | "xlsx";
                         /** @enum {string} */
-                        status: "queued" | "running" | "completed" | "failed";
+                        status: "queued" | "running" | "completed" | "failed" | "cancelled";
+                        /** @description Rows written so far: `{ processed }`. */
+                        progress: {
+                            [key: string]: number;
+                        };
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        finishedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When it is no longer kept (7 days after it ended).
+                         */
+                        expiresAt: string | null;
+                        result?: {
+                            rows: number;
+                            /**
+                             * Format: uri
+                             * @description The file, for 30 minutes at most and never past `expiresAt`. Absent once the export has expired.
+                             */
+                            url?: string;
+                        };
+                        error?: string;
+                    };
+                };
+            };
+            /** @description Not signed in as a user. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `not_while_impersonating`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AccountExportsController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "export";
+                        /** @enum {string} */
+                        name: "account";
+                        /** @enum {string} */
+                        format: "csv" | "xlsx";
+                        /** @enum {string} */
+                        status: "queued" | "running" | "completed" | "failed" | "cancelled";
                         /** @description Rows written so far: `{ processed }`. */
                         progress: {
                             [key: string]: number;

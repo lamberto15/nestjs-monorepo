@@ -12,6 +12,7 @@
     "progressLabel": "Progress",
     "result": "{{done}} done, {{failed}} failed, {{skipped}} skipped.",
     "failed": "The run stopped. Records already done stay done; run it again to do the rest.",
+    "cancelled": "Cancelled. Records already done stay done.",
     "error": "Its progress could not be loaded.",
     "problems": "Records not done",
     "item": {

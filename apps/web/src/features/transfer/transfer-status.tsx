@@ -1,9 +1,8 @@
 import { isApiError } from '@nestjs-monorepo/api-client';
 import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
-import { Button, buttonVariants } from '@nestjs-monorepo/ui/components/button';
+import { buttonVariants } from '@nestjs-monorepo/ui/components/button';
 import { Progress } from '@nestjs-monorepo/ui/components/progress';
 import { Skeleton } from '@nestjs-monorepo/ui/components/skeleton';
-import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
 import {
   Table,
   TableBody,
@@ -12,9 +11,10 @@ import {
   TableHeader,
   TableRow,
 } from '@nestjs-monorepo/ui/components/table';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlertIcon, DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { CancelJobButton } from '@/components/cancel-job-button';
 import { useLivePoll, useRealtimeEvent, withProgress } from '@/lib/realtime';
 import { useIsPast } from '@/lib/use-is-past';
 import { parseRowErrors } from './csv';
@@ -86,7 +86,18 @@ export function TransferStatus(props: { id: string }) {
       </p>
     );
   }
-  return <TransferView transfer={query.data} cancellable />;
+  return (
+    <TransferView
+      transfer={query.data}
+      cancel={async () => {
+        queryClient.setQueryData(
+          transferQuery(props.id).queryKey,
+          await cancelTransfer(props.id),
+        );
+        void queryClient.invalidateQueries({ queryKey: ['data', 'transfers'] });
+      }}
+    />
+  );
 }
 
 /**
@@ -94,12 +105,12 @@ export function TransferStatus(props: { id: string }) {
  * then the file to download (an export) or the counts and the refused rows
  * (an import). A list's item is one (it carries the same fields), and so is
  * the answer of the single route. Once `expiresAt` has passed the links are
- * not offered: the API no longer gives them. `cancellable`: one that waits or
- * runs has a button to cancel it (an account export has none).
+ * not offered: the API no longer gives them. `cancel` is the button's, of one
+ * that waits or runs.
  */
 export function TransferView(props: {
   transfer: Transfer;
-  cancellable?: boolean;
+  cancel: () => Promise<unknown>;
 }) {
   const { t } = useTranslation('transfer');
   const { transfer } = props;
@@ -132,7 +143,7 @@ export function TransferView(props: {
               : t('status.running', { count: processed })}
           </p>
         </Progress>
-        {props.cancellable && <CancelButton id={transfer.id} />}
+        <CancelJobButton cancel={props.cancel} />
       </div>
     );
   }
@@ -147,31 +158,6 @@ export function TransferView(props: {
     <ExportDone transfer={transfer} />
   ) : (
     <ImportReport transfer={transfer} />
-  );
-}
-
-/** Busy until the transfer has ended: a running one ends at its worker's next batch, as its event or the poll tells. */
-function CancelButton(props: { id: string }) {
-  const { t } = useTranslation('transfer');
-  const queryClient = useQueryClient();
-  const cancel = useMutation({
-    mutationFn: () => cancelTransfer(props.id),
-    onSuccess: (transfer) => {
-      queryClient.setQueryData(transferQuery(props.id).queryKey, transfer);
-      void queryClient.invalidateQueries({ queryKey: ['data', 'transfers'] });
-    },
-  });
-  const busy = cancel.isPending || cancel.isSuccess;
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={busy}
-      onClick={() => cancel.mutate()}
-    >
-      {busy && <Spinner />}
-      {t('status.cancel')}
-    </Button>
   );
 }
 

@@ -600,6 +600,30 @@ describe('a queued bulk run in its dialog', () => {
     ).toBeVisible();
   });
 
+  it('cancels one: busy until its worker ends it, then shows what was done', async () => {
+    const state = { job: job('running') };
+    server.use(
+      http.post('/v1/bulk/job-1/cancel', () => HttpResponse.json(state.job)),
+    );
+    const { fake, dialog } = await start(state);
+    const button = within(dialog).getByRole('button', { name: 'Cancel' });
+    await userEvent.setup().click(button);
+    expect(button).toBeDisabled();
+
+    // Its worker stopped before the next group: the end comes as any other's.
+    state.job = { ...job('completed'), status: 'cancelled' };
+    act(() => fake.emit('bulk.finished', finished('job-1')));
+    expect(
+      await within(dialog).findByText(
+        'Cancelled. Records already done stay done.',
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText('149 done, 1 failed, 0 skipped.'),
+    ).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
   it('shows bulk.progress without asking again', async () => {
     const state = { job: job('running') };
     const { fake, calls, dialog } = await start(state);

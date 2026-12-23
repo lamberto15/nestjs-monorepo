@@ -207,6 +207,9 @@ per record (`kind`, `tenantId`, `id`, `data` as JSON) under
 `accounts/<id>/exports/`. `GET /v1/account/exports` lists them and
 `GET /v1/account/exports/{id}` gives the link (30 minutes, never past
 `expiresAt`), kept 7 days: after that the export is shown with no `url`.
+`POST /v1/account/exports/{id}/cancel` cancels one that waits or runs: it
+reads `cancelled`, leaves no file and gives its place back (audited
+`data.export-cancelled`, in no tenant).
 Once the file is written, the worker adds a delayed `expire` job on the same
 queue (`delay: TRANSFER_KEPT_MS`, id `<export id>-expiry`) that deletes that
 file and nothing else, so the cleanup costs one job per export, never a

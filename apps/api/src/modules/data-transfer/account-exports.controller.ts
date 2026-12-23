@@ -25,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { z } from 'zod';
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../core/http/pagination.js';
+import { JOB_STATUSES } from '../../core/jobs/job-status.js';
 import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { UserOnly } from '../../iam/auth/user-only.decorator.js';
@@ -48,7 +49,7 @@ const exportSchema = z.object({
   kind: z.literal('export'),
   name: z.literal('account'),
   format: z.enum(TRANSFER_FORMATS),
-  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  status: z.enum(JOB_STATUSES),
   progress: z
     .record(z.string(), z.number())
     .describe('Rows written so far: `{ processed }`.'),
@@ -133,5 +134,22 @@ export class AccountExportsController {
   ) {
     notWhileImpersonating(user);
     return this.exports.status(user, id);
+  }
+
+  @Post('exports/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel a copy of your data that waits or runs',
+    description:
+      'One that waits never runs. One that runs reads `running` until its worker ends it, moments later, with no file. One that has ended stays as it is.',
+  })
+  @ApiOkResponse({ standardSchema: exportSchema })
+  @ApiNotFoundResponse()
+  cancel(
+    @CurrentUser() user: UserPrincipal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    notWhileImpersonating(user);
+    return this.exports.cancel(user, id);
   }
 }

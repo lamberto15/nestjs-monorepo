@@ -4,8 +4,9 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { StorageDisk } from '@nestjs/storage';
-import { Job } from 'bullmq';
+import type { Job } from 'bullmq';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { isCancelled } from '../../core/jobs/job-cancel.js';
 import { reportError } from '../../core/observability/report-error.js';
 import { Events } from '../../core/outbox/events.js';
 import { inTenantOf, TenantWorkerHost } from '../../core/tenancy/tenant-job.js';
@@ -224,10 +225,9 @@ export class DataTransferProcessor extends TenantWorkerHost<
     );
   }
 
-  /** Ends a transfer its person cancelled since the last batch: the mark is on the job, which every process reads. */
+  /** Ends a transfer its person cancelled since the last batch. */
   private async endIfCancelled(job: Job<TransferJob>) {
-    const now = await Job.fromId<TransferJob>(this.worker, job.id!);
-    if (now?.data.cancelled) throw new TransferCancelled();
+    if (await isCancelled(this.worker, job.id!)) throw new TransferCancelled();
   }
 
   private finished(event: TransferFinished) {

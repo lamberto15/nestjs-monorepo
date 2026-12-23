@@ -198,10 +198,10 @@ function that removes it.
 | `data.export-ready`          | `{ id, name, rows, url }`                                                                                                        |
 | `data.import-finished`       | `{ id, name, rows, imported, created, updated, failed, stopped? }`                                                               |
 | `data.progress`              | `{ id, name, kind, processed }` (an import also `imported`, `failed`), throttled                                                 |
-| `data.failed`                | `{ id, name, kind, error }`: an export or import failed for good                                                                 |
+| `data.failed`                | `{ id, name, kind, error }`: an export or import failed for good or was cancelled                                                |
 | `bulk.progress`              | `{ id, name, action, processed, done, failed }`, every few hundred items                                                         |
 | `bulk.failed`                | `{ id, name, action, error }`: a queued run failed for good (items done stay done)                                               |
-| `bulk.finished`              | `{ id, name, action, done, failed }` (results: `GET /v1/bulk/{id}`)                                                              |
+| `bulk.finished`              | `{ id, name, action, done, failed }`, of a cancelled run too (results: `GET /v1/bulk/{id}`)                                      |
 | `document.ready`             | `{ id, subject, recordId, attachmentId }`: a PDF you asked for, issued (download: `GET /v1/attachments/{attachmentId}/download`) |
 | `document.failed`            | `{ id, subject, recordId, error }`                                                                                               |
 | `approval.assigned`          | `{ id, subject, recordId, action, stage }`: a request waits for you (or someone you stand in for)                                |

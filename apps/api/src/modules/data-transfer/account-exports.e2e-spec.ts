@@ -231,6 +231,87 @@ describe('account export (e2e)', () => {
     expect(past.json()).toMatchObject({ code: 'rate_limited' });
   });
 
+  it('cancels one that waits or runs, leaving no file', async () => {
+    const person = await member(app, team.tenantId, []);
+    const call = (
+      method: 'GET' | 'POST',
+      url: string,
+      headers = person.headers,
+    ) =>
+      app.inject({
+        method,
+        url: `/v1/account/${url}`,
+        headers,
+        ...(method === 'POST' && { payload: {} }),
+      });
+    const start = async () =>
+      (await call('POST', 'export')).json<{ id: string }>().id;
+    const queue = app.get<Queue>(getQueueToken(ACCOUNT_EXPORTS));
+
+    await queue.pause();
+    let waits = '';
+    try {
+      waits = await start();
+      expect(
+        (await call('POST', `exports/${waits}/cancel`, team.other.headers))
+          .statusCode,
+      ).toBe(404);
+      const answer = await call('POST', `exports/${waits}/cancel`);
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.json()).toMatchObject({ id: waits, status: 'cancelled' });
+    } finally {
+      await queue.resume();
+    }
+
+    // Cancelled while its worker reads what is held about the person.
+    const personal = app.get(PersonalDataService);
+    let begun!: () => void;
+    const running = new Promise<void>((resolve) => (begun = resolve));
+    let goOn!: () => void;
+    const cancelled = new Promise<void>((resolve) => (goOn = resolve));
+    const read = vi.spyOn(personal, 'export');
+    read.mockImplementation(async (_userId, write) => {
+      await write({ section: 'one', tenantId: null, rows: [{ note: 'a' }] });
+      begun();
+      await cancelled;
+      await write({ section: 'two', tenantId: null, rows: [{ note: 'b' }] });
+      throw new Error('It went on.');
+    });
+    try {
+      const runs = await start();
+      await running;
+      expect(
+        (await call('POST', `exports/${runs}/cancel`)).json(),
+      ).toMatchObject({ id: runs, status: 'running' });
+      goOn();
+      for (const id of [waits, runs]) {
+        await vi.waitFor(async () => {
+          const ended = (await call('GET', `exports/${id}`)).json();
+          expect(ended.finishedAt).toEqual(expect.any(String));
+          expect(ended.status).toBe('cancelled');
+          expect(ended).not.toHaveProperty('result');
+          expect(ended).not.toHaveProperty('error');
+        });
+        const entries = await tenancy().run(null, () =>
+          db.select().from(auditLog).where(eq(auditLog.targetId, id)),
+        );
+        expect(entries.map((entry) => entry.action).sort()).toEqual([
+          'data.export-cancelled',
+          'data.export-started',
+        ]);
+      }
+      // The one that waited was never begun.
+      expect(read).toHaveBeenCalledTimes(1);
+      const files = await app
+        .get(StorageDisk)
+        .list({ prefix: `accounts/${person.id}/exports/` });
+      expect(files.entries).toEqual([]);
+    } finally {
+      goOn();
+      read.mockRestore();
+    }
+  });
+
   it('gives no link once the export has expired', async () => {
     const started = await app.inject({
       method: 'POST',

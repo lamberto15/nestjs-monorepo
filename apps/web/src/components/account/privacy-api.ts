@@ -72,6 +72,12 @@ export const accountExportsQuery = infiniteQueryOptions({
     ),
 });
 
+/** Cancels one that waits or runs; its worker ends one that runs, moments later. */
+export const cancelAccountExport = (id: string) =>
+  unwrap(
+    api.POST('/v1/account/exports/{id}/cancel', { params: { path: { id } } }),
+  );
+
 /** `POST /v1/account/export`: 202 with `{ id, status }`. */
 export const startAccountExport = (format: TransferFormat) =>
   unwrap(api.POST('/v1/account/export', { body: { format } }));

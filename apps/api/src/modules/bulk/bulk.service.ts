@@ -15,8 +15,9 @@ import { z } from 'zod';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import type { List, ListQuery } from '../../core/http/list-query.js';
 import { walkList } from '../../core/http/pagination.js';
+import { cancelJob } from '../../core/jobs/job-cancel.js';
 import { JobIndex, type JobPage } from '../../core/jobs/job-index.js';
-import type { JOB_STATUSES } from '../../core/jobs/job-status.js';
+import { type JobStatus, jobStatusOf } from '../../core/jobs/job-status.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { inAuditRun } from '../../iam/audit/audit-run.js';
@@ -44,6 +45,7 @@ import {
   type BulkAction,
   type BulkItemResult,
   type BulkJob,
+  type BulkJobResult,
   type BulkRequest,
   type BulkResult,
   MAX_BULK_IDS,
@@ -104,7 +106,7 @@ export interface BulkRunView {
   id: string;
   subject: string;
   action: BulkAction;
-  status: 'queued' | 'running' | 'completed' | 'failed';
+  status: JobStatus;
   progress: Record<string, number>;
   /** When it was queued, a worker took it up, it ended (ISO 8601); null until then. */
   createdAt: string;
@@ -129,7 +131,7 @@ const iso = (millis: number | undefined) =>
  * Whether the principal may see this run: theirs, started in this tenant.
  * Another tenant's run is unseen, even the same person's.
  */
-const isOwn = (principal: Principal, job: Job<BulkJob, BulkResult>) =>
+const isOwn = (principal: Principal, job: Job<BulkJob, BulkJobResult>) =>
   job.data.tenantId === requireTenantId('A bulk run') &&
   principalKey(job.data.principal) === principalKey(principal);
 
@@ -144,7 +146,7 @@ const isOwn = (principal: Principal, job: Job<BulkJob, BulkResult>) =>
 @Injectable()
 export class BulkService {
   constructor(
-    @InjectQueue(BULK) private readonly queue: Queue<BulkJob, BulkResult>,
+    @InjectQueue(BULK) private readonly queue: Queue<BulkJob, BulkJobResult>,
     private readonly repository: BulkRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly records: Records,
@@ -300,7 +302,9 @@ export class BulkService {
    * error the API answers as one (a unique violation no hook mapped), rolls
    * back and fails that item alone; ids the selection did not yield are
    * skipped. Anything else (the database gone, overloaded) rolls back its
-   * group and stops the run; earlier groups stay done.
+   * group and stops the run; earlier groups stay done. `cancelled`, asked
+   * before each group, ends it there: the result says what was done, and
+   * nothing of the ids it did not get to.
    */
   async execute(
     principal: Principal,
@@ -311,11 +315,13 @@ export class BulkService {
     {
       cap,
       progress,
+      cancelled,
     }: {
       cap?: number;
       progress?: (tally: BulkTally) => Promise<void>;
+      cancelled?: () => Promise<boolean>;
     } = {},
-  ): Promise<BulkResult> {
+  ): Promise<BulkJobResult> {
     const tally = new BulkTally(cap);
     // Which ids were found: only for an ids selection (a filter's matches are unbounded).
     const seen = selection.ids ? new Set<string>() : undefined;
@@ -330,6 +336,9 @@ export class BulkService {
       selection,
     )) {
       for (let start = 0; start < batch.length; start += size) {
+        if (await cancelled?.()) {
+          return { ...tally.result(selection.ids), cancelled: true };
+        }
         const group = batch.slice(start, start + size);
         for (const row of group) seen?.add(row.id);
         const results = await this.txHost.withTransaction(async () => {
@@ -445,11 +454,37 @@ export class BulkService {
    * Another tenant's run is a 404, even the same person's.
    */
   async status(principal: Principal, id: string) {
+    return this.view(await this.own(principal, id));
+  }
+
+  /**
+   * Cancels a run of this principal: one that waits changes nothing, one that
+   * runs is ended by its worker before the next group (what is done stays
+   * done), and one that has ended stays as it is.
+   */
+  async cancel(principal: RequestPrincipal, id: string) {
+    const job = await this.own(principal, id);
+    if (await cancelJob(job)) {
+      await this.audit.record(principal, {
+        action: 'bulk.cancelled',
+        targetType: 'bulk',
+        targetId: id,
+        runId: id,
+        details: { subject: job.data.subject, action: job.data.action },
+      });
+    }
+    return this.view(job);
+  }
+
+  private async own(
+    principal: Principal,
+    id: string,
+  ): Promise<Job<BulkJob, BulkJobResult>> {
     const job = await this.queue.getJob(id);
     if (!job || !isOwn(principal, job)) {
       throw new NotFoundException(`Bulk run ${id} not found.`);
     }
-    return this.view(job);
+    return job;
   }
 
   /**
@@ -462,7 +497,7 @@ export class BulkService {
   async list(
     principal: RequestPrincipal,
     query: {
-      status?: (typeof JOB_STATUSES)[number];
+      status?: JobStatus;
       kind?: BulkAction;
       limit: number;
       cursor?: string;
@@ -490,7 +525,7 @@ export class BulkService {
 
   /** A run's state, progress and result. */
   private async view(
-    read: Job<BulkJob, BulkResult>,
+    read: Job<BulkJob, BulkJobResult>,
   ): Promise<Omit<BulkRunView, 'result'> & { result?: BulkResult }> {
     const id = read.id!;
     let job = read;
@@ -507,12 +542,10 @@ export class BulkService {
       id,
       subject: job.data.subject,
       action: job.data.action,
-      status:
-        state === 'completed' || state === 'failed'
-          ? state
-          : state === 'active'
-            ? ('running' as const)
-            : ('queued' as const),
+      status: jobStatusOf(state, {
+        asked: job.data.cancelled,
+        ended: !!job.returnvalue?.cancelled,
+      }),
       progress:
         typeof job.progress === 'object'
           ? (job.progress as Record<string, number>)

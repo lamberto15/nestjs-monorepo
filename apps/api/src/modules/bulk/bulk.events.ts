@@ -23,7 +23,7 @@ export const bulkProgress = defineRealtimeEvent(
 export const bulkFinished = defineRealtimeEvent(
   'bulk.finished',
   z.object({ ...run, done: z.number(), failed: z.number() }),
-  'A queued bulk operation ended; its item results: GET /v1/bulk/{id}.',
+  'A queued bulk operation ended, or was cancelled part-way; its item results: GET /v1/bulk/{id}.',
 );
 
 /** A queued run failed for good (its worker was lost, its starter deactivated): items done stay done. */
