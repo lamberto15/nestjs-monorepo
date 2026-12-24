@@ -1,9 +1,10 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
-import { getColumnTable, type SQL } from 'drizzle-orm';
+import { getColumnTable, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   getTableConfig,
+  PgDialect,
   type PgTable,
 } from 'drizzle-orm/pg-core';
 
@@ -88,14 +89,43 @@ export class RetentionRegistration {
   }
 }
 
-/** Whether an index gives a tenant's rows by age: all of them, or the live ones of a table with a recycle bin. */
-const readByAge = ({ table, ageColumn }: RetentionRule) =>
-  getTableConfig(table).indexes.some(({ config: { columns, where } }) => {
+const dialect = new PgDialect();
+
+/**
+ * The terms `condition` joins with `and`, as SQL text with their values, bare
+ * column names, lower case and single spaces: an index and a rule may each
+ * write one their own way. Joined in another way (`or`, `not (…)`, a
+ * subquery), it stays whole.
+ */
+const terms = (condition: SQL) => {
+  // In a `sql` of its own: inlineParams() marks what it is called on.
+  const text = dialect
+    .sqlToQuery(sql`${condition}`.inlineParams())
+    .sql.toLowerCase()
+    .replace(/"\w+"\.|"/g, '')
+    .replace(/\s+/g, ' ');
+  return (
+    /\bor\b|\bnot ?\(|\bselect\b/.test(text) ? [text] : text.split(' and ')
+  ).map((term) => term.replace(/^[( ]+|[) ]+$/g, ''));
+};
+
+/** What a run asks of a row beside its age: that it has one, that it is live (it reads a recycle bin apart), and the rule's own conditions. */
+const asked = ({ table, ageColumn, where, anonymise }: RetentionRule) =>
+  [
+    isNotNull(ageColumn),
+    table.deletedAt && isNull(table.deletedAt),
+    where,
+    anonymise?.pending,
+  ].flatMap((condition) => (condition ? terms(condition) : []));
+
+/** Whether an index gives a tenant's rows by age: every row, or only such as the rule asks for, when PostgreSQL uses it too. */
+const readByAge = (rule: RetentionRule) =>
+  getTableConfig(rule.table).indexes.some(({ config: { columns, where } }) => {
     const [tenant, age] = columns.map((c) => ('name' in c ? c.name : ''));
     return (
       tenant === 'tenant_id' &&
-      age === ageColumn.name &&
-      (!where || table.deletedAt !== undefined)
+      age === rule.ageColumn.name &&
+      (!where || terms(where).every((term) => asked(rule).includes(term)))
     );
   });
 

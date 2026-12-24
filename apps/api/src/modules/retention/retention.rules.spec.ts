@@ -1,6 +1,14 @@
 import { Logger } from '@nestjs/common';
-import { isNotNull, sql } from 'drizzle-orm';
-import { index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { and, eq, isNotNull, not, or, type SQL, sql } from 'drizzle-orm';
+import {
+  boolean,
+  index,
+  PgDialect,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { type RetentionRule, RetentionRules } from './retention.rules.js';
 import {
   previewRetentionSchema,
@@ -60,6 +68,89 @@ describe('RetentionRules', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  describe('an index of only some rows', () => {
+    const jobs = (condition?: SQL, bin = false) =>
+      pgTable(
+        'jobs',
+        {
+          id: uuid('id').primaryKey(),
+          tenantId: uuid('tenant_id'),
+          status: text('status'),
+          urgent: boolean('urgent'),
+          email: text('email'),
+          endedAt: timestamp('ended_at'),
+          ...(bin && { deletedAt: timestamp('deleted_at') }),
+        },
+        (t) => [index('jobs_idx').on(t.tenantId, t.endedAt).where(condition!)],
+      );
+    const { status, urgent, email, endedAt } = jobs();
+    const done = eq(status, 'DONE');
+    const warns = (
+      condition: SQL,
+      over: Partial<RetentionRule>,
+      bin?: boolean,
+    ) => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockReturnValue();
+      try {
+        const table = jobs(condition, bin);
+        rules().load([
+          rule({
+            table: table as RetentionRule['table'],
+            ageColumn: table.endedAt,
+            ...over,
+          }),
+        ]);
+        return warn.mock.calls.length > 0;
+      } finally {
+        warn.mockRestore();
+      }
+    };
+
+    // As PostgreSQL 18 planned each, on a table of 200,000 rows.
+    it.each<[string, SQL, Partial<RetentionRule>, boolean?]>([
+      ['its where', sql`${status} = 'DONE'`, { where: done }],
+      ['a part of its where', done, { where: and(eq(urgent, true), done) }],
+      ['rows with a date', isNotNull(endedAt), {}],
+      [
+        'rows not yet anonymised',
+        isNotNull(email),
+        {
+          action: 'anonymise',
+          anonymise: { set: { email: null }, pending: isNotNull(email) },
+        },
+      ],
+      ['the live rows', sql`deleted_at is null`, {}, true],
+      [
+        'its where among the live rows',
+        sql`${status} = 'DONE'
+          AND deleted_at IS NULL`,
+        { where: done },
+        true,
+      ],
+    ])('serves the rule: %s', (_, condition, over, bin) => {
+      expect(warns(condition, over, bin)).toBe(false);
+    });
+
+    it.each<[string, SQL, Partial<RetentionRule>, boolean?]>([
+      ['another where', sql`${status} = 'OPEN'`, { where: done }],
+      ['another where among the live rows', done, {}, true],
+      ['fewer rows', and(done, eq(urgent, true))!, { where: done }],
+      ['one side of an or', done, { where: or(done, eq(urgent, true)) }],
+      [
+        'what a not refuses',
+        done,
+        { where: not(and(eq(urgent, true), done)!) },
+      ],
+    ])('does not serve the rule: %s', (_, condition, over, bin) => {
+      expect(warns(condition, over, bin)).toBe(true);
+    });
+
+    it('leaves the values of the rule’s own condition as parameters', () => {
+      warns(done, { where: done });
+      expect(new PgDialect().sqlToQuery(done).params).toEqual(['DONE']);
+    });
   });
 
   it('refuses two rules of one name', () => {
