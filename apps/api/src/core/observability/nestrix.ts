@@ -70,9 +70,9 @@ export const nestrixModule = () =>
       // A collector that refuses the data (401, 403, 429) is counted in
       // telemetry_rejected (core/metrics), so an alert sees it.
       export: {
-        // A request makes about 60 spans and a send takes a round trip: with
-        // the default queue (2,048), 40 requests at once lose spans unseen
-        // (nestrix-js/nestrix#109).
+        // Room for a server far away: a full process makes some 11,000 spans a
+        // second, and the defaults (512 a send, 2,048 waiting) lose the first
+        // of them at 150 ms and a third at 300 ms. Memory only while they wait.
         queue: { maxQueueSize: 20_000, maxExportBatchSize: 2_048 },
         onFailure: (failure) =>
           recordTelemetryFailure('otlp', failure.httpStatus ?? undefined),
