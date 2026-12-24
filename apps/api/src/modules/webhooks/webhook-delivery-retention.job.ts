@@ -3,7 +3,6 @@ import type { ConfigType } from '@nestjs/config';
 import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
 import { Cron } from '@nestjs/schedule';
 import { PostgresWebhookStore } from '@nestjs/webhooks/postgres';
-import { deleteInBatches } from '../../core/database/batches.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { webhooksConfig } from './webhooks.config.js';
 import { WebhooksRepository } from './webhooks.repository.js';
@@ -42,10 +41,7 @@ export class WebhookDeliveryRetentionJob {
     // A nightly job has no ambient transaction: each batch commits on its own.
     const requests = await this.tenancy.acrossTenants(
       'webhook-delivery-retention',
-      () =>
-        deleteInBatches((limit) =>
-          this.repository.deleteOrphanRequests(before, limit),
-        ),
+      () => this.repository.deleteOrphanRequests(before),
     );
     this.logger.log(
       `Old webhook deliveries deleted: ${deliveries} deliveries, ${requests} recorded requests (${days} days).`,

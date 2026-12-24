@@ -13,6 +13,7 @@ import {
   notExists,
   sql,
 } from 'drizzle-orm';
+import { DELETE_BATCH } from '../../core/database/batches.js';
 import type { Database } from '../../core/database/database.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
@@ -200,33 +201,47 @@ export class WebhooksRepository {
   }
 
   /**
-   * Up to `limit` recorded requests (of every tenant, across tenants) whose
-   * delivery is gone, among those of deliveries made before `before` (epoch
-   * ms); how many went. The package's ids start with their time
-   * (`dlv_<UUIDv7>`), so the newer rows, nearly the whole table, are not read.
+   * The recorded requests (of every tenant, across tenants) whose delivery is
+   * gone, among those of deliveries made before `before` (epoch ms); how many
+   * went. The package's ids start with their time (`dlv_<UUIDv7>`), so the
+   * newer rows, nearly the whole table, are not read. A page of ids first,
+   * then only those are looked for among the deliveries: in one statement
+   * PostgreSQL expects hardly any to be gone, and reads all the deliveries.
    */
-  async deleteOrphanRequests(before: number, limit: number) {
+  async deleteOrphanRequests(before: number, limit = DELETE_BATCH) {
     const { deliveryId } = webhookDeliveryRequests;
-    const orphans = this.db
-      .select({ id: deliveryId })
-      .from(webhookDeliveryRequests)
-      .where(
-        and(
-          lt(deliveryId, `dlv_${before.toString(16).padStart(12, '0')}`),
-          notExists(
-            this.db
-              .select({ id: storeDeliveries.id })
-              .from(storeDeliveries)
-              .where(eq(storeDeliveries.id, deliveryId)),
+    const old = lt(deliveryId, `dlv_${before.toString(16).padStart(12, '0')}`);
+    let total = 0;
+    let after = '';
+    for (;;) {
+      const page = await this.db
+        .select({ id: deliveryId })
+        .from(webhookDeliveryRequests)
+        .where(and(gt(deliveryId, after), old))
+        .orderBy(asc(deliveryId))
+        .limit(limit);
+      const last = page.at(-1);
+      if (!last) return total;
+      const deleted = await this.db
+        .delete(webhookDeliveryRequests)
+        .where(
+          and(
+            inArray(
+              deliveryId,
+              page.map((row) => row.id),
+            ),
+            notExists(
+              this.db
+                .select({ id: storeDeliveries.id })
+                .from(storeDeliveries)
+                .where(eq(storeDeliveries.id, deliveryId)),
+            ),
           ),
-        ),
-      )
-      .orderBy(asc(deliveryId))
-      .limit(limit);
-    const deleted = await this.db
-      .delete(webhookDeliveryRequests)
-      .where(inArray(deliveryId, orphans))
-      .returning({ id: deliveryId });
-    return deleted.length;
+        )
+        .returning({ id: deliveryId });
+      total += deleted.length;
+      if (page.length < limit) return total;
+      after = last.id;
+    }
   }
 }

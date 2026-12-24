@@ -5,7 +5,9 @@ import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { captured, fullScans } from '../../../test/query-plans.js';
 import { webhookModules } from '../../../test/webhooks.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { WebhookDeliveryRetentionJob } from './webhook-delivery-retention.job.js';
+import { WebhooksRepository } from './webhooks.repository.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -92,6 +94,31 @@ describe('webhook query plans (e2e)', () => {
         statements,
         ['messages', 'deliveries', 'webhook_delivery_requests'],
         [process.env.DATABASE_URL!, process.env.DATABASE_MAINTENANCE_URL!],
+      ),
+    ).toEqual([]);
+  });
+
+  it('looks for the orphans of a large share of old requests a page at a time', async () => {
+    // A third of the log is old, and only one delivery is gone, past the first page.
+    const before = Date.now() - ((DELIVERIES * 2) / 3) * MINUTE;
+    const { rowCount } = await db.query(
+      `delete from nest_webhooks.deliveries where id =
+         (select id from nest_webhooks.deliveries order by id offset 1000 limit 1)`,
+    );
+    expect(rowCount).toBe(1);
+    let gone: unknown;
+    const statements = await captured(async () => {
+      gone = await app.get(Tenancy).acrossTenants('webhook-plans', () =>
+        // To this table what a batch of 5,000 is to millions.
+        app.get(WebhooksRepository).deleteOrphanRequests(before, 100),
+      );
+    });
+    expect(gone).toBe(1);
+    expect(
+      await fullScans(
+        statements,
+        ['deliveries', 'webhook_delivery_requests'],
+        [process.env.DATABASE_MAINTENANCE_URL!],
       ),
     ).toEqual([]);
   });
