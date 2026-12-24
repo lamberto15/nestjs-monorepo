@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, randomUUIDv7 } from 'node:crypto';
 import { Transactional, TransactionHost } from '@nestjs-cls/transactional';
 import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
@@ -28,7 +28,7 @@ import { auditLog } from '../../iam/audit/audit.tables.js';
 import { TENANT_EVENTS } from '../../iam/tenants/tenants.events.js';
 import { apiClients } from '../../iam/auth/auth.tables.js';
 import { WebhookDeliveryRetentionJob } from './webhook-delivery-retention.job.js';
-import { storeDeliveries } from './webhook-store.view.js';
+import { storeDeliveries, storeMessages } from './webhook-store.view.js';
 import { WebhooksModule } from './webhooks.module.js';
 import { webhookDeliveryRequests } from './webhooks.tables.js';
 
@@ -690,7 +690,7 @@ describe('outgoing webhooks (e2e)', () => {
     expect(await endpoints.list({ tenant: gone!.id })).toEqual([]);
   });
 
-  it("deletes an erased tenant's endpoints once the erase commits", async () => {
+  it("deletes an erased tenant's endpoints, deliveries and messages once the erase commits", async () => {
     const erased = await tenantWithAdmin(app);
     const subscriber = await apiClient(app, erased.tenantId);
     const created = await call(
@@ -702,6 +702,18 @@ describe('outgoing webhooks (e2e)', () => {
     expect(created.statusCode, created.body).toBe(201);
     const endpoints = app.get(WebhookEndpoints);
     const tenant = subscriber.client.id;
+    // One still to be sent.
+    await call(
+      'POST',
+      `/v1/webhook-endpoints/${created.json().id}/test`,
+      subscriber.headers,
+    );
+    const stored = () =>
+      Promise.all(
+        [storeDeliveries, storeMessages].map((table) =>
+          db().$count(table, eq(table.tenant, tenant)),
+        ),
+      );
     // TenantsService.purge(): the event in its transaction, outside any tenant.
     const erase = () =>
       app.get(Tenancy).run(null, () =>
@@ -714,8 +726,10 @@ describe('outgoing webhooks (e2e)', () => {
     await erase();
     // Kept until the commit's event is relayed: an erase rolled back keeps them.
     expect(await endpoints.list({ tenant })).toHaveLength(1);
+    expect(await stored()).toEqual([1, 1]);
     await deliverWebhooks(app);
     expect(await endpoints.list({ tenant })).toEqual([]);
+    expect(await stored()).toEqual([0, 0]);
   });
 
   it('prunes finished deliveries past WEBHOOKS_DELIVERY_RETENTION_DAYS with their recorded requests, and keeps recent and pending ones', async () => {
@@ -741,21 +755,17 @@ describe('outgoing webhooks (e2e)', () => {
       await deliverWebhooks(app);
       const [oldFailed, retrying] = [await send(), await send()];
 
+      // The job as it runs in 31 days, when what finished today is due and `retrying` still pending.
       const now = Date.now();
+      const later = new Date(now + 31 * DAY);
       const finish = (id: string, status: string, completedAt: number) =>
         db()
           .update(storeDeliveries)
           .set({ status, completedAt })
           .where(eq(storeDeliveries.id, id));
-      await finish(old, 'succeeded', now - 31 * DAY);
-      await finish(recent, 'succeeded', now - 29 * DAY);
-      await finish(oldFailed, 'failed', now - 40 * DAY);
-      // Still pending, however long ago it was created.
-      await db()
-        .update(storeDeliveries)
-        .set({ createdAt: now - 60 * DAY })
-        .where(eq(storeDeliveries.id, retrying));
-      const orphan = `dlv_${randomUUID().replaceAll('-', '')}`;
+      await finish(recent, 'succeeded', now + 2 * DAY);
+      await finish(oldFailed, 'failed', now);
+      const orphan = `dlv_${randomUUIDv7().replaceAll('-', '')}`;
       // The recorded requests are the tenant's rows (a tenant table).
       const inTenant = <T>(work: () => Promise<T>) =>
         app.get(Tenancy).run(tenantId, work);
@@ -783,7 +793,7 @@ describe('outgoing webhooks (e2e)', () => {
           .map((row) => row.id)
           .sort();
 
-      const result = await app.get(WebhookDeliveryRetentionJob).run();
+      const result = await app.get(WebhookDeliveryRetentionJob).run(later);
       expect(result.deliveries).toBeGreaterThanOrEqual(2);
       const kept = await db()
         .select({ id: storeDeliveries.id })
@@ -801,7 +811,7 @@ describe('outgoing webhooks (e2e)', () => {
         (await call('GET', `/v1/webhook-deliveries/${recent}`, owner.headers))
           .statusCode,
       ).toBe(200);
-      expect(await app.get(WebhookDeliveryRetentionJob).run()).toEqual({
+      expect(await app.get(WebhookDeliveryRetentionJob).run(later)).toEqual({
         deliveries: 0,
         requests: 0,
       });

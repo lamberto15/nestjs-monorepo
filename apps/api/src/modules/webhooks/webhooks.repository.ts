@@ -7,6 +7,7 @@ import {
   eq,
   gt,
   inArray,
+  lt,
   lte,
   min,
   notExists,
@@ -27,7 +28,6 @@ import {
   deliveryColumns,
   storeDeliveries,
   storeEndpoints,
-  storeMessages,
 } from './webhook-store.view.js';
 import {
   webhookClientScopes,
@@ -199,34 +199,34 @@ export class WebhooksRepository {
     return written.length === 1;
   }
 
-  /** The recorded requests whose delivery the package pruned (of every tenant, across tenants): how many went. */
-  async deleteOrphanRequests() {
-    const deleted = await this.db
-      .delete(webhookDeliveryRequests)
+  /**
+   * Up to `limit` recorded requests (of every tenant, across tenants) whose
+   * delivery is gone, among those of deliveries made before `before` (epoch
+   * ms); how many went. The package's ids start with their time
+   * (`dlv_<UUIDv7>`), so the newer rows, nearly the whole table, are not read.
+   */
+  async deleteOrphanRequests(before: number, limit: number) {
+    const { deliveryId } = webhookDeliveryRequests;
+    const orphans = this.db
+      .select({ id: deliveryId })
+      .from(webhookDeliveryRequests)
       .where(
-        notExists(
-          this.db
-            .select({ id: storeDeliveries.id })
-            .from(storeDeliveries)
-            .where(eq(storeDeliveries.id, webhookDeliveryRequests.deliveryId)),
+        and(
+          lt(deliveryId, `dlv_${before.toString(16).padStart(12, '0')}`),
+          notExists(
+            this.db
+              .select({ id: storeDeliveries.id })
+              .from(storeDeliveries)
+              .where(eq(storeDeliveries.id, deliveryId)),
+          ),
         ),
       )
-      .returning({ id: webhookDeliveryRequests.deliveryId });
+      .orderBy(asc(deliveryId))
+      .limit(limit);
+    const deleted = await this.db
+      .delete(webhookDeliveryRequests)
+      .where(inArray(deliveryId, orphans))
+      .returning({ id: deliveryId });
     return deleted.length;
-  }
-
-  /**
-   * Deletes the stored deliveries (their attempt logs cascade) and messages
-   * of an erased tenant's API clients; their recorded requests went with
-   * the tenant's row (a tenant table).
-   */
-  async purgeClientsData(clientIds: readonly string[]) {
-    if (clientIds.length === 0) return;
-    await this.db
-      .delete(storeDeliveries)
-      .where(inArray(storeDeliveries.tenant, [...clientIds]));
-    await this.db
-      .delete(storeMessages)
-      .where(inArray(storeMessages.tenant, [...clientIds]));
   }
 }

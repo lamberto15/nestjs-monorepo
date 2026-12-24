@@ -42,8 +42,10 @@ retried by the worker.
   maintenance role (DATABASE_MAINTENANCE_URL), without which the request is
   not recorded (a warning; the webhook still goes). Finished deliveries older than
   WEBHOOKS_DELIVERY_RETENTION_DAYS (30; 1 at least, for a project that keeps
-  payloads briefly) go every night at 03:35 UTC. An erased tenant's
-  endpoints, deliveries and messages go after the commit.
+  payloads briefly) go every night at 03:35 UTC, with their messages and
+  requests, in batches: however long the log, no statement reads it whole. An
+  erased tenant's endpoints, deliveries and messages go after the commit, in
+  batches too.
 - A deleted API client's endpoints are deleted, in the worker after the delete commits (the `access.api-client-deleted` domain event, retried until it succeeds).
 - A tenant moved to a server of its own (modules/tenant-move) takes its clients' endpoints, with their ids and current signing secret sealed again with the target's keys (`webhooks.move.ts`, `@TenantStore()`); the delivery log stays behind.
 - A rotation of DATA_ENCRYPTION_KEYS seals the endpoints' secrets again, with their dates: receivers notice nothing (`webhooks.secrets.ts`, `@SealedStore()`).

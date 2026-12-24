@@ -7,6 +7,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { WebhookEndpoints } from '@nestjs/webhooks';
 import { PostgresWebhookStore } from '@nestjs/webhooks/postgres';
 import { webhookDeliveryStoreContract } from '@nestjs/webhooks/testing';
+import { eq, sql } from 'drizzle-orm';
 import { tenantWithAdmin } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
@@ -14,6 +15,7 @@ import { recordMetrics } from '../../../test/metrics.js';
 import { webhookModules, webhookReceiver } from '../../../test/webhooks.js';
 import type { Database } from '../../core/database/database.js';
 import { storeDeliveries, storeMessages } from './webhook-store.view.js';
+import type { FairWebhookStore } from './webhooks.store.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -31,21 +33,23 @@ const LEASE = 60_000;
 
 describe('the webhook store and its worker (e2e)', () => {
   let app: NestNodeApplication;
-  let store: PostgresWebhookStore;
+  let store: FairWebhookStore;
   let tenant: string;
   const now = Date.now();
+  const db = () => app.get<Database>(getDrizzleToken());
 
   beforeAll(async () => {
     app = await bootModules(...webhookModules());
-    store = app.get(PostgresWebhookStore);
+    store = app.get<PostgresWebhookStore, FairWebhookStore>(
+      PostgresWebhookStore,
+    );
     const { tenantId } = await tenantWithAdmin(app);
     // The package's tenant: an API client.
     tenant = (await apiClient(app, tenantId)).client.id;
   });
   beforeEach(async () => {
-    const db = app.get<Database>(getDrizzleToken());
-    await db.delete(storeDeliveries);
-    await db.delete(storeMessages);
+    await db().delete(storeDeliveries);
+    await db().delete(storeMessages);
   });
   afterAll(async () => {
     await app?.close();
@@ -54,40 +58,47 @@ describe('the webhook store and its worker (e2e)', () => {
   const endpoint = async (url = 'https://hooks.example.com/in') =>
     (await app.get(WebhookEndpoints).create({ url, eventTypes: ['*'], tenant }))
       .id;
+  const newId = (prefix: string) =>
+    `${prefix}_${randomUUIDv7().replaceAll('-', '')}`;
+  /** A message to these endpoints, due at `at`: its deliveries' ids. */
+  const send = async (endpointIds: string[], at: number) => {
+    const message = newId('msg');
+    const type = 'webhook.test';
+    const deliveries = endpointIds.map((endpointId) => ({
+      id: newId('dlv'),
+      messageId: message,
+      endpointId,
+      tenant,
+      type,
+      status: 'pending' as const,
+      attempts: 0,
+      nextAttemptAt: at,
+      lastAttemptAt: null,
+      lastStatusCode: null,
+      lastError: null,
+      failureReason: null,
+      createdAt: at,
+      completedAt: null,
+    }));
+    await store.createDeliveries(
+      { id: message, type, tenant, body: '{}', createdAt: at },
+      deliveries,
+    );
+    return deliveries.map(({ id }) => id);
+  };
   /** `count` deliveries to an endpoint, due since `since` ago, the oldest first. */
   const due = async (endpointId: string, count: number, since: number) => {
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const at = now - since + i;
-      const [message, id] = ['msg', 'dlv'].map(
-        (prefix) => `${prefix}_${randomUUIDv7().replaceAll('-', '')}`,
-      ) as [string, string];
-      const type = 'webhook.test';
-      await store.createDeliveries(
-        { id: message, type, tenant, body: '{}', createdAt: at },
-        [
-          {
-            id,
-            messageId: message,
-            endpointId,
-            tenant,
-            type,
-            status: 'pending',
-            attempts: 0,
-            nextAttemptAt: at,
-            lastAttemptAt: null,
-            lastStatusCode: null,
-            lastError: null,
-            failureReason: null,
-            createdAt: at,
-            completedAt: null,
-          },
-        ],
-      );
-      ids.push(id);
+      ids.push(...(await send([endpointId], now - since + i)));
     }
     return ids;
   };
+  const finish = (id: string, completedAt: number) =>
+    db()
+      .update(storeDeliveries)
+      .set({ status: 'succeeded', completedAt })
+      .where(eq(storeDeliveries.id, id));
   /** What a worker's claim takes, `later` from now. */
   const claim = async (owner: string, later = 0) =>
     (
@@ -114,10 +125,7 @@ describe('the webhook store and its worker (e2e)', () => {
       const id = await endpoint();
       // Tried and due again for an hour: an endpoint that doesn't answer.
       await due(id, 1, 3_600_000);
-      await app
-        .get<Database>(getDrizzleToken())
-        .update(storeDeliveries)
-        .set({ attempts: 3 });
+      await db().update(storeDeliveries).set({ attempts: 3 });
       expect(await lag()).toBe(0);
       await due(id, 1, 120_000);
       expect(await lag()).toBeGreaterThanOrEqual(120);
@@ -125,6 +133,47 @@ describe('the webhook store and its worker (e2e)', () => {
     } finally {
       await recorded.stop();
     }
+  });
+
+  it('prunes in batches, a message with the last of its deliveries', async () => {
+    const endpoints = [await endpoint(), await endpoint()];
+    // The second deliveries finish after every first one: in a later batch.
+    for (let i = 0; i < 3; i++) {
+      const [first, second] = await send(endpoints, now);
+      await finish(first!, 100 + i);
+      await finish(second!, 200 + i);
+    }
+    const left = async () => [
+      await db().$count(storeMessages),
+      await db().$count(storeDeliveries),
+    ];
+    expect(await store.pruneDeliveries(200, 2)).toBe(3);
+    expect(await left()).toEqual([3, 3]);
+    expect(await store.pruneDeliveries(300, 2)).toBe(3);
+    expect(await left()).toEqual([0, 0]);
+  });
+
+  it('leaves a delivery that is retried by hand while it prunes', async () => {
+    const [id] = await due(await endpoint(), 1, LEASE);
+    await finish(id!, 100);
+    let pruned: Promise<number> | undefined;
+    await db().transaction(async (retry) => {
+      await retry
+        .update(storeDeliveries)
+        .set({ status: 'pending', completedAt: null })
+        .where(eq(storeDeliveries.id, id!));
+      pruned = store.pruneDeliveries(200);
+      await vi.waitFor(async () =>
+        expect(
+          await db().$count(
+            sql`pg_stat_activity`,
+            sql`datname = current_database() and wait_event_type = 'Lock'`,
+          ),
+        ).toBe(1),
+      );
+    });
+    expect(await pruned).toBe(0);
+    expect(await store.getDelivery(id!)).toMatchObject({ status: 'pending' });
   });
 
   it('claims at most two deliveries of an endpoint, those of every worker counted, however long its backlog', async () => {

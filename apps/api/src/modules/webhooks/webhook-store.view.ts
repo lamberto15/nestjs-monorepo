@@ -22,8 +22,8 @@ import { listQuery } from '../../core/http/list-query.js';
  * `*.tables.ts` file, so drizzle-kit never generates DDL for them: the
  * package's migration (drizzle/…_webhook-store) owns them. Only columns the
  * store contract names are read, and the lease; every write stays the
- * package's, but for a claim's lease (webhooks.store.ts), an erased tenant's
- * rows and the secrets sealed again (WebhooksRepository).
+ * package's, but for a claim's lease and the deletes (webhooks.store.ts) and
+ * the secrets sealed again (WebhooksRepository).
  */
 const store = pgSchema('nest_webhooks');
 

@@ -1,6 +1,7 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { PostgresWebhookStore } from '@nestjs/webhooks/postgres';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import {
   defineEvent,
@@ -14,6 +15,7 @@ import {
 } from '../../iam/tenants/tenants.events.js';
 import { WebhooksRepository } from './webhooks.repository.js';
 import { WebhooksService } from './webhooks.service.js';
+import { FairWebhookStore } from './webhooks.store.js';
 
 /** The API clients of an erased tenant: their endpoints go after the commit. */
 export const webhookClientsErased = defineEvent<{ clientIds: string[] }>(
@@ -34,6 +36,7 @@ export class WebhooksErasure {
     private readonly tenancy: Tenancy,
     private readonly events: Events,
     private readonly webhooks: WebhooksService,
+    @Inject(PostgresWebhookStore) private readonly store: FairWebhookStore,
   ) {}
 
   /**
@@ -55,14 +58,18 @@ export class WebhooksErasure {
     );
   }
 
-  /** After the commit, in the worker. Safe to run again: a client without endpoints is skipped. */
+  /**
+   * After the commit, in the worker: the endpoints, the deliveries and their
+   * messages (the recorded requests went with the tenant's row, a tenant
+   * table). Safe to run again: it goes on with what is left.
+   */
   @OnDomainEvent(webhookClientsErased, {
     consumer: 'webhooks.delete-erased-endpoints',
   })
   async deleteErased({ clientIds }: { clientIds: string[] }) {
     for (const clientId of clientIds) {
       await this.webhooks.deleteEndpointsOf(clientId);
+      await this.store.deleteDeliveriesOf(clientId);
     }
-    await this.repository.purgeClientsData(clientIds);
   }
 }
