@@ -281,6 +281,28 @@ CREATE TABLE "probe_after" ("id" integer);`,
     }
   });
 
+  it('lets instances starting together build an index CONCURRENTLY: the ones that wait hold no snapshot', async () => {
+    const database = await empty();
+    const probe = {
+      migrationsFolder: folder({
+        '20260101000000_probe': `CREATE TABLE "probe" ("id" integer PRIMARY KEY, "title" text);`,
+        '20260101000001_probe_index': `CREATE INDEX CONCURRENTLY "probe_title_idx" ON "probe" ("title");`,
+      }),
+      migrationsTable: '__probe_migrations',
+    };
+    try {
+      await Promise.all(
+        [1, 2, 3].map(() =>
+          migrateAll(database, { migrations: [...ALL, probe] }),
+        ),
+      );
+      expect(await applied(database.url, probe.migrationsTable)).toBe(2);
+    } finally {
+      rmSync(probe.migrationsFolder, { recursive: true });
+      await database.drop();
+    }
+  }, 30_000);
+
   describe('MIGRATE_ON_START', () => {
     const VARIABLES = [
       'DATABASE_URL',

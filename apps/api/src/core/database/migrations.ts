@@ -97,6 +97,22 @@ async function untilLocked<T>(run: (lockTimeout: string) => Promise<T>) {
   }
 }
 
+/**
+ * Takes a session's advisory lock, asking again until it is free. Never
+ * `pg_advisory_lock()`: a statement that waits holds a snapshot, and the
+ * CREATE INDEX CONCURRENTLY of the instance that has the lock waits for every
+ * older snapshot to go: both would wait for ever.
+ */
+async function waitForSessionLock(client: Client, key: string) {
+  for (;;) {
+    const { rows } = await client.query<{ taken: boolean }>(
+      `select pg_try_advisory_lock(${key}) as taken`,
+    );
+    if (rows[0]!.taken) return;
+    await setTimeout(LOCK_PAUSE_MS);
+  }
+}
+
 /** Drizzle's bookkeeping table (`drizzle.__drizzle_migrations` by default). */
 const migrationsTable = (config: MigrationConfig) =>
   pgSchema(config.migrationsSchema ?? 'drizzle').table(
@@ -147,9 +163,9 @@ export async function migrateDatabase(
       }),
     );
   try {
-    // None has a query-builder form. Session-wide: a CONCURRENTLY migration
-    // runs outside a transaction.
-    await db.execute(sql`select pg_advisory_lock(${MIGRATION_LOCK})`);
+    // Session-wide: a CONCURRENTLY migration runs outside a transaction.
+    await waitForSessionLock(client, String(MIGRATION_LOCK));
+    // No query-builder form.
     await db.execute(sql`set statement_timeout = 0`);
     const batch: MigrationMeta[] = [];
     for (const migration of readMigrationFiles(config)) {
@@ -238,9 +254,7 @@ export async function migrateAll(
     // must not fall between this run's copies and their check. A session
     // lock, as the steps commit on connections of their own; it goes with
     // the session.
-    await client.query(
-      `select pg_advisory_lock(hashtext('nestjs-monorepo:migrate'))`,
-    );
+    await waitForSessionLock(client, `hashtext('nestjs-monorepo:migrate')`);
     await dropCrossTenantViews(client);
     for (const config of migrations) {
       await migrateDatabase(ownerUrl, config);

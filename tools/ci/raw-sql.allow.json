@@ -8,7 +8,7 @@
     "why": "keep: `select 1` liveness probe"
   },
   "apps/api/src/core/database/migrations.ts": {
-    "count": 5,
+    "count": 4,
     "why": "keep: the statement and lock timeouts, the migration advisory lock, the session lock of a whole run (no Drizzle API), and a CONCURRENTLY migration's own statement, run outside a transaction as drizzle's migrator runs every other"
   },
   "apps/api/src/core/database/months.ts": {
