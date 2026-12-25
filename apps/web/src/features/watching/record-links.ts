@@ -7,6 +7,11 @@
  */
 export type RecordLink = {
   subject: string;
+  /**
+   * What its records are called, an i18n key (`order-lines:title`): the heading
+   * of their table on a parent's page. Left out: the subject's name in words.
+   */
+  label?: string;
   /** The record's page in the web app. */
   path: (id: string) => string;
   /**

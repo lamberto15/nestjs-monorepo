@@ -22,6 +22,8 @@ vi.mock('@/features/watching/record-links', () => ({
     subject === 'OrderLine'
       ? {
           subject,
+          // Any key of a catalog: a feature's own is `order-lines:title`.
+          label: 'records:related.title',
           path: (id: string) => `/order-lines/${id}`,
           list: '/order-lines',
           title: async (id: string) => id,
@@ -293,6 +295,103 @@ describe('a child table', () => {
     // Saved: the dialog closes and the lines are read again.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(listed.length).toBeGreaterThan(before));
+  });
+
+  it("is headed by the feature's own words, and by the field where two relations lead to it", async () => {
+    useLinesApi();
+    const { unmount } = await renderComponent(
+      <RelatedPanel base="/v1/orders" id={ORDER} related={RELATED} />,
+      { can: ['OrderLine.read'] },
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Related' }),
+    ).toBeVisible();
+    unmount();
+    await renderComponent(
+      <RelatedPanel base="/v1/orders" id={ORDER} related={RELATED} showField />,
+      { can: ['OrderLine.read'] },
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Related (Order)' }),
+    ).toBeVisible();
+  });
+
+  it('names a join record by what it refers to, and shows a yes as a word', async () => {
+    const PRODUCT = '0190a6a0-7c1e-7000-8000-0000000000bb';
+    const field = (name: string, type: string, ref?: string) => ({
+      name,
+      type,
+      operators: ['eq'],
+      sortable: false,
+      custom: false,
+      ...(ref && { ref }),
+    });
+    server.use(
+      http.get('/v1/lists/ProductTag', () =>
+        HttpResponse.json({
+          subject: 'ProductTag',
+          select: ['id', 'orderId', 'productId', 'addedBy', 'main'],
+          fields: [
+            field('orderId', 'uuid', 'Order'),
+            field('productId', 'uuid', 'Product'),
+            field('addedBy', 'string', 'principal'),
+            field('main', 'boolean'),
+          ],
+        }),
+      ),
+      http.get('/v1/lists/Product/options', () =>
+        HttpResponse.json({ items: [{ id: PRODUCT, title: 'Blue chair' }] }),
+      ),
+      http.get('/v1/product-tags', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'pt1',
+              orderId: ORDER,
+              productId: PRODUCT,
+              // Not a person's key: never looked up.
+              addedBy: 'system:import',
+              main: true,
+            },
+            { id: 'pt2', orderId: ORDER, productId: null, main: false },
+          ],
+          nextCursor: null,
+          total: 2,
+        }),
+      ),
+    );
+    await renderComponent(
+      <RelatedPanel
+        base="/v1/orders"
+        id={ORDER}
+        related={{
+          ...RELATED,
+          subject: 'ProductTag',
+          path: 'product-tags',
+          title: null,
+        }}
+      />,
+      { can: ['ProductTag.read'] },
+    );
+    // No label registered: the subject in words.
+    expect(
+      await screen.findByRole('heading', { name: 'Product tag' }),
+    ).toBeVisible();
+    const [, first, second] = await screen.findAllByRole('row');
+    const cells = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    await waitFor(() =>
+      expect(cells(first!)).toEqual([
+        'Blue chair',
+        'Blue chair',
+        'system:import',
+        'Yes',
+      ]),
+    );
+    // It refers to nothing else: its id is all there is.
+    expect(cells(second!)).toEqual(['pt2', '', '', 'No']);
   });
 
   it('changes and deletes a line the user may, through its own feature', async () => {

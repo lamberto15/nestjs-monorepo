@@ -108,6 +108,7 @@ export function recordLink({ t }) {
     '',
     'const link: RecordLink = {',
     `  subject: '${S}',`,
+    `  label: '${t.plural}:title',`,
     `  path: (id) => \`/${t.plural}/\${id}\`,`,
     `  list: '/${t.plural}',`,
     `  title: (id) => recordTitle('${S}', id),`,

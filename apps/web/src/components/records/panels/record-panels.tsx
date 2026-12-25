@@ -225,6 +225,10 @@ export function RecordPanels(props: {
                   base={props.path}
                   id={props.id}
                   related={relation}
+                  showField={related.some(
+                    (other) =>
+                      other !== relation && other.subject === relation.subject,
+                  )}
                 />
               ))}
             </TabsContent>

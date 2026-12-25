@@ -27,7 +27,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PersonName, RecordName, UnitName } from '@/components/person-name';
 import { recordLinkOf } from '@/features/watching/record-links';
@@ -36,6 +36,8 @@ import { formatTotal } from '@/lib/format';
 import { customValue, fieldLabel } from '@/lib/list-columns';
 import { type ListDescription, useListDescription } from '@/lib/list-query';
 import { isRecordRef } from '@/lib/list-refs';
+import { personNameQuery, unitNameQuery, useNames } from '@/lib/people';
+import { recordNameQuery } from '@/lib/record-names';
 import { recordKeys, useRecordCan } from '@/lib/records';
 import { type RecordForm, recordFormOf } from '../record-forms';
 import { recordName } from '../record-picker';
@@ -72,6 +74,8 @@ export function RelatedPanel(props: {
   base: string;
   id: string;
   related: Related;
+  /** Another relation leads to the same subject: the heading names this one's field. */
+  showField?: boolean;
 }) {
   const { t } = useTranslation('records');
   const { path, field, title, subject } = props.related;
@@ -91,6 +95,7 @@ export function RelatedPanel(props: {
   const form = recordFormOf(subject);
   const link = recordLinkOf(subject);
   const heading = `related-${path}-${field}`;
+  const plural = link?.label ? t(link.label) : fieldLabel(subject);
   const columns = childColumns(through ?? description.data, field, title);
   const [editing, setEditing] = useState<{ id?: string } | null>(null);
   const refresh = () =>
@@ -114,7 +119,12 @@ export function RelatedPanel(props: {
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <h3 id={heading} className="text-sm font-medium">
-          {t('related.heading', { subject, field })}
+          {props.showField
+            ? t('related.headingBy', {
+                title: plural,
+                field: fieldLabel(field),
+              })
+            : plural}
         </h3>
         <div className="flex items-center gap-2">
           {link?.list && !through && (
@@ -164,28 +174,16 @@ export function RelatedPanel(props: {
               <TableBody>
                 {page.data.items.map((item) => {
                   const id = item.id as string;
-                  const name = recordName(item, title);
                   return (
-                    <TableRow key={id}>
-                      <TableCell>
-                        {link ? (
-                          <Link to={link.path(id)} className="hover:underline">
-                            {name}
-                          </Link>
-                        ) : (
-                          name
-                        )}
-                      </TableCell>
-                      {columns.map((column) => (
-                        <TableCell
-                          key={column.name}
-                          className="max-w-48 truncate"
-                        >
-                          <Value column={column} value={item[column.name]} />
-                        </TableCell>
-                      ))}
-                      {form && (
-                        <TableCell className="w-0 whitespace-nowrap">
+                    <RelatedRow
+                      key={id}
+                      item={item}
+                      title={title}
+                      columns={columns}
+                      path={link?.path(id)}
+                      actions={
+                        form &&
+                        ((name) => (
                           <RowActions
                             form={form}
                             subject={subject}
@@ -194,9 +192,9 @@ export function RelatedPanel(props: {
                             onEdit={() => setEditing({ id })}
                             onDeleted={refresh}
                           />
-                        </TableCell>
-                      )}
-                    </TableRow>
+                        ))
+                      }
+                    />
                   );
                 })}
               </TableBody>
@@ -269,6 +267,69 @@ export function RelatedPanel(props: {
       )}
     </section>
   );
+}
+
+/** One child: its name (a link when it has a page), its fields, its actions. */
+function RelatedRow(props: {
+  item: Row;
+  title: string | null;
+  columns: Column[];
+  path?: string;
+  actions?: (name: string) => ReactNode;
+}) {
+  const { item, columns } = props;
+  const name = useChildName(item, props.title, columns);
+  return (
+    <TableRow>
+      <TableCell>
+        {props.path ? (
+          <Link to={props.path} className="hover:underline">
+            {name}
+          </Link>
+        ) : (
+          name
+        )}
+      </TableCell>
+      {columns.map((column) => (
+        <TableCell key={column.name} className="max-w-48 truncate">
+          <Value column={column} value={item[column.name]} />
+        </TableCell>
+      ))}
+      {props.actions && (
+        <TableCell className="w-0 whitespace-nowrap">
+          {props.actions(name)}
+        </TableCell>
+      )}
+    </TableRow>
+  );
+}
+
+/** A person's key, a unit's or a record's id: what the lookups take (not a job's key). */
+const NAMED =
+  /^(?:(?:user|client):)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+/**
+ * A child's own name (recordName); with none but its id (a join record: its
+ * references and nothing else), the names of what it refers to, as its
+ * columns show them.
+ */
+function useChildName(item: Row, title: string | null, columns: Column[]) {
+  const own = recordName(item, title);
+  const refs = new Map(
+    own === item.id
+      ? columns.flatMap(({ name, ref }): [string, string][] =>
+          ref && typeof item[name] === 'string' ? [[item[name], ref]] : [],
+        )
+      : [],
+  );
+  const names = useNames([...refs.keys()], NAMED, (key) => {
+    const ref = refs.get(key)!;
+    if (ref === 'principal') return personNameQuery(key);
+    if (ref === 'unit') return unitNameQuery(key);
+    return recordNameQuery(ref)(key);
+  });
+  const known = [...refs.keys()].flatMap((key) => names.get(key) ?? []);
+  return known.length > 0 ? known.join(', ') : own;
 }
 
 /** Add, for whoever may: the feature's own rule (`useCanAdd`), else the role's `<Subject>.create`. */
@@ -385,7 +446,8 @@ function childColumns(
 
 /** A cell: a reference by name, an amount with its currency, else as a list shows it. */
 function Value({ column, value }: { column: Column; value: unknown }) {
-  const { t, i18n } = useTranslation('records');
+  // `list.yes` and `list.no`, as a list's own cells.
+  const { t, i18n } = useTranslation('common');
   if (value === null || value === undefined) return null;
   if (typeof value === 'string' && column.ref) {
     if (column.ref === 'principal') return <PersonName value={value} />;

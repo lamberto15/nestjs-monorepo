@@ -86,6 +86,9 @@ always has its invoice.
 - **The parent's page lists its children** in the Related tab as a table,
   with every one of the child's own fields (a wide one scrolls sideways),
   newest first, 10 a page with Previous and Next, however many there are.
+  The heading is the child's `label` in its `record-link.ts` (generated: its
+  list page's title); a child with no text field (a join record) is named by
+  what it refers to.
 - **"Open all"** opens the child's own list narrowed to the parent
   (`/invoice-lines?invoiceId=<id>`: a generated list takes each of its
   references this way), to search, sort, filter and export them. A title

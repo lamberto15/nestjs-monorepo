@@ -86,6 +86,10 @@ describe('the feature schematic', () => {
         'routes/_app/invoices/new.tsx',
       ].map((file) => '/apps/web/src/' + file),
     );
+    // Its table on a parent's page is headed by the page's own title.
+    expect(
+      result.readContent('/apps/web/src/features/invoices/record-link.ts'),
+    ).toContain("label: 'invoices:title'");
     // A bulk run's notification opens the list narrowed to what it changed.
     expect(
       result.readContent('/apps/web/src/routes/_app/invoices/index.tsx'),

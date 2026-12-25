@@ -1498,6 +1498,8 @@ describe('the panels on a record', () => {
     await mountPanels(ALL);
     await open('Related');
     expect(await screen.findByText('Second child')).toBeVisible();
+    // One relation to that subject: its field is not named.
+    expect(screen.getByRole('heading', { name: 'Test item' })).toBeVisible();
     // No title: its number.
     expect(screen.getByText('TI-2026-00001')).toBeVisible();
     expect(screen.getByText('1–2 of 12')).toBeVisible();

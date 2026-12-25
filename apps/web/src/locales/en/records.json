@@ -19,7 +19,7 @@
   },
   "related": {
     "title": "Related",
-    "heading": "{{subject}} ({{field}})",
+    "headingBy": "{{title}} ({{field}})",
     "empty": "None yet.",
     "error": "The related records could not be loaded.",
     "name": "Name",
