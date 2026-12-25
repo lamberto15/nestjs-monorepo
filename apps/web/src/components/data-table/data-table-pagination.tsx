@@ -47,15 +47,26 @@ export function DataTablePagination<TData extends RowData>({
         pageSize: state.pagination.pageSize,
         selectedRowCount: table.getSelectedRowIds().length,
         visibleSelectedRowCount: getVisibleSelectedRows(table).length,
+        // Patched in: a table with no checkboxes says nothing of a selection.
+        selectable:
+          table.options.enableRowSelection !== false &&
+          table.getAllLeafColumns().some((column) => column.id === 'select'),
       })}
     >
-      {({ pageIndex, pageSize, selectedRowCount, visibleSelectedRowCount }) => (
+      {({
+        pageIndex,
+        pageSize,
+        selectedRowCount,
+        visibleSelectedRowCount,
+        selectable,
+      }) => (
         <DataTablePaginationContent
           table={table}
           pageIndex={pageIndex}
           pageSize={pageSize}
           selectedRowCount={selectedRowCount}
           visibleSelectedRowCount={visibleSelectedRowCount}
+          selectable={selectable}
           pageSizeOptions={pageSizeOptions}
           className={className}
           {...props}
@@ -73,6 +84,7 @@ interface DataTablePaginationContentProps<
   pageSize: number;
   selectedRowCount: number;
   visibleSelectedRowCount: number;
+  selectable: boolean;
   pageSizeOptions: number[];
 }
 
@@ -82,6 +94,7 @@ function DataTablePaginationContent<TData extends RowData>({
   pageSize,
   selectedRowCount,
   visibleSelectedRowCount,
+  selectable,
   pageSizeOptions,
   className,
   ...props
@@ -106,7 +119,8 @@ function DataTablePaginationContent<TData extends RowData>({
         role="status"
         className="flex-1 text-sm whitespace-nowrap text-muted-foreground"
       >
-        {t('list.table.rowsSelected', { count: selectedRowCount })}
+        {(selectable || selectedRowCount > 0) &&
+          t('list.table.rowsSelected', { count: selectedRowCount })}
         {selectedRowCount > visibleSelectedRowCount
           ? ` (${t('list.table.notShown', { count: selectedRowCount - visibleSelectedRowCount })})`
           : ''}
