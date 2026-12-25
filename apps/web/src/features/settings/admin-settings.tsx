@@ -35,8 +35,17 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { OverrideEditor } from './override-editor';
 import { SourceBadge } from './source-badge';
-import { groupOf, matches, settingsQuery, type Setting } from './settings';
+import {
+  groupLabelKeys,
+  groupOf,
+  matches,
+  settingsQuery,
+  type Setting,
+} from './settings';
 import { displayValue } from './value-input';
+
+/** A long value with no spaces (a list, a JSON) breaks inside its cell. */
+const VALUE_CELL = 'max-w-64 whitespace-normal wrap-anywhere';
 
 /**
  * Every setting and flag, grouped by key prefix, searchable, editable; the
@@ -90,7 +99,7 @@ export function AdminSettings() {
         <Card key={group}>
           <CardHeader>
             <CardTitle>
-              {t(`groups.${group}`, { defaultValue: group })}
+              {t(groupLabelKeys(group), { defaultValue: group })}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -128,7 +137,7 @@ export function AdminSettings() {
                         </p>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className={VALUE_CELL}>
                       {setting.secret && setting.source !== 'default'
                         ? t('secretSet')
                         : displayValue(setting.key, setting.value, t)}
@@ -141,7 +150,7 @@ export function AdminSettings() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className={VALUE_CELL}>
                       {displayValue(setting.key, setting.default, t)}
                     </TableCell>
                     <TableCell>

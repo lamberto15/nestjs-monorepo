@@ -135,6 +135,16 @@ export function groupOf(key: string): string {
   return key.split('.')[0] ?? key;
 }
 
+/**
+ * The i18n keys of a group's name, the first one there is: a feature names
+ * its own in its own texts (`phoneNumbers`: `settingsGroup` in
+ * `locales/<lng>/phone-numbers.json`), the template's are in `settings.json`.
+ */
+export const groupLabelKeys = (group: string) => [
+  `${group.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}:settingsGroup`,
+  `settings:groups.${group}`,
+];
+
 /** Keys that match a search text (key, label or description). */
 export function matches(setting: Setting, search: string): boolean {
   const needle = search.trim().toLowerCase();

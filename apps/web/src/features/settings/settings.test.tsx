@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
+import { getI18n } from 'react-i18next';
 import { describe, expect, it } from 'vitest';
 import { nav, visibleGroups } from '@/nav';
 import {
@@ -381,6 +382,22 @@ describe('admin settings', () => {
       screen.getByText('Custom layout: 3 cards ordered, 1 hidden'),
     ).toBeVisible();
     expect(screen.queryByText('null')).not.toBeInTheDocument();
+  });
+
+  it("names a feature's group from its own texts, else by its prefix", async () => {
+    api(admin, [
+      setting({ key: 'phoneNumbers.blocked', label: 'Blocked' }),
+      setting({ key: 'faxNumbers.blocked', label: 'Fax blocked' }),
+    ]);
+    await renderApp('/settings');
+    expect(await screen.findByText('phoneNumbers')).toBeVisible();
+    // What a project's locales/en/phone-numbers.json has, read by the next render.
+    getI18n().addResourceBundle('en', 'phone-numbers', {
+      settingsGroup: 'Phone numbers',
+    });
+    await userEvent.type(screen.getByRole('searchbox'), 'blocked');
+    expect(await screen.findByText('Phone numbers')).toBeVisible();
+    expect(screen.getByText('faxNumbers')).toBeVisible();
   });
 
   it('renders the input of each value type', async () => {

@@ -34,6 +34,10 @@ const rich = await this.settings.enabled(NOTE_RICH_TEXT, user);  // for this pri
   by default; add `unit` and/or `user` (a preference); `[]` for a value only
   the operators set. `public: false` hides it from callers who may not read
   settings. `flag()` is a boolean with every scope and a rollout.
+- **The settings page** groups them by the key's prefix. Name your group in the
+  web app's texts of that name, `settingsGroup` in
+  `apps/web/src/locales/en/phone-numbers.json` for `phoneNumbers.*`; without it
+  the heading is the prefix.
 - **Flags are settings**, not a second registry: one catalog, one route set,
   one cache. `@RequireFlag()` is the guard; the module of the route imports
   `SettingsModule.forFeature()` (it provides the guard). Custom because
