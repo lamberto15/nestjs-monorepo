@@ -106,7 +106,7 @@ Migrations must leave the running release working ([rules](migrations.md#rules))
 | --- | --- |
 | `GET /health/ready` | the load balancer and the readiness probe: 503 when the database or Redis doesn't answer, and during shutdown |
 | `GET /health/live` | the liveness probe: the process runs. It asks nothing else. |
-| `GET /health/version` | the commit being run |
+| `GET /health/version` | the version and the commit being run |
 
 Give the probe a few seconds, and take an instance out after three failures. A probe that gives up after one second takes every busy instance out at once.
 

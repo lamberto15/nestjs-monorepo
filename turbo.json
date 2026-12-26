@@ -3,7 +3,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["GIT_SHA", "VITE_*"],
+      "env": ["APP_VERSION", "GIT_SHA", "VITE_*"],
       "outputs": ["dist/**", ".bundle-analysis/**", "*.tsbuildinfo"]
     },
     "lint": {

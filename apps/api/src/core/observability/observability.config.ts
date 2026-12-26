@@ -15,6 +15,9 @@ export const schema = z.object({
   GIT_SHA: optional().describe(
     "The commit being run (the image's build argument): the release in traces and error reports, and what GET /health/version answers.",
   ),
+  APP_VERSION: optional().describe(
+    "The app's version, for people (the image's build argument, from package.json): traces and error reports name the release `<version>+<commit>`, and GET /health/version answers it beside the commit.",
+  ),
   NODE_ENV: optional(),
   OBSERVE_APP_KEY: secret(optional()).describe(
     "NestJS Observe (traces, metrics, errors, logs): on when both keys are set (your project's API keys page, or `npx @nestjs/observe link`).",
@@ -52,6 +55,15 @@ export const observeConfigured = (env: ObservabilityEnv) =>
 export const nestrixEnabled = (env: ObservabilityEnv) =>
   Boolean(env.OTEL_EXPORTER_OTLP_ENDPOINT) && !observeConfigured(env);
 
+/**
+ * The release in traces and error reports: `1.2.3+3e546196e053` (SemVer's build
+ * metadata), so two builds of one version stay apart, or the commit alone.
+ */
+const releaseOf = ({ APP_VERSION, GIT_SHA }: ObservabilityEnv) =>
+  APP_VERSION && GIT_SHA
+    ? `${APP_VERSION}+${GIT_SHA.slice(0, 12)}`
+    : (APP_VERSION ?? GIT_SHA);
+
 export const observabilityConfig = registerAs('observability', () => {
   const env = readEnv(schema);
   if (Boolean(env.OBSERVE_APP_KEY) !== Boolean(env.OBSERVE_APP_SECRET)) {
@@ -62,7 +74,9 @@ export const observabilityConfig = registerAs('observability', () => {
   }
   return {
     serviceName: env.SERVICE_NAME,
-    release: env.GIT_SHA,
+    sha: env.GIT_SHA,
+    version: env.APP_VERSION,
+    release: releaseOf(env),
     environment: env.NODE_ENV,
     observeKey: env.OBSERVE_APP_KEY,
     observeSecret: env.OBSERVE_APP_SECRET,

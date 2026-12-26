@@ -5,18 +5,21 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from '@nestjs-monorepo/ui/components/dropdown-menu';
-import { buildStatus, fetchVersion, loadedSha } from '@/lib/build-version';
+import {
+  type Build,
+  buildName,
+  buildStatus,
+  fetchBuild,
+  loadedBuild,
+} from '@/lib/build-version';
 import { reloadForBuildUpdate } from '@/lib/sw-update';
-
-const short = (sha: string | undefined, unknown: string) =>
-  sha?.slice(0, 12) ?? unknown;
 
 /** On-demand: no polling or network calls until the user asks. */
 export function BuildInfo() {
   const { t } = useTranslation();
   const [versions, setVersions] = useState<{
-    web?: string;
-    api?: string;
+    web?: Build;
+    api?: Build;
     checked: boolean;
   }>({ checked: false });
   const [busy, setBusy] = useState(false);
@@ -26,8 +29,8 @@ export function BuildInfo() {
     setBusy(true);
     try {
       const [web, api] = await Promise.all([
-        fetchVersion('/version.json').catch(() => undefined),
-        fetchVersion('/health/version').catch(() => undefined),
+        fetchBuild('/version.json').catch(() => undefined),
+        fetchBuild('/health/version').catch(() => undefined),
       ]);
       setVersions({ web, api, checked: true });
     } finally {
@@ -35,13 +38,14 @@ export function BuildInfo() {
     }
   };
 
-  const status = buildStatus(loadedSha, versions.web);
-  const unknown = t('build.unknown');
+  const status = buildStatus(loadedBuild, versions.web);
+  const name = (build: Build | undefined, digits?: number) =>
+    build ? buildName(build, digits) : t('build.unknown');
   const copyDetails = () => {
     const details = [
-      `${t('build.tab')}: ${loadedSha || unknown}`,
-      `${t('build.web')}: ${versions.web || unknown}`,
-      `${t('build.api')}: ${versions.api || unknown}`,
+      `${t('build.tab')}: ${name(loadedBuild)}`,
+      `${t('build.web')}: ${name(versions.web)}`,
+      `${t('build.api')}: ${name(versions.api)}`,
     ].join('\n');
     void globalThis.navigator.clipboard?.writeText(details);
   };
@@ -54,14 +58,14 @@ export function BuildInfo() {
       <DropdownMenuLabel className="p-0 font-medium text-foreground">
         {t('build.title')}
       </DropdownMenuLabel>
-      <div title={loadedSha || unknown}>
-        {t('build.tab')}: {short(loadedSha, unknown)}
+      <div title={name(loadedBuild)}>
+        {t('build.tab')}: {name(loadedBuild, 12)}
       </div>
-      <div title={versions.web || unknown}>
-        {t('build.web')}: {short(versions.web, unknown)}
+      <div title={name(versions.web)}>
+        {t('build.web')}: {name(versions.web, 12)}
       </div>
-      <div title={versions.api || unknown}>
-        {t('build.api')}: {short(versions.api, unknown)}
+      <div title={name(versions.api)}>
+        {t('build.api')}: {name(versions.api, 12)}
       </div>
       <div id={statusId}>
         {!versions.checked

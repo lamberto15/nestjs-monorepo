@@ -33,6 +33,7 @@ reportError(error);
 | --- | --- | --- |
 | `SERVICE_NAME` | `api` | The service's name in traces and error reports. |
 | `GIT_SHA` | none | The commit: the release in traces, and `GET /health/version`. |
+| `APP_VERSION` | none | The app's version, for people: the release in traces becomes `1.2.3+<commit>`, and `GET /health/version` answers it. |
 | `OBSERVE_APP_KEY` | none (Observe off) | NestJS Observe key. `_FILE` works. |
 | `OBSERVE_APP_SECRET` | none | Its secret. `_FILE` works. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none (export off) | The Nestrix server or any collector. |

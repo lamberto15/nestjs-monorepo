@@ -30,8 +30,8 @@ import { readinessChecks } from './readiness.js';
  * - `GET /health/live` (liveness): 200 while the process serves requests,
  *   draining included.
  *
- * And for people: `GET /health/version`, the commit being run, which the web
- * app's user menu shows.
+ * And for people: `GET /health/version`, the version and the commit being run,
+ * which the web app's user menu shows.
  */
 // Probes are never rate limited.
 @Public()
@@ -104,6 +104,9 @@ export class HealthController implements OnModuleDestroy {
   /** The shape of the web app's own `/version.json`: empty when unknown. */
   @Get('version')
   version() {
-    return { sha: this.build.release ?? '' };
+    return {
+      sha: this.build.sha ?? '',
+      version: this.build.version ?? '',
+    };
   }
 }

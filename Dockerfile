@@ -27,9 +27,10 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN CI=true pnpm fetch
 COPY . .
 RUN CI=true pnpm install --frozen-lockfile --prefer-offline --filter 'api...' --filter '@nestjs-monorepo/web...'
-# The web app's build names the commit it was built from (version.json).
+# The web app's build names its version and the commit it was built from (version.json).
 ARG GIT_SHA=""
-RUN GIT_SHA=${GIT_SHA} pnpm --filter 'api...' --filter '@nestjs-monorepo/web...' build
+ARG APP_VERSION=""
+RUN GIT_SHA=${GIT_SHA} APP_VERSION=${APP_VERSION} pnpm --filter 'api...' --filter '@nestjs-monorepo/web...' build
 # The API as a package of its own: its package.json, the files it lists (dist,
 # drizzle) and a node_modules of its production dependencies only.
 RUN pnpm --filter api deploy --prod /deploy/api
@@ -65,9 +66,10 @@ RUN mkdir -p /app/.data && chown node:node /app/.data
 # The rest is read-only for the app: it runs as the unprivileged `node` user.
 USER node
 # The commit the image was built from (CI passes it as the release the
-# observability backends report). Empty in a local build.
+# observability backends report), and the app's version. Empty in a local build.
 ARG GIT_SHA=""
-ENV GIT_SHA=${GIT_SHA}
+ARG APP_VERSION=""
+ENV GIT_SHA=${GIT_SHA} APP_VERSION=${APP_VERSION}
 EXPOSE 3000
 # Liveness only: the process answers. Readiness (database, Redis) is
 # /health/ready. The worker (node dist/worker) answers both on
