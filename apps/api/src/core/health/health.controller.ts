@@ -105,7 +105,7 @@ export class HealthController implements OnModuleDestroy {
   @Get('version')
   version() {
     return {
-      sha: this.build.release ?? '',
+      sha: this.build.sha ?? '',
       version: this.build.version ?? '',
     };
   }
