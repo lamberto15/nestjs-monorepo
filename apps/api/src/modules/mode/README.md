@@ -1,42 +1,53 @@
-# modules/mode
+# Deployment mode
 
-The deployment's mode, for a risky migration, a restore or an incident:
-`platform.mode` (operators set it like any platform value,
-`PUT /v1/settings/platform.mode/platform { "value": "read-only" }`; `DELETE` of
-the same path returns to `normal`), or `APP_MODE` in the environment, which wins
-and makes the setting refuse a new value (use it when the API cannot be reached).
+Puts the whole deployment in `read-only` or `maintenance`, for a risky migration, a restore or an incident.
 
-| Mode          | Requests                                                           | Workers and cron |
-| ------------- | ------------------------------------------------------------------ | ---------------- |
-| `normal`      | Everything works.                                                  | Run.             |
-| `read-only`   | GET, HEAD, OPTIONS work; the rest answers 503 `read_only`.         | Paused, skipped  |
-| `maintenance` | Everything answers 503 `maintenance`, but `@AllowInMaintenance()`. | Paused, skipped  |
+## What it does
 
-Both refusals are problem documents with `Retry-After: 30`. A route that must
-keep working carries `@AllowInMaintenance()` (`core/http/maintenance.ts`):
-health, signing in, the operators' routes, `GET /v1/features` (it carries `mode`).
-A route whose calls are decided one by one carries `@ReadOnlyPerCall()`
-(`mode.guard.ts`): in read-only mode the request passes and each MCP tool call
-runs only when its tool declares `readOnlyHint: true` (modules/mcp).
-Where workers run (`APP_ROLE` worker or all) a restricted mode pauses this
-process's queue workers (running jobs finish) and stops the `@Cron` jobs; `normal`
-resumes both. Requests don't wait for it: the process logs `Mode read-only: the
-queue workers have stopped.` once its last running job has ended. Metric
-`app_mode{mode}`. Not covered, they go on: jobs already running, the outbox
-relay, workflows and webhook deliveries.
+| Mode | Requests | Workers and cron |
+| --- | --- | --- |
+| `normal` | Everything works. | Run. |
+| `read-only` | GET, HEAD and OPTIONS work. The rest is 503 `read_only`. | Paused and skipped. |
+| `maintenance` | Everything is 503 `maintenance`, except routes marked to stay. | Paused and skipped. |
 
-Realtime sockets: in maintenance a new connection is refused (the client goes
-on trying until it has ended), and a message hears `exception` with
-`errorCode: 'maintenance'` unless its handler carries `@AllowInMaintenance()`;
-a socket already open stays, and hears what is still pushed. In read-only mode
-messages pass: the template's only join and leave rooms, and one of yours that
-writes asks `ModeService.get()` itself.
+- **Both refusals** are problem documents with `Retry-After: 30`.
+- **Stays open in maintenance:** health, signing in, the operators' routes and `GET /v1/features` (it carries `mode`).
+- **Workers.** Where they run (`APP_ROLE` `worker` or `all`), a restricted mode pauses this process's queue workers and stops `@Cron` jobs. Running jobs finish. Requests do not wait for this; the log says `Mode read-only: the queue workers have stopped.` when done. `normal` resumes them.
+- **Metric:** `app_mode{mode}`.
 
-Locked out of ending it? `DELETE /v1/settings/platform.mode/platform` as an operator
-(a token minted for the operators' tenant), or remove `APP_MODE` and restart.
+## Use it
 
-| Variable   | Default | Meaning                                        |
-| ---------- | ------- | ---------------------------------------------- |
-| `APP_MODE` | unset   | Forces `normal`, `read-only` or `maintenance`. |
+Operators set it like any platform value:
 
-Remove: `pnpm module:remove mode` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+```http
+PUT /v1/settings/platform.mode/platform
+{ "value": "read-only" }
+
+DELETE /v1/settings/platform.mode/platform      (back to normal)
+```
+
+`APP_MODE` in the environment wins over the setting, which then refuses a new value. Use it when the API cannot be reached.
+
+Locked out of ending it? Call the `DELETE` as an operator, with a token for the operators' tenant. Or remove `APP_MODE` and restart.
+
+In your code:
+
+- A route that must keep working in maintenance carries `@AllowInMaintenance()` (`core/http/maintenance.ts`).
+- A route whose calls are decided one by one carries `@ReadOnlyPerCall()` (`mode.guard.ts`). In read-only mode the request passes. Each MCP tool call runs only if its tool declares `readOnlyHint: true`.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `APP_MODE` | unset: the setting | Forces `normal`, `read-only` or `maintenance`. |
+
+## Limits
+
+- **Not stopped:** jobs already running, the outbox relay, workflows and webhook deliveries.
+- **Sockets in maintenance:** new connections are refused, and the client keeps trying. A message answers `exception` with `errorCode: 'maintenance'` unless its handler carries `@AllowInMaintenance()`. Open sockets stay and still receive pushes.
+- **Sockets in read-only:** messages pass. The template's only join and leave rooms. A message of yours that writes must check `ModeService.get()` itself.
+
+## Remove it
+
+`pnpm module:remove mode` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+Remove mcp first; it uses it.

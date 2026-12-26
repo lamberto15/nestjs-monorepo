@@ -377,7 +377,7 @@ jobs:
   # The browser tests (apps/web-e2e): the built API serving the built web
   # app, on the development services (compose.dev.yaml, whose database is
   # marked for the demo seed) and the runner's own Google Chrome
-  # (docs/development.md, "Browser tests").
+  # (docs/testing.md, "Browser tests").
   web-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

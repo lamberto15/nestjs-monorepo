@@ -54,8 +54,7 @@ export interface MoneyJson {
  *   strings or bigint minor units.
  *
  * A domain class, not a row with functions: money has invariants (the
- * currency, the minor unit) that every feature would otherwise re-check
- * (docs/architecture.md, "When to break from it").
+ * currency, the minor unit) that every feature would otherwise re-check.
  */
 export class Money {
   private constructor(

@@ -1,126 +1,97 @@
-# modules/retention
+# Retention
 
-Personal data is not kept forever. A module that owns such data declares
-how its records age; a tenant turns the rule on; a nightly job purges or
-anonymises what is old, never what a legal hold (iam/holds) keeps.
+Stops personal data being kept forever. A module declares how its records age, a tenant turns the rule on, and a nightly job purges or anonymises what is old.
 
-## Declaring a rule
+## What it does
 
-In the owning module's imports:
+- **A declared rule does nothing** until a tenant turns it on.
+- **Old records are purged or anonymised** every night, never in a request.
+- **A legal hold** ([holds](../../iam/holds/README.md)) keeps its records.
+- **A record another one requires** stays until that one is gone. The others go.
+- **A tenant can preview** a run before turning a rule on.
+- **A unit can override** the rule, on rules that support it.
+- **Every batch is audited** in the tenant's log: `retention.purged` or `retention.anonymised`, with the rule, ids and days.
 
-```ts
-RetentionModule.forFeature({
-  name: 'note', // the route key
-  label: 'Notes',
-  subject: 'Note', // the permission subject, what a hold names
-  table: notes, // a tenant table
-  ageColumn: notes.createdAt, // what dates a record
-  action: 'purge', // or 'anonymise'
-  defaultDays: 730,
-  minDays: 30,
-});
-```
-
-- `purge` deletes the rows, after `RecordPurges.forget()` has asked every
-  provider marked `@RecordPurge({ subject? })` to remove what refers to
-  them (comments, tags: tables without a foreign key to the record). A row
-  that another one requires (a foreign key that is `restrict`, or not null
-  without `cascade`) stays until that one is gone; the others go. A
-  reference that may be empty is emptied for you only when it is a record's
-  own (`field.ref()`, modules/records). In a table of your own, give the
-  foreign key `cascade` or `restrict`, or empty it in a `@RecordPurge()`
-  provider: PostgreSQL refuses the whole batch otherwise, every night.
-- `anonymise` keeps the rows and overwrites what identifies a person:
-  `anonymise: { set: { email: null }, pending: isNotNull(t.email) }`.
-  `pending` is the condition of a row not yet anonymised, so each row is
-  written once.
-- `where` limits which rows are ever due (a closed record, say).
-- `ageColumn` needs an index on `(tenant_id, <it>)`. A run takes the oldest
-  500 at a time; without the index each batch reads the whole table, which on
-  a large one is past the statement timeout. The app names such a rule in a
-  warning when it starts. A record's `createdAt` and its `.sortable()` dates
-  have theirs; in a table of your own, declare it. For a rule with a `where`,
-  an index of only those rows is enough, and smaller:
-  ``index(…).on(t.tenantId, t.closedAt).where(sql`${t.status} = 'closed'`)``.
-  Its condition is the rule's, or a part of it: the warning compares the two
-  as they are written.
-- `unitColumn` (e.g. `notes.unitId`) lets a tenant override the rule per
-  organizational unit: the unit itself, not its sub-units (a row of a
-  sub-unit falls under the tenant's rule, or its own unit's override).
-  `forRecord()` fills it in automatically when the record has
-  `unit: true | 'fromRequest'`. Overridden units follow their own policy (or
-  are spared when `enabled: false`); the tenant's default rule applies only
-  to rows outside overridden units, and a preview of a unit without an
-  override uses its days.
-- `files: [notes.fileKey]` names the text columns holding the key of a
-  stored file (modules/storage). A file goes once no row of the table names
-  it any more, whether purged or anonymised by a `set` that empties the
-  column; a key another row still names (a young or held one) stays. The
-  batch emits `retention.files-released` (`RETENTION_EVENTS`, in-process, in
-  its transaction); modules/storage releases the tenant's own keys through
-  `StoredFiles`, deleted after the commit: a batch that rolls back keeps
-  them, and its job is retried. Keys shared with another table's rows are
-  not looked for: such a module removes them in a `@RecordPurge()` of its own.
-
-A declared rule **does nothing** until a tenant turns it on. Rules are found
-at startup (`RetentionRules`); a duplicate name, an anonymising rule without
-`anonymise`, or a default below `minDays` fails the start.
+## Use it
 
 ### A record's rule
 
-`RetentionModule.forRecord(RECORD, table, { defaultDays, minDays?, label?, ageColumn?, where? })` declares a purging rule named by the record's path, dated by `createdAt` unless `ageColumn` says otherwise. The records module's purge removes what the record's add-ons keep (their `purged` hook) and empties optional references; never a held record, nor one that another record requires (a `ref` field that isn't optional). Retention takes the declaration only structurally (`{ subject, path }`): records already import this module.
+For a record, use the generator: `pnpm feature:add <name> --addons retention` ([adding a feature](../../../../../docs/adding-a-feature.md)). Or add this to the feature's imports:
 
-## Routes (`Access.manageRetention`)
+```ts
+imports: [RetentionModule.forRecord(INVOICE, invoices, { defaultDays: 2555, minDays: 365 })]
+```
 
-- `GET /v1/retention/rules`: the rules with the tenant's choice and last run
-  (`supportsUnits` tells whether per-unit overrides are available).
-- `PUT /v1/retention/rules/{name}` `{ enabled, days? }`: days not below
-  `minDays`; audited `retention.policy-changed` (from, to).
-- `GET /v1/retention/rules/{name}/units`, `PUT /v1/retention/rules/{name}/units/{unitId}`
-  `{ enabled, days? }`, `DELETE /v1/retention/rules/{name}/units/{unitId}`:
-  per-unit overrides on rules declaring `unitColumn`; audited
-  `retention.unit-policy-changed` and `retention.unit-policy-removed`.
-- `GET /v1/retention/rules/{name}/preview?days=&unitId=`: a dry run. How many
-  records a run would take now (`due`), how many a legal hold keeps (`held`)
-  and how many another record requires (`referenced`). Changes nothing.
+This rule purges. It is named by the record's path and dated by `createdAt`. You may also set `label`, `ageColumn`, `where` and the other fields below, except `action`. For your own table, or to anonymise, declare the rule yourself.
 
-## The job
+## Declaring a rule
 
-Never in a request. `RetentionScheduler` runs every night at 04:10 UTC on one
-instance and, for every tenant (deactivated ones too) and each enabled rule,
-queues a job on the `retention` queue. `RetentionProcessor` handles one batch
-of 500 rows in the tenant's scope as `system:retention` and queues the next
-while a batch comes back full:
+```ts
+import { RetentionModule } from '../../modules/retention/retention.module.js';
 
-- the batch's SQL leaves out held records (`notHeld()`) and those another
-  row requires (read from the tables' foreign keys), and the rows are locked
-  (`FOR UPDATE SKIP LOCKED`);
-- each batch is one transaction with its audit entry, `retention.purged` or
-  `retention.anonymised` (`rule`, `ids`, `retentionDays`), in the tenant's log;
-- resumable: a handled row leaves the rule's condition, so a job that dies is
-  retried and the next night finds what is left;
-- the policy keeps `lastRunAt` and `lastCount`; when a hold or another
-  record keeps due rows the first batch logs how many;
-- a batch's job id is its tenant, rule, night (UTC day) and place in the run
-  (`onceJob()`): the scheduler run again that night, or a batch retried after
-  it queued its next, queues nothing new.
+imports: [
+  RetentionModule.forFeature({
+    name: 'note', // the route key
+    label: 'Notes',
+    subject: 'Note', // the permission subject, what a hold names
+    table: notes, // a tenant table with an `id`
+    ageColumn: notes.createdAt, // what dates a record
+    action: 'purge', // or 'anonymise'
+    defaultDays: 730,
+    minDays: 30,
+  }),
+]
+```
 
-A hold placed while a batch's transaction runs applies from the next batch.
+| Field | Means |
+| --- | --- |
+| `action: 'purge'` | Deletes the rows, after `@RecordPurge()` providers remove what refers to them. |
+| `action: 'anonymise'` | Keeps the rows. Needs `anonymise: { set: { email: null }, pending: isNotNull(notes.email) }`. `pending` picks rows not yet anonymised. |
+| `where` | Limits which rows are ever due (closed records, say). |
+| `unitColumn` | Allows per-unit overrides. `forRecord()` sets it when the table has `unitId`. |
+| `files` | Text columns holding the key of a stored file. |
 
-## Not covered
+The app fails to start on a duplicate name, an anonymising rule without `anonymise`, a `defaultDays` below `minDays`, or a `files` or `unitColumn` from another table.
 
-Audit entries, revisions and exports are not reached by rules yet, nor
-stored files a rule's table does not name (`files`). The audit log, the
-revisions and the usage history have their own
-(`AUDIT_RETENTION_DAYS`, `REVISIONS_RETENTION_DAYS`, `USAGE_RETENTION_DAYS`). Recently
-opened records and similar per-person history have fixed lifetimes of their
-own.
+**Index the age column.** `ageColumn` needs an index on `(tenant_id, <it>)`. A batch takes the oldest 500 rows. Without the index each batch reads the whole table, which on a large one passes the statement timeout.
 
-## Tests
+- The app warns at start, naming the rule.
+- A record's `createdAt` and its `.sortable()` dates are indexed already. In your own table, declare the index.
+- With a `where`, a smaller partial index is enough: ``index(…).on(t.tenantId, t.closedAt).where(sql`${t.status} = 'closed'`)``. Write its condition as the rule's, or a part of it: the warning compares them as written.
 
-`retention.e2e-spec.ts`, `retention.rules.spec.ts`; fixture
-`test/fixtures/retention/retention-items.ts`.
+**Foreign keys.** A row another one requires (`restrict`, or not null without `cascade`) stays. An optional reference is emptied for you only when it is a record's own `field.ref()`. In your own table, give the foreign key `cascade` or `restrict`, or empty it in a `@RecordPurge()` provider. Otherwise PostgreSQL refuses the whole batch, every night.
 
-Add-on: `pnpm feature:add --addons retention` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `retention.addon.js`): records purged after the days a tenant sets.
+**Data kept elsewhere.** A provider marked `@RecordPurge()` (every subject) or `@RecordPurge({ subject: 'Note' })` implements `forget(subject, recordIds)`. It runs in the purge's transaction.
 
-Remove: `pnpm module:remove retention` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+**Files.** A file goes once no row of the table names it, whether the row was purged or a `set` emptied the column. The batch emits `retention.files-released` (`RETENTION_EVENTS`), and [storage](../storage/README.md) deletes the tenant's own files after the commit. Keys shared with another table's rows are not looked for: remove those in a `@RecordPurge()` of your own.
+
+**Per unit.** An override covers the unit itself, not its sub-units. Units with an override follow it, or are spared when `enabled: false`. The tenant's rule covers the rest.
+
+## Routes
+
+Who: a user with `Access.manageRetention`. An unknown rule is a 404.
+
+| Route | Does |
+| --- | --- |
+| `GET /v1/retention/rules` | Lists rules with the tenant's choice, last run and `supportsUnits`. |
+| `PUT /v1/retention/rules/{name}` | `{ enabled, days? }`. 400 `validation_failed` below `minDays`. Audited `retention.policy-changed`. |
+| `GET /v1/retention/rules/{name}/preview` | Counts `due`, `held` and `referenced` records, for `?days=` and `?unitId=`. Changes nothing. |
+| `GET /v1/retention/rules/{name}/units` | Lists unit overrides. 400 `retention_units_unsupported`. |
+| `PUT /v1/retention/rules/{name}/units/{unitId}` | Sets an override. 422 `unit_not_found`. Audited `retention.unit-policy-changed`. |
+| `DELETE /v1/retention/rules/{name}/units/{unitId}` | Removes it. 404 if there is none. Audited `retention.unit-policy-removed`. |
+
+## Limits
+
+- Runs nightly at 04:10 UTC, for every tenant, deactivated ones too. A new choice takes effect then.
+- `days` is at most 36,500.
+- Audit entries, revisions and exports are not reached by rules, nor stored files that `files` does not name. Audit, revisions and usage history have their own settings (`AUDIT_RETENTION_DAYS`, `REVISIONS_RETENTION_DAYS`, `USAGE_RETENTION_DAYS`).
+- Recently opened records have a fixed lifetime of their own.
+- A hold placed while a batch runs applies from the next batch.
+
+## How it works
+
+The nightly scheduler queues one job per tenant and enabled rule on the `retention` queue. The worker purges 500 rows as `system:retention`, then queues the next batch while batches come back full. Each batch locks its rows and is one transaction with its audit entry. A job that dies is retried. Running the scheduler twice in a night queues nothing new.
+
+## Remove it
+
+`pnpm module:remove retention` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). [records](../records/README.md), [forms](../forms/README.md) and [storage](../storage/README.md) use it, so they go first. With all that depends on records, that is most modules; the dry run prints the order.

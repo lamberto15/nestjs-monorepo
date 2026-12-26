@@ -1,58 +1,83 @@
-# modules/usage
+# Usage
 
-What each API client calls, per UTC day and route, and an optional daily
-request quota per client; and the meters modules declare, per tenant and day
-([Meters](#meters)). A route declares nothing to be counted: every request
-authenticated with an API key is metered (users, guests, `/health` and `/api`
-are not, nor requests refused before the handler).
+Counts what each API client calls, per UTC day and route, with an optional daily request quota per client. It also keeps meters: counts per tenant and day that modules declare, for plans and billing.
 
-- **Counting** (`UsageInterceptor`, global): once the response is done (or
-  the caller hung up) it `HINCRBY`s the Redis hash
-  `tenant:<tenantId>:usage:<clientId>:<yyyy-mm-dd>` (field `<METHOD> <route pattern>`
-  and `_total`; 3 days TTL). Redis down or slower than 500 ms: requests go through, uncounted, logged.
-- **Quota**: set with the client (`dailyQuota` on `POST /v1/access/clients`, through `@ClientQuota()`), or `PUT /v1/access/clients/{id}/daily-quota { dailyQuota }` (`Usage.setClientQuota`;
-  null removes it; audited as `client.quota-changed`), stored in `api_client_quotas`. A client with one
-  gets `X-Quota-Limit` and `X-Quota-Remaining`; past it, 429 `quota_exceeded` with `X-Quota-Reset` and
-  `Retry-After` (seconds to midnight UTC). Exact: a request takes its place on entry, atomically, so parallel
-  requests never pass it; a refused one is given back. A change applies on the client's next request.
-- **Roll-up** (`UsageRollupJob`, 00:20 UTC, one instance): copies days before today into `api_usage`,
-  tenant by tenant, deletes those counters and rows older than USAGE_RETENTION_DAYS. Reports merge rows and
-  live counters, so today is always included.
-- **Routes**: `GET /v1/access/clients/{id}/usage?from=&to=` (`Usage.read`), `GET /v1/usage` (the calling
-  client's own; a user gets 403). Answer `{ from, to, days: [{ day, total, routes }], total, dailyQuota }`;
-  default the last 30 days, at most 400.
-- **Order**: list `UsageModule` in `app.module.ts` after `SharedIdempotencyModule` (a replay is not
-  counted, and is answered past the quota) and before `SharedHttpClientModule`.
+## What it does
 
-## Meters
+- **API key requests are counted** without anything to declare on a route. Users, guests, `/health`, `/api` and requests refused before the handler are not.
+- **A client with a daily quota** gets `X-Quota-Limit` and `X-Quota-Remaining` on every response. Past it: 429 `quota_exceeded` with `X-Quota-Reset` and `Retry-After` (seconds to midnight UTC).
+- **The quota is exact.** A request takes its place on entry, so parallel requests never pass it. A refused one is given back.
+- **Meters** count what a module does (documents generated, messages sent). They limit nothing.
+- **A change of quota** applies on the client's next request and is audited as `client.quota-changed`.
 
-What a module counts per tenant and UTC day, kept for plans and billing (documents generated, messages
-sent). Declared where it is counted, and registered in that module's imports:
+## Use it
 
-```ts
-export const DOCUMENTS_GENERATED = defineMeter({ key: 'documents.generated', label: 'Documents generated' });
-@Module({ imports: [UsageModule.forFeature(DOCUMENTS_GENERATED)], … })
-// in a service: await this.meters.increment(DOCUMENTS_GENERATED, amount = 1, day?)  (UsageMeters)
+Set a client's quota when you create it (`dailyQuota` on `POST /v1/access/clients`) or later:
+
+```http
+PUT /v1/access/clients/{id}/daily-quota
+{ "dailyQuota": 10000 }
 ```
 
-- **Counting**: `increment(meter, amount = 1, day?)` adds to the meter's row of the UTC day (today by default, or an explicit `Date` / `'YYYY-MM-DD'` for work crossing midnight; a day after today is refused) in `usage_meters` in one upsert
-  (`count = count + excluded.count`), so concurrent increments add up exactly, the first of the day included.
-  It runs in the caller's transaction and tenant: counted only if the change commits, and the day's row stays
-  locked until then (keep it near the end of a long transaction). A meter not registered, or an amount that
-  is not a whole number from 1, throws. Two meters with one key fail the start.
-- **History**: `GET /v1/usage/meters` (`Usage.read`): `{ items: [{ id, meter, label, day, count }], nextCursor }`,
-  the list conventions ([api-conventions](../../../../../docs/api-conventions.md#lists)): `?meter=`,
-  `?meter.in=`, `?day.gte=&day.lte=`, `?sort=-day`, cursor or `?page=` pages, `?count=true`.
-  A meter no longer declared keeps its rows, with `label: null`.
-- **Kept** USAGE_RETENTION_DAYS, deleted by the nightly roll-up with the clients' rows; as the audit log's,
-  an operator's setting, not a tenant's retention rule (modules/retention).
-- **Beside quotas**: a meter limits nothing; a rate quota (`modules/quotas`, `consume()`) limits and forgets
-  its counts each period. A module that must do both calls both.
-- `UsageModule.forFeature()` brings `UsageMeters` only (`UsageMetersModule`), not the global interceptor,
-  whose place stays this module's line in `app.module.ts`.
+To count something in your module, declare a meter and register it:
 
-Variables (`usage.config.ts`): USAGE (`off`: no metering, meters not counted, no routes, no roll-up, quotas
-stored but not enforced; default `on`), USAGE_RETENTION_DAYS (400: the clients' rows and the meters' days).
-Tenant limits are `modules/quotas`.
+```ts
+import { UsageModule } from '../../modules/usage/usage.module.js';
+import { defineMeter, UsageMeters } from '../../modules/usage/usage.meters.js';
 
-Remove: `pnpm module:remove usage` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+export const INVOICES_SENT = defineMeter({ key: 'invoices.sent', label: 'Invoices sent' });
+
+@Module({ imports: [UsageModule.forFeature(INVOICES_SENT)] })
+export class InvoicesModule {}
+```
+
+```ts
+await this.meters.increment(INVOICES_SENT); // meters: UsageMeters; (meter, amount = 1, day?)
+```
+
+- `increment` runs in your transaction and tenant, so it counts only if the change commits.
+- The day's row stays locked until then. Keep the call near the end of a long transaction.
+- Pass `day` (a `Date` or `'YYYY-MM-DD'`) for work that crosses midnight. A future day is refused.
+- It throws for a meter that is not registered, or an amount that is not a whole number from 1.
+- Two meters with one key stop the start.
+
+`UsageModule.forFeature()` brings `UsageMeters` only, not the request counting.
+
+A meter limits nothing. A rate quota ([quotas](../quotas/README.md), `consume()`) limits and forgets its counts each period. To do both, call both.
+
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/access/clients/{id}/usage` | `Usage.read` | A client's requests per day and route (`?from=&to=`). |
+| `PUT /v1/access/clients/{id}/daily-quota` | `Usage.setClientQuota` | Sets the daily quota; `null` removes it. |
+| `GET /v1/usage` | API clients | Your own usage. A user gets 403. |
+| `GET /v1/usage/meters` | `Usage.read` | The meters per day. |
+
+- `Usage.read` and `Usage.setClientQuota` are for users, never while impersonating.
+- Usage answers `{ from, to, days: [{ day, total, routes }], total, dailyQuota }`. The default is the last 30 days, at most 400. Today is counted live.
+- Meters answer `{ items: [{ id, meter, label, day, count }], nextCursor }` and follow the [list conventions](../../../../../docs/api-conventions.md#lists): `?meter=`, `?day.gte=`, `?sort=-day`, `?count=true`. A meter no longer declared keeps its rows, with `label: null`.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `USAGE` | `on` | `off`: no counting, meters or routes; client quotas are stored but not enforced. |
+| `USAGE_RETENTION_DAYS` | `400` | Days of rolled-up usage and meter rows kept. |
+
+## Limits
+
+- With Redis down or slower than 500 ms, requests go through uncounted, and it is logged.
+- Old counts are deleted every night. This is an operator's setting, not a tenant's retention rule.
+- Tenant limits are [quotas](../quotas/README.md), not this module.
+
+## How it works
+
+- After a response (or a hang-up), an interceptor adds to a Redis hash per tenant, client and day: `tenant:<tenantId>:usage:<clientId>:<yyyy-mm-dd>` (3 days TTL).
+- A job at 00:20 UTC copies finished days into `api_usage`, then deletes those counters and old rows.
+- In `app.module.ts`, keep `UsageModule` after `SharedIdempotencyModule` and before `SharedHttpClientModule`. A replayed request is then not counted, and is answered past the quota.
+
+## Remove it
+
+`pnpm module:remove usage` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+The web app's API clients pages call the usage route. Delete or mark that code first.

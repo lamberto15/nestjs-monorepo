@@ -1,14 +1,39 @@
-# core/redis
+# Redis
 
-The shared Redis connection (ioredis, Redis 7 or later). `RedisModule` is global.
+The shared Redis connection (ioredis, Redis 7 or later). BullMQ's jobs and the rate limits live in Redis.
 
-- **Use:** `@Inject(REDIS)` is the client; every key is prefixed with `REDIS_PREFIX:`. `RedisService.ping()` is true while Redis answers (a PING within 2 s, never throws). It is closed last on shutdown, without ever hanging it (`closeRedis()`).
-- **Readiness:** the `redis` check of core/health uses `ping()`.
-- **BullMQ and others** build their own connections from `redisOptions()` / `producerRedisOptions()` (`redis.ts`): a producer fails fast while Redis is away (no offline queue), a worker waits for it.
-- **Failover:** a connection that leaves a command unanswered for 15 seconds is closed and replaced, so one that died in silence doesn't hold the app back.
-- **Eviction:** Redis must run with `maxmemory-policy noeviction` (BullMQ's jobs and the rate limits live here); `RedisService` warns at start when `INFO memory` reports another policy, and says nothing where INFO is refused.
-- `rediss://` turns TLS on; the URL path is the database number; REDIS_SENTINELS switches to Sentinel (REDIS_URL then gives the password, database and TLS).
+## What it does
 
-Variables (`redis.config.ts`): REDIS_URL, REDIS_PASSWORD (both secrets: `_FILE` works), REDIS_SENTINELS, REDIS_SENTINEL_NAME, REDIS_PREFIX.
+- **Prefixes every key** with `REDIS_PREFIX:`, so apps can share a Redis.
+- **Backs the `redis` readiness check** of core/health.
+- **Replaces a silent connection:** a command unanswered for 15 seconds closes it.
+- **Warns at start** when `maxmemory-policy` is not `noeviction`. It says nothing where `INFO` is refused.
+- **Never hangs a shutdown.** It is closed last.
 
-Always there: core is never removed ([apps/api/AGENTS.md](../../../AGENTS.md), "Folders").
+## Use it
+
+`RedisModule` is global:
+
+```ts
+import type { Redis } from 'ioredis';
+import { REDIS } from '../../core/redis/redis.js';
+
+constructor(@Inject(REDIS) private readonly redis: Redis) {}
+```
+
+- `RedisService.ping()` is `true` while Redis answers a `PING` within 2 seconds. It never throws.
+- BullMQ and others build their own connections from `redisOptions()` or `producerRedisOptions()` (`redis.ts`). A producer fails fast while Redis is away; a worker waits for it.
+
+## Settings
+
+| Variable | Default | Does |
+|----------|---------|------|
+| `REDIS_URL` | `redis://127.0.0.1:6379` | The server; `rediss://` turns TLS on, the path is the database number. A secret. |
+| `REDIS_PASSWORD` | none | Replaces the URL's password, so `REDIS_PASSWORD_FILE` can give it. A secret. |
+| `REDIS_SENTINELS` | none | `host:port` of each sentinel, comma separated; `REDIS_URL` then gives only password, database and TLS. |
+| `REDIS_SENTINEL_NAME` | `mymaster` | The monitored master's name. |
+| `REDIS_PREFIX` | `app` | Prefix of every key and queue. |
+
+## Limits
+
+- **Run Redis with `maxmemory-policy noeviction`.** Otherwise queued jobs and rate limits can be evicted with no error.

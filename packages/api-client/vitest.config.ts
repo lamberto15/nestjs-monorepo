@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     // Coverage runs only with --coverage (CI's packages job). The thresholds
-    // sit at the measured levels (docs/development.md, "Coverage").
+    // sit at the measured levels (docs/testing.md, "Coverage").
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

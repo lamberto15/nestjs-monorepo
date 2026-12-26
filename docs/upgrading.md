@@ -1,159 +1,118 @@
 # Upgrading to a newer release of the template
 
-A project started with `pnpm create nestjs-monorepo` has the template's
-history and its `template` remote ([getting-started](getting-started.md),
-step 2). A newer release is a tag of that remote (`v0.2.0`), merged like any
-branch. `template.json` names the release the project is on; the merge
-brings the new one.
+How to take the template's later fixes and modules into your project, and see first what will conflict. You need it only when you want a newer release.
 
-**Your copy is yours to maintain.** Upgrading is best-effort: a release
-promises no compatibility with what a project changed, and a project may
-never merge one. What this page gives is the way to take the template's
-later fixes and modules when you want them, and to see beforehand what
-will conflict.
+A project made with `pnpm create nestjs-monorepo` has the template's history and a `template` remote. A release is a tag of that remote, such as `v0.13.0`, and you merge it like any branch. `template.json` names the release you are on.
+
+**Your copy is yours to maintain.** Upgrading is best-effort. A release promises no compatibility with what you changed, and you may never merge one.
 
 ## Keep upgrades cheap
 
-An upgrade conflicts only where both sides changed the same file. The
-project's own code goes where the template has nothing:
+A merge conflicts only where both sides changed the same file.
 
-- business records in `apps/api/src/features/<name>` (`pnpm feature:add`,
-  [adding-a-feature](adding-a-feature.md)), a capability of your own in a
-  new `apps/api/src/modules/<name>`, their pages in new files of the web app;
-- what a module offers, instead of an edit of it: its environment variables
-  (`<name>.config.ts`), its decorators and `forFeature()`/`forRecord()`, its
-  events ([architecture](architecture.md), "How modules extend each other");
-- a module you don't want: `pnpm module:remove <name> --apply`
-  ([removing-a-module](removing-a-module.md)).
+- **Put your code where the template has nothing:** records in `apps/api/src/features/<name>` ([`pnpm feature:add`](adding-a-feature.md)), a capability in a new `apps/api/src/modules/<name>`, pages in new files of the web app.
+- **Use what a module offers instead of editing it:** its variables (`<name>.config.ts`), decorators, `forFeature()`/`forRecord()` and events ([architecture](architecture.md), "How modules extend each other").
+- **Drop a module with the command:** `pnpm module:remove <name> --apply` ([removing a module](removing-a-module.md)).
 
-An edit of `core`, `iam` or a shipped module is sometimes the only way. Keep
-it small, and say in its commit why. When it is missing an extension point,
-an issue on the template's repository brings one in a later release, and the
-edit goes away.
+Sometimes you must edit `core`, `iam` or a shipped module. Keep the edit small and say why in its commit. If an extension point is missing, open an issue on the template's repository.
 
 ## Your own version tags
 
-The template's `v*` tags come with the clone and with `git fetch template
---tags`, so `v0.10.0` is taken already, and yours would clash with a later
-release's. Tag your versions `app-v1.2.3`: `publish.yml` gives the image
-`1.2.3` and `1.2` for it as for a `v*` tag, and `release.yml` runs only in
-the template's repository. Push a tag by its name
-(`git push origin app-v1.2.3`): `git push --tags` would send the template's
-tags too.
+Tag your versions `app-v1.2.3`. The `v*` tags belong to the template and come with the clone, so yours would clash.
+
+- `publish.yml` tags the image `1.2.3` and `1.2`, as for a `v*` tag.
+- `release.yml` runs only in the template's repository.
+- Push a tag by name: `git push origin app-v1.2.3`. `git push --tags` would send the template's tags too.
 
 ## See what you changed
 
 ```bash
 pnpm template:check            # what you changed since your release
-pnpm template:check v0.10.0    # and what merging that later tag would conflict in
+pnpm template:check v0.13.0    # and what merging that tag would conflict in
 ```
 
-It compares the project with the release's tag and sorts the differences,
-each file named:
+It compares your project with your release's tag:
 
-- **template files you changed**: where an upgrade may conflict, a line you
-  deleted by hand included;
-- **removed**: template files you deleted, and shared files that only lost a
-  dropped module's lines (what `module:remove` takes out: its
-  `capability:` blocks, its doc links, its allowlist and knip entries);
-- **expected to differ**: what every project changes or a command writes
-  again (`package.json`, the lockfile, `app.module.ts`, the migrations,
-  `env.example`, the typed client, the route tree, the names people see, the
-  kept tables in `apps/api/src/removed`, `SECURITY.md`, `CONTRIBUTING.md` and
-  the issue forms, which are the template's own until you replace them);
-- **your own files**: files the template does not have.
+| Group | What it holds |
+| --- | --- |
+| Template files you changed | Where a merge may conflict, including a line you deleted by hand |
+| Removed | Template files you deleted, and shared files that only lost a dropped module's lines |
+| Expected to differ | Files every project changes or a command writes: `package.json`, the lockfile, `app.module.ts`, migrations, `env.example`, the typed client, the route tree, kept tables, `SECURITY.md` and the like |
+| Your own files | Files the template doesn't have |
 
-Given a later tag, it also lists the files a merge of it would conflict in
-(`git merge-tree`: your commits only, nothing is written). It only reports;
-it never fails.
+With a later tag, it also lists the files the merge would conflict in. It counts your commits only and writes nothing. It only reports, and never fails.
 
 ## Merge a release
 
-```bash
-git fetch template --tags
-git show v0.13.0:docs/releases/0.13.0.md   # its notes: what breaks, manual steps, migrations
-pnpm template:check v0.13.0                # what you changed, and where the merge will conflict
-git switch -c upgrade-v0.13.0
-git merge v0.13.0
-```
+Take one release at a time, to keep each merge small.
 
-Then resolve, in this order: each step needs the one before it.
+1. Read its notes (what breaks, manual steps, migrations), and preview the conflicts:
 
-1. **What a command writes, either side.** `pnpm-lock.yaml`,
-   `package.json` versions, `apps/api/env.example`, the typed client
-   (`packages/api-client`), `apps/web/src/routeTree.gen.ts`, and the test
-   fixtures written by commands (`apps/api/test/fixtures/generated-feature`,
-   `apps/api/test/fixtures/drizzle`; no database keeps them): take the
-   release's side (`git checkout --theirs <file>`, `git add`). They are
-   written again in step 5. In `package.json`, keep your own lines (your
-   scripts, your dependencies).
-2. **A removed module's files.** One the release changed is "deleted by
-   us": `git rm <file>`, it stays removed. A file the release changed among
-   its kept tables (`apps/api/src/removed/<name>`) needs nothing: git follows
-   the move and applies the change there. A file the release adds to a
-   removed module lands in `apps/api/src/removed/<name>` ("CONFLICT (file
-   location)", git takes the folder for moved): `git add` it when a kept file
-   imports it, `git rm` it otherwise.
-3. **Shared files and your edits.** `app.module.ts`,
-   `src/module-graph.spec.ts`, `knip.jsonc`, `tools/ci/raw-sql.allow.json`,
-   a web file with `capability:` blocks: the release's changes, without the
-   dropped modules' lines. A template file you edited: both edits, by hand.
-4. **`pnpm install`**, then `pnpm module:remove <name> --apply` again for
-   each module you removed whose folder the merge brought back (a file it
-   added outside conflicts, or one left by step 2): it removes it again,
-   keeping its tables, and regenerates what it derived. When
-   `packages/api-client/openapi.json` still holds conflict markers, it warns
-   and finds the module's web pages by name only.
-5. **Regenerate**: `pnpm --filter <workspace> remove <package>` for a
-   dependency of a removed module the release's lockfile brought back
-   (`pnpm knip` names it); the generated fixture and its migration
-   ([adding-a-feature](adding-a-feature.md), "Examples"); `pnpm env:example`;
-   `pnpm client:generate`; `pnpm build` (the route tree).
+   ```bash
+   git fetch template --tags
+   git show v0.13.0:docs/releases/0.13.0.md
+   pnpm template:check v0.13.0
+   ```
 
-Your generated features may no longer compile when the records engine they
-build on changed: the release's notes say what to change
-([releases](releases/README.md)).
+2. Merge on a branch:
+
+   ```bash
+   git switch -c upgrade-v0.13.0
+   git merge v0.13.0
+   ```
+
+3. [Resolve the conflicts](#resolve-in-this-order).
+
+4. Prove it, then merge the branch:
+
+   ```bash
+   pnpm install
+   pnpm --filter api exec drizzle-kit check
+   pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e
+   git switch main && git merge upgrade-v0.13.0
+   ```
+
+Your generated features may no longer compile if the records engine changed. The release's notes say what to change ([releases](releases/README.md)).
+
+### Resolve in this order
+
+Each step needs the one before it.
+
+1. **Files a command writes.** Take the release's side (`git checkout --theirs <file>`, then `git add`). Step 5 writes them again.
+   - `pnpm-lock.yaml`, `apps/api/env.example`, `apps/web/src/routeTree.gen.ts`
+   - the typed client (`packages/api-client`)
+   - the fixtures `apps/api/test/fixtures/generated-feature` and `apps/api/test/fixtures/drizzle`
+   - `package.json` versions, but keep your own scripts and dependencies
+2. **Files of a module you removed.**
+
+   | What git shows | Do |
+   | --- | --- |
+   | A file the release changed is "deleted by us" | `git rm <file>` |
+   | A change to its kept tables (`apps/api/src/removed/<name>`) | Nothing: git applies it there |
+   | A new file lands in `apps/api/src/removed/<name>` ("CONFLICT (file location)") | `git add` it if a kept file imports it, else `git rm` it |
+
+3. **Shared files and your edits.**
+   - In `app.module.ts`, `src/module-graph.spec.ts`, `knip.jsonc`, `tools/ci/raw-sql.allow.json` and web files with `capability:` blocks: take the release's changes, without the lines of modules you removed.
+   - In a template file you edited: keep both edits, by hand.
+4. **Remove again what came back.** Run `pnpm install`. Then run `pnpm module:remove <name> --apply` for each module you removed whose folder the merge brought back. It keeps the tables. If `packages/api-client/openapi.json` still has conflict markers, it warns and finds the module's web pages by name only.
+5. **Regenerate:**
+   - `pnpm --filter <workspace> remove <package>` for a removed module's dependency that the release's lockfile brought back (`pnpm knip` names it)
+   - the generated fixture and its migration ([adding a feature](adding-a-feature.md#examples))
+   - `pnpm env:example`
+   - `pnpm client:generate`
+   - `pnpm build` (the route tree)
 
 ### Migrations
 
-Each migration is a folder of its own (`apps/api/drizzle/<timestamp>_<name>`),
-so git merges the release's without a conflict, and the migrator applies
-every one the database has not seen, by name. Two things follow:
+Each migration is its own folder (`apps/api/drizzle/<timestamp>_<name>`), so git merges the release's without conflicts. The migrator applies every one the database has not seen, by name.
 
-- **A release's migration must find its tables.** It may alter, index or drop
-  a table of any module, a removed one included (v0.7.0 rebuilt an index of
-  `report_schedules`, a table of `reports`). That is why `module:remove`
-  keeps a module's tables ([removing-a-module](removing-a-module.md), "Its
-  tables stay"): the migration applies to the empty table. Had the project
-  dropped it (`--drop-tables`), the migration fails at deploy on the missing
-  table, the run rolls back and the app does not start; drizzle-kit's
-  `generate --fix-conflicts` would delete migrations the database already
-  ran. Drop tables only in a project that takes no more releases.
-- **Order differs between databases.** A fresh one (CI, the e2e tests) runs
-  them all by name, the template's and yours interleaved by date; a deployed
-  one runs only the new ones, after those it ran. Both work while your
-  migrations touch only your own tables (your features and modules).
-
-`pnpm --filter api exec drizzle-kit check` (CI runs it) says whether the
-template's and yours touch the same table in ways that don't commute: that
-happens only when the project changed a template table, an edit to resolve
-by hand. The next `pnpm db:generate` builds on both.
-
-Then prove it, and merge the branch:
-
-```bash
-pnpm install
-pnpm --filter api exec drizzle-kit check
-pnpm build && pnpm lint && pnpm test && pnpm test:e2e
-git switch main && git merge upgrade-v0.2.0
-```
-
-One release at a time keeps each merge small: `v0.2.0`, then `v0.3.0`.
+- **A release's migration must find its tables.** It may change a table of a module you removed. That is why removal [keeps the tables](removing-a-module.md#its-tables-stay). If you dropped them (`--drop-tables`), the migration fails at deploy, the run rolls back and the app does not start. Don't run drizzle-kit's `generate --fix-conflicts`: it would delete migrations the database already ran.
+- **Order differs between databases.** A fresh one (CI, e2e tests) runs all migrations by name, yours and the template's mixed by date. A deployed one runs only the new ones. Both work while your migrations touch only your own tables.
+- **`drizzle-kit check`** (CI runs it) reports when yours and the template's change the same table in ways that depend on order. That happens only if you changed a template table. Resolve it by hand.
 
 ## A copy made by hand
 
-A project copied without the template's history (a download, GitHub's "Use
-this template") has nothing to merge against. Once, to connect it:
+A copy without the template's history (a download, "Use this template") has nothing to merge against. Connect it once, with the release you copied:
 
 ```bash
 git remote add template https://github.com/lamberto15/nestjs-monorepo.git
@@ -161,31 +120,28 @@ git fetch template --tags
 git merge --allow-unrelated-histories -s ours v0.1.0 -m "chore: connect the template's v0.1.0"
 ```
 
-`-s ours` keeps every file as it is and records the release as merged, so
-the next merge brings only what changed after it. Use the release the copy
-was made from, and set `template.json` to it.
+`-s ours` keeps every file as it is and records the release as merged. The next merge then brings only what changed after it. Set `template.json` to that release too.
 
 ## For the template's maintainer: a release
 
-```bash
-# template.json: "version": "0.2.0"
-# docs/releases/0.2.0.md: its notes (docs/releases/README.md)
-git add docs/releases/0.2.0.md
-git commit -am "chore(release): 0.2.0"
-git push origin main
-# wait: CI passes on that commit and publish.yml builds its image (sha-<commit>)
-git tag v0.2.0
-git push origin v0.2.0
-```
+1. Set `"version"` in `template.json`, and write the notes in `docs/releases/<version>.md` ([format](releases/README.md)).
+   Raise the site's packages too (`cd website && pnpm update --latest`, then `pnpm build && pnpm test`): Dependabot doesn't, so that copies get no pull requests for a site they don't publish.
+2. Commit and push:
 
-Push the tag only once the commit's image exists: the tag's run of
-`publish.yml` does not build one, it names the commit's image with the
-version, and fails when there is none yet (`gh run rerun` it once the image
-is published).
+   ```bash
+   git add docs/releases/0.2.0.md
+   git commit -am "chore(release): 0.2.0"
+   git push origin main
+   ```
 
-The tag runs `.github/workflows/release.yml`: it checks that CI passed on the
-tagged commit, that the tag matches `template.json` and that
-`docs/releases/<version>.md` exists, publishes `create-nestjs-monorepo` at
-that version to npm (trusted publishing, with provenance) and makes the
-release with those notes. `publish.yml` publishes the image for the same tag
-([ci](ci.md)).
+3. Wait until CI passes on that commit and `publish.yml` has built its image (`sha-<commit>`).
+4. Tag it:
+
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+Push the tag only once the image exists. The tag's run of `publish.yml` builds no image: it gives the commit's image the version, and fails if there is none. Then rerun it (`gh run rerun`) once the image is published.
+
+`release.yml` checks that CI passed on the tagged commit, that the tag matches `template.json` and that the notes exist. It then publishes `create-nestjs-monorepo` to npm (trusted publishing, with provenance) and creates the release with the notes ([CI](ci.md)).

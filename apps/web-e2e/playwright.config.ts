@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 // The built API with its demo data, serving the built web app (core/web) as
 // in production: one origin, which the __Host-sid session cookie needs
-// (docs/development.md, "Browser tests").
+// (docs/testing.md, "Browser tests").
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3300';
 
 // E2E_BROWSER_CHANNEL=chrome (CI): the machine's own Google Chrome for the

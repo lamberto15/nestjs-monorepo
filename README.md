@@ -1,35 +1,61 @@
 # nestjs-monorepo
 
-A NestJS 12 template on first-party `@nestjs/*` packages: an API, a web app and a typed client. Every capability is a self-contained module you keep or delete.
+A NestJS 12 template for business applications: an API, a web app and a typed client in one repository. You start from a copy, remove the modules you don't need, and generate your own records on top.
+
+**[Documentation](https://lamberto15.github.io/nestjs-monorepo/)** · [Quickstart](docs/quickstart.md) · [Modules](docs/modules.md) · [Releases](https://github.com/lamberto15/nestjs-monorepo/releases)
+
+![The dashboard, with demo data](docs/images/dashboard.webp)
+
+## What is in it
+
+- **Tenants:** many customers in one database, kept apart by PostgreSQL row-level security. Or one tenant.
+- **Sign-in:** passwords, passkeys, magic links, two-factor, SSO with SCIM.
+- **Permissions:** roles, conditions, field permissions, organizational units, API keys and an audit log.
+- **Records from a generator:** one command writes the table, the API, the web pages and the tests. Add tags, comments, files, approvals, imports, exports and more.
+- **Background work:** queues, scheduled jobs, domain events, workflows, mail, notifications and webhooks.
+- **AI:** an assistant that acts with the user's permissions, and an MCP endpoint.
+
+Each is a module in its own folder. You keep it, or remove it with one command.
+
+Built on the first-party `@nestjs/*` packages, Drizzle, PostgreSQL and Redis, with React, TanStack and shadcn for the web app.
+
+## Start
+
+You need Node 26 or later, pnpm and Docker.
 
 ```bash
-pnpm create nestjs-monorepo my-app   # your project, from the newest release
-```
-
-In the box:
-
-- Multi-tenant (or single) on PostgreSQL row-level security.
-- Sign-in with passwords, passkeys, two-factor and SSO with SCIM; roles, units and an audit log.
-- A generator for business records, with tags, comments, attachments, approvals, imports and exports.
-- Queues, scheduled jobs, mail, notifications, webhooks, search, AI and MCP.
-
-Then, in the project (or in a clone of this repository):
-
-```bash
-pnpm install
+pnpm create nestjs-monorepo my-app
+cd my-app
 pnpm services:up          # PostgreSQL and Redis
-pnpm run setup            # apps/api/.env, with generated keys
-pnpm dev                  # the API on http://localhost:3000, the web app on http://localhost:5173
-pnpm traces:up            # optional: Nestrix on http://localhost:4318, to see where requests spend their time
-pnpm feature:add          # your first feature
+pnpm run setup            # writes apps/api/.env, with generated keys
+pnpm dev                  # the web app on http://localhost:5173, the API on http://localhost:3000
 ```
 
-- [docs/getting-started.md](docs/getting-started.md): from a copy of the template to a deployed app, step by step.
-- [AGENTS.md](AGENTS.md): the rules the code follows, the decisions, and the map of the docs.
-- [docs/architecture.md](docs/architecture.md): where things are and how they fit.
-- [docs/development.md](docs/development.md): setup, commands and tests.
-- [docs/adding-a-feature.md](docs/adding-a-feature.md): the feature generator.
-- [docs/deployment.md](docs/deployment.md): the image and what a deployment needs.
-- [PORTING.md](PORTING.md): what came from the earlier template and what changed.
+In a second terminal, add a demo company and sign in with an address and password it prints:
+
+```bash
+pnpm db:seed:demo
+```
+
+The same, step by step: [quickstart](docs/quickstart.md).
+
+## Then
+
+| To | Read |
+| --- | --- |
+| Make a first record, with a rule and a test | [Your first feature](docs/first-feature.md) |
+| Turn the copy into your product | [From template to product](docs/getting-started.md) |
+| See how it is built | [Architecture](docs/architecture.md) |
+| Change a module without editing it | [Extending](docs/extending.md) |
+| Put it on a server | [Deployment](docs/deployment.md) |
+| Take a later release | [Upgrading](docs/upgrading.md) |
+
+## With a coding agent
+
+The rules, four task skills and a README for every module are in the repository, so an agent can start with no setup: [AI-assisted development](docs/ai-assisted-development.md).
+
+## Contributing and security
+
+[CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
 Licence: [MIT](LICENSE).

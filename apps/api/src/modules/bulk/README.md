@@ -1,88 +1,95 @@
-# modules/bulk
+# Bulk operations
 
-Act on many records of one type at once: delete, restore or change. Each
-item goes through the record's own store (`RecordStore`), as its routes do:
-the policy check, the field-level check, the add-ons' hooks, legal holds, the
-record's audit entry and domain event. An item that fails does not stop the
-others.
+Delete, restore or change many records of one type at once. Each item goes through the same checks as on its own routes.
 
-## Turning it on
+## What it does
 
-In the feature module's imports: `BulkModule.forRecord(ITEM)`. The record's
-list description then says `capabilities.bulk`. Needs `QueuesModule` and
-Redis. `restore` is offered only with a recycle bin.
+- **Each item is checked** as on its own route: policy, field access, add-on hooks, legal holds, audit entry and domain event.
+- **One failure does not stop the others.** You get a result per item.
+- **Small runs answer in the request.** Larger ones, and every filter, run in the background with progress and Cancel.
 
-Bulk goes past the feature's service. A rule written there ("a record in use
-can't be deleted") holds on the record's own routes and not here: before you
-turn bulk on, move it to a hook, which both run
-(`deleting` or `updating` of a `@RecordExtension()`:
-[modules/records](../records/README.md), "Hooks").
+## Use it
 
-## Routes
+Generate a feature with it:
 
-- `POST /v1/<path>/bulk` `{ action, ids | filter, input? }`: `action` is
-  `delete`, `restore` or `update`; `ids` are 1 to 500 record ids, `filter`
-  the list route's own filters, `custom.<key>` too
-  (`{ "status": "draft", "title.startsWith": "Old" }`, at least one; `limit`,
-  `sort`, `deleted`… are refused); `input` is the record's PATCH body, its
-  add-ons' keys too (`custom`; `update` only): a key it does not take is
-  refused by its name, never dropped. Idempotent as the record's
-  create is. Up to `BULK_SYNC_LIMIT` ids (100) answer `200 { done, failed,
-skipped, results }`, one result per id in the order sent; more ids, and every
-  filter, are a job: `202 { id, status: 'queued' }`.
-- `GET /v1/bulk` (`?status=`, `?kind=`, cursor) and `GET /v1/bulk/{id}`: the
-  runs you queued in this tenant, with progress (after every group of 100 items), times and
-  result (10 000 item results kept; counts exact). Only the principal who
-  started a run sees it; kept 7 days.
-- `POST /v1/bulk/{id}/cancel` cancels a run of yours and answers with it. One
-  that waits reads `cancelled` from then on and changes nothing. One that runs
-  is ended by its worker before the next group of 100: what is done stays done,
-  `result` counts it, and the run reads `cancelled`. One that has ended stays
-  as it is.
+```bash
+pnpm feature:add invoices --addons bulk
+```
 
-Errors: `validation_failed`, `bulk_too_many`, `forbidden` (no permission for
-the action at all), `field_forbidden` (a filter on a field hidden from you).
-A failed item carries the code its own route would answer
-(`legal_hold`, `record_referenced`, `field_forbidden`…); an id that is missing
-or not yours is `skipped` (`not_found`).
+### Turning it on
+
+By hand, in the feature module's imports:
+
+```ts
+import { BulkModule } from '../../modules/bulk/bulk.module.js';
+
+imports: [BulkModule.forRecord(INVOICE)],
+```
+
+The record's list description then says `capabilities.bulk`. It needs `QueuesModule` and Redis. `restore` is offered only with a recycle bin.
+
+**Bulk goes past your feature's service.** A rule written there ("a record in use can't be deleted") does not apply to bulk. Move it to a hook first: `deleting` or `updating` of a `@RecordExtension()`, which both paths run ([records](../records/README.md), "Hooks"). For the same reason, a read-only field your service derives is not recomputed by an `update`.
+
+```http
+POST /v1/invoices/bulk
+Content-Type: application/json
+Idempotency-Key: 6f1c2a9e-bulk-1
+
+{ "action": "delete", "filter": { "status": "draft" } }
+```
 
 ## In the web app
 
-`pnpm feature:add` with this add-on writes a list with checkboxes: the ticked
-rows, or everything the filter matches, are deleted, or restored in the recycle
-bin. A run's dialog shows its progress, with Cancel; "Downloads & jobs" lists
-the runs. For a page of your own, and for a change (`update`, with its
-`input`), give `useBulkActions()`
-(`apps/web/src/features/bulk/use-bulk-actions.tsx`) the actions, its `render`
-to `ListPage` as `bulkActions`, and put its `dialogs` beside the list.
+The generated feature has a list with checkboxes. The ticked rows, or everything the filter matches, are deleted, or restored in the recycle bin. A run's dialog shows progress, with Cancel. "Downloads & jobs" lists the runs.
+
+For your own page, or for `update` with an `input`, give the actions to `useBulkActions()` (`apps/web/src/features/bulk/use-bulk-actions.tsx`). Give its `render` to `ListPage` as `bulkActions`, and put its `dialogs` beside the list.
+
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `POST /v1/<records>/bulk` | the action's permission, then each record | `{ action, ids \| filter, input? }`. 200 with results, or 202 `{ id, status: 'queued' }` |
+| `GET /v1/bulk` | the principal who started the runs | your queued runs in this tenant, newest first; `?status=`, `?kind=`, cursor |
+| `GET /v1/bulk/{id}` | the principal who started it | progress, times and result |
+| `POST /v1/bulk/{id}/cancel` | the principal who started it | cancels it and answers with it |
+
+The body of `POST …/bulk`:
+
+- `action`: `delete`, `restore` or `update`.
+- `ids`: 1 to 500 record ids. Or `filter`, not both.
+- `filter`: the list route's filters, `custom.<key>` included, at least one. `limit`, `sort` and `deleted` are refused.
+- `input`: the record's `PATCH` body, `custom` included, for `update` only. A key it does not take is refused by name, never dropped.
+
+Idempotency works as on the record's create.
+
+Errors: `validation_failed`, `bulk_too_many`, `forbidden` (no permission for the action at all), `field_forbidden` (a filter on a field hidden from you). A failed item carries its route's code (`legal_hold`, `record_referenced`, `field_forbidden`). An id that is missing or not yours is `skipped` (`not_found`).
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `BULK_SYNC_LIMIT` | `100` | Most ids answered in the request itself (1 to 500). |
+
+## Limits
+
+- At most 500 ids in one request. Use a `filter` for more.
+- Results of 10 000 items are kept. Counts stay exact.
+- Finished runs are kept for 7 days. Runs answered in the request are not listed.
+- A filtered page of `GET /v1/bulk` may hold fewer items than `limit`, even none. Follow `nextCursor` until it is null.
+- **Cancel:** a waiting run changes nothing. A running one stops before the next group of 100, and what is done stays done. A finished one stays as it is.
+- A lost worker fails the run. Items already done stay done. A run is never retried.
+- A database error rolls back its whole group and stops the run. Earlier groups stay done.
+
+## Audit and events
+
+- `bulk.started` (`targetId` is the run id), then each record's own entry, then `bulk.finished`, or `bulk.failed` with its reason. All carry `runId`. A cancelled run also has `bulk.cancelled`.
+- Realtime: `bulk.progress`, `bulk.finished`, `bulk.failed`.
+- A watcher of changed records hears once per run (`record.bulk-changed`). It links to the record list filtered by `?bulkRun=<id>`, which every record list takes.
 
 ## How it works
 
-`BulkService` checks the action's permission, parses the selection and
-input (again in the worker), selects the records the principal may act on in
-SQL (`access.sqlFilter()`, keyset by id), and calls the store per record. The
-records are written in groups of 100 (`BULK_GROUP`), one transaction per group
-and a savepoint per record: one commit per group, and a record that fails
-(a 4xx) rolls back alone and is reported with its reason while the group goes
-on. Each record keeps its own audit entry and domain event, written in its
-group's transaction. A database error rolls back its whole group and stops the
-run; earlier groups stay done. Jobs run on the `bulk` queue (one attempt, never
-retried blindly; a lost worker fails the run, items done stay done). The
-principal is checked again when the job starts. Audit: `bulk.started` (the
-run's one line in the log, `targetId` the run id), then each record's own
-entry and `bulk.finished` (or `bulk.failed`, with its reason, when a
-queued run fails for good), all carrying the run id (`runId`, from
-`inAuditRun()`); a cancelled run has `bulk.cancelled` too, and ends with
-`bulk.finished`. Realtime: `bulk.progress`, `bulk.finished`, `bulk.failed`.
-A watcher of changed records hears once per run (`record.bulk-changed`),
-linking to the record list filtered by `?bulkRun=<id>`, which every record
-list takes.
+`BulkService` checks the action's permission, then parses the selection and input, again in the worker. It selects the records you may act on in SQL and calls the record store for each. Records are written in groups of 100: one transaction per group and a savepoint per record. A record that fails rolls back alone. Runs use the `bulk` queue, and the principal is checked again when the job starts.
 
-Limit: for the same reason, a field the feature's service derives (a read-only
-one) is not recomputed by an `update`.
+## Remove it
 
-Variable: `BULK_SYNC_LIMIT` (bulk.config.ts).
-
-Add-on: `pnpm feature:add --addons bulk` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `bulk.addon.js`): delete, restore or change many at once.
-
-Remove: `pnpm module:remove bulk` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+`pnpm module:remove bulk` is a dry run, and `--apply` does it. No other module uses it ([removing a module](../../../../../docs/removing-a-module.md)).

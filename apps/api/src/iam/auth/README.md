@@ -1,62 +1,76 @@
-# iam/auth
+# Authentication
 
-Who is calling. Sign-in with a password, the session cookie, access tokens
-(JWT) and API keys, built on @nestjs/authentication. Every request gets one
-principal (`principal.ts`): a user, an API client, a delegated principal a
-module declares, or none; the system principal is for jobs only and the
-guard refuses it on a request.
+Who is calling. This module does password sign-in, the session cookie, access tokens (JWT) and API keys, on `@nestjs/authentication`.
 
-## In a module
+## What it does
 
-- **Routes need credentials by default.** `@Public()` opens one.
-  `@CurrentUser() user: RequestPrincipal` reads the principal (the
-  signed-in user's `tenantId` is already the request's tenant).
-- **Narrow a route:** `@UserOnly()`, `@ClientOnly()`,
-  `@RecentAuthentication({ maxAgeMinutes? })` (403
-  `reauthentication_required`), `@OperatorOnly()` (members of the
-  operators' tenant), `@RequiresSwitch('auth.impersonation',
-'IMPERSONATION')` (404 `feature_off`), `@UserThrottle()` (this route's
-  limit per caller, in place of RATE_LIMIT_PER_CALLER a minute, which every
-  route has, or of an API client's own `rateLimitPerMinute`),
-  `@AddressThrottle()`, `@DuringOnboarding()`, `@DuringMfaEnrollment()`.
-- **A session checked outside a request** (a realtime socket's, at its
-  deadline): `SessionLifetime.endsAt(session, user)` is when it ends unless
-  used again (an impersonation: the environment's limits or its own end),
-  `SessionAuth.revalidate(session, host)` is the request's check, read
-  only (the account, the membership, the tenant's limits, an
-  impersonation's rules). What the global guards ask next:
-  `onboardingPending(user)`, `AuthPolicy.mfaEnrollmentRequired(user)`,
-  `SignInGates.admits(user, session)`.
-- **Tests:** `test/auth.ts`: `authModules()`, `createUser`, `signIn`,
-  `signedInUser`, `accessTokenFor`, `apiClient`.
+- **Every route needs credentials by default.** `@Public()` opens one.
+- **One principal per request** (`principal.ts`): a user, an API client, a delegated principal a module declares, or none.
+- **Never the system principal.** It is for jobs only, and a request that claims it is refused (401 `system_principal_refused`).
+- **A user's tenant is the request's tenant**, entered before anything queries.
+- **Password sign-in is throttled** per email and address, per email and per address (see [Limits](#limits)).
+- **Verify first.** A password set before its address was proved (a self sign-up) signs nobody in until the address is.
+- **An unknown email and a wrong password look the same:** same answer, same time.
+- **Guards run in order:** rate limit, authentication, per-caller limit, two-factor enrollment, onboarding, then authorization.
+- **Break-glass** (`Break-Glass` header, iam/break-glass): the request enters the grant's tenant read only. It is refused (403 `break_glass_invalid`) without a signed-in user, a grant source or a valid grant.
+- **Sessions are pruned** every hour at :25 UTC, on one instance: expired sessions and refresh-token families, 5000 rows a statement. No session's end is announced, only `auth.sign-ins-ended`.
+- **An API key's `lastUsedAt`** is written at most once a minute.
+
+## Use it
+
+In a feature's controller:
 
 ```ts
-const app = await bootModules(...authModules(), NotesModule);
-const { headers } = await signedInUser(app);
-await app.inject({ method: 'GET', url: '/v1/notes', headers });
+import { CurrentUser, Public } from '@nestjs/authentication';
+import type { RequestPrincipal } from '../../iam/auth/principal.js';
+import { RecentAuthentication } from '../../iam/auth/recent-authentication.js';
+import { UserOnly } from '../../iam/auth/user-only.decorator.js';
+
+@Public()
+@Get('status')
+status() {}
+
+@UserOnly() // a session cookie or an access token; an API key does not count
+@RecentAuthentication() // 403 reauthentication_required when the sign-in is old
+@Post('payouts')
+pay(@CurrentUser() user: RequestPrincipal) {}
 ```
+
+Other decorators that narrow a route:
+
+| Decorator | Effect |
+|---|---|
+| `@ClientOnly()` | API clients only. `@CurrentClient()` reads the client. |
+| `@RecentAuthentication({ maxAgeMinutes })` | A shorter window than `REAUTHENTICATION_MAX_AGE_MINUTES`. Never while impersonating. API clients are not checked. |
+| `@OperatorOnly()` | Members of the operators' tenant only (403 `operator_required`). |
+| `@RequiresSwitch('auth.impersonation', 'IMPERSONATION')` | 404 `feature_off` while the switch is off. |
+| `@UserThrottle({ limit, ttl })` | This route's limit per caller, instead of the default. |
+| `@AddressThrottle({ name, limit, ttl })` | A limit per address, shared by the routes of one `name`. |
+| `@DuringOnboarding()`, `@DuringMfaEnrollment()` | Reachable while onboarding or enrollment is pending. |
+| `@WithoutSso()` | Reachable by a session that "SSO required" refuses. |
+
+In an e2e test, `test/auth.ts` gives `authModules()`, `createUser`, `signIn`, `signedInUser`, `accessTokenFor` and `apiClient`:
+
+```ts
+const app = await bootModules(...authModules(), InvoicesModule);
+const { headers } = await signedInUser(app);
+await app.inject({ method: 'GET', url: '/v1/invoices', headers });
+```
+
+A browser signs in like this:
+
+```http
+POST /v1/auth/sign-in
+{ "email": "ana@acme.com", "password": "correct horse battery staple" }
+```
+
+The answer is `{ "signedIn": true, "mfaRequired": false }` and a session cookie. With two-factor on, `mfaRequired` is `true` until `POST /v1/auth/mfa/verify` (iam/account).
 
 ## Delegated principals
 
-A caller the app keeps no account for (a customer's end user, a kiosk, a
-device), with a short-lived token a module issues on behalf of an API
-client (`delegated-principal.ts`). The module brings its own verifier, an
-@nestjs/authentication `AuthenticationProvider` registered with
-`AuthenticationRegistry` at an `order` of its own, that returns
-`delegatedPrincipal(type, { subject, name, tenantId, clientId })`, and
-declares the type on it. Provider order matters because user JWT sign-in
-(`JwtAuth`, order `100`) ends the chain with 401 on any `Authorization:
-Bearer` JWT it cannot verify:
+A delegated principal is a caller the app keeps no account for: a customer's end user, a kiosk, a device. A module issues it a short-lived token on behalf of an API client. `test/fixtures/delegated` is a working example.
 
-- `SessionAuth` (`0`): `__Host-sid` cookie.
-- `ApiKeyAuth` (`1`): `sk_…` API keys (`API_KEY_PREFIX`, api-keys.ts; ignores other Bearer tokens).
-- Custom `Authorization: Bearer` providers: register **before `100`** (e.g.
-  `10`, returning `null` for tokens they do not own), or **before `0`** (e.g.
-  `-1`) when a browser page sends both a session cookie and a custom Bearer
-  token on the same request.
-- `JwtAuth` (`100`): user access-token JWTs (catch-all for Bearer).
-- Custom-header providers (e.g. `x-kiosk-token`): any unused order (`10` or
-  `> 100`).
+The module writes its own verifier, an `AuthenticationProvider` registered with `AuthenticationRegistry`. It returns `delegatedPrincipal(type, { subject, name, tenantId, clientId })` and declares the type:
 
 ```ts
 @Injectable()
@@ -69,134 +83,93 @@ export class KioskTokenAuth extends AuthenticationProvider<RequestPrincipal> { �
 menu(@CurrentUser() kiosk: RequestPrincipal) { … }
 ```
 
-- **Reaches** only the routes that name its type (`@AllowDelegated()`):
-  PrincipalGuard answers 403 `delegated_principal_refused` anywhere else,
-  `@Can.Anyone()` routes included, before any policy runs. `anyone: true`
-  in the declaration opens `@Can.Anyone()` routes too (never another
-  module's `@Can()` route). A type nobody declares, or an id not
-  `<type>:<subject>`, is a 401 `delegated_principal_undeclared`.
-- **Holds no role:** AccessService gives it no permission (every list
-  filter matches nothing); settings' targeting rules match nobody; it is
-  never an operator.
-- **Its tenant** is its client's: the request enters it as for anyone.
-- **Audit:** the actor is `delegated:<type>:<subject>`, labelled
-  `<name> (for client:<id>)`.
-- **Rate limit:** per caller, as a user's (RATE_LIMIT_PER_CALLER).
-- **Realtime:** a socket it opens joins its own room, not the tenant's,
-  unless the declaration says `tenantRoom: true` (modules/realtime).
-- **The module's job:** issuing the token, keeping it short-lived, and
-  refusing it once the client is inactive (the verifier runs on every
-  request). `test/fixtures/delegated` is a working example.
+Give the provider an `order`. It matters because user JWT sign-in ends the chain with a 401 on any `Authorization: Bearer` JWT it cannot verify.
 
-## Extending it (no registry, no forRoot options)
+| Provider | Order | Reads |
+|---|---|---|
+| `SessionAuth` | `0` | The `__Host-sid` cookie. |
+| `ApiKeyAuth` | `1` | `sk_…` API keys (`API_KEY_PREFIX`). It ignores other Bearer tokens. |
+| `JwtAuth` | `100` | User access tokens: every other Bearer. |
 
-Events (`auth.events.ts`, @nestjs/event-emitter, `emitAsync`):
-`auth.signed-in`, `auth.sign-in-failed`, `auth.session-ended`,
-`auth.token-session-ended`, `auth.token-session-replaced`,
-`auth.client-ip-denied`. iam/audit listens; auth never imports it. A sign-in
-has an id (`signInOf()`): a browser session's `metadata.sid`, which its
-rotations keep, or a token family's `sid` claim, which a step-up replaces
-(`auth.token-session-replaced`, `{ from, to }`). `auth.session-ended` carries
-it as `sid` once no session of it is left, and `auth.token-session-ended` when
-a family is revoked, so what a sign-in registered (a push device) can go with
-it; the prune job announces the sign-ins it ends, once per batch
-(`auth.sign-ins-ended`, `{ sids }`).
-`auth.password-verified` (in process, the
-password's SHA-1, never the password): iam/account re-checks it against
-breaches.
-`auth.policy-changed` (`{ tenantId }`, null for every tenant; `emit()` once
-the change committed): the module that keeps a rule about who may act in a
-tenant, or for how long, says it changed; modules/realtime then judges the
-open sockets again.
+- **A custom `Authorization: Bearer` provider** registers before `100` (for example `10`) and returns `null` for tokens it does not own.
+- **Use an order before `0`** (for example `-1`) when a browser page sends a session cookie and your Bearer token together.
+- **A custom header** (for example `x-kiosk-token`) takes any unused order.
 
-Discovery decorators (DiscoveryService, put on one provider of yours):
+What the principal may do:
 
-- `@AuthPolicySource()`: a tenant's `requireMfa`, `sessionIdleMinutes`,
-  `sessionMaxHours` (only shorter than the environment's),
-  `passwordMinLength`, `passwordHistory` and `allowsBreakGlass`
-  (iam/auth-policy). `AuthPolicy.assertPasswordLength(password, path,
-owner)` is the 400 `password_too_short` every route that sets a
-  password calls.
-- `@WhoAmIPart({ avatarUrl: z.string().nullable() })` (`who-am-i.ts`):
-  keys, with their Zod schemas, a provider's `whoAmI({ user, session })`
-  adds to `GET /v1/auth/me`; `@SignInMethodsPart({ signUp: z.boolean() })`:
-  keys its `signInMethods()` adds to `GET /v1/auth/methods`. A key declared
-  twice fails the boot. The OpenAPI document types both answers from the
-  parts' schemas (`declaredShape()`, core/http/openapi.ts).
-- `@HostTenantResolver()`: `tenantOfHost(host)` for tenants' own domains.
-- `@ImpersonationRules()` (`impersonation.ts`): `mayImpersonate(actor,
-target)`, who may act as whom (iam/impersonation). SessionAuth asks it, in
-  the impersonation's tenant, on every request of a running one; without
-  one, an impersonation session is refused.
-- `@BreakGlassGrantSource()` (`break-glass-session.ts`): `open(user,
-grantId, request)` checks a request naming a grant (`Break-Glass`
-  header, iam/break-glass); PrincipalGuard then enters the grant's tenant
-  read only and sets `user.breakGlass`. Without one, the header is a 403
-  `break_glass_invalid`.
-- `@ReauthenticationMethods()`: more ways back for a 403
-  `reauthentication_required` (passkeys, MFA).
-- `@AuthenticationOptionsPart(ctx => options)`: a slice of
-  @nestjs/authentication's options (a duplicate key fails the boot).
+- **It reaches only routes that name its type** (`@AllowDelegated()`). Anywhere else is 403 `delegated_principal_refused`, `@Can.Anyone()` routes included, before any policy runs.
+- **`anyone: true`** in the declaration also opens `@Can.Anyone()` routes. It never opens another module's `@Can()` route.
+- **An undeclared type**, or an id that is not `<type>:<subject>`, is 401 `delegated_principal_undeclared`.
+- **It holds no role.** Every list filter matches nothing, settings' targeting rules match nobody, and it is never an operator.
+- **Its tenant** is its client's.
+- **Audit** shows the actor `delegated:<type>:<subject>`, labelled `<name> (for client:<id>)`.
+- **Rate limit** is per caller, as a user's.
+- **A realtime socket** it opens joins its own room, not the tenant's, unless `tenantRoom: true`.
+- **Your module** issues the token, keeps it short-lived, and refuses it once the client is inactive. The verifier runs on every request.
 
-- `@SignInGate()` (`sign-in-gate.ts`): a tenant's say in a password or
-  passkey sign-in, `signInTenant(user, method)` and
-  `assertSignInTenant(user, tenantId, method)` (iam/sso's "SSO required":
-  403 `sso_required`), and `admits(principal, session)`, whether a session
-  already open may act. Password sign-in here and account's token, passkey
-  and native sign-ins ask it through `SignInGates`, as a realtime connection
-  does. `@WithoutSso()` marks
-  the routes a session refused by "SSO required" still reaches (sign-out,
-  the tenants list and switch, an invitation's acceptance, signing out
-  everywhere); the module that enforces the rule reads it.
+## Extension points
 
-At most one provider each for the policy, host resolver, sign-in gate,
-break-glass grants and impersonation rules (two fail the boot). None means the environment's limits, no tenant
-domains, and sign-ins in the last chosen tenant.
+There is no registry and no `forRoot` option. Put a discovery decorator on one provider of yours.
+
+| Decorator | Gives auth |
+|---|---|
+| `@AuthPolicySource()` | A tenant's `requireMfa`, `sessionIdleMinutes`, `sessionMaxHours` (only shorter than the environment's), `passwordMinLength`, `passwordHistory`, `allowsBreakGlass` (iam/auth-policy). |
+| `@WhoAmIPart({ avatarUrl: z.string().nullable() })` | Keys your `whoAmI({ user, session })` adds to `GET /v1/auth/me`. |
+| `@SignInMethodsPart({ signUp: z.boolean() })` | Keys your `signInMethods()` adds to `GET /v1/auth/methods`. |
+| `@HostTenantResolver()` | `tenantOfHost(host)`, for tenants' own domains. |
+| `@ImpersonationRules()` | `mayImpersonate(actor, target)` (iam/impersonation). Asked on every request of a running impersonation. Without one, an impersonation session is refused. |
+| `@BreakGlassGrantSource()` | `open(user, grantId, request)` (iam/break-glass). |
+| `@ReauthenticationMethods()` | More ways back after a 403 `reauthentication_required`. |
+| `@AuthenticationOptionsPart(ctx => options)` | A slice of `@nestjs/authentication`'s options. |
+| `@SignInGate()` | A tenant's say in a sign-in: `signInTenant`, `assertSignInTenant` (403 `sso_required`) and `admits(principal, session)` for open sessions (iam/sso). |
+
+- **At most one provider** each for the policy, host resolver, sign-in gate, break-glass grants and impersonation rules. Two fail the boot.
+- **Duplicates fail the boot** for a who-am-I or sign-in-methods key, and for an authentication option.
+- **Without a provider**, the environment's limits apply, there are no tenant domains, and a sign-in lands in the last chosen tenant.
+- **`AuthPolicy.assertPasswordLength(password, path, owner)`** is the 400 `password_too_short` every route that sets a password calls.
+
+Events (`auth.events.ts`, `@nestjs/event-emitter`). iam/audit listens; auth never imports it.
+
+- `auth.signed-in`, `auth.sign-in-failed`, `auth.client-ip-denied`.
+- `auth.session-ended` carries the sign-in's `sid` once no session of it is left. `auth.token-session-ended` fires when a token family is revoked.
+- `auth.token-session-replaced` (`{ from, to }`): a step-up replaced a token family's `sid`. A browser session keeps its `sid` through rotations (`signInOf()`).
+- `auth.sign-ins-ended` (`{ sids }`): the prune job's, once per batch. Use these to drop what a sign-in registered, such as a push device.
+- `auth.password-verified` (in process): carries the password's SHA-1, never the password. iam/account checks it against breaches.
+- `auth.policy-changed` (`{ tenantId }`, null for every tenant): emit it once your change commits. modules/realtime then judges open sockets again.
+
+To check a session outside a request (a realtime socket), use `SessionLifetime.endsAt(session, user)` and `SessionAuth.revalidate(session, host)`. Then ask what the global guards ask: `onboardingPending(user)`, `AuthPolicy.mfaEnrollmentRequired(user)`, `SignInGates.admits(user, session)`.
 
 ## Routes
 
-`POST /v1/auth/sign-in`, `POST /v1/auth/sign-out`; `GET /v1/auth/me`
-(the user, the tenant, `mfaEnrollmentRequired`, `onboardingRequired`, the
-session's lifetime, then the parts: iam/account adds `mfaEnabled`,
-`hasPassword`, `authentication`, `can`), reachable during MFA enrollment,
-onboarding, maintenance and "SSO required"; `GET /v1/auth/methods`
-(public: `password`, then the parts).
+| Route | Who | Does |
+|---|---|---|
+| `POST /v1/auth/sign-in` | public | Password sign-in; sets the session cookie. 401 wrong credentials, 403 `sso_required`, 429 `rate_limited`, plus bot check codes. |
+| `POST /v1/auth/sign-out` | signed in | Ends this browser's session (401 without one). |
+| `GET /v1/auth/me` | users | The user, the tenant, `mfaEnrollmentRequired`, `onboardingRequired`, the session's lifetime, and modules' parts. Reachable during enrollment, onboarding, maintenance and "SSO required". |
+| `GET /v1/auth/methods` | public | How one may sign in: `password`, plus modules' parts. |
 
-A password sign-in (this one and account's `POST /v1/auth/token`) is limited
-to 5 tries per email and address and 20 per email in 15 minutes
-(`PasswordSignInThrottle()`), and to 30 failed ones a minute per address
-whatever the emails (`PasswordSignIn`, in Redis): past either, 429
-`rate_limited` with `Retry-After`. A success never counts toward the 30.
+## Settings
 
-## Guard order
+| Variable | Default | Does |
+|---|---|---|
+| `SESSION_IDLE_MINUTES` | `120` | A browser session ends after this long without a request. A tenant may only shorten it. |
+| `SESSION_MAX_HOURS` | `12` | A session ends this long after sign-in. A tenant may only shorten it, which then also limits its token families. |
+| `SESSION_COOKIE_SECURE` | `on` | Off only for plain HTTP on a host other than localhost; the cookie is then `sid`, not `__Host-sid`. |
+| `JWT_SECRET` | a key made once and kept in the database | Signs access tokens (HS256, at least 32 bytes). |
+| `API_CLIENTS` | `on` | Off: an API key gets 401 and the client routes answer 404 `feature_off`. |
+| `IMPERSONATION` | `off` | Off: impersonating sessions end at their next request and the start routes answer 404 `feature_off`. |
+| `REAUTHENTICATION_MAX_AGE_MINUTES` | `10` | How long a sign-in counts as recent. |
+| `OPERATOR_TENANT` | none | The operators' tenant slug. Unset with several tenants: nobody is an operator. |
 
-Throttling, then `PrincipalGuard` (authenticates, refuses the system
-principal, enters the user's tenant, or a break-glass grant's read only), `MfaEnrollmentGuard`,
-`OnboardingGuard`, then authorization: each needs the principal before it.
+## Limits
 
-## Jobs
+- **Password sign-in** (here and `POST /v1/auth/token`): 5 tries per email and address, and 20 per email from all addresses, in 15 minutes.
+- **Also 30 failed sign-ins a minute per address**, whatever the emails. Past any limit: 429 `rate_limited` with `Retry-After`. A success never counts toward the 30.
+- **Per email limit:** past it, that address's owner is refused too until the window ends.
+- **Every route** has a limit per address, then per signed-in caller (`RATE_LIMIT_PER_CALLER` a minute, or an API client's own).
+- **First administrator:** routes without `@DuringOnboarding()` answer 403 `onboarding_required` until the placeholder email and generated password are replaced.
+- **Required two-factor:** routes without `@DuringMfaEnrollment()` answer 403 `mfa_enrollment_required`. API clients and impersonations are never held.
 
-`SessionPruneJob` (`session-prune.job.ts`): every hour at :25 UTC, on one
-instance (@nestjs/locks), deletes expired sessions and refresh-token
-families, 5000 rows a statement; no session's end is announced (an expired
-one authenticates nothing already), only the sign-ins that ended with them
-(`auth.sign-ins-ended`). An API key's `lastUsedAt` is written at
-most once a minute: a request whose key row shows a use within the minute
-writes nothing, and the write itself is conditional, for instances racing.
+## Remove it
 
-## Variables
-
-`auth.config.ts`: `SESSION_IDLE_MINUTES` (120), `SESSION_MAX_HOURS` (12),
-`SESSION_COOKIE_SECURE` (on), `JWT_SECRET` (unset: a key kept in core/secrets),
-`API_CLIENTS` (on), `IMPERSONATION` (off), `REAUTHENTICATION_MAX_AGE_MINUTES` (10),
-`OPERATOR_TENANT` (the operators' tenant slug; unset with TENANCY=multi
-means nobody is an operator).
-
-## Tests
-
-Unit specs next to the code; `auth.e2e-spec.ts`, `user-throttle.e2e-spec.ts`
-(the limit per caller, an API client's own),
-`test/fixtures/delegated/test-kiosks.e2e-spec.ts` (delegated principals),
-`drizzle-authentication.store.e2e-spec.ts` (the package's store contract,
-the prune job),
-`single-tenant.e2e-spec.ts`.
+`pnpm module:remove auth` is a dry run, and it refuses: nearly every other module uses this one. Keep it. See [removing a module](../../../../../docs/removing-a-module.md).

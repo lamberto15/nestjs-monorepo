@@ -168,5 +168,8 @@ storybook-static
 .data
 
 # Agent skills that pnpm installs from dependencies (pnpm-workspace.yaml permissions).
-.agents/skills/
-.claude/skills/
+.agents/skills/*
+.claude/skills/*
+# The template's own: .agents/skills has them, .claude/skills links to them.
+!.agents/skills/template-*
+!.claude/skills/template-*

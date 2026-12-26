@@ -1,16 +1,110 @@
-# modules/sequences
+# Sequences
 
-Human-readable numbers (`INV-2026-00042`): gapless per tenant, next to the UUID the API keys by.
+Human-readable numbers such as `INV-2026-00042`, gapless per tenant. They sit beside the UUID the API keys records by.
 
-- **`SequencesService.next(name, { prefix, perYear, width, scope })`** takes the next number in the caller's current transaction (`@Transactional()` or `TransactionHost.withTransaction()`; outside one it throws). The counter row is locked until commit: no duplicates, and a rollback leaves no gap. A busy series serializes its writes: number only what people quote.
-- **Naming series** (Frappe's): administrators define formats per numbered subject, `INV-.YYYY.-.MM.-.#####`, at `/v1/naming-series` (`Access.manageNamingSeries`; reads for anyone signed in). Patterns have date parts, variables (`FY`, `ABBR`: settings `numbering.fiscalYearStart`, `numbering.abbreviation`), the record's fields in braces, and one counter. The counter is keyed by what the pattern prints around it; selection: the body's `namingSeriesId`, then conditions by priority, then the default, then the declared format (which carries on its counter). Counters can be set (never below what is taken), and a pattern previewed.
-- **A module that numbers records** imports `SequencesModule.forFeature({ subjects: [{ subject, sequence, declared, fields }], variables })` and, in its create transaction, calls `NamingSeriesService.next(subject, { seriesId, values: body })`. Example: `test/fixtures/sequences/numbered-widgets.ts`.
-- **A record's number:** `SequencesModule.forRecord(RECORD, { prefix?, perYear?, width? })` in the feature's imports, with `numberColumns()` and `numberIndex(RECORD)` in its `recordTable()` (`{ columns: numberColumns(), extras: numberIndex(RECORD) }`) and `NUMBER_BODY` / `NUMBER_RESPONSE` in its `recordSchemas()` (sequences.record.ts). The record's `creating` hook takes the number in the create's transaction (no gap on a rollback; the body's `namingSeriesId`, else the tenant's rules, else the declared format, by default the subject's initials, per year, five digits). `?number=` and `?sort=number` on its list, on the number's index `(tenant_id, number, id)`. Example: `test/fixtures/sequences`.
-- **A record's own field from a series:** `SequencesModule.forRecord(RECORD, format, { field: 'reference' })` numbers that field instead (no `number` column; an optional `.unique()` string field, checked at startup), with `NUMBER_BODY` in its `recordSchemas()`, when a create leaves it empty; a value typed in is kept, and a number a record already holds is skipped (Frappe fails there until the counter is moved). Its patterns print the record's other fields, as a number's do. Example: `test/fixtures/sequences/referenced-items.module.ts`.
-- **Referenced records' fields:** a record's series (either form of `forRecord()`) may also test and print the fields of the records it refers to, up a chain of references to 5 levels (`MAX_REFERENCE_DEPTH`), named by the references followed and the field: with `companyId` to a company that has a `code`, a series with the condition `company_code` is `GLX` and the pattern `.{company_code}.-.####` numbers that company's records `GLX-0001`, while the default numbers the others; with D → C → B → A, D's pattern `.{c_b_a_code}.-.{c_b_code}.-.{c_code}.-.######` prints `A01-B02-C03-000001`. Each value printed around the counter has its own counter, so one series counts per company. The developer only declares the fields: each record's reference to its parent, the `code` on it. A level is read only when a series uses it, one lookup each, once per transaction for a record an import's rows share; read whether or not the creator may read those records. A value missing when the pattern prints it is a 400. Example: the `item_code` tests in `sequences.record.e2e-spec.ts`.
-- **Variable:** `SEQUENCES_TIMEZONE` (the zone of year, month and day in numbers; default UTC).
-- **Tables:** `sequences`, `naming_series` (tenant tables).
+## What it does
 
-Add-on: `pnpm feature:add --addons sequences` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `sequences.addon.js`): a human-readable number on each record. A field `reference:string!numbered` in `--fields` takes the add-on in its other form: that field, filled when a create leaves it empty, and no `number` column.
+- **A number is taken in the create's transaction.** A rollback leaves no gap, and two writes never get the same number.
+- **Administrators define formats**, called naming series, such as `INV-.YYYY.-.MM.-.#####`.
+- **A new record uses** the series its body names (`namingSeriesId`), else the first series by priority whose conditions hold, else the default, else the format in code.
+- **A format in code** is the subject's initials, per year, five digits. A series that prints the same carries on its counter.
+- **A number never changes** after it is assigned.
 
-Remove: `pnpm module:remove sequences` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+## Use it
+
+### A record's number
+
+Use the generator: `pnpm feature:add <name> --addons sequences` ([adding a feature](../../../../../docs/adding-a-feature.md)). A field `reference:string!numbered` in `--fields` numbers that field instead.
+
+By hand, add these to the feature:
+
+```ts
+import { SequencesModule } from '../../modules/sequences/sequences.module.js';
+import { numberColumns, numberIndex, NUMBER_BODY, NUMBER_RESPONSE } from '../../modules/sequences/sequences.record.js';
+
+// invoices.module.ts
+imports: [SequencesModule.forRecord(INVOICE, { prefix: 'INV' })] // { prefix?, perYear?, width? }
+
+// invoices.tables.ts
+recordTable(INVOICE, { columns: numberColumns(), extras: numberIndex(INVOICE) })
+
+// invoice.schemas.ts
+recordSchemas(INVOICE, { body: NUMBER_BODY, response: NUMBER_RESPONSE })
+```
+
+The record shows `number`, and its list takes `?number=` and `?sort=number`.
+
+**Number a field of your own** with `SequencesModule.forRecord(INVOICE, undefined, { field: 'reference' })`. It takes `NUMBER_BODY` in the schemas, and no `number` column.
+
+- The field must be an optional, unique, writable string. This is checked at startup.
+- A create that leaves it empty takes the next number. A value typed in is kept.
+- A number a record already holds is skipped.
+
+**Without a record**, call `SequencesService` inside a transaction (`@Transactional()`); outside one it throws.
+
+```ts
+const { formatted } = await this.sequences.next('invoice', { prefix: 'INV', perYear: true, width: 5 });
+```
+
+It also takes `scope` (a series apart, per unit or client), `at` and `separator`.
+
+**Let administrators format your own numbering** with `SequencesModule.forFeature()`. Then call `NamingSeriesService.next(subject, { seriesId, values: body })` in your create transaction.
+
+```ts
+SequencesModule.forFeature({
+  subjects: [{ subject: 'Widget', sequence: 'widget', declared: { prefix: 'W', width: 3 }, fields: { region: 'text' } }],
+  variables: [], // your own, `{ name, description, resolve }`
+})
+```
+
+## Patterns
+
+Parts are separated by dots.
+
+| Part | Prints |
+| --- | --- |
+| `INV-` | Text: letters, digits, `-`, `_`, `/`. |
+| `YYYY` `YY` `MM` `DD` `JJJ` `WW` | Year, month, day, day of year, ISO week. |
+| `FY`, `ABBR` | Fiscal year and tenant abbreviation (settings `numbering.fiscalYearStart`, `numbering.abbreviation`; empty means the slug in capitals). |
+| `{customer}` | A field of the record, at most 40 characters of it. |
+| `#####` | The counter. Its length is the zero-padding. |
+
+- A pattern has exactly one counter, at most 12 digits, and is at most 200 characters.
+- The counter needs a non-digit beside it: a separator, date part, variable or field.
+- **The counter is keyed by what the pattern prints around it.** It restarts when a date part changes, and each field value counts on its own. Two patterns that print the same share a counter.
+- A field or variable with no value is a 400 when a record is numbered.
+- A series may take its dates from a date field of the record (`dateField`).
+- A series may have up to 10 conditions (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`), all of which must hold.
+
+**Fields of referred records** work up to 5 levels, named by the references followed. With `companyId` to a company that has a `code`, the pattern `.{company_code}.-.####` numbers that company's records `GLX-0001`. They are read even if the creator cannot read the company.
+
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/naming-series` | signed in | Lists series, each with the next number. |
+| `GET /v1/naming-series/subjects` | signed in | Lists numbered subjects, their code format and usable fields. |
+| `GET /v1/naming-series/variables` | signed in | Lists variables. |
+| `GET /v1/naming-series/{id}` | signed in | Shows one. |
+| `GET /v1/naming-series/{id}/counter` | signed in | Shows this period's counter and next number. |
+| `POST /v1/naming-series/preview` | `Access.manageNamingSeries` | Shows what a pattern would give. 400 `validation_failed`. |
+| `POST /v1/naming-series` | `Access.manageNamingSeries` | Creates one; a subject's first is its default. 400, 409 `naming_series_conflict`. Audited. |
+| `PATCH /v1/naming-series/{id}` | `Access.manageNamingSeries` | Changes it, or makes it the default. 400, 409 `naming_series_conflict`. Audited. |
+| `DELETE /v1/naming-series/{id}` | `Access.manageNamingSeries` | Deletes it. Numbers and counters stay. The oldest series left becomes default. Audited. |
+| `PUT /v1/naming-series/{id}/counter` | `Access.manageNamingSeries` | Sets `current`; the next is `current + 1`. 409 below the last taken. Audited. |
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `SEQUENCES_TIMEZONE` | `UTC` | The time zone that decides a number's year, month and day. |
+
+## Limits
+
+- A busy series serializes its writes on one counter row. Number only what people quote.
+- A record created before numbering has `number: null`.
+- Each tenant numbers its own series. The tables are `sequences` and `naming_series`.
+
+## Remove it
+
+`pnpm module:remove sequences` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). No other module needs to go first. The web app's naming series page goes with it.

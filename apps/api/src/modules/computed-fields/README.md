@@ -1,46 +1,53 @@
-# modules/computed-fields
+# Computed fields
 
-Values derived from a record's fields by an expression (modules/expressions),
-declared once, computed each time a record is shown, never stored: totals,
-durations, derived statuses.
+Values derived from a record's fields by an expression, such as totals, durations and derived statuses. They are declared once, computed on each read and never stored.
+
+## What it does
+
+- **Computed on every read:** lists, one record and the answer to a write. `fields=` may pick them.
+- **Part of the `ETag`**, because they depend only on the record.
+- **Null** when a value they read is empty or cannot be computed (division by zero, two currencies).
+- **Respects field permissions.** A computed field that reads a field you may not see, even through another computed field, is left out too.
+
+## Use it
+
+Generate a feature with it:
+
+```bash
+pnpm feature:add invoices --addons computed-fields
+```
+
+Or by hand:
 
 ```ts
-// <item>.record.ts
+// invoice.computed.ts
+import { computed, defineComputed } from '../../modules/computed-fields/computed-fields.js';
+
 export const INVOICE_COMPUTED = defineComputed(INVOICE, {
   total: computed.money('quantity * unitPrice'),
   late: computed.bool('paidOn > dueOn'),
   status: computed.string("if(paidOn == null, 'open', 'paid')"),
 });
-// <item>.schemas.ts
+```
+
+```ts
+// invoice.schemas.ts
 recordSchemas(INVOICE, { response: computedResponse(INVOICE_COMPUTED) });
-// <item>s.module.ts
+
+// invoices.module.ts
 imports: [ComputedFieldsModule.forRecord(INVOICE, INVOICE_COMPUTED)],
 ```
 
-- **Kinds**: `int`, `decimal` (a string), `money` (`{ amount, currency }`),
-  `string`, `bool`, `date`, `datetime`: each the API type of the field
-  kind of that name. An expression reads the record's fields (not JSON
-  ones), `createdAt`, `updatedAt` and the other computed fields.
-- **Checked when it loads** (`defineComputed`): an expression that doesn't
-  compile or isn't the declared kind, a cycle (`a → b → a`), or a name the
-  record already shows is an Error naming the field, at startup and in
-  every test.
-- **Shown** on every read (lists, one record, a write's answer), `fields=`
-  may pick them, and they are in the ETag (they depend only on the row).
-  Null when a value they read is empty or can't be computed (a division by
-  zero, two currencies).
-- **Permissions**: a computed field that reads, directly or through another,
-  a field the reader may not see on that record is left out too. Naming
-  one in the record's permission `fields` restricts it like a stored field.
-- **Not** filterable, sortable or searchable: there is no column. Store the
-  value in a field the service sets when a list needs it. No clock in the
-  language: a value changing with time alone would change the ETag without
-  a write.
+- **Kinds:** `int`, `decimal` (a string), `money` (`{ amount, currency }`), `string`, `bool`, `date`, `datetime`. Each is the API type of the field kind of that name.
+- **An expression** ([expressions](../expressions/README.md)) reads the record's fields (not JSON ones), `createdAt`, `updatedAt` and other computed fields.
+- **To restrict one**, name it in the record's permission `fields`, like a stored field.
 
-No routes, tables or variables.
+## Limits
 
-Add-on: `pnpm feature:add --addons computed-fields` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `computed-fields.addon.js`): values derived by an expression on every read.
+- **Not filterable, sortable or searchable:** there is no column. When a list needs that, store the value in a field your service sets.
+- **No clock.** A value that changed with time alone would change the `ETag` without a write.
+- **A bad declaration is an error** at startup and in every test: an expression that does not compile or is not the declared kind, a cycle, or a name the record already shows.
 
-## Remove
+## Remove it
 
-`pnpm module:remove computed-fields` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+`pnpm module:remove computed-fields` is a dry run, and `--apply` does it. No other module uses it. Features that import it must drop it first ([removing a module](../../../../../docs/removing-a-module.md)).

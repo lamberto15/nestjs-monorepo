@@ -1,0 +1,187 @@
+import {
+  copyFileSync,
+  existsSync,
+  globSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
+import { defineConfig } from 'vitepress';
+import llms from 'vitepress-plugin-llms';
+import {
+  catalog,
+  fileOf,
+  linkOf,
+  pageOf,
+  read,
+  REPOSITORY,
+  ROOT,
+  SECTIONS,
+  slugify,
+  titleOf,
+} from './pages.mjs';
+import { EXPLORER_PAGE, routesPage } from './routes.mjs';
+import { settingsPage } from './settings.mjs';
+
+const SITE = 'https://lamberto15.github.io';
+const BASE = '/nestjs-monorepo/';
+const DESCRIPTION =
+  'A NestJS 12 template for business applications: multi-tenant, with sign-in, permissions, records, background work and a web app, as modules you keep or delete.';
+
+const { version } = JSON.parse(read('template.json'));
+
+// The API's document, under the name of this project and not of a copy's
+// (src/core/http/openapi.ts has the placeholder).
+const openapi = JSON.parse(read('packages/api-client/openapi.json'));
+openapi.info = { title: 'nestjs-monorepo API', version };
+
+const versions = globSync('docs/releases/[0-9]*.md', { cwd: ROOT })
+  .map((file) => path.basename(file, '.md'))
+  .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+
+// What the code generates already, as pages (git-ignored).
+const generated = path.join(ROOT, 'website/generated');
+mkdirSync(generated, { recursive: true });
+writeFileSync(
+  path.join(generated, 'settings.md'),
+  settingsPage(read('apps/api/env.example')),
+);
+writeFileSync(
+  path.join(generated, 'api-reference.md'),
+  routesPage(openapi, `${SITE}${BASE}api/`),
+);
+writeFileSync(
+  path.join(generated, 'releases.md'),
+  `---
+editLink: false
+---
+
+# Releases
+
+What each release changes, breaks and asks of a project that merges it. How to take one: [upgrading](../../docs/upgrading.md). Releases up to 0.9.0 have no notes.
+
+${versions.map((each) => `- [${each}](../../docs/releases/${each}.md)`).join('\n')}
+`,
+);
+
+const item = (name) => ({ text: titleOf(fileOf(name)), link: `/${name}` });
+
+const files = globSync('**/*.md', {
+  cwd: ROOT,
+  exclude: (name) => /^(node_modules|dist|dist-dev|\.git)$/.test(name),
+});
+const markdownLink = (from, href) => {
+  const [page, anchor] = linkOf(from, href).split('#');
+  if (!page.startsWith('/')) return linkOf(from, href);
+  return `${SITE}${BASE}${page.slice(1)}.md${anchor ? `#${anchor}` : ''}`;
+};
+
+export default defineConfig({
+  title: 'nestjs-monorepo',
+  description: DESCRIPTION,
+  lang: 'en-US',
+  base: BASE,
+  srcDir: '..',
+  outDir: 'dist',
+  cleanUrls: true,
+  // Everything that is no page: the site's own index and generated pages, the
+  // guides, the modules' READMEs and the two policies are.
+  srcExclude: files.filter((file) => !pageOf(file)).concat('**/node_modules/**'),
+  rewrites: (file) => pageOf(file) ?? file,
+  sitemap: { hostname: SITE + BASE },
+  ignoreDeadLinks: 'localhostLinks',
+  markdown: {
+    // The files are GitHub's Markdown: `<name>` and `{{ value }}` are text.
+    html: false,
+    anchor: { slugify },
+    config(md) {
+      md.renderer.rules.code_inline = (tokens, at, _options, _env, self) =>
+        `<code v-pre${self.renderAttrs(tokens[at])}>${md.utils.escapeHtml(tokens[at].content)}</code>`;
+      md.core.ruler.push('repository-links', ({ tokens, env }) => {
+        const from = path.relative(ROOT, env.path);
+        for (const token of tokens.flatMap(({ children }) => children ?? [])) {
+          if (token.type === 'link_open')
+            token.attrSet('href', linkOf(from, token.attrGet('href')));
+        }
+      });
+    },
+  },
+  vite: {
+    plugins: [
+      // The pages are outside this folder, where `vue` does not resolve: the
+      // server build leaves it to where its output runs, inside it.
+      {
+        name: 'vue-from-here',
+        enforce: 'pre',
+        resolveId: (id, _importer, { ssr }) =>
+          ssr && /^vue(\/|$)/.test(id) ? { id, external: true } : null,
+      },
+      llms({
+        domain: SITE,
+        title: 'nestjs-monorepo',
+        description: DESCRIPTION,
+        // Old release notes would only tell an agent what is no longer so.
+        ignoreFiles: ['docs/releases/**'],
+        // The index and a file per page are what an agent reads.
+        generateLLMsFullTxt: false,
+        // A hidden <div>, which these pages would show as text (`html: false`).
+        injectLLMHint: false,
+      }),
+    ],
+    build: { chunkSizeWarningLimit: 4000 },
+  },
+  buildEnd({ outDir }) {
+    const api = path.join(outDir, 'api');
+    mkdirSync(api, { recursive: true });
+    writeFileSync(path.join(api, 'openapi.json'), JSON.stringify(openapi));
+    writeFileSync(path.join(api, 'index.html'), EXPLORER_PAGE);
+    copyFileSync(
+      path.join(ROOT, 'website/node_modules/@scalar/api-reference/dist/browser/standalone.js'),
+      path.join(api, 'scalar.js'),
+    );
+    // The .md of each page links to the .md of the others.
+    for (const from of files) {
+      const file = path.join(outDir, pageOf(from) ?? '');
+      if (!file.endsWith('.md') || !existsSync(file)) continue;
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf8').replace(
+          /\]\(([^)\s]+)\)/g,
+          (_, href) => `](${markdownLink(from, href)})`,
+        ),
+      );
+    }
+  },
+  themeConfig: {
+    search: { provider: 'local' },
+    nav: [
+      { text: 'Docs', link: '/introduction', activeMatch: '^/(?!modules|core/|iam/|releases)' },
+      { text: 'Modules', link: '/modules', activeMatch: '^/(modules|core/|iam/)' },
+      { text: 'AI', link: '/ai-assisted-development' },
+      { text: version, link: `/releases/${version}` },
+    ],
+    sidebar: [
+      ...Object.entries(SECTIONS).map(([text, names]) =>
+        names.length === 1 ? item(names[0]) : { text, collapsed: false, items: names.map(item) },
+      ),
+      {
+        text: 'Modules',
+        link: '/modules',
+        collapsed: false,
+        items: catalog().map(({ text, modules }) => ({
+          text,
+          collapsed: true,
+          items: modules.map(({ level, name }) => ({ text: name, link: `/${level}/${name}` })),
+        })),
+      },
+    ],
+    outline: { level: [2, 3] },
+    socialLinks: [{ icon: 'github', link: REPOSITORY }],
+    editLink: {
+      text: 'Edit this page on GitHub',
+      pattern: `${REPOSITORY}/edit/main/:path`,
+    },
+    footer: { message: `MIT licensed. These pages describe release ${version}.` },
+  },
+});

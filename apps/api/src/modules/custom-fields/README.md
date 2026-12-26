@@ -1,102 +1,124 @@
-# modules/custom-fields
+# Custom fields
 
-Fields a tenant's administrators add to a record at runtime, without a
-migration. They behave like the record's own fields: checked on every
-write, shown with the record, audited key by key, and filtered, sorted and
-picked in its list (`custom.<key>`).
+Fields a tenant's administrators add to a record while the app runs, without a migration. They are checked, shown, audited, filtered and sorted like the record's own fields.
 
-## On a record
+## What it does
+
+- **Checked on every write** against the tenant's active fields.
+- **Returned with the record** as `custom`.
+- **Audited** key by key.
+- **Filtered, sorted and picked** in the record's list as `custom.<key>`.
+- **Exported and imported** as `custom.<key>` columns.
+
+## Use it
+
+Generate a feature with it:
+
+```bash
+pnpm feature:add invoices --addons custom-fields
+```
+
+Or by hand:
 
 ```ts
-// <item>.schemas.ts
+import { CustomFieldsModule } from '../../modules/custom-fields/custom-fields.module.js';
+import {
+  CUSTOM_FIELDS_BODY,
+  CUSTOM_FIELDS_RESPONSE,
+} from '../../modules/custom-fields/custom-fields.schemas.js';
+
+// invoice.schemas.ts
 recordSchemas(INVOICE, { body: CUSTOM_FIELDS_BODY, response: CUSTOM_FIELDS_RESPONSE });
-// <item>s.module.ts
+
+// invoices.module.ts
 imports: [CustomFieldsModule.forRecord(INVOICE)],
 ```
 
-- **Bodies** take `custom: { key: value }`, checked against the tenant's
-  active fields in the write's transaction: an unknown or inactive key, a
-  wrong type, a value that is no option is a 400 `validation_failed` naming
-  `custom.<key>`. On create, required fields need a value unless they have
-  a default; defaults fill what is left out. On update only the keys sent
-  change; `null` removes one (not a required one's). Changes are audited
-  as `<item>.customValuesUpdated`, `{ changes: { key: { from, to } } }`.
-- **Responses** carry `custom`: the values of active fields (`{}` without
-  any). A deactivated field's values stay stored, hidden until it is
-  reactivated.
-- **GET /v1/lists/{subject}**: `capabilities.custom`, and `customFields`
-  (each active field: `name` `custom.<key>`, label, type, options,
-  required, filterable, sortable).
-- **Merge**: each active field is one to choose, by its label (`mergeFields()`);
-  the survivor keeps its own value unless the duplicate's is taken.
-- **Purge**: a record gone for good takes its values with it.
-- **Lists**: `CustomFieldsExtension.listFields(principal)` gives the
-  `custom.<key>` list fields to `list.extend()` for the request: filters
-  on fields marked `filterable` (text types: the text operators; number and
-  date: the ordered ones; select: `eq`/`in`/`notIn`; multiSelect: `in`,
-  holds any of; all `isNull`), sorts on `sortable` ones, `fields=` on all.
-  `eq`, `in` and `isNull` read the subject's values once, the rest each row's
-  own; no index serves them (modules/records, "What a search costs").
-  The records engine asks for them on each list query and list description
-  (`RecordHooks.listFields`), so the record's own list route takes them.
+An administrator adds a field, then writes use it:
+
+```http
+POST /v1/custom-fields
+Content-Type: application/json
+
+{ "subject": "Invoice", "key": "poNumber", "label": "PO number", "type": "text" }
+```
+
+```http
+PATCH /v1/invoices/{id}
+Content-Type: application/json
+
+{ "custom": { "poNumber": "PO-1001" } }
+```
+
+## On a record
+
+- **Writes:** an unknown or inactive key, a wrong type or a value that is no option is a 400 `validation_failed` naming `custom.<key>`.
+- **Create:** a required field needs a value unless it has a default. Defaults fill what you leave out.
+- **Update:** only the keys you send change. `null` removes a value, but not a required one.
+- **Audit:** `<item>.customValuesUpdated`, `{ changes: { key: { from, to } } }`.
+- **Reads:** `custom` holds the values of active fields, `{}` when there are none. A deactivated field keeps its values, hidden until it is reactivated.
+- **List description:** `GET /v1/lists/{subject}` says `capabilities.custom` and `customFields` (name, label, type, options, required, filterable, sortable).
+- **Merge:** each active field is one to choose. The survivor keeps its own value unless you take the duplicate's.
+- **Purge:** a record deleted for good takes its values with it.
+- **Export and import:** import templates and mappings need the record to also take `DataTransferModule.forRecord()`.
+
+## Lists
+
+The record's own list route takes them:
+
+| Field | Filters and sorting |
+| --- | --- |
+| text types, marked `filterable` | the text operators |
+| number and date, marked `filterable` | the ordered operators |
+| select | `eq`, `in`, `notIn` |
+| multiSelect | `in` (holds any of) |
+| any filterable | `isNull` |
+| marked `sortable` | sort |
+| any | `fields=` |
+
+No index serves these filters. `eq`, `in` and `isNull` read the subject's values once, the rest each row's own ([records](../records/README.md), "What a search costs").
 
 ## Values
 
-| Type                                                                          | Stored as              | Validation                          |
-| ----------------------------------------------------------------------------- | ---------------------- | ----------------------------------- |
-| `text` (1,000), `longText` (10,000), `email` (254), `url` (2,048, http/https) | string                 | `minLength`, `maxLength`, `pattern` |
-| `number`                                                                      | JSON number            | `min`, `max`                        |
-| `boolean`                                                                     | `true` / `false`       |                                     |
-| `date`                                                                        | `YYYY-MM-DD`           |                                     |
-| `select`                                                                      | an option's value      |                                     |
-| `multiSelect`                                                                 | distinct option values | `min`, `max` (how many)             |
+| Type | Stored as | Validation |
+| --- | --- | --- |
+| `text` (1,000), `longText` (10,000), `email` (254), `url` (2,048, http/https) | string | `minLength`, `maxLength`, `pattern` |
+| `number` | JSON number | `min`, `max` |
+| `boolean` | `true` / `false` | |
+| `date` | `YYYY-MM-DD` | |
+| `select` | an option's value | |
+| `multiSelect` | distinct option values | `min`, `max` (how many) |
 
-`pattern` runs on RE2 (`custom-field.pattern.ts`): linear time on any
-value; lookaround, backreferences and counts above 1,000 are refused when
-the field is saved. A process keeps the last 100 patterns it compiled. One
-too costly to compile (a counted repetition of a large class, such as
-`\p{L}{1,100}`) is refused when saved, here and in forms; one stored before
-keeps working.
+`pattern` runs on RE2, so it takes linear time on any value. Lookaround, backreferences and counts above 1,000 are refused when the field is saved. So is a pattern too costly to compile, such as `\p{L}{1,100}`. One stored before keeps working.
 
 ## Routes
 
-```
-GET    /v1/custom-fields/subjects                 the records that take them, those whose fields you may read
-GET    /v1/custom-fields?subject=TestItem[&includeInactive=true][&include=counts]
-POST   /v1/custom-fields                          { subject, key, label, type, options?, required?, default?, validation?, position?, filterable?, sortable? }
-PATCH  /v1/custom-fields/{id}                     label, description, type, options, required, default, validation, filterable, sortable, active
-PUT    /v1/custom-fields/order                    { subject, ids }: these first, the others after
-DELETE /v1/custom-fields/{id}                     deactivates: values kept
-```
+Reading needs `read` on the subject, or managing its fields. Changing needs `Access.manageCustomFields`: users only, never while impersonating.
 
-Reading takes `read` on the subject (or managing them); changing,
-`Access.manageCustomFields` (users only, never while impersonating);
-`include=counts` too. Keys are slugs, never reused (409 `custom_field_exists`);
-`constructor` and `prototype` are refused (NestJS drops them from every body). A type change is a 409
-`custom_field_in_use` while records hold values, except text → longText
-and email/url → text or longText; so is removing a choice records hold. At
-most 100 active fields per subject (409 `custom_field_limit`). Audited:
-`customField.created|updated|reordered`.
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/custom-fields/subjects` | signed in | the subjects whose fields you may read. 403 when none |
+| `GET /v1/custom-fields` | reads the subject | `?subject=Invoice`, `includeInactive=true`, `include=counts` (managers only). 404 when the subject takes none |
+| `POST /v1/custom-fields` | `Access.manageCustomFields` | `{ subject, key, label, type, options?, required?, default?, validation?, position?, filterable?, sortable? }`. 409 `custom_field_exists`, `custom_field_limit` |
+| `PATCH /v1/custom-fields/{id}` | `Access.manageCustomFields` | label, description, type, options, required, default, validation, filterable, sortable, active. 409 `custom_field_in_use` |
+| `PUT /v1/custom-fields/order` | `Access.manageCustomFields` | `{ subject, ids }`: these first, the others after |
+| `DELETE /v1/custom-fields/{id}` | `Access.manageCustomFields` | deactivates it; values are kept |
 
-## Exports and imports
+Changes are audited as `customField.created`, `customField.updated` and `customField.reordered`.
 
-The tenant's active fields are `custom.<key>` columns of the record's exports, and of its imports (templates, mappings) when the record also takes `DataTransferModule.forRecord()`: `CustomFieldsTransfer` (`@TransferColumns()`, modules/data-transfer).
+## Limits
 
-## Shared definitions
+- At most 100 active fields per subject.
+- **Keys are slugs and never reused.** `constructor` and `prototype` are refused.
+- **While records hold values**, a type change is refused, except `text` to `longText` and `email` or `url` to `text` or `longText`. So is removing a choice records hold.
 
-`customFieldDefinitionSchema` (custom-fields.schemas.ts), `valueSchema`,
-`customValuesSchema` and `definitionIssues` (custom-field.values.ts) are
-what anything else built from the same definitions (dynamic forms) uses.
+## How it works
 
-## Tables
+- Values live in `custom_field_values` (one row per record, JSONB) and definitions in `custom_field_definitions`, both tenant tables. So a record needs one import and no migration of its own.
+- The process keeps the last 100 compiled patterns.
+- Filters and sorts come from `CustomFieldsExtension.listFields(principal)`, asked on each list query and list description.
+- To build on the same definitions (dynamic forms does), use `customFieldDefinitionSchema` (`custom-fields.schemas.ts`), and `valueSchema`, `customValuesSchema` and `definitionIssues` (`custom-field.values.ts`).
 
-`custom_field_definitions` and `custom_field_values` (one row per record
-holding values, JSONB), both tenant tables. Values live
-here rather than in a column of each record's table, so a record takes
-custom fields with one import and no migration of its own.
+## Remove it
 
-Add-on: `pnpm feature:add --addons custom-fields` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `custom-fields.addon.js`): fields administrators add at runtime.
-
-## Remove
-
-`pnpm module:remove custom-fields` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+`pnpm module:remove custom-fields` is a dry run, and `--apply` does it. Remove `modules/forms` first. Change `apps/web/src/lib/custom-fields.ts` and `apps/web/src/features/setup/steps.ts` by hand, because they call its routes ([removing a module](../../../../../docs/removing-a-module.md)).

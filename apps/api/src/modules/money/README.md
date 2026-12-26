@@ -1,43 +1,88 @@
-# modules/money
+# Money
 
-Money: the library features import (no database, no route), and the exchange rates with their two routes.
+Money amounts that never go through a floating-point number, and the European Central Bank's exchange rates. Features import the library; the module adds the rates.
 
-- **`Money`** (`money.ts`): an integer of minor units and its ISO 4217 code,
-  immutable. `of('12.34', 'EUR')` is exact (more decimals than the currency
-  has is `AmountPrecisionError`), `ofMinor`, `fromDecimal` (rounds), `plus`,
-  `minus`, `times`, `dividedBy`, `allocate`/`split` (largest remainder: parts
-  add up), `compare`, `toDecimal`, `toJSON` (`{ amount, currency }`). Two
-  currencies never mix (`CurrencyMismatchError`). Never built from a JS number
-  with a fraction.
-- **Decimals** (`decimal.ts`): bigint arithmetic, values as strings. Rounding
-  happens once, by a named mode: `half-up` (default: invoices, VAT),
-  `half-even`, `half-down`, `up`, `down`, `ceiling`, `floor`.
-- **Currencies** (`currencies.ts`): ISO 4217's exponents (0, 2, 3, 4), not
-  CLDR's display digits.
-- **Formatting** (`money.format.ts`): `formatMoney(money, locale)` through
-  `Intl.NumberFormat` with the decimal string, the currency's decimals and
-  Latin digits unless asked.
-- **Columns** (`money.columns.ts`): `moneyColumns('total')` (`total_minor` bigint,
-  `total_currency` char(3)), `moneyValues`, `moneyOf`; `conversionColumns` and
-  `conversionValues` for a converted amount's rate. Unit prices and rates are
-  `numeric` (strings).
-- **Schemas** (`money.schemas.ts`): `moneySchema` (a body), `moneyResponseSchema`,
-  `decimalSchema`, `currencyCodeSchema`, `roundingSchema`.
-- **Errors** (`money.errors.ts`): maps the library's errors to problem details
-  (`currency_mismatch` 422, `unknown_currency`, `amount_precision`,
-  `invalid_decimal` 400), texts in `i18n/en.json`. It registers when imported:
-  a route that uses money imports it.
+## What it does
 
-## Exchange rates
+- **`Money`** is an integer of minor units (cents, fils, yen) and its ISO 4217 code. It is immutable.
+- **Two currencies never mix** (`CurrencyMismatchError`). Convert first.
+- **Rounding happens once**, by a named mode: `half-up` (default), `half-even`, `half-down`, `up`, `down`, `ceiling`, `floor`.
+- **In the API, amounts are decimal strings:** `{ "amount": "12.34", "currency": "EUR" }`.
+- **Exchange rates are fetched** from the ECB every working day and used to convert through the euro.
 
-- **Table** `exchange_rates` (`money.tables.ts`): global, not a tenant's.
-- **Job** (`exchange-rates.job.ts`): hourly at :07 UTC on one instance, as `system:exchange-rates`, fetches the ECB's reference rates through a `core/http-client` client: the daily document, or the 90-day history when empty, far behind or a working day is missing. Failures are logged and retried the next hour; rows are stored in one transaction.
-- **Service** `ExchangeRatesService` (exported): `convert(amount, to, { day, rounding })` through the euro with one rounding (`RateUnavailableError`, `rate_unavailable` 422, in `exchange-rates.errors.ts`), `ratesOn(day)`, `store()`.
-- **Routes** (`@Can.Anyone()`): `GET /v1/money/rates?date=`, `GET /v1/money/convert?amount&currency&to[&date][&rounding]`.
-- **Metric** `exchange_rates_age_seconds` (core/metrics; since the Unix epoch before the first fetch).
-- **Variables** (`money.config.ts`): `EXCHANGE_RATES_FETCH` (`off` for an app without money), `EXCHANGE_RATES_ECB_URL`.
-- **Module** `MoneyModule` needs DatabaseModule, SharedLocksModule, MetricsModule, AuthModule.
+## Use it
 
-## Remove
+A record field (the generator's way):
 
-`pnpm module:remove money` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+```ts
+total: field.money(),
+```
+
+A table of your own:
+
+```ts
+import { moneyColumns, moneyOf, moneyValues } from '../../modules/money/money.columns.js';
+import { Money } from '../../modules/money/money.js';
+
+export const invoices = tenantTable('invoices', {
+  id: uuidPk(),
+  ...moneyColumns('total'), // total_minor bigint, total_currency char(3)
+});
+
+const total = Money.of('12.34', 'EUR').times('1.19');
+// write: moneyValues('total', total)   read: moneyOf(row, 'total')
+```
+
+Converting, with `imports: [MoneyModule]` and `ExchangeRatesService`:
+
+```ts
+const conversion = await this.rates.convert(total, 'USD', { rounding: 'half-up' });
+// keep conversionValues('total', conversion) next to conversionColumns('total')
+```
+
+The library also has:
+
+- **`Money`:** `of` (exact; too many decimals is `AmountPrecisionError`), `ofMinor`, `fromDecimal` (rounds), `sum`, `plus`, `minus`, `times`, `dividedBy`, `compare`, `toDecimal`, `toJSON`.
+- **`allocate` and `split`:** parts always add up (largest remainder).
+- **Decimals** (`decimal.ts`): exact arithmetic on strings.
+- **`formatMoney(money, locale)`** through `Intl.NumberFormat`, with the currency's decimals and Latin digits unless you ask otherwise.
+- **Schemas** (`money.schemas.ts`): `moneySchema`, `moneyResponseSchema`, `decimalSchema`, `currencyCodeSchema`, `roundingSchema`.
+- **Unit prices and rates** have more decimals than a currency: store them as `numeric` columns, read as strings.
+
+## Routes
+
+Any signed-in user or API client may call them.
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/money/rates` | anyone signed in | rates of the newest working day on or before `date` (default today, UTC); 404 `rates_unavailable`; has an `ETag` |
+| `GET /v1/money/convert` | anyone signed in | convert `amount`, `currency`, `to`, with optional `date` and `rounding` |
+
+`convert` answers with the rate, its day and its source. It refuses with 400 (unknown currency, malformed amount, too many decimals) and 422 `rate_unavailable`.
+
+Money errors in your own routes become problem details once a file imports `money.errors.ts`: 422 `currency_mismatch`; 400 `unknown_currency`, `amount_precision`, `invalid_decimal`. `MoneyModule` imports it.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `EXCHANGE_RATES_FETCH` | `on` | Fetch the ECB's rates. Use `off` for an app without money. |
+| `EXCHANGE_RATES_ECB_URL` | `https://www.ecb.europa.eu/stats/eurofxref` | Where the ECB documents are (a mirror, or a test stub). |
+
+## Limits
+
+- Only currencies the ECB publishes convert, against the euro.
+- An amount has at most its currency's decimals: `12.345 EUR` in a body is a 400. Its minor units must fit a 64-bit integer.
+- Exponents follow ISO 4217 (0, 2, 3 or 4), not display conventions.
+- Rates are global, not per tenant.
+- With the fetch off, no new rates are stored.
+- A failed fetch is logged and retried the next hour; the stored rates stay. Watch the metric `exchange_rates_age_seconds`.
+
+## How it works
+
+The job runs hourly at :07 UTC on one instance, as `system:exchange-rates`. It reads the ECB's daily document, or the 90-day history when the table is empty, far behind or missing a working day. A fetched document is stored whole in one transaction.
+
+## Remove it
+
+`pnpm module:remove money` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+Remove modules/computed-fields, documents, expressions and fields first. Records need fields, so most apps keep money and set `EXCHANGE_RATES_FETCH=off`.

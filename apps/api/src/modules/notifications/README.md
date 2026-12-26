@@ -1,113 +1,170 @@
-# modules/notifications
+# Notifications
 
-How a module tells people something happened, once: stored to read later,
-pushed live, mailed at once or in a digest, pushed to a browser, as each
-recipient prefers. Also watching records (subscriptions) and the routes under
-`/notifications`, `/devices`, `/subscriptions`.
+Tells people and API clients that something happened. Each recipient reads it in the app, and may also get it by mail or web push. People can also watch records and hear when they change.
 
-## Declare a type, send it
+## What it does
+
+- **Stores each notification** in the tenant it was sent in. Recipients list, read and remove their own, never another's.
+- **Delivers after your transaction commits**, on a worker. If the transaction rolls back, nothing is sent.
+- **Always in-app and realtime.** Mail and web push follow the type's defaults and the person's preferences.
+- **Mail** goes at once, or in an hourly or daily digest. Only a proved address gets mail, mandatory types included.
+- **Digests** run hourly at :05. A daily one is due at `NOTIFICATIONS_DIGEST_HOUR` in the person's time zone. It is one mail per person across their tenants, listing at most 100 notifications.
+- **Web push** is off until `WEB_PUSH_SUBJECT` is set. Quiet hours hold a push until they end, unless the type is `urgent`.
+- **Collapses repeats.** A newer notification with the same `key` replaces the older one and counts up.
+- **Skips** a deactivated user, a person who left the tenant, and the system principal.
+- **API clients** get a `notification.created` webhook ([webhooks](../webhooks/README.md)), when they subscribed to it.
+- **Sends its own types**: account security alerts (`security.*`) and `security.break-glass-started` to a tenant's administrators.
+
+## Use it
+
+Declare your types, and import them in the module that sends them:
 
 ```ts
-// notes.notifications.ts
-export const NOTE_NOTIFICATIONS = defineNotifications([
+import { defineNotifications } from '../../modules/notifications/notifications.types.js';
+import { NotificationsModule } from '../../modules/notifications/notifications.module.js';
+
+export const INVOICE_NOTIFICATIONS = defineNotifications([
   {
-    type: 'note.published',
-    email: 'immediate', // the default the recipient may change: false | immediate | hourly | daily
+    type: 'invoice.sent',
+    email: 'immediate', // the default: false | immediate | hourly | daily
     push: true, // web push, when WEB_PUSH_SUBJECT is set
     mandatory: false, // true: a channel on by default can't be switched off
     urgent: false, // true: push goes through quiet hours
-    // fixed: ['email'], // channels not offered: the default always holds (security alerts)
-    data: z.object({ noteId: z.uuid(), title: z.string() }), // the texts' placeholders
+    // fixed: ['email'], // channels not offered: the default always holds
+    // collapse: true, // every notification of this type collapses into one
+    data: z.object({ invoiceId: z.uuid(), number: z.string() }), // the texts' placeholders
   },
 ]);
 
-// notes.module.ts: imports: [NotificationsModule.forFeature(NOTE_NOTIFICATIONS)]
-// notes/i18n/en.json: { "notifications": { "note": { "published": {
-//   "label": "Note published", "title": "Note published",
-//   "body": { "one": "\"{title}\" is now published.", "other": "{count} notes were published; the latest is \"{title}\"." } } } } }
+// invoices.module.ts
+imports: [NotificationsModule.forFeature(INVOICE_NOTIFICATIONS)]
+```
 
-// notes.service.ts, in the transaction of the change:
+Add the texts to the module's `i18n/en.json`:
+
+```json
+{ "notifications": { "invoice": { "sent": {
+  "label": "Invoice sent",
+  "title": "Invoice sent",
+  "body": { "one": "Invoice {number} was sent.", "other": "{count} invoices were sent; the latest is {number}." }
+} } } }
+```
+
+Send it inside the transaction of your change. `notify()` throws outside one.
+
+```ts
+import { NotificationsService } from '../../modules/notifications/notifications.service.js';
+
 @Transactional()
-async publish(note: Note) {
+async send(invoice: { id: string; ownerId: string; number: string }) {
   await this.notifications.notify({
-    type: 'note.published', to: note.ownerId /* or 'user:<id>', or a list (at most 500) */,
-    data: { noteId: note.id, title: note.title },
-    link: `/notes/${note.id}`, // a path of the web app
-    key: `note.published:${note.id}`, // optional: a newer one with the key replaces the older, counted up
+    type: 'invoice.sent',
+    to: invoice.ownerId, // 'user:<id>', 'client:<id>', a principal, or a list of at most 500
+    data: { invoiceId: invoice.id, number: invoice.number },
+    link: `/invoices/${invoice.id}`, // a path of the web app
+    key: `invoice.sent:${invoice.id}`, // optional
   });
 }
 ```
 
-`notify()` stores the notification and publishes `notification.stored` in the
-caller's transaction (it throws outside one); a worker delivers it in the
-tenant it was sent in. A type no module declared, a malformed name or a type
-without `notifications.<type>.{label,title,body}` in the English catalog stops
-the app at start. `collapse: true` makes every notification of the type
-collapse on the type. The system principal is never notified.
+The app stops at start if a type is declared twice, has a malformed name, or has no `label`, `title` and `body` in the English catalog. `notify()` throws for an undeclared type, and for `data` that fails the schema.
 
-The module's own types: iam/account's security alerts (`security.*`:
-mandatory, urgent, email not offered since iam/account mails each one) and
-an operator's break-glass grant to the tenant's administrators
-(`security.break-glass-started`). A notification to an API client goes to
-its webhook as `notification.created` (modules/webhooks).
+A recipient changes their settings like this. The body replaces all their settings.
 
-## Delivery (notifications.delivery.ts)
+```http
+PUT /v1/notifications/preferences
+{ "invoice.sent": { "email": "daily", "push": false } }
+```
 
-The recipient as they are now (nothing for a deactivated user or one who left
-the tenant), their preferences, the texts in their language, then: **email**
-(only to a proved address, a mandatory type included: until then the stored
-notification is all there is; queued under the notification's id with
-`onceJob()` (core/queues), so a retry sends once, even after the first job left the queue; `hourly`/`daily`
-flag the row for `NotificationDigestJob`, hourly at :05, daily at
-NOTIFICATIONS_DIGEST_HOUR in the user's zone; the job lists nothing of a tenant whose `mail.delivery` is off or essential only, those rows are settled unsent); **push** (one job per
-registered browser on the `push` queue, held until the user's quiet hours end
-unless `urgent`; sent only while the browser is still the recipient's, not
-once someone else registered it; a browser the push service says is gone is
-forgotten; a token client's browser is not pushed to once all its refresh
-tokens have expired; and a browser is forgotten when its sign-in ends: signed out, revoked from
-another device, a password change, found expired or pruned once expired, its
-tenant deactivated; rotations and a token client's step-up keep it. Every browser of a person
-who signs out everywhere or resets their password goes too). A person keeps the 20 browsers seen last: registering
-another forgets the rest. A browser's endpoint is a URL its owner names, so it takes
-safeFetch's rules (core/http; 10 seconds for the whole exchange, 16 KiB of answer): `PUT /devices` refuses one that is not https,
-has credentials or is a private, loopback or metadata IP (400), and the
-sending refuses, at connect time, a host that resolves to one (the job fails
-without retries);
-**realtime** after the commit (`notification`, `notification.read`,
-`notifications.read-all`, `notification.removed`, `notifications.unread-count`).
-Mail honours MAIL_DELIVERY; a mandatory type counts as essential mail. Every
-notification mail carries RFC 8058 `List-Unsubscribe` headers (https only)
-except mandatory types.
+The in-app AI assistant can read a person's notifications through the `list_notifications` tool.
 
 ## Watching records
 
-`SubscriptionsService`: `subscribe` (in the create's transaction),
-`notifyWatchers({ subject, recordId, row, type, data, except })` (only the
-watchers who may still read `row`; any number, told in groups of 500), `watchers`,
-`watching`, `forget(subject, ids)` (a purge), `erase(principal)`. Routes:
-`PUT /subscriptions/{subject}/{recordId}` (needs read permission on a record
-found by the subject's `@AccessRecordFinder`), `GET /subscriptions`,
-`DELETE /subscriptions/{subject}/{recordId}`.
+Make a record watchable with the generator (`pnpm feature:add <name> --addons notifications`, [adding a feature](../../../../../docs/adding-a-feature.md)), or in the feature's imports:
 
-A notification about a record goes through
-`RecordNotices.send(record, row, to, { type, data, key, link })`: only to those
-of `to` who may read the record now, any number of them, each with the name
-they may read as `data.title`: its title (its first text field), else its type,
-with its number when it has one (`invoice INV-7`).
+```ts
+imports: [NotificationsModule.forRecord(INVOICE)]
+```
 
-A record is watchable with `NotificationsModule.forRecord(RECORD)` in the feature's imports: `POST|DELETE /<path>/{id}/watch` (whoever may read it; a record they may not read is a 404), `?include=watching`, the creator watching from the start, and the watchers told (`record.changed`, daily mail by default) when someone else updates it; a record's repeated changes collapse into one notification, counted up. A bulk run's changes are one `record.bulk-changed` per run and watcher, counted up, whose link opens the record list filtered to what the run changed (`?bulkRun=<id>`). A purge forgets the watchers; a merge moves the duplicate's to the survivor.
+- `POST|DELETE /v1/<records>/{id}/watch`, and `?include=watching` on reads.
+- Whoever may read the record may watch it. A record you may not read is a 404.
+- The creator watches from the start.
+- When someone else updates it, watchers get `record.changed` (daily mail by default). Repeated changes count up in one notification.
+- A bulk run sends one `record.bulk-changed` per run and watcher. Its link lists what the run changed (`?bulkRun=<id>`).
+- A purge forgets the watchers. A merge moves the duplicate's watchers to the survivor.
 
-## Variables (notifications.config.ts)
+For your own notices about a record, two exported services help:
 
-NOTIFICATIONS_RETENTION_DAYS, NOTIFICATIONS_MAX_AGE_DAYS,
-NOTIFICATIONS_DIGEST_HOUR, NOTIFICATIONS_TIMEZONE, MAIL_UNSUBSCRIBE_MAILTO,
-WEB_PUSH_SUBJECT (turns web push on), WEB_PUSH_PUBLIC_KEY /
-WEB_PUSH_PRIVATE_KEY (else made once and kept in `core/secrets`),
-WEB_PUSH_DEVICE_RETENTION_DAYS. Outside production `POST /notifications/test`
-sends the caller a `notification.test` notification.
+- `RecordNotices.send(record, row, to, { type, data, key, link })` tells only those of `to` who may read the record now. Each gets the name they may read as `data.title`: its title, else its type and number (`invoice INV-7`).
+- `SubscriptionsService`: `subscribe`, `notifyWatchers({ subject, recordId, row, type, data, except })` (only watchers who may still read `row`), `watchers`, `watching`, `forget(subject, ids)` and `erase(principal)`.
 
-Add-on: `pnpm feature:add --addons notifications` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `notifications.addon.js`): watching a record, and its watchers told of changes.
+`PUT /v1/subscriptions/{subject}/{recordId}` watches any record whose module registers a finder with `@AccessRecordFinder`.
 
-`pnpm ops notifications:settle <email> [--before <date>]` (`notifications.commands.ts`, [src/cli](../../cli/README.md)) drops a flooded person's undelivered backlog in every tenant (no push, mail or webhook for it; mandatory types stay), audited `ops.notifications-settled`.
+## Routes
 
-Remove: `pnpm module:remove notifications` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+"Yourself" means any signed-in user or API client, on their own data. An administrator acting as someone gets 403 `not_while_impersonating` on every change, and on reading preferences, quiet hours and devices.
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/notifications` | yourself | Lists yours, newest first. Filter by `read`, `type`, `key` and dates; cursor pages. |
+| `GET /v1/notifications/unread-count` | yourself | Counts unread ones. Stops at 1,000 (`unreadCapped`). |
+| `POST /v1/notifications/read-all` | yourself | Marks all read, or those created before `before`. |
+| `POST /v1/notifications/{id}/read` | yourself | Marks one read. 404 if not yours. |
+| `DELETE /v1/notifications/{id}` | yourself | Removes one. 404 if not yours. |
+| `GET /v1/notifications/types` | yourself | Lists the types and the channels you may set. |
+| `GET /v1/notifications/preferences` | yourself | Shows your settings per type. |
+| `PUT /v1/notifications/preferences` | yourself | Replaces them. A type or channel left out returns to its default. 400 `validation_failed` names `<type>.<channel>`. Audited. |
+| `GET /v1/notifications/quiet-hours` | users | Shows your quiet hours. |
+| `PUT /v1/notifications/quiet-hours` | users | Sets `start` and `end` (`HH:MM`); may pass midnight. 400 `validation_failed`. Audited. |
+| `DELETE /v1/notifications/quiet-hours` | users | Removes them. Audited. |
+| `POST /v1/notifications/test` | yourself | Sends you `notification.test`. 404 in production. |
+| `GET /v1/notifications/unsubscribe/{token}` | public | Says what an unsubscribe link stops. Changes nothing. 400 for a bad link. |
+| `POST /v1/notifications/unsubscribe/{token}` | public | Switches that mail off (RFC 8058 one-click). 400 for a bad link. Audited. |
+| `GET /v1/devices/web-push` | yourself | Gives the public key a browser subscribes with, or null. |
+| `PUT /v1/devices` | users | Registers or refreshes this browser. 400, 404 `feature_off`, 401 if the sign-in was revoked. Audited. |
+| `GET /v1/devices` | users | Lists your registered browsers. |
+| `DELETE /v1/devices/{id}` | users | Removes one. 404 if not yours. Audited. |
+| `GET /v1/subscriptions` | yourself | Lists the records you watch. |
+| `PUT /v1/subscriptions/{subject}/{recordId}` | may read the record | Watches it. 404 if missing or unreadable. |
+| `DELETE /v1/subscriptions/{subject}/{recordId}` | yourself | Stops watching. 404 if you were not. |
+| `POST /v1/<records>/{id}/watch` | may read the record | Watches it. 404 if missing or unreadable. |
+| `DELETE /v1/<records>/{id}/watch` | yourself | Stops watching. 404 if you were not. |
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `NOTIFICATIONS_RETENTION_DAYS` | `90` | Deletes read notifications older than this, nightly. |
+| `NOTIFICATIONS_MAX_AGE_DAYS` | `365` | Deletes any notification older than this, read or not. |
+| `NOTIFICATIONS_DIGEST_HOUR` | `8` | The hour (0-23, user's clock) of the daily digest. |
+| `NOTIFICATIONS_TIMEZONE` | `UTC` | The time zone of users who chose none. |
+| `MAIL_UNSUBSCRIBE_MAILTO` | none | A mailbox also named for unsubscribe requests, besides the link. |
+| `WEB_PUSH_SUBJECT` | web push off | A `mailto:` or https contact. Turns web push on. |
+| `WEB_PUSH_PUBLIC_KEY` | generated once and stored | The VAPID public key. Set both keys or neither. |
+| `WEB_PUSH_PRIVATE_KEY` | generated once and stored | The VAPID private key. `WEB_PUSH_PRIVATE_KEY_FILE` also works. |
+| `WEB_PUSH_DEVICE_RETENTION_DAYS` | `270` | Forgets browsers not seen for this long. Keep it well above 30. |
+
+## Limits
+
+- `notify()` takes at most 500 recipients. Chunk a broadcast through a queue job.
+- A person keeps the 20 browsers seen last. Registering another forgets the rest.
+- A push endpoint must be https, without credentials, and not a private, loopback or metadata address. A host that resolves to one is refused when sending.
+- A push exchange is cut at 10 seconds and 16 KiB of answer. A push body is cut at 500 characters.
+- A browser is forgotten when the push service says it is gone, or its sign-in ends. Signing out everywhere or resetting the password forgets all of them.
+- With the tenant's `mail.delivery` off or essential only, no digest lists its notifications, and they are not sent later. Mandatory types count as essential mail.
+- Unsubscribe links work for a year. Mandatory types carry none. `List-Unsubscribe` headers are added only when the app URL is https.
+- Security alerts are not mailed from here; iam/account mails each one. An alert outside any tenant has only that mail.
+- A record's watchers are notified inside the change's transaction.
+- Personal data export and erasure include notifications, watched records, preferences and browsers.
+
+## How it works
+
+`notify()` stores the row and publishes `notification.stored` to the outbox. The delivery handler reads the recipient, preferences and language as they are then. Mail and push jobs have ids made from the notification, so a retry queues them once.
+
+Realtime events: `notification`, `notification.read`, `notifications.read-all`, `notification.removed` and `notifications.unread-count`.
+
+An operator can drop a flooded person's undelivered backlog in every tenant with `pnpm ops notifications:settle <email> [--before <date>]` ([ops commands](../../cli/README.md)). No push, mail or webhook goes out for it. Mandatory types stay. It is audited as `ops.notifications-settled`.
+
+## Remove it
+
+`pnpm module:remove notifications` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Remove acknowledgments, approvals, attachments, automations, comments and what depends on them first; the dry run prints the order. The web app uses notifications in several places, which you must change by hand.

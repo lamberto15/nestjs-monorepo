@@ -97,7 +97,7 @@ repository.
 
 - [x] the generator (`pnpm feature:add`, Nest schematics), proved by a
       generated fixture that may not drift from it. No sample feature ships
-      (`notes` is not ported: AGENTS.md, "Decisions").
+      (`notes` is not ported: docs/decisions.md).
 - [x] the web pages of a generated feature (`pnpm feature:add` from the
       root, `--web-root`; the list page reads `?bulkRun=<id>`, the link of a
       bulk run's notification, and has checkboxes with the bulk add-on), proved

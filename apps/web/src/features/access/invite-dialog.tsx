@@ -43,8 +43,8 @@ import { z } from '@/lib/zod';
 type Mode = 'invite' | 'prepare' | 'edit';
 
 /**
- * The two ways an administrator adds someone (docs/identity.md, "Getting
- * people in"), both `POST /v1/access/users` (202): Invite member mails the
+ * The two ways an administrator adds someone (docs/identity.md,
+ * "Invitations"), both `POST /v1/access/users` (202): Invite member mails the
  * link now; Prepare member saves the roles and units without one. The
  * membership comes when the link is accepted. With roles, the API wants a
  * recent sign-in (the client asks for it).

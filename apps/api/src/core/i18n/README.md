@@ -1,12 +1,50 @@
-# core/i18n
+# Translations
 
-Translations (`@nestjs/i18n`, global). Texts live in each module's own `i18n/<locale>.json`: the loader finds every `**/i18n/*.json` and merges them, so no central list names them. A file's top-level keys are namespaces; two files may not define the same key (the start fails). The `validation` catalog here words the request validation errors (core/http's pipe).
+The API's texts in each language, built on `@nestjs/i18n`. Each module keeps its own catalog, so no central file lists them.
 
-- **Use:** `t('notes.title')` (or `I18nService`) in a service; texts are never hard-coded. Work outside a request (jobs, mail) passes the recipient's `locale` to `t()`.
-- **Locale of a request:** `?lang=`, then `X-Lang`, then the signed-in user's saved `locale`, then `Accept-Language`, then the first of LOCALES. Responses carry `Content-Language`.
-- **Adding a language:** give every module's `i18n` folder a `<locale>.json` and name it in LOCALES. Only English ships.
-- **A missing key** throws in development and tests, falls back in production.
+## What it does
 
-Variables (`i18n.config.ts`): LOCALES (comma separated, the first is the default; default `en`), NODE_ENV.
+- **Catalogs:** every `<module>/i18n/<locale>.json` is found and merged.
+- **Locale of a request:** `?lang=`, then `X-Lang`, then the signed-in user's saved language, then `Accept-Language`, then the first of `LOCALES`.
+- **Unsupported language:** the request is answered in the default language.
+- **Response header:** responses carry `Content-Language`.
+- **Validation errors:** this module's `validation` catalog words them.
+- **Missing key:** it throws in development and tests, and falls back in production.
+- **For clients:** `GET /v1/features` reports the enabled `locales`.
 
-Always there: core is never removed ([apps/api/AGENTS.md](../../../AGENTS.md), "Folders").
+## Use it
+
+Add your texts to your module's `i18n/en.json`. The top-level keys are namespaces:
+
+```json
+{ "invoices": { "title": "Invoices" } }
+```
+
+Translate with `t()`. Never hard-code a text.
+
+```ts
+import { t } from '@nestjs/i18n';
+
+const title = t('invoices.title');
+```
+
+Outside a request (jobs, mail), pass the recipient's locale:
+
+```ts
+import { I18nService } from '@nestjs/i18n';
+
+this.i18n.translate('invoices.title', { locale });
+```
+
+**Adding a language:** add a `<locale>.json` to every module's `i18n` folder, then name it in `LOCALES`.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `LOCALES` | `en` when empty | Comma-separated languages to enable. The first is the default. |
+
+## Limits
+
+- Only English ships.
+- Two catalogs may not define the same key. The start fails if they do.

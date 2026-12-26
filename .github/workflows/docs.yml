@@ -1,0 +1,63 @@
+# The documentation site (website/): built and checked against the code on
+# every pull request and push, published to GitHub Pages from a release's tag,
+# so it describes the newest release and not main. docs/ci.md, "Publishing the
+# site".
+name: Docs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    # The template's own site: a copy of it has none to publish.
+    if: github.repository == 'lamberto15/nestjs-monorepo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          working-directory: website
+          runtime: node@26
+          cache: true
+          cache-dependency-path: website/pnpm-lock.yaml
+      - run: pnpm build
+      - run: pnpm test
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        with:
+          path: website/dist
+
+  publish:
+    needs: site
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

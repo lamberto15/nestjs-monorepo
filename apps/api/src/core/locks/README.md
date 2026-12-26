@@ -1,12 +1,45 @@
-# core/locks
+# Locks and scheduled jobs
 
-Distributed locks (`@nestjs/locks`, kept in PostgreSQL by `DrizzleLockStore`: the `locks` table, expiry on the database's clock, fencing tokens from a sequence) and the scheduler (`@nestjs/schedule`).
+Distributed locks kept in PostgreSQL, and cron jobs that run on one instance, on `@nestjs/locks` and `@nestjs/schedule`.
 
-- **A job:** a method with `@Cron(...)` and `@OnOneInstance({ key })`: every instance has the schedule, only one runs each tick.
-- **Where jobs fire:** only in a process that runs workers (APP_ROLE `worker` or `all`, core/queues) and with SCHEDULER on. `SchedulerRegistry` exists everywhere.
-- **A lock of your own:** inject the `@nestjs/locks` service and take a lock by key.
-- Import `SharedLocksModule` once (`app.module.ts`); a module that has jobs needs it in the app, not in its own imports.
+## What it does
 
-Variables (`locks.config.ts`): SCHEDULER (`on` by default; `off` for tests and an instance that must not run jobs).
+- **Jobs:** every instance has the schedule, and only one runs each tick.
+- **Where jobs fire:** only in processes that run workers (`APP_ROLE` `worker` or `all`) with `SCHEDULER` on.
+- **Locks:** shared by all instances, with expiry on the database's clock and fencing tokens that only grow.
 
-Always there: core is never removed ([apps/api/AGENTS.md](../../../AGENTS.md), "Folders").
+## Use it
+
+A scheduled job, on a provider of your module:
+
+```ts
+import { OnOneInstance, WithoutOverlapping } from '@nestjs/locks';
+import { Cron } from '@nestjs/schedule';
+
+@Cron('0 3 * * *', { name: 'invoices-overdue', timeZone: 'UTC' })
+@OnOneInstance({ key: 'invoices:overdue' })
+@WithoutOverlapping()
+async markOverdue() {}
+```
+
+A lock of your own:
+
+```ts
+import { Locks } from '@nestjs/locks';
+
+await this.locks.withLock(`invoices:${tenantId}`, () => this.close(), {
+  wait: '10s',
+});
+```
+
+`SharedLocksModule` is already in `app.module.ts`. Do not import it in your module.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `SCHEDULER` | `on` | Runs `@Cron`, `@Interval` and `@Timeout`. `off` for tests and instances that must not run jobs. |
+
+## Limits
+
+- An `api` process runs no scheduled jobs. `SchedulerRegistry` still exists there.

@@ -51,9 +51,9 @@ import { recordKeys } from '@/lib/records';
 /**
  * GET /v1/lists/{subject} turned into what a data table needs, and the
  * data-table state (the URL, through nuqs) turned into the list route's
- * query (docs/api-conventions.md, "Using it from a data table"). Custom code
+ * query (docs/api-conventions.md, "Lists"). Custom code
  * because the registry has no server mode for this API's filters; the
- * mapping is the one that doc describes.
+ * mapping follows that doc.
  */
 
 export type ListDescription = GetResponse<'/v1/lists/{subject}'>;

@@ -1,51 +1,34 @@
-# iam/sso
+# Single sign-on and SCIM
 
-Enterprise sign-on for a tenant: its OpenID Connect, OAuth 2.0 and SAML
-connections, the email domains it verified, "SSO required" with
-break-glass exemptions, and SCIM 2.0 provisioning of its users and groups.
+A tenant's own identity provider signs its people in, over OpenID Connect, OAuth 2.0 or SAML, and provisions them over SCIM 2.0. A tenant can also require it.
 
-## Routes
+## What it does
 
-| Route                                                                                                                                         | Who                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `/v1/sso/connections` (CRUD, `…/:id/refresh`), `POST /v1/sso/saml/metadata`                                                                   | `Access.manageSso` (administrators)           |
-| `/v1/sso/domains` (add, `…/:id/verify`, delete)                                                                                               | `Access.manageSso`                            |
-| `GET`/`PUT /v1/sso/policy`, `PUT`/`DELETE /v1/sso/exemptions/:userId`                                                                         | `Access.manageSso`                            |
-| `POST /v1/auth/sso/discover`                                                                                                                  | public: an address's login URL, or null       |
-| `/v1/auth/sso/:tenantId/:connectionId/login`, `…/oidc/callback`, `…/oauth2/callback`, `POST …/saml/acs`, `…/saml/complete`, `…/saml/metadata` | public: the browser's sign-in                 |
-| `/v1/scim/*` (ServiceProviderConfig, ResourceTypes, Users, Groups)                                                                            | an API client key with `Access.provisionScim` |
+- **Connections** (OpenID Connect, OAuth 2.0, SAML) start off. Each sign-in is checked as described in [What is checked](#what-is-checked).
+- **Turning a connection off or deleting it** refuses a sign-in under way through it. It also ends the browser sessions and token clients' refresh families signed in through it (`method` claim `sso:<connection id>`). Their access tokens live out their minutes, refused where SSO is required.
+- **A sign-in lands on the web app** (`WEB_URL`, else `APP_URL`). A refusal adds `?error=sso_failed`; the reason is in the tenant's audit log (`auth.sign-in-failed`).
+- **A first sign-in** provisions the person just in time (`jitProvisioning`) or links the account of a proved address.
+- **Roles** come from the connection's default roles and group mappings, granted only within what the mapping's author could grant.
+- **Who may set it up:** adding a connection, turning one on, or changing who its provider is needs the ability to grant every role the tenant's members hold and the connection maps (403 `sso_administrator_required`; in practice an administrator). The provider can sign in any member with an address of a verified domain.
+- **"Who its provider is"** means its protocol settings: issuer, client, endpoints, keys, claim mapping, groups attribute.
+- **Email domains** are proved by a TXT record `_sso-verification.<domain>`, looked up on the `sso` queue (system job `sso`). So is an OpenID Connect connection's discovery document.
+- **Domains are checked again every night** (02:25 UTC, one instance). A record that is gone (ENOTFOUND, ENODATA, another value) is verified no more (`sso.domain-suspended`) and loses its sign-in route. A failed lookup changes nothing.
+- **SSO required** and **SCIM** have sections of their own below.
 
-A connection starts off. Turning it off or deleting it refuses a sign-in
-under way through it, and ends the browser
-sessions and the token clients' refresh families signed in through it
-(their `method` claim, `sso:<connection id>`); their access tokens live
-out their minutes, refused where SSO is required. A
-sign-in lands on the web app (`WEB_URL`, else
-`APP_URL`: core/http's), with `?error=sso_failed` when refused, the reason in the
-tenant's audit log (`auth.sign-in-failed`). A first sign-in provisions the
-person just in time (`jitProvisioning`) or links the account of a
-verified address; roles come from the connection's default roles and its
-group mappings, granted only within what the mapping's author could grant.
-Adding a connection, turning one on, or changing who its IdP is (its
-protocol settings: issuer, client, endpoints, keys, claim mapping, groups
-attribute) takes being able to grant every role the tenant's members hold
-and the connection maps (403 `sso_administrator_required` otherwise; in
-practice, an administrator): the IdP can sign in any member with an address
-of a verified domain.
+## Use it
 
-Jobs (queue `sso`, system job `sso`): an OIDC connection's discovery
-document, and a domain's TXT record (`_sso-verification.<domain>`).
-`SsoDomainsCheckJob` (02:25 UTC, one instance) looks every verified
-domain's record up again: one gone (ENOTFOUND, ENODATA, another value) is
-verified no more (`sso.domain-suspended`) and loses its sign-in route; a
-lookup that failed changes nothing.
+As the tenant's administrator:
 
-## Configuration
+1. Add a domain, publish the returned TXT record, then verify it.
+2. Add a connection (it starts off), then turn it on.
+3. Optionally require SSO, and exempt an emergency administrator.
 
-| Variable               | Default |                                                                      |
-| ---------------------- | ------- | -------------------------------------------------------------------- |
-| `SSO_ALLOW_LOOPBACK`   | `off`   | Development and tests only: allows `http://` and loopback providers. |
-| `DATA_ENCRYPTION_KEYS` | none    | Required: client secrets and SP keys are encrypted columns.          |
+```http
+POST /v1/sso/domains
+{ "domain": "acme.com" }
+```
+
+The sign-in page's "Continue with SSO" posts the typed address to `POST /v1/auth/sso/discover`, then navigates to the returned `loginUrl`.
 
 ## SSO required
 
@@ -170,6 +153,52 @@ by adding its `count`, whatever came back.
 …/saml/complete` (same site, the same browser's binding, two minutes,
   once), which does.
 
+## Routes
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /v1/sso/connections`, `GET /v1/sso/connections/{id}` | `Access.manageSso` | Connections; never the client secret. |
+| `POST /v1/sso/connections` | `Access.manageSso`, recent sign-in | Adds one, off. 403 `sso_administrator_required`, 409 `sso_connection_name_taken`. |
+| `PATCH /v1/sso/connections/{id}` | the same | Turns it on or off, rotates secrets. 403 `sso_administrator_required`, 409 `sso_connection_name_taken`, `sso_lockout`. |
+| `DELETE /v1/sso/connections/{id}` | the same | Deletes it; linked accounts stay. 409 `sso_lockout`. |
+| `POST /v1/sso/connections/{id}/refresh` | `Access.manageSso` | Fetches an OpenID Connect discovery document again. SAML 400; OAuth 2.0 409 `sso_no_discovery`. |
+| `POST /v1/sso/saml/metadata` | `Access.manageSso`, recent sign-in | Reads a provider's metadata from its URL; stores nothing. Its signature is not checked: trust is the URL. 422 `saml_metadata_url_refused`, `saml_metadata_unreachable`, `saml_metadata_too_large`, `saml_metadata_invalid`. 10 a minute. |
+| `GET /v1/sso/domains`, `POST /v1/sso/domains/{id}/verify` | `Access.manageSso` | Lists; queues a check. |
+| `POST /v1/sso/domains` | `Access.manageSso`, recent sign-in | Adds one. 409 `sso_domain_exists`. |
+| `DELETE /v1/sso/domains/{id}` | the same | Removes it; its addresses no longer sign in or provision. 409 `sso_lockout`. |
+| `GET /v1/sso/policy` | `Access.manageSso` | Whether SSO is required, and who is exempted. |
+| `PUT /v1/sso/policy` | `Access.manageSso`, recent sign-in | 409 `sso_connection_required`, `sso_lockout`. |
+| `PUT /v1/sso/exemptions/{userId}` | the same | Exempts a member. 404 not active, 409 `sso_exemption_needs_mfa`. |
+| `DELETE /v1/sso/exemptions/{userId}` | the same | Ends an exemption. 404, 409 `sso_lockout`. |
+| `POST /v1/auth/sso/discover` | public | An address's login URL, or null. Only the domain is read, so the answer is the same for every address of a domain. 30 a minute. |
+| `GET /v1/auth/sso/{tenantId}/{connectionId}/login` | public | Sends the browser to the provider. 404 unknown or off; `?error=sso_unavailable` before discovery arrives. 30 a minute. |
+| `GET /v1/auth/sso/{tenantId}/{connectionId}/oidc/callback`, `GET /v1/auth/sso/{tenantId}/{connectionId}/oauth2/callback` | public | The provider's return. |
+| `POST /v1/auth/sso/{tenantId}/{connectionId}/saml/acs` | public | Takes the SAML response. 30 a minute. |
+| `GET /v1/auth/sso/{tenantId}/{connectionId}/saml/complete` | public | Signs the browser in. |
+| `GET /v1/auth/sso/{tenantId}/{connectionId}/saml/metadata` | public | This service provider's metadata. |
+| `GET /v1/scim/ServiceProviderConfig`, `GET /v1/scim/ResourceTypes` | API client with `Access.provisionScim` | SCIM discovery. |
+| `GET /v1/scim/Users`, `POST /v1/scim/Users`, `GET /v1/scim/Users/{id}`, `PUT /v1/scim/Users/{id}`, `PATCH /v1/scim/Users/{id}`, `DELETE /v1/scim/Users/{id}` | the same | Users. |
+| `GET /v1/scim/Groups`, `POST /v1/scim/Groups`, `GET /v1/scim/Groups/{id}`, `PUT /v1/scim/Groups/{id}`, `PATCH /v1/scim/Groups/{id}`, `DELETE /v1/scim/Groups/{id}` | the same | Groups. |
+
+The `/v1/sso` routes take user sessions and access tokens. The SCIM routes allow 6000 requests a minute.
+
+## Settings
+
+| Variable | Default | Does |
+|---|---|---|
+| `SSO_ALLOW_LOOPBACK` | `off` | Development and tests only: allows `http://` and loopback providers. |
+
+Client secrets and SAML keys are encrypted, so `DATA_ENCRYPTION_KEYS` is required at boot once this module is loaded.
+
+## Limits
+
+- **A SAML response** holding or nesting more than 2,000 tags is refused. That is about 940 groups in one attribute, or 470 as separate attributes.
+- **A SCIM list** whose groups hold over 50,000 members together is a 400 `tooMany`.
+- **A SCIM PATCH** cannot grow a user past one request's size (100 KB).
+- **SCIM never deletes an account** and never keeps a password.
+- **"SSO required" never holds** API clients or impersonations.
+- **With every administrator locked out**, only the server's operator can turn it off, in the database (`sso_policies`).
+
 ## How it plugs in
 
 Seams the other iam modules own, which this one implements:
@@ -192,3 +221,7 @@ Seams the other iam modules own, which this one implements:
   `openForSso`) for the SSO page's pickers.
 - The ACS is excluded from the CSRF check here (`csrfExclusions`, in
   sso.module.ts).
+
+## Remove it
+
+`pnpm module:remove sso` is a dry run. No other module uses it, but it refuses until you edit the web app files it names and `apps/api/test/sso.ts`. See [removing a module](../../../../../docs/removing-a-module.md).

@@ -1,117 +1,139 @@
-# modules/settings
+# Settings and feature flags
 
-Settings and feature flags: typed values with defaults in code, that
-administrators change at runtime for the tenant, a unit or a person, that
-users set for themselves (preferences), and that the deployment's operators
-set for every tenant at once. A feature flag is a boolean setting that can
-also roll out to a share of principals or switch by rule.
+Typed values with defaults in code, which administrators change while the app runs. A feature flag is a boolean setting that can also roll out to a share of users, or switch by rule.
 
-## In a module
+## What it does
 
-Declare the settings next to the code, register them in the module's own
-imports, read them where needed. The catalog (`GET /v1/settings`) is what
-was registered; no central list exists.
+- **Scopes.** A value can be set for the tenant, a unit or a person. Users set their own preferences, and operators set values for every tenant.
+- **Each module declares its own.** `GET /v1/settings` lists what was registered. There is no central list.
+- **One system.** Flags and settings share one catalog, one set of routes and one cache.
+- **Secrets** are stored encrypted and never shown by the API.
+- **Changes apply on the next request** and are audited (`setting.updated`, `setting.reset`, with from and to).
+- **Two settings of its own.** `dashboard.layout` is each person's dashboard preference. `money.currency` is the currency a new amount starts in (`EUR` by default), for the tenant or a unit. It changes no stored amount.
+
+## Use it
+
+Declare next to your code and register in your module's imports.
 
 ```ts
-// notes.settings.ts
-export const NOTE_PUBLISH_DELAY = setting({ key: 'notes.publishDelay', label: 'Publication delay', schema: duration, default: '10s' });
-export const NOTE_RICH_TEXT = flag({ key: 'notes.richText', label: 'Rich text editor', default: false });
-export const NOTE_SETTINGS = defineSettings([NOTE_PUBLISH_DELAY, NOTE_RICH_TEXT]);
+import { z } from 'zod';
+import { defineSettings, flag, setting } from '../../modules/settings/settings.types.js';
+import { SettingsModule } from '../../modules/settings/settings.module.js';
 
-// notes.module.ts
-@Module({ imports: [SettingsModule.forFeature(NOTE_SETTINGS)], … })
+export const INVOICE_DUE_DAYS = setting({ key: 'invoices.dueDays', label: 'Days to pay', schema: z.int().min(0), default: 30 });
+export const INVOICE_REMINDERS = flag({ key: 'invoices.reminders', label: 'Payment reminders', default: false });
+export const INVOICE_SETTINGS = defineSettings([INVOICE_DUE_DAYS, INVOICE_REMINDERS]);
 
-// a service
-const delay = await this.settings.get(NOTE_PUBLISH_DELAY);       // for the tenant
-const rich = await this.settings.enabled(NOTE_RICH_TEXT, user);  // for this principal
-
-// a route that exists only while a flag is on for the caller (404 otherwise)
-@Get('beta') @Can.Anyone() @RequireFlag(NOTE_BETA) beta() {}
+@Module({ imports: [SettingsModule.forFeature(INVOICE_SETTINGS)] })
+export class InvoicesModule {}
 ```
 
-- `key`: dotted, the module first. `schema`: a Zod type the value must pass
-  (the default is checked at start). `scopes`: where it may be set, `['tenant']`
-  by default; add `unit` and/or `user` (a preference); `[]` for a value only
-  the operators set. `public: false` hides it from callers who may not read
-  settings. `flag()` is a boolean with every scope and a rollout.
-- **The settings page** groups them by the key's prefix. Name your group in the
-  web app's texts of that name, `settingsGroup` in
-  `apps/web/src/locales/en/phone-numbers.json` for `phoneNumbers.*`; without it
-  the heading is the prefix.
-- **Flags are settings**, not a second registry: one catalog, one route set,
-  one cache. `@RequireFlag()` is the guard; the module of the route imports
-  `SettingsModule.forFeature()` (it provides the guard). Custom because
-  NestJS has no first-party flags package; `@openfeature/nestjs-sdk` was
-  weighed and not taken (AGENTS.md, Decisions).
-- **A secret** (`secret: true`, a string): stored encrypted
-  (core/encryption, `DATA_ENCRYPTION_KEYS` required: the app refuses to start
-  without it), never shown by the API (`value: null`, `source` says whether one is
-  set) and left out of the audit log; `settings.get()` returns it. A key
-  rotation re-encrypts it like any encrypted column.
-- `settings.restrict(DECL, check)` puts a deployment ceiling on values (400
-  `setting_not_allowed`); `settings.guardWrite(DECL, check)` refuses a write by a
-  caller (409 with your `code`), e.g. one that would lock the writer out;
-  `settings.anyOn(FLAG, principal)` is "true at any scope" for policies whose
-  `true` is the strict side. In a workflow, read a setting inside a step so a
-  replay sees the value the instance started with.
+Read the value with `SettingsService`, which that import gives you:
 
-## Its own settings
+```ts
+const days = await this.settings.get(INVOICE_DUE_DAYS);           // for the tenant
+const on = await this.settings.enabled(INVOICE_REMINDERS, user);  // for this principal
+```
 
-Two settings belong to nothing that is a module of its own, so they are
-declared here: `dashboard.layout` (each person's dashboard, a preference)
-and `money.currency` (the currency a new amount starts in, `EUR` by
-default, for the tenant or a unit; the web forms' money inputs begin with
-it, `apps/web/src/lib/currency.ts`).
+A route can exist only while a flag is on for the caller. Otherwise it is a 404.
+
+```ts
+import { RequireFlag } from '../../modules/settings/flag.guard.js';
+
+@Get('beta')
+@Can.Anyone()
+@RequireFlag(INVOICE_REMINDERS)
+beta() {}
+```
+
+The options of a declaration:
+
+| Option | Means |
+| --- | --- |
+| `key` | Dotted, the module first. |
+| `schema` | A Zod type the value must pass. The default is checked at start. |
+| `scopes` | Where it may be set: `['tenant']` by default. Add `unit` or `user` (a preference). `[]`: only operators set it. `flag()` has all three. |
+| `public: false` | Hides it from callers who may not read settings. |
+| `secret: true` | A string kept encrypted. Needs `DATA_ENCRYPTION_KEYS`, or the app refuses to start. |
+
+A secret is never returned by the API (`value: null`; `source` says whether one is set) and never audited. `settings.get()` returns it. A key rotation re-encrypts it.
+
+Other hooks of `SettingsService`:
+
+- `restrict(SETTING, check)` puts a deployment ceiling on values (400 `setting_not_allowed`). What is already stored stays, so apply the ceiling when you read too.
+- `guardWrite(SETTING, check)` refuses a write by a caller with your own `code` (409), such as one that would lock the writer out.
+- `anyOn(FLAG, principal)` is true when the flag is true at any scope. Use it for policies where `true` is the strict side.
+- In a workflow, read a setting inside a step, so a replay sees the value the instance started with.
 
 ## Precedence
 
-For a principal: the operators' **enforced** platform value, their own value,
-one of their units' values (an API client limited to a unit is in that one),
-the tenant's targeting rules, the tenant's value,
-the tenant's rollout, the operators' platform rules, their platform value
-(or rollout), the default. `settings.resolve()` also says which (`source`).
-Every stored value is a tenant's (`setting_overrides`, row-level security);
-outside a tenant a setting is its platform value or default. A rollout draws
-`sha256(key:tenantId:principalKey)`: stable, never switching anyone off as it
-grows, drawn apart in each tenant.
+For a principal, the first of these that holds wins:
 
-Targeting rules (flags): an ordered list of conditions (`principalKind`, `role`,
-`emailDomain`, `locale`, `tenantSlug`, `tenantOperator`) and an outcome; the
-first rule that holds decides; a condition that cannot be evaluated does not
-hold (fails closed). `settings.rules.ts`.
+1. The operators' **enforced** platform value.
+2. The principal's own value.
+3. A value of one of their units. An API client limited to a unit is in that one.
+4. The tenant's targeting rules.
+5. The tenant's value.
+6. The tenant's rollout.
+7. The operators' platform rules.
+8. The operators' platform value or rollout.
+9. The default.
+
+`settings.resolve()` also says which one applied (`source`). Stored tenant values are under row-level security. Outside a tenant, a setting is its platform value or default.
+
+A rollout is stable: it draws `sha256(key:tenantId:principalKey)`. Growing it never switches anyone off, and each tenant is drawn apart.
+
+## Targeting rules
+
+A flag can carry up to 20 rules, in order. Each has conditions and an outcome (`value`, or a `rollout` inside the matched group). The first rule whose conditions all hold decides.
+
+| Condition | Params | Holds when |
+| --- | --- | --- |
+| `principalKind` | `kinds` | The caller is a `user` or a `client`. |
+| `role` | `roleIds` | They hold one of these roles. Tenant rules only. |
+| `emailDomain` | `domains` | A user's verified email is at exactly that domain (no subdomains). |
+| `locale` | `locales` | The user's language matches (`en` covers `en-GB`). |
+| `tenantSlug` | `slugs` | They act in one of these tenants. |
+| `tenantOperator` | `operator` | The tenant is, or is not, the operators' tenant. |
+
+A rule has up to 10 conditions, each with up to 50 values. A condition that cannot be evaluated does not hold, so it never switches anything on. Nothing stored is executed.
+
+## The settings page
+
+The web app groups settings by the key's prefix. Name your group with `settingsGroup` in your web feature's texts: `apps/web/src/locales/en/phone-numbers.json` for `phoneNumbers.*`. Without it, the heading is the prefix.
 
 ## Routes
 
-- `GET /v1/settings`, `GET /v1/settings/{key}`: your value, its `source`, what the
-  value takes (`type`, `options`, bounds, JSON Schema, from the Zod schema), what
-  you may do (`canEdit`, `canSetMine`, `canEditPlatform`). Anyone.
-- `PUT`/`DELETE /v1/settings/{key}/mine`: your preference (`user` scope). Anyone.
-- `PUT`/`DELETE /v1/settings/{key}`, `GET /v1/settings/{key}/overrides`:
-  `Setting.update` / `Setting.read` (users, not while impersonating).
-- `PUT`/`DELETE /v1/settings/{key}/platform`: `Setting.update` in the operators'
-  tenant (`@OperatorOnly()`): `{ value?, enforced?, rollout?, rules? }`. Kept
-  working in maintenance mode so operators can end it.
-- Every change is audited (`setting.updated`, `setting.reset`, with from and to).
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/settings` | Anyone signed in | Every setting with your value, its `source`, its type and limits, and what you may do. |
+| `GET /v1/settings/{key}` | Anyone signed in | One setting. |
+| `PUT /v1/settings/{key}/mine` | Anyone signed in | Sets your preference (`user` scope). |
+| `DELETE /v1/settings/{key}/mine` | Anyone signed in | Drops it. |
+| `PUT /v1/settings/{key}` | `Setting.update` | Sets the value of the tenant, a unit or a principal; a flag may take `rollout` and `rules` at tenant scope. |
+| `DELETE /v1/settings/{key}` | `Setting.update` | Removes a scope's value (`?scope=&scopeId=`). |
+| `GET /v1/settings/{key}/overrides` | `Setting.read` | The stored values of every scope. |
+| `PUT /v1/settings/{key}/platform` | Operators | `{ value?, enforced?, rollout?, rules? }` for every tenant. `enforced` is a kill switch. |
+| `DELETE /v1/settings/{key}/platform` | Operators | Removes it. |
 
-`pnpm ops setting:delete <key> --tenant <t> | --platform` (`settings.commands.ts`,
-[src/cli](../../cli/README.md)) removes a stored value that keeps the app from
-working, audited `ops.setting-deleted`.
+- `Setting.read` and `Setting.update` are for users, never while impersonating.
+- Operators hold `Setting.update` in the operators' tenant. The platform routes work in maintenance mode.
+- Errors: 400 `validation_failed` or `setting_not_allowed`, 409 with the module's `code`.
+
+`pnpm ops setting:delete <key> --tenant <id|slug>` (or `--platform`) removes a stored value that keeps the app from working. It is audited as `ops.setting-deleted` ([CLI](../../cli/README.md)).
+
+## Limits
+
+- A value is cached in each instance for a minute at most. A change clears this instance at once and the others through Redis.
+- A unit value covers the unit's current members, not those of units below it.
 
 ## How it works
 
-`SettingsCache` keeps each tenant's overrides (and the platform values) in
-memory per instance, for a minute at most. A change calls `invalidate()` after
-its commit: this instance forgets at once, the others on a Redis pub/sub
-message (the approach of `AccessService.invalidate()`; a shared helper is worth
-it when a third module needs it). A read never waits for Redis.
+`SettingsCache` keeps each tenant's overrides and the platform values in memory. A change calls `invalidate()` after its commit, and a Redis message tells the other instances. A read never waits for Redis.
 
-## Variables
+`@RequireFlag()` is custom: NestJS has no first-party flags package ([decisions](../../../../../docs/decisions.md)).
 
-None. Needs DatabaseModule, TenancyModule, RedisModule, EncryptionModule,
-AuditModule and what AccessModule needs.
+## Remove it
 
-## Removing it
-
-`pnpm module:remove settings` ([removing-a-module](../../../../../docs/removing-a-module.md)).
-It refuses while a module declares settings (`modules/mode` too): remove
-those first.
+`pnpm module:remove settings` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+It refuses while a module declares settings (`mode`, `forms` and others), so remove those first. The dry run also names the web files to change.

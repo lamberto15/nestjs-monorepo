@@ -1,31 +1,33 @@
-# modules/automations
+# Automations
 
-A tenant's own business rules, without code: when a record is created or
-changed and a condition holds, do a few things to it. A rule is a
-**trigger** (`created`, or `updated` with an optional `field`: only when that
-field's value changed), a **condition** (an expression of modules/expressions
-on the record, or none) and up to 5 **actions**. It runs as the user who
-activated it (`owner`), with their permissions as they are at each run.
+A tenant's own business rules, without code. When a record is created or changed and a condition holds, a few things happen to it.
 
-## Routes
+## What it does
 
-| Route                                              | Does                                                                             |
-| -------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `GET /v1/automation-rules`                         | the rules (cursor pages; `?status=`, `?subject=`, `?name.contains=`)             |
-| `GET /v1/automation-rules/subjects`                | the subjects that take rules: watchable fields, condition variables, actions     |
-| `POST /v1/automation-rules`                        | a draft (201, audited `automation-rule.created`)                                 |
-| `GET`, `PATCH`, `DELETE /v1/automation-rules/{id}` | one rule; `automation-rule.updated`, `automation-rule.deleted` (its runs go too) |
-| `POST /v1/automation-rules/simulate`               | what a definition would do now, without doing it                                 |
-| `POST /v1/automation-rules/{id}/activate`          | `{ version }` runs from now on, as you (`automation-rule.activated`; 20 at most) |
-| `POST /v1/automation-rules/{id}/disable`           | it stops at once (`automation-rule.disabled`, reason `manual`)                   |
-| `GET /v1/automation-rules/{id}/runs`               | the run log: what each run did, or why it failed (`?status=`, `?recordId=`)      |
+- **A rule** is a trigger (`created`, or `updated`), a condition and up to 5 actions.
+- **`updated` may name a `field`:** the rule runs only when that field's value changed.
+- **The condition** is an [expression](../expressions/README.md) on the record, or none (every record).
+- **It runs as the user who activated it**, with their permissions as they are at each run.
+- **Actions:** set a field, notify people, send a webhook, add a tag.
+- **Try it first** with a simulation that changes nothing. Read what each run did in the run log.
 
-Permissions: `AutomationRule.read` and `AutomationRule.configure` (everything
-that changes or simulates a rule); no seed role has them. Users only, and
-`configure` never while impersonating. A change of the trigger, condition or
-actions is a new `version`, and an active rule becomes a draft again.
-Activating a rule takes the `version` you looked at: when someone changed it
-since, the answer is a 409 `automation_changed` and nothing is activated.
+## Use it
+
+Generate a feature with it:
+
+```bash
+pnpm feature:add invoices --addons automations
+```
+
+Or add it to a feature module:
+
+```ts
+import { AutomationsModule } from '../../modules/automations/automations.module.js';
+
+imports: [AutomationsModule.forRecord(INVOICE)],
+```
+
+This also adds the webhook `<item>.automation-matched`. A rule is created as a draft, then activated with the `version` you looked at:
 
 ```json
 {
@@ -41,83 +43,106 @@ since, the answer is a 409 `automation_changed` and nothing is activated.
 }
 ```
 
-## A record that takes rules
+## Actions
+
+| `type` | Does |
+| --- | --- |
+| `setField` | `{ field, value }`: a plain field (text, number, yes/no, choice, date), written as the owner |
+| `notify` | `{ userIds }` (at most 10): `automation.notified` to those who may read the record |
+| `webhook` | `{}`: `<item>.automation-matched` to the subscribed API clients that may read the record |
+| `addTag` | `{ tagId }`, declared by [tags](../tags/README.md): adds a tag, keeping the others |
+
+**Declare your own** in any module. Automations finds it at startup.
 
 ```ts
-imports: [AutomationsModule.forRecord(INVOICE)];
-```
+import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import {
+  type ActionContext,
+  AutomationAction,
+  type AutomationActionHandler,
+  type PlannedAction,
+} from '../../modules/automations/automation-actions.js';
 
-`forRecord()` adds an extension (`capability: 'automations'`) whose
-`created`/`updated` hooks, in the write's transaction, publish an
-`automation.due` domain event for each active rule the change triggers; the
-runner (`@OnDomainEvent(automationDue)`) runs it in the worker, in the
-event's tenant, as `system:automations` for its own bookkeeping. It also
-declares the `<item>.automation-matched` webhook (WebhooksModule.forFeature).
+const params = z.object({ note: z.string().max(200) });
 
-## Actions: an extension point
-
-```ts
-@AutomationAction('startApproval')
+@AutomationAction('logNote')
 @Injectable()
-export class StartApprovalAction implements AutomationActionHandler<{ flowId: string }> {
-  readonly params = z.object({ flowId: z.uuid() });
-  async plan({ record, principal, row, params }) {
-    // check as `principal`, then:
-    return { allowed: true, detail: 'flow …', apply: () => this.approvals.start(…) };
+export class LogNoteAction implements AutomationActionHandler<z.infer<typeof params>> {
+  readonly params = params;
+
+  async plan({ params }: ActionContext<{ note: string }>): Promise<PlannedAction> {
+    // Check the permission as `principal` here.
+    return {
+      allowed: true,
+      detail: params.note,
+      apply: async () => {
+        // Write here. It runs in the run's transaction; a simulation never calls it.
+      },
+    };
   }
 }
 ```
 
-Any module may declare one (automations finds it with DiscoveryService);
-`supports()`, `check()` (when a rule is saved) and `describe()` (in
-`GET …/subjects`) are optional. A refusal is `{ allowed: false, reason, detail }`,
-with `recordOnly: true` when the owner may do it on other records: that one
-never disables the rule. Built in:
+- `supports()`, `check()` (when a rule is saved) and `describe()` (in `GET …/subjects`) are optional.
+- A refusal is `{ allowed: false, reason, detail }`. Add `recordOnly: true` when the owner may do it on other records. That refusal never switches the rule off.
 
-| `type`     | Does                                                                                                            |
-| ---------- | --------------------------------------------------------------------------------------------------------------- |
-| `setField` | `{ field, value }`: a plain field (text, number, yes/no, choice, date) through the record's store, as the owner |
-| `notify`   | `{ userIds }` (at most 10): `automation.notified` to those who may read the record, named as each may read it   |
-| `webhook`  | `{}`: `<item>.automation-matched` to the subscribed API clients that may read the record                        |
-| `addTag`   | `{ tagId }` (declared by modules/tags): adds a tag of the subject, keeping the record's others                  |
+## Routes
 
-## Bounds
+Users only. `configure` is never allowed while impersonating. No seeded role has either permission.
 
-Loops: writes made by a rule's actions trigger no rule (depth 1). At most 20
-active rules per tenant and 5 actions per rule. A refused run is kept in the log
-(`status: failed`, `error` such as `notify: no_recipient`); an error that may
-pass is retried by the outbox.
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/automation-rules` | `AutomationRule.read` | cursor pages; `?status=`, `?subject=`, `?name.contains=` |
+| `GET /v1/automation-rules/subjects` | `AutomationRule.read` | what rules may be about: fields, condition variables, actions |
+| `POST /v1/automation-rules` | `AutomationRule.configure` | a draft (201) |
+| `GET /v1/automation-rules/{id}` | `AutomationRule.read` | one rule |
+| `PATCH /v1/automation-rules/{id}` | `AutomationRule.configure` | changes it |
+| `DELETE /v1/automation-rules/{id}` | `AutomationRule.configure` | deletes it and its runs |
+| `POST /v1/automation-rules/simulate` | `AutomationRule.configure` | what a definition would do now |
+| `POST /v1/automation-rules/{id}/activate` | `AutomationRule.configure` | `{ version }`: it runs as you. 409 `automation_active`, `automation_changed` |
+| `POST /v1/automation-rules/{id}/disable` | `AutomationRule.configure` | stops it at once |
+| `GET /v1/automation-rules/{id}/runs` | `AutomationRule.read` | the run log; `?status=`, `?recordId=` |
 
-**A rule does 100 runs an hour, and the next ones wait.** They stay in the
-outbox until their turn, in order, and then check the record as it is by then;
-the log shows them once they ran. When the rule was changed or switched off
-meanwhile, they do nothing, also once it is on again. After hours without a
-worker they still go 100 an hour. A run is refused instead of waiting
-(`run_limit`) past 2,000 runs in a day, those that wait included, or when this
-one record took more than half of the hour: a rule that feeds itself through
-another system ends there.
+- A bad definition is a 400 `validation_failed` naming `condition` or `actions.<n>`.
+- A condition that reads a field you may not see is a 403 `field_forbidden`.
+- A change of trigger, condition or actions is a new `version`. An active rule becomes a draft again.
+- Audited: `automation-rule.created`, `.updated`, `.deleted`, `.activated`, `.disabled`.
 
-**A rule is switched off** by a person (`manual`), 5 failed runs in a row
-(`failing`), an owner no longer an active member (`owner_inactive`) or a subject
-no longer registered (`subject_gone`). Its owner is told why
-(`automation.disabled`), unless they did it themselves. Only failures of the rule
-or its owner count towards the 5: not a record its owner may not change, one that
-refuses the write as it is now (an approval is pending), a condition its values
-can't answer, or `run_limit`.
+A simulation reads the most recently changed records you may read, or `recordIds`, at most `limit` (50). It says `truncated` when it hit the limit. It does not replay a `field` trigger (`triggerSimulated: false`). Nothing is written or sent.
 
-## Simulation
+## Settings
 
-The same evaluator as a run (`check()`, `readable()`, `holds()`, `plan()`),
-without `apply`: the most recently changed records you may read (or
-`recordIds`), at most `limit` (≤ 50); `truncated` when the limit was reached;
-`triggerSimulated: false` for a `field` trigger (no change is replayed).
+| Variable | Default | Does |
+| --- | --- | --- |
+| `AUTOMATIONS_RUN_RETENTION_DAYS` | `90` | Older runs are deleted every night. |
 
-Tables: `automation_rules`, `automation_runs` (tenant tables).
+## Limits
 
-Variable (`automations.config.ts`): AUTOMATIONS_RUN_RETENTION_DAYS (90):
-`AutomationRunRetentionJob` deletes older runs every night at 04:40 UTC, on one
-instance, across tenants.
+- **20 active rules per tenant** (400 on activate) and 5 actions per rule.
+- **No loops.** Writes made by a rule's actions trigger no rule.
+- **100 runs an hour per rule.** The next ones wait in order and then check the record as it is by then. The log shows them once they ran. A rule changed or switched off meanwhile does nothing with them, even if it is on again. After hours without a worker they still go 100 an hour.
+- **A run is refused** (`run_limit`) instead of waiting past 2,000 runs in a day, waiting ones included. Also when one record took more than half of the hour. This ends a rule that feeds itself through another system.
+- **A refused run** stays in the log (`status: failed`, such as `notify: no_recipient`). A passing error is retried.
 
-Add-on: `pnpm feature:add --addons automations` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `automations.addon.js`): tenants' rules on a record's changes.
+**A rule is switched off** for one of these reasons:
 
-Remove: `pnpm module:remove automations` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+| Reason | When |
+| --- | --- |
+| `manual` | a person switched it off |
+| `failing` | 5 failed runs in a row |
+| `owner_inactive` | the owner is no longer an active member |
+| `subject_gone` | the record type is no longer registered |
+
+The owner is told why (`automation.disabled`), unless they did it. Only failures of the rule or its owner count towards the 5. These do not count: a record the owner may not change, one that refuses the write as it is now (an approval is pending), a condition its values cannot answer, and `run_limit`.
+
+## How it works
+
+- `forRecord()` publishes `automation.due` in the write's transaction, for each active rule the change triggers.
+- A worker runs it in the event's tenant. It keeps the log as `system:automations`, but actions run as the owner.
+- All actions of one run share one transaction with the run's record.
+- The nightly cleanup runs at 04:40 UTC on one instance.
+
+## Remove it
+
+`pnpm module:remove automations` is a dry run, and `--apply` does it. Remove `modules/tags` first, because it uses this one. Its tables stay ([removing a module](../../../../../docs/removing-a-module.md)).

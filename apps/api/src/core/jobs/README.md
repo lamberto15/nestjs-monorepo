@@ -1,5 +1,51 @@
-# core/jobs: the list of a principal's long jobs
+# Long job lists
 
-`JobIndex` (`JobsModule`) remembers which jobs (exports, imports, bulk runs) a user or client queued in a tenant, newest first, in Redis, so `GET` lists can page them with a cursor (BullMQ lists a queue by state only). `add()` before queueing, `page()` to read; entries expire with their jobs (`JOB_INDEX_TTL_MS`, 8 days). `JOB_STATUSES`, `jobStatusOf()` and `jobStatusFilter` are the statuses of those lists and their shared `?status=`. `cancelJob()` marks a job its person cancels, and its worker asks `isCancelled()` at each batch and ends it: the mark is on the job, so it holds in every process, and one that still waits reads `cancelled` at once. Whether the queuing principal still acts in the tenant is not here: it reads iam's tables, so the module that runs the job checks it (data-transfer's `PrincipalNow`, bulk's processor).
+Lists and cancels the long jobs, such as exports, imports and bulk runs, that a user or API client queued.
 
-Always there: core is never removed ([apps/api/AGENTS.md](../../../AGENTS.md), "Folders").
+## What it does
+
+- **Lists:** remembers who queued which job in a tenant, newest first, paged by cursor. BullMQ alone only lists a queue by state.
+- **Account jobs:** a job queued in no tenant is listed under the person's account.
+- **Statuses:** `queued`, `running`, `completed`, `failed` and `cancelled`, with a shared `?status=` filter.
+- **Cancel:** marks the job, and its worker ends it at the next batch. A waiting job reads `cancelled` at once.
+- **Expiry:** entries live 8 days, a day past the jobs they point to.
+
+## Use it
+
+Import `JobsModule` (`core/jobs/jobs.module.js`) and inject `JobIndex`.
+
+```ts
+// before queue.add(): an entry without a job is skipped, a job without an entry is never listed
+await this.jobs.add(['invoice-runs'], tenantId, principal, jobId);
+
+// in the list route: `read` returns null when the job is gone or is not this principal's
+const page = await this.jobs.page(
+  'invoice-runs',
+  tenantId,
+  principal,
+  { limit, cursor },
+  (id) => this.read(id),
+);
+```
+
+To make a job cancellable:
+
+```ts
+import { cancelJob, isCancelled } from '../../core/jobs/job-cancel.js';
+
+await cancelJob(job); // false when it ended or was cancelled already
+await isCancelled(this.worker, job.id!); // ask at each batch, and end the job
+```
+
+`jobStatusOf()` and `jobStatusFilter` (`core/jobs/job-status.js`) give the statuses and the query schema.
+
+## Limits
+
+- An unknown or expired cursor is a 400 `validation_failed`.
+- A filtered page may hold fewer than `limit` items, even none, while `nextCursor` is not null.
+- It does not check that the person still acts in the tenant. The module that runs the job must.
+- `read` must check the job's own tenant and principal.
+
+## How it works
+
+Each list is a Redis sorted set with the tenant and the principal in its key: `tenant:<tenantId>:jobs:<list>:<principal>`, or `account:jobs:…` with no tenant.

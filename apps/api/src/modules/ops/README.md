@@ -1,70 +1,69 @@
-# modules/ops
+# Operations
 
-The operators' routes over the background work, every tenant's together:
-queues and their jobs, the outbox and its dead letters, workflows. Every
-route is `@OperatorOnly()` (members of OPERATOR_TENANT, or the one tenant
-with TENANCY=single) on top of an `Access` action. What changes is audited
-in the operators' tenant (`ops.*`).
+The operators' view of the background work of every tenant together: queues and jobs, the outbox and its dead letters, workflows, and tests of the integrations.
 
-Nothing here shows a payload: a job's or message's data may be a person's.
-Failure reasons are masked as in the logs and cut.
+## What it does
 
-## Routes (`/v1/ops`)
+- **Operators only.** Every route needs membership of `OPERATOR_TENANT` (the one tenant with `TENANCY=single`) and an `Access` action.
+- **No payloads.** A job's or message's data may be a person's, so none is shown. Failure reasons are masked as in the logs and cut.
+- **Changes are audited** in the operators' tenant (`ops.*`).
+- **Queues are found by discovery.** Any queue a module registers with `BullModule.registerQueue()` appears.
 
-| Route                                                                         | Action                     |
-| ----------------------------------------------------------------------------- | -------------------------- |
-| `GET /queues` (counts by state, paused, workers)                              | `viewOps`                  |
-| `GET /queues/{name}/jobs?state=&limit=` (failed by default)                   | `viewOps`                  |
-| `POST /queues/{name}/pause`, `/resume`                                        | `pauseQueues`              |
-| `POST /queues/{name}/retry-failed`                                            | `retryJobs`                |
-| `GET /outbox` (pending, dead letters, `lagMs`: the number to alert on)        | `viewOps`                  |
-| `GET /dead-letters?topic=&limit=&offset=`                                     | `viewOps`                  |
-| `POST /dead-letters/retry` `{ ids? }` (all when none)                         | `retryJobs`                |
-| `POST /dead-letters/discard` `{ ids? }`                                       | `discardJobs`              |
-| `GET /workflows?status=&workflow=`, `GET /workflows/{id}`                     | `viewOps`                  |
-| `POST /workflows/{id}/retry` (a failed one, from its journal)                 | `retryJobs`                |
-| `GET /diagnostics`: the integrations, one line each                           | `viewOps`                  |
-| `POST /diagnostics/{name}/test` (10 a minute per user)                        | `testIntegrations`         |
-| `GET /events` (Server-Sent Events: the engines' live log)                     | `viewOps`                  |
-| `POST /backlog/preview` `{ tenantId \| global, topic?, template?, before? }`  | `viewOps`                  |
-| `POST /backlog/discard`, `/retry` `{ target: outbox \| mail, scope, limit? }` | `discardJobs`, `retryJobs` |
+## Use it
 
-**Diagnostics.** A module declares an integration with `@Diagnostic({ name })`
-on a provider that implements `DiagnosticProbe` (`check()` throws when it does
-not answer; `onDemand: true` keeps the overview from running it, for a check
-that does something; `testable = false` when the configuration has nothing
-safe to probe). Every `@ReadinessCheck()` (the database, Redis) is listed too.
-Here: `workers` and `mail` (SMTP connects and says QUIT; no mail is sent);
-`modules/storage` adds `storage` (a probe file written, read and deleted). No
-URL or credential is ever shown, errors are masked as in the logs.
+Call the routes, or the commands: `pnpm ops queue:*`, `dead-letter:*`, `diagnostics` and `backlog:*` ([CLI](../../cli/README.md)).
 
-**Events.** `GET /events` merges the live events of the workflow, webhook,
-outbox, idempotency, lock, mail and resilience engines, from every instance:
-each publishes its engines' events to one Redis channel, so a stream opened
-on an API instance shows what the worker does. While nobody watches, an
-instance stops publishing for a few seconds at a time. The schema
-(`ops.events.schemas.ts`) is an allowlist: no payload, header or workflow
-output. A stream ends after five minutes and before the server shuts down;
-the browser's EventSource reconnects through sign-in and `viewOps` again, so
-a revoked session or permission loses it within five minutes.
+To add an integration to the diagnostics, mark a provider:
 
-**Backlog.** The outbox keeps a message's tenant in its headers, so `tenantId`
-scopes the outbox; a mail job names none, so mail is only ever `global`
-(a tenant scope refuses it: 400 `mail_not_tenant_scoped`). Never discarded:
-a message under a live lease, a running job, essential mail. A discarded
-`notification.stored` message leaves its notification in the person's list,
-never delivered by push, mail or webhook; `notifications:settle` of the CLI is
-the per-person way and spares mandatory types.
+```ts
+import { Diagnostic, type DiagnosticProbe } from '../../modules/ops/ops.diagnostics.js';
 
-Queues are found by discovery: whichever module registered one with
-`BullModule.registerQueue()` appears, with no list here.
+@Diagnostic({ name: 'payments' })
+@Injectable()
+export class PaymentsDiagnostic implements DiagnosticProbe {
+  async check() {} // throw when it does not answer
+}
+```
 
-## Another module
+- `onDemand: true` keeps the overview from running it, for a check that does something.
+- `testable = false` when there is nothing safe to probe.
+- Every `@ReadinessCheck()` (database, Redis) is listed too.
+- Built in: `workers` and `mail` (SMTP connects and says QUIT; no mail is sent). [Storage](../storage/README.md) adds `storage`.
+- No URL or credential is shown.
 
-`OpsModule` exports `OpsService` (the queue, outbox and workflow reads and
-changes), `OpsBacklog` and `OpsDiagnostics`. Its `pnpm ops` commands
-(`ops.commands.ts`, [src/cli](../../cli/README.md)): `queue:*`,
-`dead-letter:*`, `diagnostics`, `backlog:*`. Needs QueuesModule,
-SharedOutboxModule and SharedWorkflowsModule.
+`OpsModule` also exports `OpsService`, `OpsBacklog` and `OpsDiagnostics` for another module.
 
-Remove: `pnpm module:remove ops` ([removing-a-module](../../../../../docs/removing-a-module.md)); its commands go with it.
+## Routes
+
+| Route | Action | Does |
+| --- | --- | --- |
+| `GET /v1/ops/queues` | `viewOps` | Counts by state, paused, workers. |
+| `GET /v1/ops/queues/{name}/jobs` | `viewOps` | Jobs (`?state=&limit=`, failed by default). |
+| `POST /v1/ops/queues/{name}/pause` | `pauseQueues` | Pauses a queue. |
+| `POST /v1/ops/queues/{name}/resume` | `pauseQueues` | Resumes it. |
+| `POST /v1/ops/queues/{name}/retry-failed` | `retryJobs` | Runs its failed jobs again. |
+| `GET /v1/ops/outbox` | `viewOps` | Pending, dead letters, `lagMs` (alert on this). |
+| `GET /v1/ops/dead-letters` | `viewOps` | Dead letters (`?topic=&limit=&offset=`). |
+| `POST /v1/ops/dead-letters/retry` | `retryJobs` | `{ ids? }`; all when none. |
+| `POST /v1/ops/dead-letters/discard` | `discardJobs` | `{ ids? }`. |
+| `GET /v1/ops/workflows` | `viewOps` | Instances (`?status=&workflow=`). |
+| `GET /v1/ops/workflows/{id}` | `viewOps` | One instance. |
+| `POST /v1/ops/workflows/{id}/retry` | `retryJobs` | Retries a failed one from its journal. |
+| `GET /v1/ops/diagnostics` | `viewOps` | The integrations, one line each. |
+| `POST /v1/ops/diagnostics/{name}/test` | `testIntegrations` | Tests one, 10 a minute per user. |
+| `GET /v1/ops/events` | `viewOps` | Live log of the engines (Server-Sent Events). |
+| `POST /v1/ops/backlog/preview` | `viewOps` | Counts `{ tenantId or global, topic?, template?, before? }`. |
+| `POST /v1/ops/backlog/discard` | `discardJobs` | `{ target: outbox or mail, scope, limit? }`. |
+| `POST /v1/ops/backlog/retry` | `retryJobs` | Same body. |
+
+## Limits
+
+- **Backlog scope.** An outbox message names its tenant, so `tenantId` scopes it. A mail job does not, so mail is only `global` (400 `mail_not_tenant_scoped`).
+- **Never discarded:** a message under a live lease, a running job, essential mail.
+- **Discarding `notification.stored`** leaves the notification in the person's list, never delivered by push, mail or webhook. `pnpm ops notifications:settle` works per person and spares mandatory types.
+- **Event stream.** It merges the workflow, webhook, outbox, idempotency, lock, mail and resilience engines of every instance, with no payload, header or workflow output. It ends after five minutes and before shutdown. The browser reconnects through sign-in and `viewOps`, so a revoked permission loses it within five minutes.
+
+## Remove it
+
+`pnpm module:remove ops` is a dry run; `--apply` does it, and its commands go with it ([removing a module](../../../../../docs/removing-a-module.md)).
+Storage uses it, so remove storage and everything that uses storage first. The dry run prints the order.

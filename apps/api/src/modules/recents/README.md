@@ -1,33 +1,53 @@
 # Recent records
 
-The records a person opened lately, newest first, for the web app's "recent"
-list. Bounded (20, the oldest drops out), nothing older than 30 days, their
-own alone. A record add-on (records README, "Writing an add-on").
+The records a person opened lately, newest first, for the web app's "recent" list.
+
+## What it does
+
+- **Bounded:** 20 per person and tenant. The oldest drops out.
+- **Short-lived:** nothing older than 30 days is listed. A job deletes old entries every night at 03:40 UTC, on one instance.
+- **Your own alone.**
+- **Permissions:** a record is noted only if you can read it. The list leaves out what you can no longer read.
+- **No field content:** only a pointer and the title the page showed are stored.
+- **Noted by the web app:** it sends a `POST`. Reading a record does not note it, so a `GET` is never a write.
+- **Records:** nothing is shown on the record. Entries of records deleted for good are removed.
+- **Data:** yours are in your account data export (`recents`) and deleted with the account.
+
+## Use it
+
+Generate a feature with it:
+
+```bash
+pnpm feature:add <name> --addons recents
+```
+
+Or add it to a feature module's imports ([writing an add-on](../records/README.md#writing-an-add-on)):
+
+```ts
+import { RecentsModule } from '../../modules/recents/recents.module.js';
+
+RecentsModule.forRecord(INVOICE),
+```
+
+```http
+POST /v1/recents
+{ "subject": "Invoice", "recordId": "<id>", "label": "Q4 invoice" }
+```
 
 ## Routes
 
-| Route                     | Does                                                                                                                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/recents`         | Yours, newest first, without a record you can no longer read                                                                                   |
-| `POST /v1/recents`        | Notes that you opened a record: `{ subject, recordId, label }`; again moves it up; 404 when you cannot read it or its feature has not opted in |
-| `DELETE /v1/recents/{id}` | Removes one                                                                                                                                    |
-| `DELETE /v1/recents`      | Clears your history                                                                                                                            |
+| Route | Who | Does |
+| ----- | --- | ---- |
+| `GET /v1/recents` | Anyone signed in | Yours, newest first |
+| `POST /v1/recents` | Anyone signed in | Notes that you opened a record; again moves it up. 404 when you cannot read it or its feature has not opted in |
+| `DELETE /v1/recents/{id}` | Anyone signed in | Removes one of yours; else 404 |
+| `DELETE /v1/recents` | Anyone signed in | Clears your history in this tenant |
 
-Only a pointer and the title the page showed are stored, never a field. The
-view is noted by the web app's `POST`, not by a read of the record: a read
-that wrote would change nothing the record shows (the ETag rule), but it
-would make every `GET` a write.
+## Limits
 
-## On a record
+- The 20 entries and 30 days are constants in `recents.schemas.ts`, not settings.
+- `label` is 1 to 120 characters.
 
-`RecentsModule.forRecord(RECORD)` in the feature module's imports. It shows
-nothing on the record; it lets the subject be noted and removes its entries
-when records are deleted for good. `RecentsRetentionJob` deletes old entries
-every night at 03:40 UTC, on one instance.
+## Remove it
 
-A person's entries are in their account data export and deleted with the
-account (`RecentsPersonalData`, section `recents`, iam/personal-data).
-
-Tests: `recents.e2e-spec.ts`, on the fixture's test items.
-
-Add-on: `pnpm feature:add --addons recents` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `recents.addon.js`): the records a person opened lately.
+`pnpm module:remove recents` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Nothing must go first. Its table stays unless you pass `--drop-tables`.

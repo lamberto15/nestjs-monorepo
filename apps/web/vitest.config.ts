@@ -25,7 +25,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     // Coverage runs only with --coverage (CI's verify job). The thresholds
-    // sit at the measured levels (docs/development.md, "Coverage").
+    // sit at the measured levels (docs/testing.md, "Coverage").
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

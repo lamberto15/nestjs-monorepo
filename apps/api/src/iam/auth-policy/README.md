@@ -1,46 +1,59 @@
-# iam/auth-policy
+# Sign-in policy
 
-A tenant's sign-in policy, stored in `auth_policies` (one row per tenant,
-global with the tenant named: read before a request has a tenant) and
-applied by iam/auth as the `@AuthPolicySource()`, always under the
-deployment's environment, which stays the ceiling.
+A tenant's own rules for signing in: two-factor, passwords, session lifetimes and break-glass. The environment stays the ceiling, so a tenant can only tighten.
 
-| Field                                   | Applied where                                                                                                                     |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `requireMfa`                            | MfaEnrollmentGuard: 403 `mfa_enrollment_required` until enrolled (never with AUTH_MFA off)                                        |
-| `passwordMinLength`                     | a password change, a reset or invitation link (iam/account); 12 to 64                                                             |
-| `passwordHistory`                       | with PASSWORD_HISTORY, the stricter (iam/account); 0 to 24                                                                        |
-| `sessionIdleMinutes`, `sessionMaxHours` | SessionLifetime: sessions and token families, under SESSION_IDLE_MINUTES / SESSION_MAX_HOURS (5 to 10080 minutes, 1 to 720 hours) |
-| `allowBreakGlass`                       | `AuthPolicy.allowsBreakGlass()`, for iam/break-glass                                                                              |
+## What it does
 
-A person in several tenants meets the strictest password rules. Requests
-read the policy as it is; each change is also announced
-(`auth.policy-changed`), for the realtime sockets already open.
+- **One policy per tenant.** iam/auth applies it.
+- **It only tightens.** A session limit over `SESSION_IDLE_MINUTES` or `SESSION_MAX_HOURS` is refused. So is required two-factor while `AUTH_MFA` is off.
+- **A person in several tenants** meets the strictest password rules.
+- **Requests read the policy as it is.** Each change is also announced (`auth.policy-changed`), so open realtime sockets are judged again.
+- **Two-factor has three scopes.** A member needs it when any of these requires it:
+  - the **platform**: the operators' value for every tenant, which no tenant can go below;
+  - their **tenant**;
+  - one of their **units**, or a unit above it (a unit's rule reaches the units under it).
+- **You cannot lock yourself out.** Requiring two-factor over a scope that covers you, while you have none, is 409 `mfa_enroll_first`.
+- **Only the tenant's administrators set a unit's rule**, never the unit's managers. A unit lead could otherwise lift a rule on the people they lead.
 
-## Two-factor at three scopes
+| Field | Range | Applies to |
+|---|---|---|
+| `requireMfa` | boolean | Members without two-factor get 403 `mfa_enrollment_required` until they enroll. API clients are unaffected. |
+| `passwordMinLength` | 12 to 64 | A password change, reset or invitation link. |
+| `passwordHistory` | 0 to 24 | New passwords; the stricter of this and `PASSWORD_HISTORY`. |
+| `sessionIdleMinutes` | 5 to 10080 | Browser sessions and token families. |
+| `sessionMaxHours` | 1 to 720 | Browser sessions and token families. |
+| `allowBreakGlass` | boolean, default `true` | `false`: operators can never open this tenant with a break-glass grant. |
 
-`requireMfa` is required of a member when any of these holds: the
-**platform** (the operators' value, `auth_policy_platform`, for every
-tenant: a tenant can't go below it), their **tenant**, or one of their
-**units**, or a unit above it (`auth_policy_units`: a unit's rule reaches the
-units under it). The writer of any scope that covers them needs two-factor
-themselves (409 `mfa_enroll_first`); with AUTH_MFA off none can be set.
+`null` puts a value back to the deployment's.
+
+## Use it
+
+You configure it over its routes; features need no code.
+
+```http
+PATCH /v1/access/auth-policy
+{ "requireMfa": true, "sessionIdleMinutes": 30 }
+```
+
+To apply a policy from your own store instead, mark one provider `@AuthPolicySource()` (see [iam/auth](../auth/README.md#extension-points)). Only one source may exist.
 
 ## Routes
 
-- `GET /v1/access/auth-policy` (`Access.readAuthPolicy`)
-- `PATCH /v1/access/auth-policy` (`Access.updateAuthPolicy`, a recent
-  sign-in): 400 `setting_not_allowed` over the ceiling, 409
-  `mfa_enroll_first` when requiring two-factor would lock the caller out.
-  Audited `auth-policy.updated`.
-- `GET|PUT /v1/access/auth-policy/units/{unitId}` (`Access.readAuthPolicy` /
-  `updateAuthPolicy`, a recent sign-in for PUT): `{ requireMfa }`; `false`
-  removes the unit's own rule. Audited `auth-policy.unit-updated`.
-  The tenant's administrators set it, never a unit's own managers: a unit
-  lead could otherwise lift a rule on the people they lead (decided on
-  purpose).
-- `GET|PUT /v1/access/auth-policy/platform` (`@OperatorOnly()` and
-  `Access.managePlatformAuthPolicy`, a recent sign-in for PUT): `{ requireMfa }`.
-  Audited `auth-policy.platform-updated`.
+| Route | Who | Does |
+|---|---|---|
+| `GET /v1/access/auth-policy` | `Access.readAuthPolicy` | The tenant's policy. |
+| `PATCH /v1/access/auth-policy` | `Access.updateAuthPolicy`, recent sign-in | 400 `setting_not_allowed`, 409 `mfa_enroll_first`. Audited `auth-policy.updated`. |
+| `GET /v1/access/auth-policy/units/{unitId}` | `Access.readAuthPolicy` | The unit's own rule, not those above it. 404 unknown unit. |
+| `PUT /v1/access/auth-policy/units/{unitId}` | `Access.updateAuthPolicy`, recent sign-in | `{ requireMfa }`; `false` removes it. 400 `setting_not_allowed`, 409 `mfa_enroll_first`. Audited `auth-policy.unit-updated`. |
+| `GET /v1/access/auth-policy/platform` | operators, `Access.managePlatformAuthPolicy` | The platform rule. |
+| `PUT /v1/access/auth-policy/platform` | operators, `Access.managePlatformAuthPolicy`, recent sign-in | `{ requireMfa }` for every tenant. 400 `setting_not_allowed`, 409 `mfa_enroll_first`. Audited `auth-policy.platform-updated`. |
 
-Remove: `pnpm module:remove auth-policy` ([removing-a-module](../../../../../docs/removing-a-module.md)). The environment's limits then apply alone.
+Only users may call these, never while impersonating.
+
+## Limits
+
+- With `AUTH_MFA=off`, nobody can enroll, so nobody is required to.
+
+## Remove it
+
+`pnpm module:remove auth-policy` is a dry run. Nothing must go first, and the environment's limits then apply alone. See [removing a module](../../../../../docs/removing-a-module.md).

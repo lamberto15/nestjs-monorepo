@@ -1,176 +1,214 @@
 # Adding a feature
 
-A feature is a business record (invoices, tickets, customers): its routes,
-permissions, table, tests and the add-ons it takes, and its web pages. It
-lives in one folder, `apps/api/src/features/<name>/`, and one line of
-`src/app.module.ts`; its pages in `apps/web/src`. The
-template ships **no sample feature**: `src/features` starts empty.
+How to add a business record (invoices, tickets, customers) with the generator, and every option it takes. For a guided first run, see [build your first feature](first-feature.md).
 
-Features come from a generator, the `feature` schematic of the local Nest
-schematics collection in `apps/api/schematics` (plain ESM factories, no build
-step). It writes a feature in the shape of the records engine
-(`src/modules/records/README.md`, "Writing a feature"); you then write only
-the business logic.
+A feature gets routes, permissions, a table, tests, web pages and the add-ons you choose. The API's part lives in `apps/api/src/features/<name>/` and takes one line in `src/app.module.ts`. The pages live in `apps/web/src`. The template ships no sample feature.
 
 ## Generate one
 
-From `apps/api`, interactively (Nest's CLI asks for the fields, the add-ons,
-the recycle bin and the units):
+1. From the repository's root, give every option on the command line. One run writes the API's files and the web pages:
+
+   ```bash
+   pnpm feature:add invoices --fields "title:string,amount:money,dueOn:date?,status:enum(draft|sent|paid)" --addons tags,comments,sequences
+   ```
+
+2. Create the table's migration, run the test, and update the typed client the web pages use:
+
+   ```bash
+   pnpm --filter api db:generate --name invoices
+   pnpm --filter api test:e2e src/features/invoices/invoices.e2e-spec.ts
+   pnpm client:generate
+   ```
+
+   The test passes as generated.
+
+3. Write your business logic where the generated files say "Business logic" ([below](#where-your-code-goes)).
+
+**To be asked instead,** run this from `apps/api`. It asks for the fields, the add-ons, the recycle bin and the units:
 
 ```bash
 ./node_modules/.bin/nest g -c ./schematics/collection.json feature invoices
 ```
 
-From the repository's root, with every option on the command line, the API's
-files and the web pages in one run (`tools/feature-add.mjs`: the schematics
-CLI Nest uses underneath, from the root with `--web-root apps/web/src`, then
-the router's route tree). `nest g feature <name>` from `apps/api` (its
-`nest-cli.json` names this collection, which extends Nest's own, so
-`nest g service` still works) asks the questions instead of taking flags,
-which the Nest CLI refuses; it and `pnpm feature:add` there write the API's
-files only:
+`nest g feature invoices` does the same there, and `nest g service` and the rest still work. Nest's CLI refuses the generator's flags. `nest g` and `pnpm feature:add` run from `apps/api` write the API's files only.
+
+## Fields
+
+`--fields` takes `name:type`, comma-separated. Names are camelCase. Add `?` to make a field optional.
+
+| Type | Notes |
+| --- | --- |
+| `string`, `text` | Searchable |
+| `markdown` | Text to the API. The web pages edit it as Markdown and render it |
+| `int`, `decimal` | |
+| `money` | The web form starts a new amount in the tenant's `money.currency` setting |
+| `bool` | |
+| `date` | Typed as `2026-01-31` or picked on a calendar |
+| `datetime` | |
+| `enum(a\|b)` | Two or more lowercase values |
+| `json` | |
+| `user` | A member of the tenant: `assigneeId:user?` |
+| `ref(<feature>)` | Another feature's record: `customerId:ref(customers)?` |
+
+**`user` fields** are always optional. They are stored as `user:<id>`, like the owner. The web pages pick and show the person by name. Exports write the name. Imports take the email or the name.
+
+**`ref` fields** are always optional, and the name ends with `Id`. To make one required, take its `.optional()` off by hand once both features exist. The web pages pick the target by its title, searching as you type (`GET /v1/lists/{subject}/options`). The list, its filter and the detail page show that title. For a picker that depends on another field, pass `filter={{ productId }}`, and `disabled={!productId}` to grey it out until then ([lists](../apps/api/src/modules/lists/README.md)).
+
+### Unique and numbered
+
+| Suffix | Effect | On |
+| --- | --- | --- |
+| `!unique` | Unique per tenant | `string`, `int` |
+| `!unique(<field>)` | Unique among records with the same value of `<field>` | `string`, `int` |
+| `!numbered` | A naming series fills it when a create leaves it empty | one `string` field |
+
+- **`!unique(<field>)`**: `code:string!unique(productId)` gives one code per product. Records with no product are not compared, so make the product required. That field becomes the record's parent: the record's title starts with the parent's, and files name the record by a path of keys (`ACME/STD`). Such a field is no import match key.
+- **`!numbered`**: the field is optional and unique, without `?`. A value you type is kept. It adds the `sequences` add-on, and takes the place of that add-on's `number` column: `reference:string!numbered`.
+
+### Sorting and refused names
+
+The title (the first required `string`), numbers, dates and enums are `.sortable()`, each with its index. Take `.sortable()` off a field nobody sorts by, or add it to another.
+
+The generator refuses a field named like something every record has (`id`, `tags`, `number`) or every list takes in its query (`count`, `sort`, `page`).
+
+## Options
+
+| Option | Default | Does |
+| --- | --- | --- |
+| `<name>` | required | Plural, kebab-case: `invoices`, `invoice-lines` |
+| `--singular` | derived | For a name it can't derive (`children`: `child`) |
+| `--fields` | required | [Fields](#fields) |
+| `--addons` | none | Comma-separated, or `all` ([below](#add-ons)) |
+| `--soft-delete` | on | A recycle bin. Off: `--soft-delete=false` |
+| `--unit` | off | Records carry their creator's organizational unit, and unit leads read their units' records |
+| `--unit fromRequest` | | As `--unit`, but a create may name a unit (`unitId`) the caller may create in |
+| `--client-access` | off | API clients create, read, change and delete their own records |
+| `--grants` | `standard` | `standard`: editors get their own, viewers all. `none`: no seed role, administrators grant it |
+| `--idempotency` | the deployment's | `required`, `optional` or `off` for the create's `Idempotency-Key` |
+| `--approvals` | `publish` | With the `approvals` add-on: the actions that need approval, camelCase (`publish,markPaid`) |
+| `--embed-in` | | `<parentRefField>:<prefix>` ([a child table](#a-child-table)). Adds `data-transfer` |
+| `[path]` | `src/features` | Another folder, given after the name |
+| `--flat` | off | Files go in `path` itself, not `path/<name>` |
+| `--skip-import` | off | No line in `app.module.ts` |
+
+With `--unit fromRequest`, the web form asks for the unit when there is more than one.
+
+The generator also refuses a name that the app's routes or pages already use (`people`, `health`, `comments`), a JavaScript keyword, and a file that exists.
+
+## What it writes
+
+In `apps/api/src/features/<items>/`, formatted with the repository's Prettier config:
+
+- `<item>.record.ts`, `<items>.tables.ts`, `<item>.schemas.ts`, `<item>.list.ts`
+- `<item>.permissions.ts`, `<item>.policy.ts`
+- `<items>.service.ts`, `<items>.controller.ts`, `<items>.module.ts`
+- `i18n/en.json` and `README.md`
+- `<items>.e2e-spec.ts`: the routes and one check per add-on
+
+It also adds the module to `src/app.module.ts`, as `nest g module` does.
+
+The root's `pnpm feature:add` also writes the web pages:
+
+| In `apps/web/src` | What |
+| --- | --- |
+| `features/<items>/` | Queries (`api.ts`), form, delete hook, nav entry, `record-form.tsx`, `record-link.ts`, test |
+| `routes/_app/<items>/` | List, new, detail and edit pages |
+| `locales/en/<items>.json` | Texts |
+
+The app finds the nav entry and the texts by glob, so you edit nothing else. The list takes `?bulkRun=<id>`, which shows what a bulk run changed (its notification links there).
+
+The pages wire these add-ons when you choose them, each with a test case:
+
+| Add-on | In the pages |
+| --- | --- |
+| `bulk` | Checkboxes in the list: delete the ticked rows, or restore them in the recycle bin |
+| `custom-fields` | The form's inputs, sent as `custom`, and the values on the detail page |
+| `merge` | The form warns of likely duplicates of the title |
+| `recents` | The detail page records the visit |
+| `sequences` | A numbering picker on create when there is more than one series |
+
+## Where your code goes
+
+| Logic | Place |
+| --- | --- |
+| A check before a write on your routes | `<items>.service.ts` |
+| A rule for every write | A `@RecordExtension()` provider of the feature ([records](../apps/api/src/modules/records/README.md), "Writing a feature") |
+| Who may do what | The policy and permissions files |
+| What an add-on asks of you | The add-on's file |
+
+A bulk run, an import, a merge and an agent's tool do not go through the service. A rule that must hold there too is a hook.
+
+## A child table
+
+A feature with a `ref` to another feature is its child, like the lines of an invoice:
 
 ```bash
-pnpm feature:add invoices --fields "title:string,amount:money,dueOn:date?,status:enum(draft|sent|paid)" --addons tags,comments,sequences
+pnpm feature:add invoice-lines --fields "item:string,qty:int,price:money,invoiceId:ref(invoices)?"
 ```
 
-| Option                              | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<name>`                            | Plural, kebab-case: `invoices`, `invoice-lines`. `--singular` when it can't be derived (`children`: `child`). A name a route of the app has already (`people`) is refused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `--fields`                          | `name:type`, comma-separated. Types (modules/fields): `string`, `text`, `markdown` (text to the API; the web pages edit it with the Markdown editor and show it rendered), `int`, `decimal`, `money` (the web form starts a new amount in the tenant's `money.currency` setting), `bool`, `date` (the web form types it as `2026-01-31` or picks it on a calendar), `datetime`, `enum(a\|b)`, `json`, `user` (a member of the tenant, an assignee: `assigneeId:user?`, optional as a reference is; held as the owner is, `user:<id>`; the web pages pick it by name and show the name; exports write the name, imports take the email or the name), `ref(<feature>)` (the web pages pick it by the target's title, search as one types, and show the title in the list, its filter and the detail: `GET /v1/lists/{subject}/options`; a picker that depends on another field takes `filter={{ productId }}`, and `disabled={!productId}` to wait for it greyed out, lists README). `?` optional, `!unique` unique per tenant, `!unique(<field>)` unique among the records with the same value of another field (`code:string!unique(productId)`: a code per product; records with no product are not compared, so make the product required: the generator makes every reference optional, take its `.optional()` off by hand once both features exist; that field is the record's parent: its title starts with the parent's, files name the record by a path of keys, `ACME/STD`; such a field is no import match key), `!numbered` a string a naming series fills when a create leaves it empty (optional and unique; takes the `sequences` add-on, in place of its `number` column: `reference:string!numbered`). String and text fields are searchable. The title (the first required string), numbers, dates and enums are `.sortable()`, each with its index; take it off a field nobody sorts by, or add it to another. A name every record has (`id`, `tags`) or every list takes in its query (`count`, `sort`, `page`) is refused. |
-| `--addons`                          | Comma-separated, or `all` (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--soft-delete`                     | A recycle bin (default on; `--soft-delete=false`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--unit`                            | Records carry their creator's organizational unit; unit leads read their units'. `--unit fromRequest`: a create may name its unit (`unitId`), one the caller may create in. The web form asks for it, when there is more than one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--client-access`                   | API clients use their own records.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--grants none`                     | No seed role gets it: administrators grant it. Default `standard` (editors their own, viewers all).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `--idempotency`                     | `required`, `optional` or `off` for the create's `Idempotency-Key` (default: the deployment's).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `--approvals`                       | With the approvals add-on: the actions that need approval (default `publish`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `--embed-in`                        | With the data-transfer add-on: `<parentRefField>:<prefix>` (`invoiceId:lines`) to embed a child record in its parent's CSV/Excel transfers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `[path]`, `--flat`, `--skip-import` | Another folder (default `src/features`), files in it directly, no app module line.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+Take the reference's `.optional()` off once both features exist, so a line always has its invoice.
 
-It writes `<item>.record.ts`, `<items>.tables.ts`, `<item>.schemas.ts`,
-`<item>.list.ts`, `<item>.permissions.ts`, `<item>.policy.ts`,
-`<items>.service.ts`, `<items>.controller.ts`, `<items>.module.ts`,
-`i18n/en.json`, `<items>.e2e-spec.ts` (the routes and one check per add-on;
-it passes as generated) and `README.md`, formatted with the repository's
-Prettier config, and adds the module to `src/app.module.ts` as `nest g module`
-does. With `--web-root` (the root's `pnpm feature:add`) it also writes the
-web app's part (`schematics/web-feature/templates.js`): `features/<items>/`
-(`api.ts` queries, `<item>-form.tsx`, `use-<item>-delete.tsx`, `nav.ts`, the
-test `<items>.test.tsx`), `routes/_app/<items>/` (list, new, detail, edit) and
-`locales/en/<items>.json`. The app finds the nav entry and the texts by glob;
-nothing else is edited. The list takes `?bulkRun=<id>` (what a bulk run
-changed: the link of its notification). The pages wire five add-ons when
-chosen: `bulk` (checkboxes in the list: delete the ticked rows, or restore
-them in the recycle bin), `custom-fields` (the form's inputs of the active
-custom fields, sent as `custom`; their values on the detail page), `merge`
-(the form warns of likely duplicates of the title), `recents` (the detail page
-records the visit) and `sequences` (a create form's numbering picker when
-there is more than one series); the test has a case for each. CI proves the
-pages by generating a feature, type-checking the app and running their test
-(`verify`). Then:
+The parent's page then gives you, with no code:
 
-```bash
-pnpm --filter api db:generate --name invoices   # the table's migration
-pnpm --filter api test:e2e src/features/invoices/invoices.e2e-spec.ts
-pnpm client:generate        # the typed client the web pages use
-```
+- **A table of children** in the Related tab, with every field of the child. Newest first, 10 a page, with Previous and Next. A wide table scrolls sideways. Its heading is the `label` in the child's `record-link.ts`. A child with no text field (a join record) is named by what it refers to.
+- **Open all:** the child's own list narrowed to the parent (`/invoice-lines?invoiceId=<id>`), to search, sort, filter and export. A title opens the child's page.
+- **Add, change and delete in place,** in a dialog with the parent filled in (the child's `record-form.tsx`). Each uses the child's own routes and permissions. The parent's page reloads after a save.
 
-### A child table
+A parent with live children can't be deleted (409 `record_referenced`). The parent and its children are saved one at a time. A rule over an invoice and all its lines together is a check in the parent's service.
 
-A feature with a reference to another is that one's child: the lines of an
-invoice (`pnpm feature:add invoice-lines --fields "item:string,qty:int,price:money,invoiceId:ref(invoices)?"`).
-Take the reference's `.optional()` off once both features exist: a line
-always has its invoice.
+**A child added only through its parent** (a log, an activity, never changed or deleted):
 
-- **The parent's page lists its children** in the Related tab as a table,
-  with every one of the child's own fields (a wide one scrolls sideways),
-  newest first, 10 a page with Previous and Next, however many there are.
-  The heading is the child's `label` in its `record-link.ts` (generated: its
-  list page's title); a child with no text field (a join record) is named by
-  what it refers to.
-- **"Open all"** opens the child's own list narrowed to the parent
-  (`/invoice-lines?invoiceId=<id>`: a generated list takes each of its
-  references this way), to search, sort, filter and export them. A title
-  opens the child's own page.
-- **Add, change and delete in place:** the child's `record-form.tsx`
-  (generated) opens its form in a dialog, the parent filled in, and its
-  delete. Each goes through the child's own routes and permissions: Add for
-  whoever may create one, a row's buttons for whoever may change or delete
-  it. After a save the parent's page is read again, as it may show what its
-  children changed.
-- **A child saved another way** (a log, an activity: added through the
-  parent's own route, never changed or deleted) writes its
-  `record-form.tsx` by hand: its own `Form`, `useCanAdd` for who may add
-  one, and no `useDelete` (no delete button). When it is also read through
-  the parent (by whoever may read the parent, not by a permission of its
-  own), its declaration says so, `readThrough: '<parent field>'`, and its
-  feature writes `GET /v1/<parents>/:id/<children>` (`limit`, `cursor`;
-  `{ items, nextCursor }`): the table pages through that route (records
-  README, step 1). "Open all" is not offered for it. What the parent keeps of its
-  latest child (a status, the last activity's date) is the parent's: its
-  service sets it in the same transaction.
-- **A hand-written feature** joins by writing the two files
-  (`components/records/record-forms.ts`, `features/watching/record-links.ts`).
-- **Single-file parent + child CSV/Excel transfers:** pass `--addons data-transfer --embed-in invoiceId:lines` on the child feature (requiring a `ref(invoices)` field on the child and `data-transfer` on the parent) to register `DataTransferModule.forRecord(INVOICE_LINE, { embedIn: { field: 'invoiceId', prefix: 'lines' } })`. The parent's exports, imports, and templates then include `lines.*` columns side by side using contiguous blank/repeated-key continuation rows ([data-transfer README](../apps/api/src/modules/data-transfer/README.md#embedded-child-tables)).
+1. Write its `record-form.tsx` by hand: its own `Form`, `useCanAdd` for who may add one, and no `useDelete`.
+2. If whoever may read the parent may read it, set `readThrough: '<parent field>'` in its declaration.
+3. Then its feature writes `GET /v1/<parents>/:id/<children>` (`limit`, `cursor`; returns `{ items, nextCursor }`). The table pages through that route, and "Open all" is not offered.
 
-A parent with live children can't be deleted (409 `record_referenced`)
-until they are. The parent and its children are saved one at a time: what
-must hold for an invoice and all its lines together is a check of the
-parent's service.
+What the parent keeps of its latest child (a status, the last activity's date) is set by the parent's service in the same transaction.
 
-The business logic goes where the generated files say "Business logic": the
-service (checks before a write), a `@RecordExtension()` provider of the
-feature for what must hold on every write (records README, step 7), the
-policy and permissions, and the add-ons' files below. A bulk run, an import, a
-merge and an agent's tool go past the service: a rule that must hold there too
-is a hook.
+**A hand-written feature** joins the Related tab by writing two files: see `apps/web/src/components/records/record-forms.ts` and `apps/web/src/features/watching/record-links.ts`.
+
+**Parent and child in one CSV or Excel file:** generate the child with `--embed-in invoiceId:lines`. The child needs that `ref` field, and the parent needs `data-transfer`. The parent's exports, imports and templates then have `lines.*` columns ([data-transfer](../apps/api/src/modules/data-transfer/README.md#embedded-child-tables)).
 
 ## Add-ons
 
-Each add-on is one `XModule.forRecord(DECLARATION)` in the feature module's
-imports, with what it reads from the bodies, shows and keeps on the row passed
-to `recordSchemas()` and `recordTable()`. Its README in `src/modules/<name>`
-has its routes.
+`--addons` takes names from [record add-ons](modules.md#record-add-ons), or `all`. An unknown name lists the ones there are. Removing a module removes its add-on.
 
-The add-ons the generator offers are the modules that have a
-`src/modules/<name>/<name>.addon.js`: it finds them by glob
-(`schematics/feature/addons.js`), so removing a module removes its add-on, and
-no list names them. That file says what the generator writes for it: the
-imports, the `forRecord()` call, what the generated e2e spec boots, the
-pieces on the schemas and the table, whether it looks records up by their title
-(`matches`: the first required string field is `.matchable()`), the variables it needs, and any file of
-its own (`<item>.approvals.ts`, `<item>.computed.ts`, `<item>.choices.ts`,
-`templates/<item>.html`) or refusal (merge needs the recycle bin, choices an
-enum field). What an add-on adds to a generated feature is tested beside it,
-in `<name>.addon.spec.ts`. An unknown `--addons` name lists the ones there
-are.
+Each add-on is one `XModule.forRecord(DECLARATION)` in the feature module's imports. Its pieces go to `recordSchemas()` and `recordTable()`. Its routes are in its module's README.
+
+Some add-ons write a file of their own for you to fill in, such as `<item>.approvals.ts`, `<item>.computed.ts`, `<item>.choices.ts` or `templates/<item>.html`.
+
+| Add-on | Needs |
+| --- | --- |
+| `merge` | The recycle bin and a required `string` field |
+| `choices` | An `enum` field (it uses the first) |
+
+To write one of your own, see [records](../apps/api/src/modules/records/README.md), "Writing an add-on".
 
 ## Change or remove one
 
-Change a field, the recycle bin or the units in `<item>.record.ts`, then run
-`pnpm --filter api db:generate`; take or drop an add-on by its line in the module (and
-its pieces in the schemas or table). Remove a feature with
-`pnpm module:remove features/<name>` (a dry run; `--apply` deletes its folder,
-its line in `src/app.module.ts` and its web pages, then writes the client, the
-route tree and the migration `remove-<name>`, which drops its tables with
-their data on the next deploy: [removing-a-module.md](removing-a-module.md)).
+- **A field, the recycle bin or the units:** change `<item>.record.ts`, then run `pnpm --filter api db:generate`.
+- **An add-on:** add or delete its line in the feature module, and its pieces in the schemas or table.
+- **The whole feature:**
+
+  ```bash
+  pnpm module:remove features/invoices           # a dry run
+  pnpm module:remove features/invoices --apply
+  ```
+
+  It deletes the folder, the line in `app.module.ts` and the web pages, then writes the client, the route tree and the migration `remove-invoices`. **The next deploy drops the tables with their data** ([removing a module](removing-a-module.md)).
 
 ## Examples
 
-- `apps/api/test/fixtures/test-items`: the hand-written reference of the nine
-  files, with a logic extension (`test-item.logic.ts`) and an add-on of its
-  own (`marks`). The add-ons' tests run on it.
-- `apps/api/test/fixtures/generated-feature`: a feature generated with every
-  add-on on, never edited by hand. `test/fixtures/generated-feature.spec.ts`
-  runs the schematic with the options in
-  `test/fixtures/generated-feature.options.json` and checks it equals the
-  files on disk; its own e2e spec boots it with all its add-ons.
-  `pnpm module:remove` regenerates it when it removes an add-on. After a
-  change to the schematic, regenerate it from `apps/api` with those options
-  (delete the folder first), then its migration
-  (`pnpm --filter api db:generate:fixtures`):
+- `apps/api/test/fixtures/test-items`: the hand-written reference, with a logic extension (`test-item.logic.ts`) and an add-on of its own (`marks`). The add-ons' tests run on it.
+- `apps/api/test/fixtures/generated-feature`: generated with every add-on, never edited by hand. `test/fixtures/generated-feature.spec.ts` checks that the generator, with the options in `generated-feature.options.json`, still writes these files.
 
-  ```bash
-  pnpm feature:add generated-items test/fixtures/generated-feature --flat --skip-import --unit --addons all --fields "title:string,body:text?,status:enum(draft|done),amount:money?,dueOn:date?,code:string!unique"
-  ```
+After a change to the generator, write the fixture again. Delete its folder, then run from `apps/api`:
+
+```bash
+pnpm feature:add generated-items test/fixtures/generated-feature --flat --skip-import --unit --addons all --fields "title:string,body:text?,status:enum(draft|done),amount:money?,dueOn:date?,code:string!unique"
+pnpm --filter api db:generate:fixtures
+```
+
+## Next
+
+- [Records](records.md)
+- [Record add-ons](modules.md#record-add-ons)

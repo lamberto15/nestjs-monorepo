@@ -1,49 +1,43 @@
-# modules/encryption-admin
+# Encryption keys administration
 
-Operating core/encryption's keys. core/encryption finds what is stored under
-them and rewrites it; this module decides where and when, and shows where the
-keys stand.
+Rotates the encryption keys of `core/encryption`: it moves stored values to the newest key and shows where the keys stand. Operators only.
 
-- **Rotation:** a new key goes last in DATA_ENCRYPTION_KEYS (and
-  BLIND_INDEX_KEYS), and first in the next deploy, so no running instance
-  meets a value it can't open: the steps are in
-  [deployment](../../../../../docs/deployment.md#changing-the-encryption-keys).
-  Rows move to the first key within the hour. Once
-  `GET /v1/encryption/status` (or `pnpm ops keys:status`) says `upToDate`, the
-  others may leave the environment, not before. A backup made earlier still
-  needs them.
-- **What it covers:** every encrypted column (the app's own secrets and secret
-  settings are some) and what packages store under the data keys. Webhook
-  endpoints' secrets move with the rest. Workflow payloads can't: a workflow
-  started under the old key needs it until it is finished and deleted
-  (WORKFLOWS_RETENTION_DAYS, 14, after its end), and `upToDate` waits for the
-  last of them. One that never finishes, or is `compensation_failed`, waits
-  for a person (`/v1/ops/workflows`).
-- **A value that does not open** (its key is already gone, a row was copied by
-  hand) is never changed, and `upToDate` stays false; the log names the row.
-  Put its key back, last in the list; if it is lost, set the value again or
-  delete it.
-- **Schedule:** every hour at :20, on one instance, it queues one job per
-  tenant (deactivated ones too) with rows to move, and one for what belongs to
-  no tenant, on the `reencryption` queue; the worker runs each in its tenant.
-  Idempotent: a row is written only where it still holds the value read.
+## What it does
 
-## Routes (`/v1/encryption`, operators only, `Access.manageEncryption`)
+- **Hourly re-encryption.** At :20, on one instance, it queues one job per tenant with rows to move (deactivated tenants too), and one for what belongs to no tenant. The queue is `reencryption`.
+- **Every encrypted column** and what packages store under the data keys, including webhook endpoints' secrets and secret settings.
+- **Idempotent.** A row is written only where it still holds the value read.
+- **A value that does not open** is never changed. `upToDate` stays false and the log names the row.
+- **Key ids only,** never a key.
 
-- `GET /status`: the current key ids and, per encrypted column or package's
-  store, the rows in every tenant still on an older key (`staleRows`, with
-  what they wait for where a job can't move them: `waitsFor`) and those in the
-  clear from before there were keys (`clearRows`: a job seals them, and they
-  need no old key). It reads each tenant in turn: not for polling.
-- `POST /reencryption`: queues the jobs now (`{ queued }`). Audited.
+## Use it
 
-Key ids only, never a key.
+To change a key, follow [changing the encryption keys](../../../../../docs/encryption-keys.md#changing-a-key). In short:
 
-## Another module
+1. Add the new key **last** in `DATA_ENCRYPTION_KEYS` (and `BLIND_INDEX_KEYS`) and deploy.
+2. Move it **first** in the next deploy, so no running instance meets a value it cannot open.
+3. Wait until `GET /v1/encryption/status` (or `pnpm ops keys:status`) says `upToDate`. Rows move within the hour.
+4. Only then remove the old keys. A backup made earlier still needs them.
 
-`EncryptionAdminModule` exports `EncryptionAdminService` (`status()`,
-`schedule()`, `runNow()`). Its `pnpm ops` commands (`encryption-admin.commands.ts`,
-[src/cli](../../cli/README.md)): `keys:generate`, `keys:status`, `keys:reencrypt`.
-Needs EncryptionModule, QueuesModule and SharedLocksModule.
+`pnpm ops keys:generate`, `keys:status` and `keys:reencrypt` are the commands ([CLI](../../cli/README.md)). The module exports `EncryptionAdminService` (`status()`, `schedule()`, `runNow()`).
 
-Remove: `pnpm module:remove encryption-admin` ([removing-a-module](../../../../../docs/removing-a-module.md)). The hourly re-encryption then no longer runs.
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/encryption/status` | Operators, `Access.manageEncryption` | Current key ids; per column or store, rows on an older key (`staleRows`, with `waitsFor`) and rows in the clear (`clearRows`). |
+| `POST /v1/encryption/reencryption` | Operators, `Access.manageEncryption` | Queues the jobs now (`{ queued }`). Audited. |
+
+`status` reads each tenant in turn. Do not poll it.
+
+## Limits
+
+- **Workflows cannot be moved.** One started under the old key needs it until it is finished and deleted (`WORKFLOWS_RETENTION_DAYS`, 14 days after its end). `upToDate` waits for the last one.
+- A workflow that never finishes, or is `compensation_failed`, waits for a person (`/v1/ops/workflows`).
+- **A value whose key is gone:** put the key back, last in the list. If it is lost, set the value again or delete it.
+- Rows in the clear (from before there were keys) are sealed by a job and need no old key.
+
+## Remove it
+
+`pnpm module:remove encryption-admin` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+The hourly re-encryption then no longer runs.

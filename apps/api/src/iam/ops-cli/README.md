@@ -1,49 +1,76 @@
-# iam/ops-cli
+# Operator commands
 
-What an operator command of `pnpm ops` ([src/cli](../../cli/README.md)) is
-built with, so a module can bring its own commands and take them along
-when it is removed:
+What a `pnpm ops` command is built with, so a module can bring its own commands and take them along when removed.
 
-- `plan.ts`: a `Plan` (the summary shown, `apply()` done once), `CliError`
-  (a refusal printed as it is, exit code 1), `by(operator)` (the audit
-  entry's `details.operator` and `via: 'cli'`), `dateOf()`, the one-time
-  password.
-- `confirm.ts`: `Confirmer` (shows the plan, asks unless `--yes`, refuses
-  without a terminal), `carryOut()` (confirm, then apply as the operator of
-  this shell), `YES` (the `-y, --yes` option).
-- `ops-cli.jobs.ts`: `OPS_JOB`, the system job `ops` every command acts as
-  (`system:ops`, no permission), registered by `OpsCliModule`.
-- `OpsCliService`: the tenant (id or slug) and the account (address) a
-  command names, read in no tenant; a `CliError` when there is none.
-- `operator.ts`: the operator, the OS user and host of the shell.
+## What it does
 
-## A module's commands
+- **Plan, then confirm:** a command shows what it will do and asks before doing it. `-y, --yes` skips the question.
+- **No terminal:** without `--yes` it refuses instead of hanging or guessing.
+- **Refusals:** a `CliError` is printed as it is, with exit code 1.
+- **Actor:** commands act as the system principal `system:ops`, which holds no permissions.
+- **Audit:** `by(operator)` adds the OS user and host, and `via: 'cli'`, to an audit entry's details.
+- **Output:** the plan is printed to stdout, not through the app's logger.
 
-A `<name>.commands.ts` in the module: nest-commander's `@Command()`
-classes, listed in the module's providers; the module imports
-`OpsCliModule` (which also exports AccessModule, for `SystemContext`).
-nest-commander finds every provider marked `@Command()` in the app, so
-nothing in src/cli names the module. The command's plan is a public
-method its e2e spec calls (`plan()`), as `run()` does after the question.
+## Use it
+
+Add `<name>.commands.ts` to your module, list the classes in its providers, and import `OpsCliModule`. Nothing in `src/cli` names your module.
 
 ```ts
-@Command({ name: 'thing:reset', arguments: '<tenant>', description: '…' })
+import { Injectable } from '@nestjs/common';
+import { Command, CommandRunner, Option } from 'nest-commander';
+import {
+  carryOut,
+  type ChangeOptions,
+  Confirmer,
+  YES,
+} from '../../iam/ops-cli/confirm.js';
+import { OpsCliService } from '../../iam/ops-cli/ops-cli.service.js';
+import type { Plan } from '../../iam/ops-cli/plan.js';
+
+@Command({ name: 'invoices:reset', arguments: '<tenant>', description: '…' })
 @Injectable()
-export class ThingResetCommand extends CommandRunner {
-  constructor(private readonly opsCli: OpsCliService, private readonly confirmer: Confirmer, …) { super(); }
+export class InvoicesResetCommand extends CommandRunner {
+  constructor(
+    private readonly opsCli: OpsCliService,
+    private readonly confirmer: Confirmer,
+  ) {
+    super();
+  }
+
   async run([ref]: string[], options: ChangeOptions) {
     await carryOut(this.confirmer, await this.plan(ref!), options);
   }
-  async plan(ref: string): Promise<Plan<void>> { … }
-  @Option(YES) parseYes() { return true; }
+
+  async plan(ref: string): Promise<Plan<void>> {
+    const tenant = await this.opsCli.tenant(ref);
+    return {
+      summary: [`Reset the invoices of ${tenant.slug}.`],
+      apply: async (operator) => {
+        // the change, audited with by(operator)
+      },
+    };
+  }
+
+  @Option(YES)
+  parseYes() {
+    return true;
+  }
 }
 ```
 
-The API and the worker build the commands too (they are providers) and
-never run them: `InquirerService`, nest-commander's prompts, is there only
-in `pnpm ops`, so `Confirmer` takes it as optional.
+Keep `plan()` public so a test can call it without the question.
 
-## Tests
+**Helpers:**
 
-`confirm.spec.ts`, `operator.spec.ts`; the lookups through the commands'
-e2e specs (src/cli and the modules').
+- `OpsCliService`: `tenant(idOrSlug)`, `userByEmail(address)`, `email(input)` and `tenantIds()`. A missing tenant or account is a `CliError`.
+- `plan.ts`: `CliError`, `by(operator)`, `dateOf(text)` for ISO 8601 options, and `oneTimePassword()`.
+- `OpsCliModule` also exports `AccessModule`, for `SystemContext`, with the job `OPS_JOB` from `ops-cli.jobs.ts`.
+
+## Limits
+
+- The API and worker build command classes too, as providers, but never run them. Only `pnpm ops` has the prompt.
+- The commands themselves are listed in [src/cli](../../cli/README.md).
+
+## Remove it
+
+`pnpm module:remove ops-cli` (a dry run; `--apply` does it) refuses: the operator CLI in `src/cli` is built on it, so keep it. Modules that use it are encryption-admin, notifications, ops, settings and tenant-move ([removing a module](../../../../../docs/removing-a-module.md)).

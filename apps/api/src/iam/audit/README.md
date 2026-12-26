@@ -1,58 +1,70 @@
-# iam/audit
+# Audit
 
-The audit log: who did what, in which tenant. `audit_log` is a tenant table
-with rows of no tenant (`nullRows: 'outside'`): account-level entries
-(sign-in, failed sign-in) are written outside every tenant, a tenant's in its
-scope, and row-level security keeps each side to its own.
+The record of who did what, in which tenant. Modules write entries here; [audit-log](../audit-log/README.md) serves them.
 
-The app's database role adds entries and deletes old ones (Retention, below),
-but can't rewrite one: UPDATE is withheld from it (`withholdColumns()`,
-core/database) on every column but `actor_label` and `details`, where a
-deleted account's address is replaced (iam/personal-data).
+## What it does
 
-## In a module
+- **Each entry holds** the actor (`user:<id>`, `client:<id>`, `system:<job>` or `anonymous`), a label, the action, target, details, IP address and time.
+- **A tenant's entries stay in that tenant.** Account entries (sign-in, failed sign-in) belong to no tenant, and no tenant's administrator reads them. Row-level security keeps both sides apart.
+- **Entries cannot be rewritten.** The app's database role adds and deletes, but may update only `actor_label` and `details`, where a deleted account's address is replaced.
+- **An entry joins your transaction,** so it commits with the change or not at all.
+- **Old entries are deleted** every night, except those under a legal hold.
+
+What it records itself:
+
+| Action | When |
+| --- | --- |
+| `auth.signed-in`, `auth.sign-in-failed` | every sign-in attempt, in no tenant |
+| `member.signed-in`, `member.sign-in-failed` | the same, in the tenant it lands in (a failure: the account's first tenant) |
+| `client.ip-denied` | an API key used from a refused address |
+| `auth.mfa-failed` | a wrong code |
+| `auth.mfa-locked` | too many wrong codes; one entry per 15 minutes |
+| `auth.mfa-recovery-code-used` | a recovery code used |
+| `auth.refresh-token-reused` | a refresh token used twice; one per token family per 15 minutes |
+| `audit.pruned` | entries deleted by retention |
+
+A sign-in fails if its own entry cannot be written. The tenant's failed-sign-in entry, and the multi-factor and token entries, are written without delaying the answer; a failure there is only logged.
+
+## Use it
 
 ```ts
+// imports: [AuditModule]
 constructor(private readonly audit: AuditService) {}
-await this.audit.record(user, { action: 'note.deleted', targetType: 'note', targetId: id });
+
+await this.audit.record(user, {
+  action: 'invoice.sent',
+  targetType: 'invoice',
+  targetId: id,
+});
 ```
 
-`record(principal, entry, db?)` in the current scope (pass the
-transaction to write with the change); `recordAnonymous(label, entry)` for
-an attempt before anyone is signed in; `recordAccount({ id, email }, entry)`
-for the account itself acting through a mailed link (no session).
+| Call | For |
+| --- | --- |
+| `record(principal, entry, db?)` | a signed-in actor; pass `db` to name another transaction |
+| `recordAnonymous(label, entry)` | an attempt before anyone is signed in |
+| `recordAccount({ id, email }, entry)` | the account acting through a mailed link, with no session |
 
-## How it is fed
+Record features already audit their changes, so do not record those again.
 
-Events from iam/auth (`auth.events.ts`), `@OnEvent` with
-`suppressErrors: false`: `auth.signed-in` (account entry, and
-`member.signed-in` in the tenant), `auth.sign-in-failed` (account entry,
-and `member.sign-in-failed` in the account's first tenant, not waited
-for),
-`auth.client-ip-denied` (`client.ip-denied` in the client's tenant).
+Mark one provider `@ActorNameSource()` to give actors display names (`actorName`). Without one, only the stored labels show.
 
-What `@nestjs/authentication` reports itself (`AuthenticationEvents`), as
-account entries, not waited for: `auth.mfa-failed` (a wrong code),
-`auth.mfa-locked` (too many: one entry per 15 minutes, however often it is
-tried), `auth.mfa-recovery-code-used`, and `auth.refresh-token-reused` (one
-per sign-in).
+## Settings
 
-`AuditService.page(query, where)`: a page of the log; the routes are in iam/audit-log.
+| Variable | Default | Does |
+| --- | --- | --- |
+| `AUDIT_RETENTION_DAYS` | `400` | Entries older than this are deleted every night. At least 1. |
 
-Discovery decorator: `@ActorNameSource()` on one provider gives display
-names for actors (`withActorNames`); none means the stored labels.
+## Limits
 
-## Retention
+- **Retention** runs daily at 03:15 UTC on one instance, in every tenant (deactivated ones too) and outside them. It records `audit.pruned`.
+- **Legal holds** of a tenant keep the entries about a held record (target type the subject, or its camel case). A hold with no record keeps those of every record of the subject.
+- **A held person** (`User`) also keeps what they did.
+- **Entries of no tenant** are in no tenant's hold.
 
-`AuditRetentionJob`: daily at 03:15 UTC on one instance, deletes entries
-older than `AUDIT_RETENTION_DAYS` (400) in every tenant (deactivated ones
-too) and outside them, in batches, and records `audit.pruned`. In a tenant,
-the entries its active legal holds cover stay: those about a held record
-(target type the subject or its camel case, `TestItem`, `user`; every record
-of it for a hold without one), and for a held person (`User`) what they did
-too. Entries of no tenant are in no tenant's hold. The holds come from the
-provider marked `@AuditHoldSource()` (iam/holds); none, nothing is held.
+## How it works
 
-## Tests
+Sign-in entries come from iam/auth's events and from `@nestjs/authentication`'s `AuthenticationEvents`. The holds come from the provider marked `@AuditHoldSource()` ([iam/holds](../holds/README.md)). With none, nothing is held.
 
-`audit.e2e-spec.ts`; the sign-in entries in iam/auth's e2e.
+## Remove it
+
+Do not plan to. `pnpm module:remove audit` is refused because most modules record through it ([removing a module](../../../../../docs/removing-a-module.md)).

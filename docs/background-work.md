@@ -1,176 +1,204 @@
 # Background work
 
-Work that must not run inside a request: queued jobs, scheduled jobs, domain
-events and long processes. Each piece is a module in `apps/api/src/core`;
-a feature module uses them by declaring its own code next to its own folder.
-Nothing is registered in a central file.
+Work that must not run inside a request: queued jobs, scheduled jobs, domain events, long processes and mail. Read this when your module needs one of them.
+
+## Which piece to use
+
+| To do this | Do this |
+| --- | --- |
+| Run work later | Register a queue, add with `withTenant()`, consume with a `TenantWorkerHost` |
+| Run on a schedule | `@Cron()` + `@OnOneInstance({ key })` + `@WithoutOverlapping()`, and queue the work |
+| Tell other modules | `defineEvent()`, `events.publish()` in the transaction, `@OnDomainEvent()` |
+| Run a long process | A `TenantWorkflow` with `@Workflow()`, started with `WorkflowClient` |
+| Send an email | A `Mailable` class, a template, `mailQueue.send()` |
+
+Each piece is a module in `apps/api/src/core`. You use it with code in your own module's folder. There is no central file to register in.
 
 ## Processes
 
-The same app runs in three shapes, chosen by `APP_ROLE`
-([core/queues](../apps/api/src/core/queues/README.md)):
+`APP_ROLE` chooses what a process runs ([core/queues](../apps/api/src/core/queues/README.md)):
 
-- `api`: serves HTTP; runs no queue processors, scheduled jobs, outbox relay
-  or workflow steps.
-- `worker`: runs all of those, with no HTTP server (`node dist/worker`).
-- `all`: both in one process (the default, for development and small
-  deployments).
+| `APP_ROLE` | Runs |
+| --- | --- |
+| `all` (default) | Both of the below, for development and small deployments |
+| `api` | HTTP only: no queue processors, scheduled jobs, outbox relay or workflow steps |
+| `worker` (`node dist/worker`) | Processors, scheduled jobs, the outbox relay and workflow steps, no HTTP server |
 
-Producers (adding a job, publishing an event) work in every process.
-Consumers run only where workers run. `WORKER_QUEUES` and
-`WORKER_QUEUES_EXCLUDE` split queues between workers so a heavy queue can
-have a worker of its own. See [Deployment](deployment.md).
+Any process can add a job or publish an event. Only workers consume. `WORKER_QUEUES` and `WORKER_QUEUES_EXCLUDE` split queues between workers, so a heavy queue can have its own. See [deployment](deployment.md).
 
 ## Queues
 
-`QueuesModule` holds the BullMQ connection (Redis) and the default job
-options (`DEFAULT_JOB_OPTIONS`). A module registers its own queue, adds to it
-and consumes it:
+Queues run on BullMQ and Redis. A job for one tenant carries its tenant: add it with `withTenant()`, and consume it with `TenantWorkerHost`, whose `handle()` runs in that tenant ([core/tenancy](../apps/api/src/core/tenancy/README.md)).
 
-- `BullModule.registerQueue({ name })` in the module, and `@InjectQueue(name)`
-  to add.
-- `@Processor(name)` on the consumer.
+From `apps/api/src/modules/recurrence`:
 
-A job for one tenant carries its tenant: add it with `withTenant(data)` and
-consume it with `TenantWorkerHost` (`handle()` runs in the job's tenant,
-[core/tenancy](../apps/api/src/core/tenancy/README.md)). The smallest real example is
-`apps/api/src/modules/recurrence`: `recurrence.service.ts` adds the job with
-`withTenant({})`, `recurrence.processor.ts` consumes it, and
-`recurrence.module.ts` registers the queue.
+```ts
+// recurrence.module.ts
+BullModule.registerQueue({
+  name: RECORD_SCHEDULE_QUEUE,
+  defaultJobOptions: DEFAULT_JOB_OPTIONS,
+});
 
-A long job a person asked for (an export, an import, a bulk run) is listed
-for them by `JobIndex`, and they may cancel it (`cancelJob()`)
-([core/jobs](../apps/api/src/core/jobs/README.md)). An add refused while Redis
-is down is a 503 (`queueUnavailable()`).
-`QUEUE_CONCURRENCY_<QUEUE>` sets one queue's concurrency. The operators see
-and manage queues at `/v1/ops/queues` (pause, resume, retry failed;
-[modules/ops](../apps/api/src/modules/ops/README.md)), and with `pnpm ops queue:list`.
+// recurrence.service.ts
+const job = withTenant({});
+const pass = Math.floor(now.getTime() / PASS_MS);
+await this.queue.add(
+  'run',
+  job,
+  onceJob(`record-schedules-${job.tenantId}-${pass}`), // the same pass queues once
+);
+
+// recurrence.processor.ts
+@Processor(RECORD_SCHEDULE_QUEUE, { concurrency: 1 })
+export class RecurrenceProcessor extends TenantWorkerHost<object, number> {
+  handle() {
+    return this.system.run(
+      RECORD_SCHEDULE_JOB,
+      (system) => this.recurrence.runTenant(system),
+      { transaction: false },
+    );
+  }
+}
+```
+
+- **Long jobs a person asked for** (export, import, bulk run): `JobIndex` lists them, and `cancelJob()` cancels one ([core/jobs](../apps/api/src/core/jobs/README.md)).
+- **Redis down:** an add is refused with a 503 (`queue_unavailable`).
+- **Concurrency:** `QUEUE_CONCURRENCY_<QUEUE>` sets one queue's.
+- **Operators:** `/v1/ops/queues` (pause, resume, retry failed; [modules/ops](../apps/api/src/modules/ops/README.md)) and `pnpm ops queue:list`.
 
 ## Scheduled jobs and locks
 
-A scheduled job is a method with `@Cron()` (`@nestjs/schedule`) and
-`@OnOneInstance({ key })` (`@nestjs/locks`): every instance has the
-schedule, one runs each tick. Add `@WithoutOverlapping()` so a slow run is not
-started again. Locks live in PostgreSQL (the `locks` table), on the database's
-clock ([core/locks](../apps/api/src/core/locks/README.md)).
+Every instance has the schedule, and one runs each tick. Keep the method small: queue the work, one job per tenant. From `recurrence.scheduler.ts`:
 
-Jobs fire only in a process that runs workers and with `SCHEDULER` on.
-`SchedulerRegistry` exists everywhere. A restricted app mode pauses them
-([modules/mode](../apps/api/src/modules/mode/README.md)).
+```ts
+@Cron('*/5 * * * *', { name: 'record-schedules', timeZone: 'UTC' })
+@OnOneInstance({ key: 'record-schedules:queue' })
+@WithoutOverlapping()
+run() {
+  return this.recurrence.queueDue();
+}
+```
 
-The scheduled method should do little: queue the work, one job per tenant.
-Smallest example: `apps/api/src/modules/recurrence/recurrence.scheduler.ts`
-(every five minutes, queues the due tenants). For a lock of your own, inject
-the `@nestjs/locks` service and take a lock by key.
+- **`@WithoutOverlapping()`** keeps a slow run from being started again.
+- **Where jobs fire:** only in a process that runs workers and has `SCHEDULER` on. A restricted [app mode](../apps/api/src/modules/mode/README.md) stops them.
+- **Locks** live in PostgreSQL (the `locks` table), on the database's clock. For a lock of your own, use `Locks.withLock()` ([core/locks](../apps/api/src/core/locks/README.md)).
 
 ## The outbox and domain events
 
-A domain event tells other modules that something happened, without importing
-them. Dependencies point one way (`core` ← `iam` ← `modules`), so a module
-that would otherwise close a cycle publishes an event instead
-([core/outbox](../apps/api/src/core/outbox/README.md)).
+A domain event tells other modules that something happened, without importing them. Use one where a direct call would close a cycle between modules ([core/outbox](../apps/api/src/core/outbox/README.md)).
 
-- **Define** the event where its module owns it, with no central list:
-  `defineEvent<Payload>('note.published')` (`core/outbox/events.ts`).
-- **Publish** in the transaction of the change:
-  `await this.events.publish(event, payload, { key })` inside a
-  `@Transactional()` method. Outside a transaction it throws. The event is
-  written with the change, so it is delivered if and only if the change
-  commits. Events with the same `key` are delivered one at a time, in order.
-  An event nothing subscribes to is not stored.
-- **Subscribe** in any module, on a provider's method:
-  `@OnDomainEvent(event, { consumer: 'search-index' })`. It runs in the worker,
-  in the tenant the event was published in, within about a second of the
-  commit, once per consumer name (the inbox). Keep the consumer name stable.
-- **Retries and dead letters.** A handler that throws is retried with backoff
-  (10 seconds to minutes), then dead-lettered. A `NonRetryableMessageError`
-  dead-letters at once. Operators list, retry and discard dead letters at
-  `/v1/ops/dead-letters` or with `pnpm ops dead-letter:list`. `GET /v1/ops/outbox`
-  reports `lagMs`, the number to alert on; the same value is the metric
-  `outbox_lag_seconds`.
-- **Writes in a handler:** use `ctx.processInTransaction(tx, work)` so its
-  effects happen once.
-- A nightly job removes old dead letters and inbox records
-  (`OUTBOX_DEAD_LETTER_RETENTION_DAYS`, `OUTBOX_INBOX_RETENTION_DAYS`).
+`iam/api-clients` publishes an event, and `modules/webhooks` subscribes:
 
-Examples: `apps/api/src/modules/merge/merge.events.ts` defines events, and
-`apps/api/src/modules/webhooks/webhooks.security.ts` subscribes to one that
-`iam/api-clients` publishes. Realtime pushes from an event the same way
-([modules/realtime](../apps/api/src/modules/realtime/README.md)).
+```ts
+// api-clients.events.ts: defined by the module that owns it
+export const apiKeyRotated = defineEvent<{
+  clientId: string;
+  keyId: string;
+  previousKeysEnd: string;
+}>('security.api-key-rotated');
 
-The events a module makes public (`WebhooksModule.forFeature()`/`forRecord()`)
-are also kept, numbered per tenant without a gap, in a feed a client reads after
-its last cursor to catch up (`GET /v1/feed`,
-[modules/feed](../apps/api/src/modules/feed/README.md)).
+// api-clients.service.ts: published inside the transaction of the change
+await this.domainEvents?.publish(
+  apiKeyRotated,
+  { clientId: id, keyId: apiKeyId(created), previousKeysEnd: until.toISOString() },
+  { key: id },
+);
 
-The outbox and workflow tables (`nest_outbox`, `nest_workflows`) are created
-by the `background-stores` migration, run as the database owner, because the
-app's role may not create tables.
+// webhooks.security.ts: subscribed on a provider's method
+@OnDomainEvent(apiKeyRotated, { consumer: 'webhooks-relay' })
+relay(
+  payload: NonNullable<(typeof apiKeyRotated)['payload']>,
+  ctx: OutboxHandlerContext,
+) {
+  return this.publisher.publish(API_KEY_ROTATED, payload, ctx);
+}
+```
+
+- **Publish inside a transaction** (a `@Transactional()` method). Outside one it throws. The event is delivered if, and only if, the change commits.
+- **Order:** events with the same `key` are delivered one at a time, in order.
+- **No subscriber:** the event is not stored.
+- **Delivery:** in a worker, in the publishing tenant, within about a second of the commit, once per `consumer` name. Keep that name stable.
+- **Writes in a handler:** use `ctx.processInTransaction(tx, work)`, so they happen once.
+- **Failures:** a handler that throws is retried with backoff (10 seconds to minutes), then dead-lettered. `NonRetryableMessageError` dead-letters at once.
+- **Operators:** list, retry and discard dead letters at `/v1/ops/dead-letters` or with `pnpm ops dead-letter:list`.
+- **Alert on lag:** `lagMs` from `GET /v1/ops/outbox`, or the metric `outbox_lag_seconds`.
+- **Cleanup:** a nightly job removes old dead letters and inbox records (`OUTBOX_DEAD_LETTER_RETENTION_DAYS`, `OUTBOX_INBOX_RETENTION_DAYS`).
+
+[modules/realtime](../apps/api/src/modules/realtime/README.md) pushes to clients from an event the same way. Events a module makes public (`WebhooksModule.forFeature()` or `forRecord()`) also go into a feed. A client reads it after its last cursor to catch up: `GET /v1/feed` ([modules/feed](../apps/api/src/modules/feed/README.md)).
+
+The outbox and workflow tables (`nest_outbox`, `nest_workflows`) come from the `background-stores` migration, run as the database owner. The app's role may not create tables.
 
 ## Workflows
 
-A workflow is a long process with steps, timers and signals whose state is in
-PostgreSQL, so it survives restarts
-([core/workflows](../apps/api/src/core/workflows/README.md)). A module declares one as
-a provider with `@Workflow('name')`, extends `TenantWorkflow` (implement
-`execute()`) so each step runs in the tenant that started it, and starts it
-with `WorkflowClient.start(MyWorkflow, withTenant(input), { transaction })`
-from the transaction that wrote its rows.
+A workflow is a long process with steps, timers and signals. Its state is in PostgreSQL, so it survives restarts ([core/workflows](../apps/api/src/core/workflows/README.md)).
 
-- Steps run at least once: pass each step's `idempotencyKey` to its side
-  effects.
-- Inputs, outputs, step results, signal payloads and error messages are
-  encrypted when `DATA_ENCRYPTION_KEYS` is set. `keys:reencrypt` does not
-  rewrite them: an old key must stay listed until the workflows started under
-  it are finished and deleted, which `keys:status` tells.
-- `WORKFLOWS_WORKER=off` keeps a worker from running steps. Operators see and
-  retry workflows at `/v1/ops/workflows`.
-- A nightly job removes finished instances (`WORKFLOWS_RETENTION_DAYS`). How
-  long an erased tenant's or account's data stays in workflows, queues and
-  dead letters:
-  [iam/personal-data](../apps/api/src/iam/personal-data/README.md#how-long-erased-data-lingers).
+From `apps/api/src/modules/approvals`, shortened:
 
-Example: `apps/api/src/modules/approvals/approval.workflow.ts`, started in
-`approvals.service.ts`.
+```ts
+// approval.workflow.ts: a provider of the module
+@Workflow('approval')
+export class ApprovalWorkflow extends TenantWorkflow<
+  { requestId: string },
+  { status: Ending | 'gone' }
+> {
+  async execute(ctx: WorkflowContext, { requestId }: { requestId: string }) {
+    const plan = await ctx.step('plan', () =>
+      this.asSystem(() => this.engine.plan(requestId)),
+    );
+    // ...stages, timers and signals
+  }
+}
+
+// approvals.service.ts: started in the transaction that wrote the request
+await this.workflows.start(
+  ApprovalWorkflow,
+  withTenant({ requestId: created.id }),
+  { id: approvalWorkflowId(created.id), transaction: this.engine.tx },
+);
+```
+
+- **Tenant:** `TenantWorkflow` runs each step in the tenant that started it.
+- **Steps run at least once:** pass each step's `idempotencyKey` on to its side effects.
+- **Encryption:** with `DATA_ENCRYPTION_KEYS` set, inputs, outputs, step results, signal payloads and error messages are encrypted.
+- **Key rotation:** `keys:reencrypt` does not rewrite them. Keep an old key listed until the workflows started under it are finished and deleted (`keys:status` tells).
+- **`WORKFLOWS_WORKER=off`** keeps a worker from running steps.
+- **Operators:** see and retry workflows at `/v1/ops/workflows`.
+- **Cleanup:** a nightly job removes finished instances (`WORKFLOWS_RETENTION_DAYS`).
+- **Erased data:** [how long it lingers](../apps/api/src/iam/personal-data/README.md#how-long-erased-data-lingers) in workflows, queues and dead letters.
 
 ## Mail
 
-Mail goes through a queue: the request renders it, a worker sends it, with
-retries over hours (10 attempts, exponential backoff)
-([core/mail](../apps/api/src/core/mail/README.md)).
+The request renders the mail and a worker sends it: 10 attempts with exponential backoff, over hours ([core/mail](../apps/api/src/core/mail/README.md)).
 
-- **Transport:** `MAIL_TRANSPORT` is `file` (the default: `.eml` files in
-  `MAIL_DIRECTORY`), `log`, `smtp` (`SMTP_URL`), `resend`, `postmark`,
-  `sendgrid` (`MAIL_API_KEY`), `ses` (AWS credentials) or `memory` (tests).
-- **A mail is a class** in the module's folder that implements `Mailable`:
-  `render(data, { locale })` returns the subject (from the module's `i18n`
-  catalog) and a template name with its context. The HTML (and optional text)
-  templates live in the module's `templates/` folder and are wrapped in the
-  shared layout. Template names are global: prefix them with the module.
-  Smallest example: `apps/api/src/modules/shares/shares.mail.ts`, sent in
-  `shares.service.ts` with `mailQueue.send(ShareCodeMail, { to, data, locale }, { jobId })`.
-- **`@EssentialMail()`** marks mail that must still go out when delivery is
-  limited to essential mail (sign-in links, security alerts).
-- **Delivery policy.** `MAIL_DELIVERY` is `all`, `essential` or `off`: the
-  ceiling. A withheld mail is logged and counted (`mail_withheld`), not
-  queued. [modules/deliverability](../apps/api/src/modules/deliverability/README.md)
-  marks providers with `@MailDeliveryPolicy()` (a stricter mode, and a
-  tenant's daily budget) and `@MailSuppressionList()` (addresses the worker
-  must not send to, from bounces and complaints). Core never imports them: it
-  finds them by discovery, and sends to everyone when they are absent.
-- **Branding.** [modules/branding](../apps/api/src/modules/branding/README.md) marks
-  `@MailBrand()`, so templates read `{{ brand.name }}`, the colour and the logo
-  of the tenant.
-- Operators count the mail backlog with `pnpm ops backlog:count --global`,
-  and discard or retry it with `pnpm ops backlog:discard mail --global` or
-  `backlog:retry mail --global`.
+A mail is a class that implements `Mailable`. From `apps/api/src/modules/shares`, shortened:
 
-## Adding to a module
+```ts
+// shares.mail.ts
+render({ code, minutes }: ShareCode, { locale }: MailRenderContext) {
+  // `text()` translates a key of the module's i18n catalog
+  return {
+    subject: text('subject'),
+    template: 'share-code', // templates/share-code.html
+    context: { code, intro: text('intro'), expires: text('expires') },
+  };
+}
 
-| To do this         | Do this                                                                         |
-| ------------------ | ------------------------------------------------------------------------------- |
-| Run work later     | register a queue; add with `withTenant()`; a `TenantWorkerHost` consumer        |
-| Run on a schedule  | `@Cron()` + `@OnOneInstance({ key })` + `@WithoutOverlapping()`; queue the work |
-| Tell other modules | `defineEvent()`; `events.publish()` in the transaction; `@OnDomainEvent()`      |
-| Run a long process | a `TenantWorkflow` with `@Workflow()`; start it with `WorkflowClient`           |
-| Send an email      | a `Mailable` class, a template, `mailQueue.send()`                              |
+// shares.service.ts
+await this.mailQueue.send(ShareCodeMail, {
+  to: share.recipientEmail,
+  data: { code, minutes: SHARE_CODE_MINUTES },
+});
+```
+
+- **Templates** live in the module's `templates/` folder, inside the shared layout. Their names are global, so prefix them with the module.
+- **Send once:** pass `{ jobId }` as the third argument of `send()` when the call may repeat.
+- **`MAIL_TRANSPORT`:** `file` (default, `.eml` files in `MAIL_DIRECTORY`), `log`, `smtp` (`SMTP_URL`), `resend`, `postmark`, `sendgrid` (`MAIL_API_KEY`), `ses` (AWS credentials) or `memory` (tests).
+- **`MAIL_DELIVERY`:** `all`, `essential` or `off`, the most that goes out. A withheld mail is logged and counted (`mail_withheld`), not queued.
+- **`@EssentialMail()`** marks mail that still goes out in `essential` mode (sign-in links, security alerts).
+- **Limits and bounces:** [modules/deliverability](../apps/api/src/modules/deliverability/README.md) adds a stricter mode, a tenant's daily budget, and addresses not to send to.
+- **Branding:** with [modules/branding](../apps/api/src/modules/branding/README.md), templates read `{{ brand.name }}`, the tenant's colour and its logo.
+- **Backlog:** `pnpm ops backlog:count --global` counts it. `pnpm ops backlog:discard mail --global` and `backlog:retry mail --global` discard or retry it.
+
+## Next
+
+[deployment](deployment.md): run the workers in production.

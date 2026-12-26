@@ -1,23 +1,31 @@
-# core/secrets
+# Secrets
 
-Secrets the app makes for itself and every instance must share (the access
-tokens' signing key when `JWT_SECRET` is unset; likewise IDEMPOTENCY_KEYS,
-CURSOR_KEYS, STORAGE_SIGNING_KEYS and the web-push keys when unset, and the
-unsubscribe, deletion-cancel and passkey-decoy keys). `SecretsModule` is
-global: inject `Secrets`. `app_secrets` holds one row per name.
+Secrets the app makes for itself and every instance must share, such as signing keys. They live in the database, in `app_secrets`, one row per name.
+
+## What it does
+
+- **Makes a secret on first use.** Instances that start together agree: the first one stored wins.
+- **Encrypts the value** when `DATA_ENCRYPTION_KEYS` is set ([core/encryption](../encryption/README.md)). A value in plaintext or under an older key is rewritten when read, and by the re-encryption after a rotation.
+- **A secret set in the environment always wins** over this table.
+
+The app uses it for these, when you set none:
+
+- The access tokens' signing key (`JWT_SECRET`).
+- `IDEMPOTENCY_KEYS`, `CURSOR_KEYS`, `STORAGE_SIGNING_KEYS` and the web push keys.
+- The unsubscribe, deletion-cancel and passkey-decoy keys, and the personal data subject key.
+
+## Use it
+
+`SecretsModule` is global. Inject `Secrets`:
 
 ```ts
-const key = await secrets.loadOrCreate('jwt-signing-key', () =>
+import { randomBytes } from 'node:crypto';
+import { Secrets } from '../../core/secrets/secrets.service.js';
+
+const key = await this.secrets.loadOrCreate('invoice-link-key', () =>
   randomBytes(32).toString('base64url'),
 );
 ```
 
-The first caller's value wins (read; when missing, insert on conflict do
-nothing and read again). A secret asked for on each use takes `secrets.once()`:
-loaded once per process, and tried again after a load that failed.
-With `DATA_ENCRYPTION_KEYS` set, values are encrypted with core/encryption;
-one stored in plaintext or under an older key is rewritten under the current
-key when read, and by the re-encryption that follows a key rotation. A secret
-set in the environment always wins over this table.
-
-Tests: `secrets.e2e-spec.ts`.
+- `loadOrCreate()` reads the database each time.
+- `once()` loads once per process, for a secret needed on each use. A failed load is tried again.

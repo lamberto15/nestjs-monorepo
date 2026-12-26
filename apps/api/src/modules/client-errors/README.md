@@ -1,19 +1,36 @@
-# modules/client-errors
+# Client errors
 
-`POST /v1/client-errors`: the web app reports an error it did not expect
-(`reportClientError`, `apps/web/src/lib/report-error.ts`: React's error
-callbacks, the window's uncaught errors, a route's error page). The report
-is logged at `error` with its id, source, route and message, the stack on
-its own line; redaction applies as to every server-side log line. Nothing
-is stored beyond the log.
+The web app reports errors it did not expect, and the API logs them.
 
-- **Public** (`@Public()`): an error can happen before sign-in, and the
-  answer says nothing about an account either way.
-- **Limit**: 120 a minute per address, under the web app's own 20 a minute
-  per tab. The global limit still applies.
-- **Body**: the field limits in `client-errors.schemas.ts` (a few lines, not
-  a dump). Answers 204 when logged, 400 `validation_failed` otherwise.
+## What it does
 
-## Remove
+- **Logged at `error`** with the report's id, source, route and message, and the stack on its own line. Redaction applies, as to every server log line.
+- **Nothing is stored** beyond the log.
+- **Public,** because an error can happen before sign-in. The answer says nothing about any account.
 
-`pnpm module:remove client-errors` ([removing-a-module](../../../../../docs/removing-a-module.md)). The web app's reports then fail silently (its `fetch` ignores a failure).
+## Use it
+
+The web app already calls it: `reportClientError` in `apps/web/src/lib/report-error.ts` covers React's error callbacks, uncaught window errors and a route's error page.
+
+```http
+POST /v1/client-errors
+{ "id": "a1b2c3", "source": "route", "message": "Cannot read properties of undefined", "path": "/invoices" }
+```
+
+`source` is one of `uncaught`, `caught`, `recoverable`, `window`, `rejection`, `request`, `route`. `stack` is optional.
+
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `POST /v1/client-errors` | Public | Logs the report. 204, or 400 `validation_failed`. |
+
+## Limits
+
+- 120 a minute per address, above the web app's own 20 a minute per tab. The global limit applies too.
+- Sizes: `id` 32 characters, `message` 2,000, `stack` 8,000, `path` 2,000.
+
+## Remove it
+
+`pnpm module:remove client-errors` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+The web app calls the route (`lib/report-error.ts`), so delete or mark that code first. A failed report is ignored silently.

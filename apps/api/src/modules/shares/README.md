@@ -1,15 +1,66 @@
-# modules/shares
+# Shares
 
-Read-only links to one record: a member who may share it makes a link that shows chosen fields to whoever holds it, or only to one address that proves its mailbox with a mailed code, until it expires or is revoked.
+Read-only links to one record, for people outside the app. A link shows chosen fields until it expires or is revoked, to whoever holds it or to one email address only.
 
-- **Opt in:** a feature imports `SharesModule.forRecord(DECLARATION)`: routes `GET|POST /v1/<path>/{id}/shares` and `DELETE …/shares/{shareId}`, the `share` action on its subject, `capabilities.shares`, and its links go when the record is purged. Editors may share their own records; add `actions.share` texts to the feature's `permissions.<subject>` catalog.
-- **Public routes** (`/v1/shared`, no sign-in, throttled per address): `POST /open` and `POST /code`, the token in the body (the web app reads it from the link's fragment, `WEB_URL/shared#<token>`). Every refusal of the link is the same 404 `share_not_found`; a recipient's link without its right code is a 403 (`share_code_required`, `share_code_invalid`).
-- **Safety:** the token (256 random bits) is shown once, only its hash is kept. Opening checks the link, its tenant, its maker (still an active member) and the record, and shows the fields as the maker may read them now: never more than the maker sees, never a reference field. Only a person (not a client, not while impersonating) makes one; at most 20 working links per record (the record's row is locked while they are counted). A recipient's code works 10 minutes and has 5 tries, and a link mails at most 5 codes an hour, from every address together (Redis); the link's row is locked while a code is compared, so tries sent at once take turns. Audit: `share.created|revoked|opened`.
-- **Variables:** `WEB_URL` (else `APP_URL`), `SERVICE_NAME`, `SHARE_MAX_DAYS` (30).
-- **Tables:** `record_shares`. Mail: `share-code` (needs MailModule's queue).
+## What it does
 
-- **Files:** `files: true` in the create body (and `files` in every link's answer) lists the record's uploaded files in what a link shows (`files: [{ id, name, size, contentType }]`, scanned, oldest first) when its feature also imports `AttachmentsModule.forRecord()`; `POST /v1/shared/files/{attachmentId}` (the token in the body, like `open`) answers `{ url }`, a signed download link valid 5 minutes, audited `share.opened` with the file. An issued document (locked attachment) may show more than the link's fields, so it is listed and downloadable only on a link whose `fields` cover every field it shows, while its maker may still read them all.
+- **A member who may share a record** makes a link to it. API clients cannot, nor can an administrator acting as someone.
+- **The link shows only the chosen fields**, as its maker may read them now. It never shows a reference to another record.
+- **A link with a recipient** opens only with a six-digit code mailed to that address.
+- **A link can list the record's files** and hand out download links.
+- **A link is not a sign-in.** Its holder is nobody in the tenant.
+- **The token is shown once.** Only its hash is kept.
 
-Add-on: `pnpm feature:add --addons shares` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `shares.addon.js`): read-only links to one record.
+## Use it
 
-Remove: `pnpm module:remove shares` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+Use the generator: `pnpm feature:add <name> --addons shares` ([adding a feature](../../../../../docs/adding-a-feature.md)). Or add it to the feature's imports:
+
+```ts
+imports: [SharesModule.forRecord(INVOICE)]
+```
+
+This adds the routes, the `share` action on the record's subject, `capabilities.shares`, and removes a record's links when it is purged. Editors may share their own records. Add `actions.share` texts to the feature's `permissions.<subject>` catalog.
+
+```http
+POST /v1/invoices/{id}/shares
+{ "fields": ["title"], "expiresAt": "2027-01-15T00:00:00Z", "recipientEmail": "client@example.com" }
+```
+
+The answer holds `token` and `url` (`<WEB_URL>/shared#<token>`). The token is after `#`, and the page sends it in the request body, so it is in no URL or log.
+
+**Files.** Send `files: true` to list the record's uploaded, scanned files. The feature must also import `AttachmentsModule.forRecord()`. An issued document (a locked attachment) may show more than the link's fields. It is listed only when the link's `fields` cover all it shows and the maker may still read them.
+
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/<records>/{id}/shares` | `share` on the record | Lists links, revoked and expired ones too. Never tokens. |
+| `POST /v1/<records>/{id}/shares` | a person with `share` | Makes a link. 400 `validation_failed`, 403 `field_forbidden` or `not_while_impersonating`. |
+| `DELETE /v1/<records>/{id}/shares/{shareId}` | its maker, or `share` | Revokes it at once. |
+| `POST /v1/shared/open` | public | `{ token, code? }`. Shows the fields and files. 403 `share_code_required` or `share_code_invalid`. 30 a minute per address. |
+| `POST /v1/shared/code` | public | `{ token }`. Mails a code. 204 whether or not the link has a recipient. 5 per 15 minutes per address. |
+| `POST /v1/shared/files/{attachmentId}` | public | `{ token, code? }`. Returns `{ url }`, valid 5 minutes. 30 a minute per address. |
+
+Every other refusal of a link is the same 404 `share_not_found`.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `SHARE_MAX_DAYS` | `30` | The most days a link may work (up to 365). |
+
+Links use `WEB_URL` (else `APP_URL`), and the code mail names `SERVICE_NAME`.
+
+## Limits
+
+- At most 20 working links per record.
+- A code works 10 minutes and has 5 tries. A new one replaces it.
+- A link mails at most 5 codes an hour, from every address together.
+- Opening checks the link, the tenant, the record and the maker every time. The maker must still be an active member who may read and share the record.
+- A record in the recycle bin opens no link.
+- Audited: `share.created`, `share.revoked`, `share.opened`. The token is never logged.
+- A person's links are in their data export. On erasure, working ones are revoked and their name is removed. A record under legal hold keeps who made a link.
+
+## Remove it
+
+`pnpm module:remove shares` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). No other module needs to go first.

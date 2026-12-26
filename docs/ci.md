@@ -1,110 +1,122 @@
 # CI and the image
 
-`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, manual
-runs and a nightly schedule (new advisories, the `advisories` job), and validates only.
-`.github/workflows/publish.yml` publishes the image ("Publishing the
-image"); deploying it is the deployment's own. `.github/workflows/release.yml`
-publishes `create-nestjs-monorepo` for a release tag ("Releasing the
-template").
+The GitHub Actions workflows the template ships, and what you do with them.
 
-| Job        | Runs                                                                                                                                                                                                                                                                                                  |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify`   | `pnpm build`, `pnpm lint`, the raw-SQL check, knip, `pnpm test` and the unit coverage thresholds (the web app's too, and its bundle budget), `pnpm env:check`, `pnpm client:check`, `pnpm test:tools`, the migration lint (pull requests and pushes to main), the migrations check, then a generated feature's web pages type-checked and tested |
-| `e2e`      | `pnpm test:e2e --coverage` (gated by `vitest.config.e2e.ts`, the summary in the job) on PostgreSQL and Redis service containers, and Garage (`pnpm storage:up`) for the S3 disk's test                                                                                                                                                                                     |
-| `web-e2e`  | `pnpm test:e2e:web`: Playwright on the built API serving the built web app, on `compose.dev.yaml`'s services and the runner's Chrome                                                                                                                                                                  |
-| `security` | Trivy: secrets, then high or critical misconfigurations |
-| `image`    | builds the Dockerfile (not pushed) |
-| `advisories` | nightly only, outside `ci`: `pnpm audit --prod --audit-level high` and Trivy on the image (fixable high or critical); a failure opens or updates one issue |
-| `ci`       | the one job to require in branch protection: it fails if any other did not succeed                                                                                                                                                                                                                    |
+| Workflow | Runs | Does |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | Pull requests, pushes to `main`, manual runs, nightly | Checks only |
+| `.github/workflows/publish.yml` | After CI passes on a push to `main`, and on `v*` and `app-v*` tags | [Publishes the image](#publishing-the-image) |
+| `.github/workflows/release.yml` | `v1.2.3` tags, in the template's repository only | [Releases the template](#releasing-the-template) |
+| `.github/workflows/docs.yml` | Pull requests, pushes to `main`, `v*` tags and manual runs, in the template's repository only | [Publishes this site](#publishing-the-site) |
 
-- **Migrations check.** `drizzle-kit check`, then `db:generate` (the app's and
-  the test fixtures') must write nothing: a table changed without its migration
-  fails with the diff. Fix: `pnpm --filter api db:generate` (or
-  `db:generate:fixtures`) and commit.
-- **No raw SQL.** `node tools/ci/raw-sql.mjs` (`pnpm raw-sql`) counts, per file
-  of `apps/api/src`, the forms that bypass Drizzle's query builder
-  (`.execute(sql\`…\`)`, `sql.raw()`, the driver's `pool/client.query()`). A
-file may hold only what `tools/ci/raw-sql.allow.json`grants it, with the
-reason (advisory locks,`set_config`, system catalogs, roles and grants:
-what Drizzle has no API for); a new file or a higher count fails, and so
-does a lower one until the list is lowered. `sql` fragments inside a
-  builder query are not counted.
-- **Dead code and coverage.** `pnpm knip` and the API's unit coverage
-  thresholds (`pnpm --filter api test:cov`):
-  [development, "Static checks" and "Coverage"](development.md#static-checks).
-- **Typed client.** `pnpm client:check` regenerates `packages/api-client`
-  from the API's routes on the checkout as it is, before the generated
-  feature adds its own, and fails when git sees a difference. Fix: `pnpm
-client:generate` and commit.
-- **Migration lint.** On a pull request and on a push to `main`,
-  `tools/migration-lint` reads the migrations added under `apps/api/drizzle/`
-  (a pull request: to its base branch; a push: since `main` was at the
-  push's `before` commit, which is why the job fetches the whole history on
-  a push) with squawk (a pinned image, no
-  network) and reports what breaks the release before it: drops, renames,
-  retypes, `SET NOT NULL`, a `NOT NULL` column without a default, dropped
-  defaults and constraints, `TRUNCATE`, `DELETE` and `UPDATE` without `WHERE`. Each
-  finding goes to the job summary with file and line. On a pull request it
-  fails the job, and a reviewed contract step takes the `destructive-migration`
-  label (added after the last push, then re-run the job). On a push to `main`
-  it is a warning only (`MIGRATION_LINT_FAIL` empty): the push is the
-  owner's own reviewed change, and the warning is there for whoever deploys
-  it. A project with a deployment to protect makes it blocking by setting
-  `MIGRATION_LINT_FAIL: 'on'` for pushes too, or by landing changes through
-  pull requests. A push that creates the branch has nothing to compare
-  with and is skipped; one whose `before` is not in the history (a force
-  push) fails, to be linted by hand with `--base`. Changing a merged
-  migration and a `squawk-ignore` comment fail either way. Its tests need Docker with a working
-  bind mount: where one is not available they fail locally and run in CI.
-- **Service images** are read from `compose.dev.yaml` by the `images` job, so
-  CI and development run the same PostgreSQL and Redis. The e2e harness needs a
-  role that may create databases and roles: the services' superuser `app`
-  (`TEST_DATABASE_URL`).
-- **Actions** are pinned to a full commit SHA with the release in a comment;
-  Dependabot (`.github/dependabot.yml`) raises npm (grouped), the Dockerfile's
-  base images, `compose.dev.yaml` and the actions weekly, each version 3 days
-  after its release (security updates don't wait).
-- **Not here, on purpose:** deploy workflows, load tests, monitoring (AGENTS.md, "No bundled operations").
+Deploying the image is up to you. There are no deploy workflows, load tests or monitoring, on purpose.
+
+## In your project
+
+- Require the `ci` check in your branch protection rules.
+- Deploy the image `publish.yml` pushes, by version or by `sha-<commit>`.
+- Tag your own versions `app-v1.2.3` ([upgrading](upgrading.md#your-own-version-tags)).
+- Watch for the issue the nightly scan opens.
+- If pushes to `main` can reach a deployment, make the [migration lint](#migration-lint) blocking.
+
+## CI jobs
+
+| Job | Runs |
+| --- | --- |
+| `verify` | Build, lint, type check and unit tests, plus the checks below |
+| `e2e` | `pnpm --filter api test:e2e --coverage` on PostgreSQL, Redis and Garage (for the S3 disk) |
+| `web-e2e` | `pnpm test:e2e:web`: Playwright on the built API serving the built web app |
+| `security` | Trivy: secrets, and high or critical misconfigurations |
+| `image` | Builds the Dockerfile, without pushing |
+| `ci` | Fails unless `verify`, `e2e`, `web-e2e`, `security` and `image` all succeed. Require this one |
+| `images` | Reads the PostgreSQL and Redis images from `compose.dev.yaml`, so CI and development match |
+| `advisories` | Nightly only, outside `ci`: `pnpm audit --prod --audit-level high` and Trivy on the image (fixable high or critical). A failure opens or updates one issue |
+
+- **Coverage:** e2e coverage is gated by `apps/api/vitest.config.e2e.ts` and shown in the job summary.
+- **Database role:** the e2e tests need one that may create databases and roles (`TEST_DATABASE_URL`).
+- **Cancelling:** a newer push to a pull request replaces its run. A run on `main` finishes.
+
+## The checks in `verify`
+
+| Check | Command | When it fails |
+| --- | --- | --- |
+| Raw SQL | `node tools/ci/raw-sql.mjs` (`pnpm raw-sql`) | [Below](#raw-sql) |
+| Dead code | `pnpm knip` | [Static checks](development.md#static-checks) |
+| API coverage | `pnpm --filter api test:cov` | [Coverage](testing.md#coverage) |
+| Web coverage and bundle budget | `test:cov` and `size` of `@nestjs-monorepo/web` | Add tests, or shrink the bundle |
+| `env.example` | `pnpm env:check` | Run `pnpm env:example` and commit |
+| Typed client | `pnpm client:check` | Run `pnpm client:generate` and commit |
+| Tools | `pnpm test:tools` | Includes removing a real module in a copy |
+| Migrations lint | `tools/migration-lint` | [Migration lint](#migration-lint) |
+| Migrations match the tables | `drizzle-kit check`, `db:generate`, `db:generate:fixtures` | Run `pnpm --filter api db:generate` (or `db:generate:fixtures`) and commit |
+| A generated feature | `pnpm feature:add`, then its types and tests | The generator and the app no longer agree |
+
+## Raw SQL
+
+The check counts, per file of `apps/api/src`, the forms that bypass Drizzle's query builder: ``.execute(sql`…`)``, `sql.raw()` and the driver's `pool.query()` or `client.query()`. `sql` fragments inside a builder query don't count.
+
+A file may hold only what `tools/ci/raw-sql.allow.json` grants it, with a reason: advisory locks, `set_config`, system catalogs, roles and grants. A new file or a higher count fails. A lower count also fails until you lower the list.
+
+## Migration lint
+
+`tools/migration-lint` reads the migrations added under `apps/api/drizzle/` with squawk. It reports what breaks the release before them:
+
+- drops, renames and type changes
+- `SET NOT NULL`, or a `NOT NULL` column without a default
+- dropped defaults and constraints
+- `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`
+
+Each finding goes to the job summary with its file and line.
+
+| Event | Compares with | A finding |
+| --- | --- | --- |
+| Pull request | Its base branch | Fails the job |
+| Push to `main` | `main` before the push | Warns only |
+
+- **A reviewed destructive step** on a pull request takes the `destructive-migration` label. Add it after the last push, then re-run the job.
+- **Block pushes too:** set `MIGRATION_LINT_FAIL` to `on` for them in `ci.yml`, or land changes through pull requests.
+- **Always failing:** an edited, deleted or renamed merged migration, and a `squawk-ignore` comment.
+- **After a force push** the job fails. Lint by hand: `node tools/migration-lint/lint.mjs --base <the last commit deployed>`.
+- **A push that creates the branch** is skipped.
+- **Its tests** need Docker with a working bind mount. Without one they fail locally and run in CI.
+
+## Updates
+
+Actions are pinned to a full commit SHA, with the release in a comment. Dependabot (`.github/dependabot.yml`) raises npm (grouped), the Dockerfile's base images, `compose.dev.yaml` and the actions weekly. It waits 3 days after a release, except for security updates.
 
 ## The image
 
-The `Dockerfile` has a build stage (pnpm `fetch`, an offline frozen-lockfile
-install, both builds, `pnpm deploy --prod`) and a final stage with production
-dependencies only, running as `node`. Base images are pinned by digest. How
-to run it, its three commands and what it needs:
-[deployment](deployment.md#the-image).
+The `Dockerfile` has a build stage and a final stage with production dependencies only, running as `node`. Base images are pinned by digest. To run it: [deployment](deployment.md#the-image).
 
 ## Publishing the image
 
-`publish.yml` pushes the image to GitHub's registry,
-`ghcr.io/<owner>/<repo>`:
+`publish.yml` pushes to `ghcr.io/<owner>/<repo>`:
 
-- from `main`, once CI has passed on a push there: it builds and pushes
-  `sha-<commit>`, then points `main` at that image by digest if the commit
-  is still `main`'s head. Moving `main` is one run at a time for every
-  commit (the `publish-main` group), and the head is checked again inside
-  it, so a slower, older run never moves `main` back;
-- from a tag `v1.2.3` pushed by hand (a project made from the template tags
-  `app-v1.2.3`, [upgrading](upgrading.md#your-own-version-tags)): nothing is
-  built. The `sha-<commit>` image of the tagged commit, the one CI passed on
-  `main`, gets `1.2.3` and `1.2` by digest (`docker buildx imagetools
-create`). A commit with no such image (not on `main`, its CI failed, or its
-  image is still being published) is refused: push the tag again once it
-  exists.
+| Trigger | Result |
+| --- | --- |
+| CI passed on a push to `main` | Builds and pushes `sha-<commit>`. Moves `main` to it if the commit is still `main`'s head |
+| Tag `v1.2.3` or `app-v1.2.3` | Builds nothing. Tags that commit's `sha-<commit>` image `1.2.3` and `1.2` |
 
-Never `latest`: a deployment names the version it runs. Each image carries
-its commit (`GIT_SHA`, `org.opencontainers.image.revision`), a provenance
-attestation and an SBOM. Who may pull it is the package's visibility on
-GitHub: a host pulls a private one with a token that may read packages.
+- **A tag is refused** when its commit has no image: it is not on `main`, its CI failed, or the image is still publishing. Push the tag again once the image exists.
+- **No `latest`:** a deployment names the version it runs.
+- **In each image:** its commit (`GIT_SHA`, `org.opencontainers.image.revision`), a provenance attestation and an SBOM.
+- **Who may pull** is the package's visibility on GitHub. A host pulls a private one with a token that may read packages.
 
 ## Releasing the template
 
-In the template's repository only, a `v1.2.3` tag whose version is
-`template.json`'s runs `release.yml`: the create package's tests,
-`create-nestjs-monorepo@1.2.3` published to npm, and the GitHub release with
-the notes of `docs/releases/1.2.3.md`, which must exist
-([upgrading](upgrading.md), "For the template's maintainer"). It publishes
-with npm's trusted publishing, so no npm token is stored: once, on
-npmjs.com, the package's "Trusted publisher" names this repository and the
-workflow file `release.yml`. A tag whose package version is on npm already
-publishes nothing (a re-run).
+This is for the template's maintainer. `release.yml` runs only in the template's repository. On a `v1.2.3` tag it publishes `create-nestjs-monorepo@1.2.3` to npm and creates the GitHub release.
+
+It needs all of these:
+
+- CI passed on a push of the tagged commit.
+- The tag is `template.json`'s version.
+- `docs/releases/1.2.3.md` exists: it becomes the release's notes ([upgrading](upgrading.md)).
+- The package's tests pass.
+
+npm's trusted publishing is used, so no token is stored. Set it up once on npmjs.com: the package's "Trusted publisher" names this repository and `release.yml`. A version already on npm is not published again.
+
+## Publishing the site
+
+Also for the maintainer. `docs.yml` builds `website/` and checks the pages against the code on every pull request and push. On a `v*` tag, or a manual run, it also publishes them to GitHub Pages. So the site describes the newest release, not `main`.
+
+Pages must be on, with **GitHub Actions** as its source, and its `github-pages` environment must allow the tags `v*`.

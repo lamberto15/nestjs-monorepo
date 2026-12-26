@@ -1,15 +1,90 @@
-# core/encryption
+# Encryption
 
-Personal data the database should never hold in clear (tax numbers, national ids, bank details) goes in an **encrypted column**: AES-256-GCM with the deployment's keys, bound to its table, column and tenant, with an optional **blind index** (HMAC-SHA-256) to find rows by value. `EncryptionModule` is global.
+Encrypted columns for personal data the database should never hold in clear (tax numbers, national ids, bank details). An optional blind index finds rows by value.
 
-- **Declare** in the module that owns the table: `taxNumber: encryptedText('tax_number')` (and `taxNumberIndex: blindIndexText('tax_number_index')` to look up by value), then `encrypted(table.taxNumber, { blindIndex, normalize: normalizers.exact })` at module scope (`normalizers`: `exact`, `text`, `email`, `phone`), and list the column on one of the module's providers: `@EncryptedColumns([table.taxNumber])`. The service finds them through discovery: no central list, removing a module removes its columns. The table needs an `id`; both columns are `text`. Keep an encrypted column out of a search vector. A column that must not keep an app without keys from starting says what it then holds: `withoutKeys: 'empty'` (nothing) or `'clear'` (its values in the clear, sealed by the first re-encryption under a key).
-- **Write and read** in the service: `EncryptionService.seal(column, value, tenantId?)` gives `{ taxNumber, taxNumberIndex }` for an insert or update; `lookup(column, value)` is the condition matching the blind index under every configured key; `decrypt(column, stored)` throws a `DecryptionError` (never with the value in it) when a value does not open. A tenant table's values need the tenant: the current scope's, or the `tenantId` argument.
-- **Stored form:** `v1.<key id>.<iv>.<ciphertext>.<tag>`. `v1` binds the table, column and tenant: a value copied elsewhere fails to open. The key id is derived from the key, so the environment needs no ids.
-- **A package that stores values under the data keys** in tables of its own (webhook endpoint secrets, workflow payloads) needs a provider marked `@SealedStore('<where they are>')` (`sealed-stores.ts`) in the module that hands it the keys: it counts the rows still on an old key and rewrites them, or says what takes them away. A rotation knows only what is listed here or with `@EncryptedColumns()`.
-- **Rotation:** the first key of the list encrypts, all decrypt, so a new key goes in last, then first, and the old one leaves in the end ([the steps](../../../../../docs/deployment.md#changing-the-encryption-keys)). modules/encryption-admin moves every column (`ReencryptionService.run(db)`: 500 rows at a time, idempotent, a value that does not open is reported, never changed) and store. Remove an old key only once it says that nothing is stale.
-- **Boot check:** the app refuses to start when a column is declared and its keys are missing, or when BLIND_INDEX_KEYS shares a key with DATA_ENCRYPTION_KEYS. A key shorter than 32 characters is refused.
-- A declared column's property name, and its blind index's, is also kept out of the logs (core/logging): whatever has that name, in any object or text. Not of a column with `withoutKeys`.
+## What it does
 
-Variables (`encryption.config.ts`): DATA_ENCRYPTION_KEYS, BLIND_INDEX_KEYS (comma-separated, newest first; `openssl rand -base64 32` each). Both are empty by default: only an app whose encrypted columns all say `withoutKeys` can leave them so. Both are secrets: each can be given as `<NAME>_FILE` instead (core/config), and the logger masks them.
+- **Encrypts with AES-256-GCM** under the deployment's keys, bound to the table, column and tenant. A value copied elsewhere does not open.
+- **Looks rows up by value** with a blind index (HMAC-SHA-256).
+- **Refuses to start** when a declared column's keys are missing, or when `BLIND_INDEX_KEYS` shares a key with `DATA_ENCRYPTION_KEYS`.
+- **Refuses a key shorter than 32 characters.**
+- **Keeps encrypted values out of the logs.** The column's property name, and its blind index's, is masked in every object or text. Not for a column with `withoutKeys`.
 
-Always there: core is never removed ([apps/api/AGENTS.md](../../../AGENTS.md), "Folders").
+## Use it
+
+Declare the column in the module that owns the table. Both columns are `text`, and the table needs an `id`:
+
+```ts
+import { normalizers } from '../../core/encryption/data-cipher.js';
+import {
+  blindIndexText,
+  encrypted,
+  encryptedText,
+} from '../../core/encryption/encrypted-columns.js';
+
+export const customers = tenantTable('customers', {
+  id: uuidPk(),
+  taxNumber: encryptedText('tax_number'),
+  taxNumberIndex: blindIndexText('tax_number_index'),
+});
+encrypted(customers.taxNumber, {
+  blindIndex: customers.taxNumberIndex,
+  normalize: normalizers.exact, // or text, email, phone
+});
+```
+
+List the column on one of the module's providers. The service finds it there, so there is no central list:
+
+```ts
+@EncryptedColumns([customers.taxNumber])
+@Injectable()
+export class CustomersService {
+  constructor(private readonly encryption: EncryptionService) {}
+}
+```
+
+`EncryptionModule` is global. Write and read with `EncryptionService`:
+
+```ts
+await db.insert(customers).values({ ...this.encryption.seal(customers.taxNumber, taxNumber) });
+const [row] = await db.select().from(customers).where(this.encryption.lookup(customers.taxNumber, taxNumber));
+const plain = this.encryption.decrypt(customers.taxNumber, row.taxNumber);
+```
+
+- `seal()` returns `{ taxNumber, taxNumberIndex }` for an insert or update.
+- `lookup()` matches the blind index under every configured key.
+- `decrypt()` throws `DecryptionError`, never with the value in it.
+- A tenant table's values need the tenant: the current scope's, or the `tenantId` argument.
+- `withoutEncrypted(value)` removes encrypted properties from a value at any depth.
+- Keep an encrypted column out of a search vector.
+
+A column that must not stop an app without keys from starting says what it then holds: `withoutKeys: 'empty'` (nothing) or `'clear'` (values in the clear, sealed by the first re-encryption under a key).
+
+## Values a package stores
+
+A package that stores values under the data keys in tables of its own (webhook endpoint secrets, workflow payloads) needs a provider marked `@SealedStore('<where they are>')` (`sealed-stores.ts`), in the module that hands it the keys.
+
+- It counts the rows still on an old key and rewrites them, or says what takes them away.
+- A key rotation knows only what is listed with `@SealedStore()` or `@EncryptedColumns()`.
+
+## Settings
+
+| Variable | Default | Does |
+|----------|---------|------|
+| `DATA_ENCRYPTION_KEYS` | none | Data keys, comma separated, newest first: the first encrypts, all decrypt. |
+| `BLIND_INDEX_KEYS` | none | Blind index keys, the same way. |
+
+- Make each key with `openssl rand -base64 32`.
+- Both are secrets: `<NAME>_FILE` works ([core/config](../config/README.md)), and the logger masks them.
+- They can stay empty only if every encrypted column says `withoutKeys`.
+
+## Limits
+
+- **Rotate in steps:** add the new key last, then move it first, and drop the old one in the end ([the steps](../../../../../docs/encryption-keys.md#changing-a-key)).
+- [modules/encryption-admin](../../modules/encryption-admin/README.md) moves every column and store to the new key.
+- **Remove an old key only once it says nothing is stale.**
+- Re-encryption (`ReencryptionService.run(db)`) works 500 rows at a time and is safe to run again. A value that does not open is reported, never changed.
+
+## How it works
+
+A stored value is `v1.<key id>.<iv>.<ciphertext>.<tag>`. `v1` binds the table, column and tenant. The key id comes from the key, so the environment needs no ids.

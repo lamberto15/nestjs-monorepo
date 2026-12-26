@@ -1,0 +1,10 @@
+# A workspace of its own, outside the root's: `pnpm install` in a project made
+# from the template does not install the site's packages.
+packages:
+  - .
+saveExact: true
+allowBuilds:
+  # Vite's bundler: its install step checks the platform binary.
+  esbuild: true
+  # Scalar's page is one built file; nothing of it is installed.
+  vue-demi: false

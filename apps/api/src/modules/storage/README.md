@@ -1,50 +1,92 @@
-# modules/storage
+# Storage
 
-Files on [`@nestjs/storage`](https://docs.nestjs.com/application/file-storage.md):
-one private disk, `files` (the default; inject `StorageDisk`). Nothing is public:
-clients get short-lived signed URLs (`signedUrl()`, `signedUpload()`). On the
-local disk the app serves them at `/files` (`FilesController`, GET and PUT,
-with a locked-down Content-Security-Policy); on S3 they point at the bucket.
-An upload URL the app serves must sign its length (`contentLength`): one
-without takes no body (413).
+Where the app keeps files, on [`@nestjs/storage`](https://docs.nestjs.com/application/file-storage.md). One private disk holds them, and clients reach a file only through a short-lived signed URL.
 
-- `storage.keys.ts`: `tenantFileKey(tenantId, path)`, `accountFileKey(userId, path)`
-  and `isTenantFileKey()` build and check object keys. The tenant is an argument.
-- **Files that pass through a process on their way to S3** (`LimitedS3Disk`):
-  uploads of API clients, chunks of resumable uploads and imports are held in
-  memory part by part, so the requests of a process send five at once, three of
-  one tenant: a stream is as slow as its sender. The next wait their turn,
-  unread; past 100 waiting, or 30 seconds, the answer is 503 `server_busy`.
-  Browsers don't: with S3 they send attachments straight to the bucket. A job's
-  exports have their queue's limit.
-- `storage.text.ts`: `textEncoding(bytes, cut)` tells from its first bytes that a
-  file is text, in UTF-8 or else Windows-1252. Imports and attachments use it.
-- **Deleting after the commit** (`storage.release.ts`): a module that deletes
-  rows naming files calls `StoredFiles.release(keys)` in that transaction
-  (import `StoredFilesModule`). It publishes `storage.files-released` through the
-  outbox, and the worker deletes the files once the transaction commits; a
-  rollback keeps them. Deleting is idempotent and a failure is retried.
-  Attachments (issued documents among them) and branding use it.
-- **Erasure** (`storage.erasure.ts`): every file under `tenants/<id>/` goes
-  with the tenant (`tenancy.tenant-erasing`, in TenantsService.purge()'s
-  transaction: the operator's deletion and the sign-up sweep), and every
-  file under `accounts/<id>/` (picture, data exports) with the account
-  (the `account-files` section of iam/personal-data), both after the commit;
-  and the files a retention rule's purged rows named (`files` of
-  modules/retention's rule, `retention.files-released`): only keys under the
-  tenant's prefix, released in the batch's transaction.
-- `storage.diagnostic.ts` registers the operators' storage test (`@Diagnostic` of modules/ops).
-- Add disks in `storage.disks.ts`; inject them with `@InjectDisk('name')`.
+## What it does
 
-## Variables (`storage.config.ts`)
+- **One disk, `files`.** It is the default: inject `StorageDisk`. Nothing on it is public.
+- **Three drivers.** A local folder, any S3-compatible store, or memory for tests.
+- **Signed URLs.** With the local or memory disk the app serves them at `/files`. With S3 they point at the bucket.
+- **Keys by owner.** A tenant's files are under `tenants/<tenant id>/`, an account's own under `accounts/<user id>/`.
+- **Deletes after the commit.** A file released in a transaction is deleted once it commits, and kept if it rolls back.
+- **Erasure.** A tenant's files go when the tenant is erased, and an account's files when the account is. Both happen after the commit.
+- **Retention.** Files named by rows that a retention rule purges are released in the same transaction. Only keys under that tenant's prefix are deleted.
+- **A diagnostic.** Operators can run a `storage` test ([ops](../ops/README.md)). It writes, reads and deletes a probe file.
+- **Encrypted at rest on S3.** Objects are written with `AES256` server-side encryption.
 
-STORAGE_DRIVER (`local`, `s3`, `memory`), STORAGE_ROOT, STORAGE_SIGNING_KEYS,
-S3_BUCKET, S3_REGION, S3_ENDPOINT, S3_FORCE_PATH_STYLE, STORAGE_SHARED.
-S3 credentials are the standard AWS_* variables or the instance role.
-With an `APP_ROLE` other than `all` (a split deployment) in production
-(`NODE_ENV=production`) the local driver refuses to start unless `STORAGE_SHARED=on`: the API's uploads must be on a
-disk the worker sees.
+## Use it
 
-## Remove
+Build every key with the helpers. Take the tenant from the request or the job, never from the client.
 
-`pnpm module:remove storage` ([removing-a-module](../../../../../docs/removing-a-module.md)).
+```ts
+import { StorageDisk } from '@nestjs/storage';
+import { tenantFileKey } from '../../modules/storage/storage.keys.js';
+
+const key = tenantFileKey(tenantId, `invoices/${id}.pdf`);
+await this.disk.put(key, pdf, { contentType: 'application/pdf' });
+const url = await this.disk.signedUrl(key, { expiresIn: '1h' });
+```
+
+`StorageModule` is global, so you do not import it to inject `StorageDisk`.
+
+- `accountFileKey(userId, path)` is for a person's own files.
+- `isTenantFileKey(tenantId, key)` checks a key read back from a job's payload.
+- `textEncoding(bytes, cut)` (`storage.text.ts`) tells from the first bytes whether a file is text, in UTF-8 or else Windows-1252.
+
+When you delete rows that name files, release the files in the same transaction. Import `StoredFilesModule` (`storage.release.js`) and call:
+
+```ts
+await this.txHost.withTransaction(async () => {
+  await this.invoices.delete(id);
+  await this.files.release([key]); // files: StoredFiles
+});
+```
+
+- `release()` throws outside a transaction.
+- It publishes `storage.files-released` through the outbox. The worker then deletes the files.
+- Deleting a missing key is no error, and a failed delete is retried.
+
+To add a disk (a public one behind a CDN, say), add it in `storage.disks.ts` and inject it with `@InjectDisk('name')`.
+
+## Routes
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /files` | Anyone holding a signed URL | Serves the file. 404 with S3. |
+| `PUT /files` | Anyone holding a signed upload URL | Takes the upload. 413 `Payload Too Large` when the URL signed no length. |
+
+- The signature in the query string is the credential. It names one key, one method and an expiry. No session is needed.
+- Issue a URL only after your route has checked access.
+- A served file carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox` and `nosniff`.
+- An upload URL must sign its length: `signedUpload({ contentLength })`. One signed without it takes no body.
+- `PUT /files` is exempt from the CSRF check, so a page on another origin may send it.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `STORAGE_DRIVER` | `local` | Where files go: `local`, `s3` or `memory`. |
+| `STORAGE_ROOT` | `.data/storage` | The folder of the local disk. |
+| `STORAGE_SIGNING_KEYS` | made once and kept in the database | Signs app-served URLs: keys of 32 or more characters, comma-separated, newest first. |
+| `S3_BUCKET` | none | The bucket. Required with `s3`. |
+| `S3_REGION` | `AWS_REGION`, then `us-east-1` | The region; `auto` for Cloudflare R2. |
+| `S3_ENDPOINT` | none | The endpoint of an S3-compatible store. |
+| `S3_FORCE_PATH_STYLE` | `off` | `on` for Garage and most self-hosted stores. |
+| `STORAGE_SHARED` | `off` | `on` when every process mounts the same `STORAGE_ROOT`. |
+
+S3 credentials are the standard `AWS_*` variables or the instance role. `STORAGE_SIGNING_KEYS_FILE` can name a file that holds the keys.
+
+## Limits
+
+- **Split deployments.** In production with an `APP_ROLE` other than `all`, the local driver refuses to start unless `STORAGE_SHARED=on`. The worker must see the API's uploads.
+- **Streams to S3 are limited.** A request's stream is held in memory part by part. So a process sends five at once, three of them for one tenant.
+  - This covers API clients' uploads, chunks of resumable uploads and imports.
+  - The next ones wait, unread. Past 100 waiting, or after 30 seconds, the answer is 503 `server_busy`.
+  - A job's stream (an export) is not counted. Its queue has its own limit.
+  - Browsers are not affected: with S3 they send attachments straight to the bucket.
+- **S3 requests** time out after 60 seconds. Uploads go in 5 MB parts, one after another.
+
+## Remove it
+
+`pnpm module:remove storage` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
+Remove first the modules that store files: attachments, branding, data-transfer, documents, people and whatever uses those. The dry run prints the order.

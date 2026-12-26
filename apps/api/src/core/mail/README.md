@@ -1,52 +1,99 @@
 # Mail
 
-`MailModule` (global `Mailer` from `@nestjs/mail`, and `MailQueue`) sends mail
-through a queue: the request renders it, a worker sends it, with retries over hours.
+Sends mail through a queue. The request renders the mail, and a worker sends it, retrying for hours.
 
-A module adds a mail in its own folder, with nothing to register (an example; iam/account's real ones are in `account.mails.ts` and `templates/`):
+## What it does
+
+- **Queued:** `send()` renders the template and returns. A worker sends it.
+- **Retries:** 10 attempts with exponential backoff from 30 s, about four hours. A permanent refusal fails at once.
+- **Data in Redis:** a job holds the rendered mail, one-time links included. It is removed once sent, and a failed one after a day.
+- **Layout:** every HTML body is wrapped in `core/mail/templates/layout.html`.
+- **Languages:** `<name>.<locale>.html` is used for the mail's `locale`.
+- **Delivery modes:** `all`, `essential` or `off`. A withheld mail is logged and not queued.
+- **Metrics:** `mail_sent`, `mail_withheld{reason}` (`policy`, `budget`) and `mail_suppressed{reason}`.
+
+## Use it
+
+Add a mail class and its template to your module. There is nothing to register.
 
 ```ts
-// an example: <module>/password-reset.mail.ts
-@EssentialMail() // optional: still sent with MAIL_DELIVERY=essential
+import { Injectable } from '@nestjs/common';
+import { I18nService } from '@nestjs/i18n';
+import type { Mailable, MailRenderContext } from '@nestjs/mail';
+
 @Injectable()
-export class PasswordResetMail implements Mailable<{ link: string }> {
+export class InvoiceMail implements Mailable<{ link: string }> {
   constructor(private readonly i18n: I18nService) {}
-  render({ link }: { link: string }) {
+
+  render({ link }: { link: string }, { locale }: MailRenderContext) {
     return {
-      subject: this.i18n.t('account.mail.resetSubject'),
-      template: 'password-reset',
+      subject: this.i18n.translate('invoices.mail.subject', { locale }),
+      template: 'invoices-invoice',
       context: { link },
     };
   }
 }
-// <module>/templates/password-reset.html (and password-reset.pt.html for locale pt): <a href="{{ link }}">...</a>
-// the service: await this.mailQueue.send(PasswordResetMail, { to, data: { link }, locale }, { jobId });
 ```
 
-- Templates live in a `templates/` folder of the module (anywhere under it), `.html`
-  and optional `.txt`, partials in `templates/partials/`; `nest-cli.json` copies them to dist.
-  `ModuleTemplateEngine` (mail.templates.ts) scans src (or dist) at boot and wraps every
-  HTML body in the shared `core/mail/templates/layout.html`.
-- Template names are global (`password-reset`, not per module): two folders holding the same
-  name stop the boot with both file paths. Prefix with the module (`account-welcome`) to be safe.
-- Texts (subjects, strings in the context) come from the module's `i18n/` catalog, not the template.
-- A subject or a recipient's name holding text someone typed goes through `oneLine()` (mail.queue.ts):
-  the mailer refuses a line break in a header (nothing is injected), and the refusal would fail the mail.
-- A new template file needs a restart (the file list is read at boot); edits to one show at once in development (production caches the files).
-- `MAIL_TEMPLATE_ROOTS` adds directories to scan (tests use it for `test/fixtures/mail`).
-- `MAIL_DELIVERY` = `all` | `essential` | `off`: the ceiling. A withheld mail is logged, counted in
-  `mail_withheld{reason}` (`policy`, `budget`) and not queued.
-- **Hooks**: core never imports the module that knows; that module marks its provider with a discovery
-  decorator and core finds it (without one, the default applies).
-  - `@MailDeliveryPolicy()` (mail-delivery.ts, `MailDelivery`): `mode()` (stricter than `MAIL_DELIVERY`, never looser)
-    and `consume({ essential })` (the tenant's daily budget; false withholds). An unreadable policy leaves the ceiling alone.
-    Provided by modules/deliverability.
-  - `@MailBrand()` (mail-brand.ts, `MailBranding`): `current()` is the tenant's `{ name, color, logoUrl }`, read when the
-    mail is rendered. Templates and the layout see it as `{{ brand.* }}` (default colour, no logo, no name); the sender's
-    name becomes `brand.name` unless the mail sets its own `from`. A failing lookup sends the mail unbranded.
-    Provided by modules/branding.
-  - `@MailSuppressionList()` (mail-suppression.ts): asked by the worker before each send. Provided by modules/deliverability.
+The template is `templates/invoices-invoice.html`:
 
-- **Metrics:** `mail_sent` (the transport accepted it, on the workers) and `mail_suppressed{reason}` (recipients the suppression list kept out), next to `mail_withheld`.
+```html
+<a href="{{ link }}">Open the invoice</a>
+```
 
-Variables (`mail.config.ts`): MAIL_TRANSPORT (`file` default, writing `.eml` files to MAIL_DIRECTORY; `log`, `smtp` with SMTP_URL, `resend`, `postmark` or `sendgrid` with MAIL_API_KEY, `ses` with AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, SES_ENDPOINT; `memory` for tests), MAIL_FROM, MAIL_DELIVERY, MAIL_TEMPLATE_ROOTS.
+Import `MailModule` (`core/mail/mail.module.js`), add `InvoiceMail` to your providers, and send:
+
+```ts
+await this.mailQueue.send(
+  InvoiceMail,
+  { to, data: { link }, locale },
+  { jobId: `invoice:${invoiceId}` },
+);
+```
+
+- **`jobId`:** give one when the call may repeat, so the mail goes once.
+- **`@EssentialMail()`** (`core/mail/mail.essential.js`) on the class: still sent with `MAIL_DELIVERY=essential`. Use it for sign-in links and notices people must get. `send()` also takes `{ essential: true }`.
+
+## Templates
+
+- Keep them in a `templates/` folder anywhere in your module: `.html`, optional `.txt`, partials in `templates/partials/`.
+- Template names are global. Two folders with the same name stop the start, so prefix the name with your module.
+- Put texts in your module's `i18n` catalog, not in the template.
+- Pass a subject or recipient name that someone typed through `oneLine()` (`core/mail/mail.queue.js`). A line break there fails the mail.
+- A new template file needs a restart. Edits show at once in development.
+
+## Extension points
+
+Mark a provider with one of these decorators, and mail asks it. The shipped modules do:
+
+| Decorator | Decides | Provided by |
+| --- | --- | --- |
+| `@MailDeliveryPolicy()` | `mode()`, never looser than `MAIL_DELIVERY`, and `consume({ essential })`, the tenant's daily budget | [deliverability](../../modules/deliverability/README.md) |
+| `@MailSuppressionList()` | Which recipients the worker skips | [deliverability](../../modules/deliverability/README.md) |
+| `@MailBrand()` | The tenant's `{ name, color, logoUrl }`, available as `{{ brand.* }}` | [branding](../../modules/branding/README.md) |
+
+- A brand name also becomes the sender's name, unless the mail sets its own `from`.
+- If the policy cannot be read, `MAIL_DELIVERY` alone applies.
+- If the brand cannot be read, the mail goes unbranded.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `MAIL_TRANSPORT` | `file` | `file` (.eml files), `log`, `smtp`, `resend`, `postmark`, `sendgrid`, `ses` or `memory` (tests). |
+| `MAIL_DELIVERY` | `all` | `all`, `essential` or `off`. |
+| `MAIL_TEMPLATE_ROOTS` | none | Extra folders searched for `templates/`, comma-separated. |
+| `MAIL_FROM` | `My API <no-reply@example.com>` | The sender of every mail. |
+| `MAIL_DIRECTORY` | `.data/mail` | Where the `file` transport writes. |
+| `SMTP_URL` | none | `smtp://…` or `smtps://…`, required for `smtp`. `_FILE` works. |
+| `MAIL_API_KEY` | none | Required for `resend`, `postmark` and `sendgrid`. `_FILE` works. |
+| `SES_ENDPOINT` | AWS | SES endpoint, for a local emulator. |
+| `AWS_REGION` | none | Region for `ses`. |
+| `AWS_ACCESS_KEY_ID` | AWS SDK lookup | Key for `ses`. |
+| `AWS_SECRET_ACCESS_KEY` | none | Its secret. `_FILE` works. |
+| `AWS_SESSION_TOKEN` | none | Session token. `_FILE` works. |
+
+## Limits
+
+- Queued mail carries no attachments. Store the file and link to it.
+- A missing `SMTP_URL` or `MAIL_API_KEY` for the chosen transport stops the start.

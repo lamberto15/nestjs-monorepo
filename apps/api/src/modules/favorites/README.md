@@ -1,36 +1,57 @@
 # Favorites
 
-A person pins the records and pages they open often; the web app lists them
-in the sidebar, in their order. Their own alone, no audit. A record add-on
-(records README, "Writing an add-on").
+People pin the records, pages and saved views they open often. The web app lists them in the sidebar, in their order.
+
+## What it does
+
+- **Your own alone:** nobody else sees them, and nothing is audited.
+- **Three kinds:** a record, a page of the app, or a saved view.
+- **Permissions:** a record is pinned only if you can read it, else 404. Its feature must have opted in.
+- **Views:** a saved view is pinned only if you see it (404 otherwise). `subject` is the list page it opens on.
+- **The list hides** what you can no longer read or see, and deleted views.
+- **Records:** `?include=favorite` gives your favorite's id for the record, or null. It is outside the `ETag`.
+- **Cleanup:** favorites of records deleted for good are removed. A merge moves them to the surviving record.
+- **Data:** yours are in your account data export (`favorites`) and deleted with your account.
+
+## Use it
+
+Generate a feature with it:
+
+```bash
+pnpm feature:add <name> --addons favorites
+```
+
+Or add it to a feature module's imports ([writing an add-on](../records/README.md#writing-an-add-on)). The record's table and bodies are not touched.
+
+```ts
+import { FavoritesModule } from '../../modules/favorites/favorites.module.js';
+
+FavoritesModule.forRecord(INVOICE),
+```
+
+```http
+POST /v1/favorites
+{ "kind": "record", "subject": "Invoice", "target": "<id>", "label": "Q4 invoice" }
+{ "kind": "page", "target": "/invoices", "label": "Invoices" }
+{ "kind": "view", "subject": "/invoices", "target": "<view id>", "label": "My drafts" }
+```
+
+Each line is one body.
 
 ## Routes
 
-| Route                       | Does                                                                                                                                                                                      |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/favorites`         | Yours, in your order, without a record you can no longer read                                                                                                                             |
-| `POST /v1/favorites`        | Pins one last: `{ kind: 'record', subject: 'Note', target: <id>, label }`, `{ kind: 'page', target: '/notes', label }` or `{ kind: 'view', subject: '/notes', target: <view id>, label }` |
-| `PUT /v1/favorites/order`   | `{ ids }`: every favorite once, in the new order                                                                                                                                          |
-| `DELETE /v1/favorites/{id}` | Unpins one                                                                                                                                                                                |
+| Route | Who | Does |
+| ----- | --- | ---- |
+| `GET /v1/favorites` | Anyone signed in | Yours, in your order |
+| `POST /v1/favorites` | Anyone signed in | Pins one last. 404 if you may not see it, 409 `favorite_exists`, 400 past the maximum |
+| `PUT /v1/favorites/order` | Anyone signed in | `{ ids }`: every favorite once, in the new order; else 400 |
+| `DELETE /v1/favorites/{id}` | Anyone signed in | Unpins one of yours; else 404 |
 
-At most 50 per person and tenant; pinning the same thing twice is a 409
-`favorite_exists`. A record is pinned only if the caller can read it (a
-404 otherwise) and only if its feature imports `FavoritesModule.forRecord(RECORD)`.
+## Limits
 
-## On a record
+- At most 50 per person and tenant.
+- A page is not checked: the app's menu gates pages.
 
-`FavoritesModule.forRecord(RECORD)` in the feature module's imports. It adds
-`?include=favorite` (the caller's favorite id for the record, null when it is
-not one; outside the ETag) and removes the favorites of records deleted for
-good. The record's table and bodies are not touched.
+## Remove it
 
-A `view` (a saved view, modules/views) is pinned only if the caller sees it
-(`ViewsService.get`, a 404 otherwise), and leaves the list when they stop
-seeing it or it is deleted; `subject` is the list page it opens on.
-
-A person's favorites are in their account data export (`favorites`) and
-deleted with their account.
-
-Tests: `favorites.e2e-spec.ts`, on the fixture's test items.
-
-Add-on: `pnpm feature:add --addons favorites` ([adding-a-feature](../../../../../docs/adding-a-feature.md), `favorites.addon.js`): people pin records they open often.
+`pnpm module:remove favorites` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Nothing must go first. The `favorites` table stays unless you pass `--drop-tables`.

@@ -1,169 +1,138 @@
-# modules/realtime
+# Realtime
 
-Live events to browsers and apps: socket.io, namespace `/realtime`, on every
-instance (Redis adapter). `Realtime` pushes from any process, the worker
-included (it publishes through `@socket.io/redis-emitter`).
+Live events to browsers and apps over socket.io, namespace `/realtime`. You can push from any process, the worker included.
 
-## Connecting
+## What it does
 
-- Browser: `io('/realtime', { withCredentials: true, transports: ['websocket'] })`
-  (the session cookie). Token client: `auth: { token: '<access token>' }`.
-  API client: `auth: { token: 'sk_…' }`. Anyone else: `connect_error`
-  `unauthorized` (not retried), a user whose every request is refused for
-  now included (403 `onboarding_required`, `mfa_enrollment_required`,
-  `sso_required`): connect again once that is done. A failure of ours:
-  `unavailable`. The cookie counts only from the app's own origin and
-  CORS_ORIGINS, as for a request that writes.
-- In maintenance (modules/mode) nobody is let in: the handshake's request is
-  refused, which socket.io-client takes as a network error, so it goes on
-  trying and is back once maintenance has ended.
-- Rooms, joined before the client hears it is connected: the tenant's
-  (`tenant:<id>`; a delegated principal only if its declaration says
-  `tenantRoom: true`, iam/auth), the principal's in its tenant, the user's account room
-  (`principal:user:<id>`, not for an impersonating administrator), and a
-  private one for the session, the token family (`sid`) or the API key.
-  `socket.emitWithAck('whoami')` answers who and which rooms.
-- A socket ends when its credential does: session sign-out, family or key
-  revocation, deactivated membership, user, client or tenant (events below),
-  a browser session at its idle timeout or maximum age (the tenant's limits
-  under the environment's, `SessionLifetime.endsAt()`), an impersonation at
-  its end or the environment's limits, whichever comes first (at that time
-  the session is read again, untouched, and judged as a request would be,
-  `SessionAuth.revalidate()`: a rule that no longer holds ends it, a request
-  that used it since moves the idle deadline; an impersonation is also
-  judged so at once when roles, grants or units change anywhere,
-  `access.abilities-changed`), stopping an impersonation
-  (its session ends: `auth.session-ended`), an access token at its `exp`, an API key at its expiry,
-  a delegated principal at its `session.exp` / `session.expiresAt` (and re-verified once joined so
-  a revocation between handshake and join cannot linger), and a
-  key that stops working at the next check (every 10 minutes). The server closes it
-  (`io server disconnect`); connect again with a working credential. A
-  handshake with the token of a revoked family is refused.
-- When a tenant changes its sign-in rules (`auth.policy-changed`), or its
-  roles, grants or units (`access.abilities-changed`: someone is put in a unit
-  that requires two-factor), every instance judges its users' open sockets
-  again, as at the handshake, four at a time: one a request would now be
-  refused with ends, the others stay, under the new session limits. A unit
-  membership dated ahead is asked at the session's next deadline.
-- Handshakes are judged four at a time, the others in their turn, so a thousand
-  browsers that come back at once leave database connections to the requests.
-- A tenant switch issues a new session: reconnect after switching.
+- **Every instance:** a Redis adapter carries events between instances.
+- **Push from anywhere:** to a user or API client, a tenant, or a room your module declares.
+- **Authenticated sockets:** a socket is let in only with a working session, token or API key.
+- **Sockets end with their credential.** Sign-out, revocation and expiry close them.
+- **Feature flag:** `GET /v1/features` reports `realtime`.
 
-## Pushing
+## Use it
 
-Declare the event next to the code that pushes it, import `RealtimeModule`,
-inject `Realtime`:
+Declare the event next to the code that pushes it, import `RealtimeModule`, and inject `Realtime`:
 
 ```ts
-// thumbnails.events.ts
-export const thumbnailReady = defineRealtimeEvent(
-  'thumbnail.ready',
-  z.object({ fileKey: z.string() }), // ids and small facts, never content
+import { z } from 'zod';
+import { defineRealtimeEvent } from '../../modules/realtime/realtime.events.js';
+
+export const invoiceReady = defineRealtimeEvent(
+  'invoice.ready',
+  z.object({ invoiceId: z.string() }), // ids and small facts, never content
 );
 
-// thumbnails.module.ts: imports: [RealtimeModule]
-this.realtime.toPrincipal(owner, thumbnailReady, { fileKey });
-this.realtime.toPrincipals(watchers, noteCommented, { noteId }); // a record's watchers
-this.realtime.toTenant(announcement, { … });
+this.realtime.toPrincipal(owner, invoiceReady, { invoiceId });
+this.realtime.toPrincipals(watchers, invoiceReady, { invoiceId });
+this.realtime.toTenant(invoiceReady, { invoiceId });
 ```
 
-The room is the current context's tenant (a request's, an event handler's);
-outside any tenant `toPrincipal` goes to the user's account room. Push after
-the change committed; a push never fails the request. Outside production a
-payload off its schema throws where it is written.
+- The target is in the current tenant: a request's or an event handler's.
+- Outside any tenant, `toPrincipal` goes to the user's account room. `toTenant` and `toRoom` need a tenant.
+- Push after the change commits. A push is best effort and never fails a request.
+- Outside production, a payload that does not match its schema throws.
+- Declare events at module scope. They appear in the OpenAPI document and type the client.
 
-**A domain event reaching sockets** has no registry and no channel: the module
-that owns the event subscribes, in the worker, in the event's tenant, and
-works out the audience it knows (watchers, the owner), checking who may read:
+To push a domain event, subscribe to it in the module that owns it, and check who may read it:
 
 ```ts
-@OnDomainEvent(noteCommented, { consumer: 'note-realtime' })
-async push({ noteId, watcherKeys }: NoteCommented) {
-  this.realtime.toPrincipals(watcherKeys.map(parseKey), noteCommentedLive, { noteId });
+@OnDomainEvent(INVOICE_PAID, { consumer: 'invoice-realtime' })
+async push({ invoiceId }: { invoiceId: string }) {
+  const watchers = await this.watchers(invoiceId); // your query
+  this.realtime.toPrincipals(watchers, invoiceReady, { invoiceId });
 }
 ```
 
+## Connecting
+
+| Caller | Connect with |
+| --- | --- |
+| Browser (session cookie) | `io('/realtime', { withCredentials: true, transports: ['websocket'] })` |
+| Token client | `auth: { token: '<access token>' }` |
+| API client | `auth: { token: 'sk_…' }` |
+
+- **Refused:** `connect_error` with `unauthorized`, which socket.io does not retry. A failure on the server's side is `unavailable`.
+- **Blocked users:** a user refused on every request (403 `onboarding_required`, `mfa_enrollment_required` or `sso_required`) is also refused here. Connect again once that is done.
+- **Origin:** the cookie counts only from the app's own origin and `CORS_ORIGINS`.
+- **Maintenance:** nobody is let in. The client sees a network error, so it keeps trying and returns afterwards.
+- **WebSocket only:** there is no long-polling.
+- **Rooms joined at connect:** the tenant's, the caller's in that tenant, the user's account room, and a private one for the session, token family or API key.
+- **Exceptions:** a delegated caller joins the tenant room only if it declares `tenantRoom: true`. An impersonating administrator joins no account room.
+- **Who am I:** `socket.emitWithAck('whoami')` answers the caller and its rooms.
+- **Tenant switch:** it issues a new session, so reconnect.
+
+## When sockets end
+
+The server closes the socket (`io server disconnect`). Connect again with a working credential.
+
+- Session sign-out, token family or key revocation, or a deactivated membership, user, API client or tenant.
+- A session at its idle timeout or maximum age, and an impersonation at its end.
+- An access token or API key at expiry, and a delegated caller at its session's expiry.
+- A key that stops working for another reason, at the next check (every 10 minutes).
+- A handshake with a revoked token family is refused.
+
+When a tenant changes its sign-in rules, roles, grants or units, open sockets are judged again. Only those a request would now refuse end.
+
+- An impersonating administrator's socket is judged again when roles, grants or units change in any tenant.
+- A unit membership dated ahead takes effect on a socket at its session's next deadline.
+
 ## A module's rooms
 
-When the audience is "whoever may read it" rather than people the module
-can name (only principals with `Invoice.read` hear invoice events), the
-module declares a kind of room with its check, and sockets ask to join:
+Use a room when the audience is "whoever may read it", not people you can name.
 
 ```ts
-// invoices.room.ts, in the module's providers (it imports RealtimeModule)
+import { Injectable } from '@nestjs/common';
+import { AccessService } from '../../iam/access/access.service.js';
+import type { RequestPrincipal } from '../../iam/auth/principal.js';
+import {
+  RealtimeRoom,
+  type RealtimeRoomCheck,
+} from '../../modules/realtime/realtime-room.js';
+
 @Injectable()
-@RealtimeRoom('invoice') // realtime-room.ts: lowercase, no colon
+@RealtimeRoom('invoice')
 export class InvoiceRoom implements RealtimeRoomCheck {
   constructor(private readonly access: AccessService) {}
-  // In the principal's tenant: a record looked up by `key` is that tenant's or none.
+
   mayJoin(principal: RequestPrincipal, key: string) {
     return this.access.can(principal, 'read', 'Invoice');
   }
 }
 
-// where it changes (a request, an event handler in the worker), in the tenant
-this.realtime.toRoom('invoice', invoice.id, invoiceChanged, { id: invoice.id });
+// where the record changes, in the tenant
+this.realtime.toRoom('invoice', invoice.id, invoiceReady, {
+  invoiceId: invoice.id,
+});
 ```
 
-- **Client:** `socket.emitWithAck('join', { kind: 'invoice', key })` answers
-  `{ joined }` (false for a check that says no, an unknown kind, a malformed
-  request); `'leave'` the same way. The typed client's `realtime.join(room)`
-  asks again after each reconnection (a new connection is in no module's
-  room), and about every minute while it gets no answer (a refused message:
-  "Messages", below).
-- **The check** runs in the principal's tenant before the join, again right
-  after it (an access change in between found the socket outside the room),
-  when a time-bounded grant or unit membership (`validTo` / `expiresAt`)
-  passes (`AccessService.nextAbilityChange()`), and, on every instance, whenever
-  a tenant's roles, grants or units change
-  (`access.abilities-changed` for that tenant): a socket that no longer
-  passes leaves the room, and stays connected. A check that throws is a no.
-- **The room** is `tenant:<the joiner's tenant>:room:<kind>:<key>`: a key
-  named in another tenant is another room, and `toRoom()` pushes to the
-  current context's tenant's only.
+- **Join:** `socket.emitWithAck('join', { kind: 'invoice', key })` answers `{ joined }`. `leave` works the same way.
+- **Typed client:** `realtime.join({ kind, key })` joins again after each reconnection, and retries while it gets no answer.
+- **Refused:** `joined` is false when the check says no or throws, the kind is unknown, or the request is malformed.
+- **Names:** a kind is lowercase with no colon. A key has at most 200 characters.
+- **Rechecks:** the check runs in the caller's tenant, before and right after the join, when a timed grant or unit membership changes, and when roles, grants or units change. A socket that fails leaves the room and stays connected.
+- **Tenants:** the same key in two tenants is two rooms.
 
 ## Messages
 
-Each message runs in a context of its own, in its principal's tenant, as a
-request does (PrincipalGuard enters it): a handler's queries see that
-tenant's rows and a `@Can()` policy reads its roles. The global guards
-authenticate and authorise every message.
+- Each message runs in its own context in the caller's tenant, as a request does. Guards and `@Can()` policies apply.
+- Each caller may send as many messages of one name per minute as requests to one route (`RATE_LIMIT_PER_CALLER`, or an API client's own limit).
+- A message over the limit or refused by a guard gets no acknowledgment. The client hears `exception` with `statusCode`, `errorCode` and `message`.
+- The limit answers 429 `rate_limited` with `retryAfter`, or 503 `rate_limit_unavailable` while Redis is unreachable.
+- Set a timeout when you wait for an answer: `socket.timeout(ms)`.
 
-Before that it is counted (`realtime.limit.ts`): a caller may send as many
-messages of one name a minute, over all its sockets, as requests to one route
-(`RATE_LIMIT_PER_CALLER`, 600; an API client its own limit, as it was when it
-connected). A message past it, or refused by a guard, does not run and gets no
-acknowledgment: the client hears `exception` with `statusCode`, `errorCode`
-and `message`, here 429 `rate_limited` with `retryAfter`, or 503
-`rate_limit_unavailable` while Redis is unreachable. So whoever waits for an
-answer sets a timeout (`socket.timeout(ms)`), as the typed client does. A page
-that would join a room for each of hundreds of rows joins one for its list
-instead.
+## Limits
 
-## Events that end sockets
+- Joining a room for each of hundreds of rows runs into the message limit. Join one room for the list instead.
+- A missed event is not replayed. [feed](../feed/README.md) is for catching up.
 
-`@OnEvent` listeners (realtime.listeners.ts), emitted by the owner after
-the change commits: `auth.session-ended` `{ sessionId }`,
-`auth.token-session-ended` `{ sid }` (iam/auth), `access.member-deactivation-committed`
-`{ userId, tenantId }` (iam/access), `access.client-revoked`
-`{ clientId, tenantId }` and `access.keys-revoked` `{ keyIds }`
-(iam/api-clients), `tenancy.tenant-deactivated` `{ tenantId }`
-(iam/tenants). An account deactivated or erased has its sessions and
-token families ended, so the first two close its sockets.
-`access.abilities-changed` (iam/access, on every instance) is the
-gateways' own: a re-check of this instance's impersonation sockets, of its
-users' sockets in that tenant, and of the module rooms they are in. `auth.policy-changed`
-`{ tenantId }` (iam/auth-policy, iam/sso; null: every tenant) reaches every
-instance through `Realtime.recheck()`.
+## How it works
 
-## Wiring
+- `realtime.module.ts` adds `setupRealtime(app)` to the app setups `main.ts` runs before listening. An end-to-end test calls it itself.
+- Handshakes are judged four at a time, so many reconnecting browsers do not take every database connection.
+- These events end sockets, emitted by their owners after the commit: `auth.session-ended`, `auth.token-session-ended`, `access.member-deactivation-committed`, `access.client-revoked`, `access.keys-revoked` and `tenancy.tenant-deactivated`.
+- `auth.policy-changed` and `access.abilities-changed` cause the rechecks.
 
-`setupRealtime(app)` (the adapter; an app without it serves no gateway):
-`realtime.module.ts` adds it to core's `appSetups`, which main.ts runs before
-`listen()`; an e2e test calls it itself. No environment variables.
+## Remove it
 
-Tests: `realtime.e2e-spec.ts` (connections, pushes, sockets that end, on two instances),
-`realtime-rooms.e2e-spec.ts` (module rooms on two instances: a permission
-revoked mid-subscription, the same key in two tenants, a `@Can()` message).
-
-Remove: `pnpm module:remove realtime` ([removing-a-module](../../../../../docs/removing-a-module.md)). It refuses while the modules that push use it.
+`pnpm module:remove realtime` (a dry run; `--apply` does it) refuses while other modules push: ai, approvals, attachments, bulk, comments, data-transfer, documents, notifications and presence. Remove those first ([removing a module](../../../../../docs/removing-a-module.md)).

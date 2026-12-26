@@ -1,13 +1,63 @@
-# queues, redis, locks and the worker
+# Queues and workers
 
-- **Redis** (`core/redis`): `@Inject(REDIS)` is the ioredis client (keys under `REDIS_PREFIX:`); `RedisService.ping()` is true while Redis answers (readiness check). Variables: REDIS_URL, REDIS_PASSWORD, REDIS_SENTINELS, REDIS_SENTINEL_NAME, REDIS_PREFIX.
-- **Queues** (this folder): `QueuesModule` holds the BullMQ connection and the job defaults (`DEFAULT_JOB_OPTIONS`: 3 attempts, exponential backoff from 1 s; completed jobs kept 24 hours or the last 1000, failed ones 7 days or the last 5000). A module registers its own queue: `BullModule.registerQueue({ name: 'mail' })`, `@InjectQueue('mail')` to add, `@Processor('mail')` to consume. A queue that sets `defaultJobOptions` spreads `DEFAULT_JOB_OPTIONS` first.
-- **Roles:** APP_ROLE `api` (HTTP, no processors, no cron jobs), `worker` (`node dist/worker`: processors and cron jobs), `all` (default). WORKER_QUEUES / WORKER_QUEUES_EXCLUDE split queues between workers; QUEUE_CONCURRENCY_<QUEUE> sets a queue's concurrency.
-- **A module's role:** a process of its own for a module's long-running work (a connector, say), declared on a provider of that module with `@ProcessRole('connector')` (`process-role.ts`). `node dist/worker connector` starts it: no HTTP, no processors, no cron jobs, the outbox relay and workflows off; the module starts its work where `queuesConfig.role` is its role, and answers the worker's probes (core/health), its own checks among them with `@ReadinessCheck({ name, roles: ['connector'] })`. It has its own database pools, so its reads across tenants never wait on the worker's sweeps (core/tenancy). An APP_ROLE that is neither built in nor declared stops the start, and so does one started with the wrong entry point: `node dist/main` serves `api` and `all` only (`servesHttp()`), `node dist/worker` everything else.
-- **Once:** a job a retried caller (an outbox handler) may add again takes `onceJob(id)`: the id dedupes for 24 hours (BullMQ's deduplication with a ttl), also after the job left the queue. A bare `jobId` dedupes only while the job is kept, and `removeOnComplete` drops it after 1000 newer ones. `MailQueue.send(…, { jobId })` uses it.
-- **Errors:** `abortable()` stops waiting for an `add`; `queueUnavailable(error)` is the 503 for an add refused while Redis is down.
-- **Locks and cron** (`core/locks`): `@Cron()` with `@OnOneInstance({ key })` runs a job on one instance; locks live in PostgreSQL (`locks` table). SCHEDULER=off turns jobs off.
+Background jobs on BullMQ and Redis, and the choice of which process runs them.
 
-To remove queues: delete this folder and its line in `app.module.ts`, and the modules that register a queue.
+## What it does
 
-- **Metrics:** `queue_oldest_waiting_seconds{queue}` a gauge a worker reports (core/metrics): how long the oldest waiting job of each queue has waited (0 when none), for every queue registered with `BullModule.registerQueue()`. Shared state: aggregate with max().
+- **Queues:** a module registers its own queue. Any process can add jobs.
+- **Job defaults:** 3 attempts with exponential backoff from 1 s. Completed jobs are kept 24 hours or the last 1000, failed ones 7 days or the last 5000.
+- **Roles:** `APP_ROLE=api` serves HTTP only, `worker` (`node dist/worker`) runs processors and scheduled jobs, `all` does both.
+- **Splitting workers:** `WORKER_QUEUES` and `WORKER_QUEUES_EXCLUDE` choose which queues a worker takes.
+- **Redis down:** an add is refused with 503 `queue_unavailable` and `Retry-After`.
+- **Metric:** workers report `queue_oldest_waiting_seconds{queue}`, how long each queue's oldest waiting job has waited. Aggregate with `max()`.
+
+The Redis connection and its settings are in [core/redis](../redis/README.md).
+
+## Use it
+
+```ts
+import { BullModule, InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+
+// in your module
+imports: [BullModule.registerQueue({ name: 'invoices' })];
+
+// in a service
+constructor(@InjectQueue('invoices') private readonly queue: Queue) {}
+await this.queue.add('send', { invoiceId });
+
+// the consumer, a provider of your module
+@Processor('invoices')
+export class InvoiceProcessor extends WorkerHost {
+  async process(job: Job<{ invoiceId: string }>) {}
+}
+```
+
+- **Your own job options:** spread `DEFAULT_JOB_OPTIONS` (`core/queues/queues.js`) first. They are replaced as a whole, not merged.
+- **A retried caller** (such as an event handler): add with `onceJob(id)`. The id then dedupes for 24 hours, even after the job left the queue.
+- **A bare `jobId`** dedupes only while the job is kept.
+- **A request that gives up:** `abortable(signal, add)` stops waiting. The add may still land, so give it a job id.
+- **Concurrency:** `QUEUE_CONCURRENCY_<QUEUE>` sets a queue's concurrency, for example `QUEUE_CONCURRENCY_DATA_TRANSFERS`.
+
+## A module's process role
+
+A module can give long-running work, such as a connector, a process of its own.
+
+- **Declare it** with `@ProcessRole('connector')` (`core/queues/process-role.js`) on a provider of the module.
+- **Start it** with `node dist/worker connector`. No HTTP, processors or cron jobs run there, and the outbox relay and workflows are off.
+- **Your code** starts its work where the `queuesConfig` role is `'connector'`.
+- **Probes:** it answers the worker's [health probes](../health/README.md), including checks limited to its role.
+- **Database pools** are its own, so it never waits behind the worker's sweeps.
+
+## Settings
+
+| Variable | Default | Does |
+| --- | --- | --- |
+| `APP_ROLE` | `all` | `all`, `api`, `worker` or a role a module declares. |
+| `WORKER_QUEUES` | every queue | The only queues this worker takes, comma-separated. |
+| `WORKER_QUEUES_EXCLUDE` | none | Queues this worker leaves to another. |
+
+## Limits
+
+- An unknown `APP_ROLE` stops the start.
+- `node dist/main` serves `all` and `api` only. `node dist/worker` runs every other role. The wrong one stops the start.
+- If Redis is gone at shutdown, workers close without waiting for running jobs. Those jobs run again on another worker.

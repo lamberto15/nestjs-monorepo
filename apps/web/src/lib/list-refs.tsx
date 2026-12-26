@@ -13,7 +13,7 @@ import { tagOptions, useTags } from '@/features/tags/tags';
 
 /**
  * What a list's reference fields point at (`ref` in GET /v1/lists/{subject},
- * docs/api-conventions.md, "References"), so their filter is a picker and
+ * apps/api/src/modules/lists/README.md), so their filter is a picker and
  * their cells show names, for any feature's list:
  *
  * - `tag`: the subject's tags (GET /v1/tags), all of them.

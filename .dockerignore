@@ -7,11 +7,13 @@
 **/*.tsbuildinfo
 .git
 .github
+.agents
 .claude
 **/.env*
 **/*.md
 docs
 tools
+website
 compose*.yaml
 Dockerfile
 .dockerignore

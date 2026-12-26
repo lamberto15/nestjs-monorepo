@@ -1,7 +1,43 @@
-# core/http-client: calling other services
+# HTTP client
 
-`SharedHttpClientModule` sets the defaults of `@nestjs/http-client` (user-agent = SERVICE_NAME, 10 s timeout, retries of idempotent requests) and of `@nestjs/resilience` (5 s timeout, 3 attempts with backoff, circuit breaker: 50% failures over 10 calls, open 30 s). A module registers its client with `HttpClientModule.register({ name, baseUrl })` and injects it (`@InjectHttpClient(name)`); a service creates a policy with `ResilienceService.create()`. A URL a tenant supplies goes through `safeFetch` (core/http) instead, which refuses private addresses.
+The defaults for calling other services, with `@nestjs/http-client` and `@nestjs/resilience`.
 
-Order: ResilienceModule's global interceptor retries routes; list this module after `SharedIdempotencyModule` (and usage).
+## What it does
 
-Always there: core is never removed ([apps/api/AGENTS.md](../../../AGENTS.md), "Folders").
+- **Every registered client** sends `SERVICE_NAME` as its user agent, times out after 10 seconds and retries idempotent requests.
+- **Resilience policies** default to a 5 second timeout, 3 attempts with backoff, and a circuit breaker. It opens for 30 seconds when half of at least 10 calls fail.
+
+## Use it
+
+Register a client in your module:
+
+```ts
+import { HttpClientModule } from '@nestjs/http-client';
+import { SharedHttpClientModule } from '../../core/http-client/http-client.module.js';
+
+@Module({
+  imports: [
+    SharedHttpClientModule,
+    HttpClientModule.register({ name: 'tax-office', baseUrl: 'https://tax.example.com' }),
+  ],
+})
+export class InvoicesModule {}
+```
+
+Inject it in a service:
+
+```ts
+import { HttpClient, InjectHttpClient } from '@nestjs/http-client';
+
+constructor(@InjectHttpClient('tax-office') private readonly http: HttpClient) {}
+```
+
+For a policy of your own, call `ResilienceService.create()` and run the work through the policy's `execute()`.
+
+## Limits
+
+- **Do not use it for a URL a tenant supplies.** Use `safeFetch` ([core/http](../http/README.md)), which refuses private addresses.
+
+## How it works
+
+`ResilienceModule` has a global interceptor that retries routes. List this module after `SharedIdempotencyModule` (and the usage module), so a request is stored and metered once.

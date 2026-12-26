@@ -26,7 +26,7 @@ import { ListsService } from './lists.service.js';
 /**
  * Each subject's list, described at runtime: what a generic table builds its
  * filter menus, sort and columns from, the same declaration the list route
- * validates with (docs/api-conventions.md, "List metadata").
+ * validates with (./README.md).
  */
 @ApiTags('lists')
 @ApiBearerAuth('api-key')

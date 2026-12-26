@@ -7,8 +7,8 @@ export const asRole = (role: Role) => ({ storageState: stateFile(role) });
 
 /**
  * The best-practice rules that fail a scan whatever their impact: landmarks,
- * the page heading and the way past the navigation (docs/development.md,
- * "Browser accessibility tests"). Each passes on every page the suite scans;
+ * the page heading and the way past the navigation (docs/testing.md,
+ * "Browser tests"). Each passes on every page the suite scans;
  * the other best-practice rules are only listed in the report. A scan limited
  * to an open overlay (`scope`) leaves them out: they judge a whole page.
  */

@@ -206,6 +206,6 @@ export default defineConfig({
     ...(devHost && { host: '127.0.0.1', allowedHosts: [devHost] }),
   },
   // `vite preview` (the built app, what the browser tests open) proxies the
-  // same way: one origin, as behind Caddy (docs/development.md, "Browser tests").
+  // same way: one origin, as in production (docs/testing.md, "Browser tests").
   preview: { proxy },
 });

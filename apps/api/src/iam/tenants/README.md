@@ -1,60 +1,96 @@
 # Tenants
 
-Who a tenant is and how it lives, on top of core/tenancy (which owns the
-`tenants` table, the scope and Tenancy.run).
+How a tenant is made, run and deleted: sign-up, switching tenant, the operators' administration and tenants' own domains. The `tenants` table and tenant scoping belong to core/tenancy.
 
-- **Sign-up** (`POST /v1/auth/sign-up`, AUTH_SIGN_UP): an unverified account
-  with a password, behind `@Captcha({ action: 'sign-up', count: 'requests' })`
-  and five requests per address and email (and per email from everywhere) in
-  15 minutes, and ten a minute per address whatever the emails. With TENANCY=single it joins the one tenant with SIGN_UP_ROLES;
-  with TENANT_SIGN_UP it makes a tenant (its slug drawn, never chosen) and is
-  its administrator; otherwise it joins no tenant. After the commit it emits
-  `tenancy.user-signed-up` (iam/account listens and mails the verification
-  link). The answer is always 202 `{ accepted: true }`: an address that has an
-  account is left as it is and `tenancy.sign-up-email-taken` is emitted
-  instead (iam/account mails its owner), so the route tells nobody which
-  addresses have an account; it answers before it looks, so its timing
-  doesn't either.
-- **A user's tenants** (`GET /v1/auth/tenants`) and the **switch**
-  (`POST /v1/auth/tenant`): the session is rotated into the chosen tenant;
-  never while impersonating. Both answer during maintenance and under "SSO
-  required" (`@AllowInMaintenance()`, `@WithoutSso()`).
-- **Operators** (`/v1/tenants`, `@OperatorOnly()` and
-  `Access.manageTenants`): list, read, create (its first administrator
-  invited with `InvitationsService`, in the tenant's transaction; the mail
-  after the commit),
-  rename, deactivate and reactivate, delete after TENANT_DELETION_GRACE_DAYS
-  (30; the slug typed again; a recent sign-in) and cancel. Never the operators'
-  tenant, nor its slug changed (409 `operator_tenant`); no other tenant is
-  made or renamed with OPERATOR_TENANT's slug, even while none has it (409
-  `tenant_slug_taken`). Every change is audited in the operators' tenant and in the tenant
-  (a frozen one's own log takes no entry).
-- **Deactivation** ends the tenant's sessions and refresh tokens and emits
-  `tenancy.tenant-deactivated` (realtime closes its sockets). Asked again, it
-  ends what a try that failed halfway left.
-- **Nightly jobs**: TenantDeletionJob (04:30 UTC) claims a due tenant and
-  SignUpSweepJob (04:15 UTC) finds sign-ups' tenants nobody verified within
-  7 days; both erase through `TenantsService.purge()`: under the row's lock,
-  in one transaction, it emits `tenancy.tenant-erasing` (awaited: what lives
-  outside its tables; modules/storage releases the tenant's files and
-  modules/approvals names its unfinished workflows, both deleted after the
-  commit), deletes its row (the cascade takes its rows), audited
-  `tenant.purged` in no tenant. What lingers in the background stores, and
-  for how long: [iam/personal-data](../personal-data/README.md#how-long-erased-data-lingers). Its reason is `deletion`, `sign-up-unverified`
-  or `moved` (a tenant moved to its own server, modules/tenant-move).
-- **Freeze and restore** (for a move): `setFrozen()` makes a tenant read only
-  or writable again (never the operators' own), audited `tenant.frozen` /
-  `tenant.thawed` in the tenant and in no tenant; `restore()` puts back a
-  tenant moved from another server with its id, refusing a slug taken.
-- **Domains** (`/v1/branding/domains`, CUSTOM_DOMAINS, `Access.manageDomains`):
-  a hostname proved by a TXT record `_app-verification.<hostname>`, checked
-  on the queue and every night (TenantDomainsJob, 02:15 UTC); a verified one routes its host to the tenant
-  (TenantDomainsService is the `@HostTenantResolver()`).
-- **Domain lock:** a provider marked `@DomainChangeGuard()` (`domain-change-guard.ts`; modules/branding) may refuse adding a domain or asking its check (409 `branding_locked`); removing is always allowed.
-- **Sign-in methods:** the service is a `@SignInMethodsPart({ signUp, tenantSignUp })` of `GET /v1/auth/methods`. A sign-up's password meets the one tenant's minimum length (TENANCY=single), then goes through `BreachedPasswordsService` (iam/account), found at run time.
-- Exports `TenantsService` (the operator CLI makes tenants with it).
-- Domain events (outbox): `tenant.created`, `tenant.deactivated`,
-  `tenant.reactivated`, `tenant.purged`.
+## What it does
 
-Tables: `tenant_lifecycle` (sign-up mark, deletion schedule),
-`tenant_domains`, `tenant_domain_routes`. Variables: tenants.config.ts.
+- **Sign-up** makes an unverified account with a password; it can sign in once its address is proved.
+  - With `TENANCY=single` it joins the one tenant with `SIGN_UP_ROLES`.
+  - With `TENANT_SIGN_UP=on` it makes its own tenant and is its administrator. The slug is drawn, never chosen.
+  - Otherwise it joins no tenant.
+- **Sign-up reveals nothing.** It always answers 202 `{ accepted: true }`, before it looks, so timing tells nothing either. An address with an account is left as it is, and its owner is mailed instead.
+- **A switch** moves a browser session into another of your tenants. The session is rotated, and a recent sign-in does not carry over. Never while impersonating.
+- **Operators** manage tenants from the operators' tenant. Every change is audited there and in the tenant (a frozen tenant's own log takes no entry).
+- **The operators' tenant is protected.** It is never deactivated, deleted or given another slug. No other tenant may take `OPERATOR_TENANT`'s slug.
+- **Deactivation** ends the tenant's sessions and refresh tokens, and closes its realtime sockets. Its API keys and jobs stop. Nothing is deleted, and reactivating revives no old session.
+- **Deletion** waits `TENANT_DELETION_GRACE_DAYS`, then a nightly job (04:30 UTC) erases it. The accounts stay.
+- **Unverified sign-ups' tenants** are erased after 7 days (nightly, 04:15 UTC).
+- **Custom domains** are proved by a TXT record `_app-verification.<hostname>`. A verified host routes to its tenant.
+- **Domains are checked again every night** (02:15 UTC). A record that is gone ends the routing; a failed lookup changes nothing.
+
+## Use it
+
+An operator creates a tenant and invites its first administrator:
+
+```http
+POST /v1/tenants
+{ "name": "Acme", "slug": "acme", "administratorEmail": "ana@acme.com" }
+```
+
+The module exports `TenantsService` (the operator CLI makes tenants with it).
+
+To react to a tenant's life inside the process:
+
+```ts
+import { OnEvent } from '@nestjs/event-emitter';
+import { TENANT_EVENTS, type TenantErasingEvent } from '../../iam/tenants/tenants.events.js';
+
+@OnEvent(TENANT_EVENTS.erasing, { suppressErrors: false })
+async erase({ tenantId }: TenantErasingEvent) {}
+```
+
+- **`TENANT_EVENTS.erasing`** fires before the tenant's row is deleted, in the erase's transaction. Release what lives outside its tables here. With `suppressErrors: false`, your error rolls the erase back and the next night retries. It must be safe to run twice.
+- **`TENANT_EVENTS.deactivated`** fires after a deactivation commits.
+- **Domain events** (outbox): `tenant.created`, `tenant.deactivated`, `tenant.reactivated`, `tenant.purged` (with a `reason`: `deletion`, `sign-up-unverified` or `moved`).
+- **`@DomainChangeGuard()`** (`domain-change-guard.ts`; modules/branding uses it) may refuse adding or checking a domain with 409 `branding_locked`. Removing is always allowed.
+- **`GET /v1/auth/methods`** gains `signUp` and `tenantSignUp`.
+
+What an erase does, in order: the event, then the row is deleted and the database cascades. It is audited `tenant.purged` in no tenant. modules/storage releases the files and modules/approvals its workflows. How long erased data lingers in background stores: [iam/personal-data](../personal-data/README.md#how-long-erased-data-lingers).
+
+## Freeze and restore
+
+For moving a tenant to its own server (modules/tenant-move):
+
+- `setFrozen()` makes a tenant read only, or writable again. Its sessions stay. Never the operators' tenant. Audited `tenant.frozen` / `tenant.thawed`, in the tenant and in no tenant.
+- `restore()` puts back a tenant moved from another server with its id, and refuses a slug already taken.
+
+## Routes
+
+| Route | Who | Does |
+|---|---|---|
+| `POST /v1/auth/sign-up` | public | Makes an account. Always 202. 403 `sign_up_closed`, 400 `password_breached` or `password_too_short`. |
+| `GET /v1/auth/tenants` | users | Your tenants, last chosen first. While impersonating, only that one. |
+| `POST /v1/auth/tenant` | browser session | Switches tenant. 404 `tenant_not_found`, 403 `not_while_impersonating`. |
+| `GET /v1/tenants` | operators, `Access.manageTenants` | All tenants, newest first, with filters and paging. |
+| `GET /v1/tenants/{id}` | the same | One tenant, with an `ETag`. |
+| `POST /v1/tenants` | the same | Creates one. 409 `tenant_slug_taken`, `single_tenant`. |
+| `PATCH /v1/tenants/{id}` | the same | Rename, slug, (de)activate. `If-Match`. 409 `tenant_slug_taken`, `operator_tenant`, `tenant_deletion_pending`; 412 `precondition_failed`. |
+| `POST /v1/tenants/{id}/deletion` | the same, recent sign-in | Send the `slug` to confirm (400 otherwise). Deactivates now, erases later. 409 `operator_tenant`. |
+| `DELETE /v1/tenants/{id}/deletion` | the same | Cancels; the tenant stays deactivated. 404 none pending, 409 `tenant_deletion_started`. |
+| `GET /v1/branding/domains` | `Access.manageDomains` | The tenant's domains. |
+| `POST /v1/branding/domains` | the same, recent sign-in | Adds a hostname and gives the TXT record. 400 `invalid_hostname`, 409 `domain_exists` or `branding_locked`, 404 `feature_off`. |
+| `POST /v1/branding/domains/{id}/verify` | the same, recent sign-in | Queues the check. 409 `branding_locked`, 404 (also `feature_off`). |
+| `DELETE /v1/branding/domains/{id}` | the same, recent sign-in | Removes it; the host names no tenant. |
+
+A non-operator gets 403 `operator_required` on `/v1/tenants`, whatever their roles. The switch and tenant list still answer during maintenance and under "SSO required".
+
+## Settings
+
+| Variable | Default | Does |
+|---|---|---|
+| `AUTH_SIGN_UP` | `off` | Self sign-up. Off: only invitations add people. |
+| `TENANT_SIGN_UP` | `off` | With several tenants, a sign-up makes its own. Ignored, with a warning, otherwise. |
+| `SIGN_UP_ROLES` | none | With `TENANCY=single`, seed role keys a sign-up gets. An unknown key stops the boot. |
+| `TENANT_DELETION_GRACE_DAYS` | `30` | Days from a deletion request to the erase (1 to 365). |
+| `CUSTOM_DOMAINS` | `off` | Tenants' own domains. Off: adding and verifying answer 404 and no host names a tenant. |
+
+## Limits
+
+- **Sign-up limits:** 5 per address and email, and 5 per email from anywhere, in 15 minutes; 10 a minute per address. A bot check applies when on.
+- **Never `administrator`** in `SIGN_UP_ROLES`.
+- **A domain** is never an IP, a port, a reserved name or the app's own domain or one under it.
+- **One domain, one tenant:** a second tenant proving it gets an error on the check.
+
+## Remove it
+
+`pnpm module:remove tenants` is a dry run. modules/approvals, modules/branding, modules/storage, modules/tenant-move and modules/webhooks use it and go first. The command also names app code and web files to edit by hand. See [removing a module](../../../../../docs/removing-a-module.md).

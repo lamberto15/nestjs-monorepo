@@ -14,7 +14,7 @@ import { EncryptionAdminService } from './encryption-admin.service.js';
 @Command({
   name: 'keys:generate',
   description:
-    'Print a new key for DATA_ENCRYPTION_KEYS or BLIND_INDEX_KEYS (add it last, and put it first in the next deploy: docs/deployment.md)',
+    'Print a new key for DATA_ENCRYPTION_KEYS or BLIND_INDEX_KEYS (add it last, and put it first in the next deploy: docs/encryption-keys.md)',
 })
 @Injectable()
 export class KeyGenerateCommand extends CommandRunner {
