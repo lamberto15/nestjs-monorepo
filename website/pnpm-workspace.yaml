@@ -8,3 +8,7 @@ allowBuilds:
   esbuild: true
   # Scalar's page is one built file; nothing of it is installed.
   vue-demi: false
+overrides:
+  # VitePress 1 asks for Vite 5, whose development server has known holes that
+  # only Vite 6 fixes. Take it out with VitePress 2.
+  vite: 6.4.6
