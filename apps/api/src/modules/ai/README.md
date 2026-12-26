@@ -37,7 +37,7 @@ Content-Type: application/json
 { "source": "invoices", "recordId": "0198c0de-0000-7000-8000-000000000000", "task": "summarize" }
 ```
 
-The answer is `202 { "id": "…", "status": "queued" }`. Read the run at `GET /v1/ai/runs/{id}`, or wait for the realtime event `ai.ready` or `ai.failed`. An answer that doesn't fit the task's schema fails the run with no event, so also read the run after a while. `GET /v1/features` reports `ai`: whether a provider is configured.
+The answer is `202 { "id": "…", "status": "queued" }`. Read the run at `GET /v1/ai/runs/{id}`, or wait for the realtime event `ai.ready` or `ai.failed`. `GET /v1/features` reports `ai`: whether a provider is configured.
 
 `forRecord()` also gives the assistant tools for the record: `<path>_list`, `<path>_get`, `<path>_propose_create`, `<path>_propose_update` and `<path>_propose_delete`.
 
@@ -52,6 +52,26 @@ The answer is `202 { "id": "…", "status": "queued" }`. Read the run at `GET /v
 - **The approval card in the web app** shows the stored call in full: method, path and every value. The model's own title comes last and is marked as the model's, because a model can be talked into a misleading one.
 - **Approve all** approves the pending cards of one answer one after another. Each keeps its own result.
 - **A secret in a route's answer** (a new API key) goes only to the approver, in that response. It is not stored.
+
+A write, from proposal to approval:
+
+```mermaid
+sequenceDiagram
+    actor P as Person
+    participant A as Assistant
+    participant S as AI actions
+    P->>A: asks for a change
+    A->>S: propose (stored as pending)
+    A-->>P: approval card
+    alt approves
+        P->>S: approve
+        Note over S: claim once, check rights, run
+        S-->>P: executed or failed
+    else denies
+        P->>S: deny
+        S-->>P: denied
+    end
+```
 
 ## Routes
 

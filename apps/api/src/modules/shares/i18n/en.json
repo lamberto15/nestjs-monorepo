@@ -1,6 +1,7 @@
 {
   "shares": {
     "notFound": "This link is invalid, expired or revoked",
+    "limit": "At most {max} working links per record: revoke one first.",
     "mail": {
       "subject": "Your code for a shared link on {app}",
       "intro": "Use this code to open the link you were sent:",

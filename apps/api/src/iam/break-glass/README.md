@@ -13,6 +13,23 @@ Emergency, read-only access for an operator to a tenant that never invited them.
 - **Administrators are told.** With modules/notifications, they get `security.break-glass-started`, mailed at once, which they cannot turn off.
 - **Opt-out:** the tenant's sign-in policy `allowBreakGlass: false` ([iam/auth-policy](../auth-policy/README.md)) refuses new grants and stops running ones at their next request.
 
+A grant from start to end:
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant A as API
+    participant T as Tenant
+    O->>A: open a grant, with a reason
+    A->>T: audit, tell administrators
+    A-->>O: grant id
+    O->>A: GET with Break-Glass
+    Note over A: checked every time
+    A->>T: audit the read
+    A-->>O: data, read only
+    O->>A: end the grant, or it expires
+```
+
 ## Use it
 
 Open a grant, then send its id on each read:

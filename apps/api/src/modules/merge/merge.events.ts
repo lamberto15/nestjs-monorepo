@@ -1,7 +1,7 @@
 import { defineEvent } from '../../core/outbox/events.js';
 import { type RecordDeclaration, recordKey } from '../records/record.js';
 
-/** What a merge tells the modules that keep rows about a record (comments, tags, watchers…). */
+/** What a merge tells other modules. */
 export interface RecordMergedPayload {
   subject: string;
   /** The survivor: what the duplicate's rows move to. */
@@ -12,8 +12,8 @@ export interface RecordMergedPayload {
 
 /**
  * `<item>.merged`, published in the merge's transaction and delivered after
- * it commits. An add-on that keeps rows by (subject, record id) subscribes
- * and moves the duplicate's to the survivor, with no import of this module:
+ * it commits. A module that keeps rows by (subject, record id) may subscribe,
+ * with no import of this module (a record add-on uses RecordHooks.merged):
  * `@OnDomainEvent(defineEvent<RecordMergedPayload>('invoice.merged'), { consumer: 'tags-merge' })`.
  */
 export const mergeEvents = (record: RecordDeclaration) => ({

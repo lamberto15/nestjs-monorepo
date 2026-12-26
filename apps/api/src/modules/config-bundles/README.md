@@ -58,4 +58,4 @@ The four methods return promises. Sections apply in ascending `order` (default 0
 ## Remove it
 
 `pnpm module:remove config-bundles` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
-The web app's settings page calls its routes (`features/settings/config-bundle.tsx`). Delete or mark that code first.
+In the web app, the settings page's "Promote configuration" card goes with it.

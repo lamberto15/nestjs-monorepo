@@ -33,6 +33,7 @@ import { AgentExclude } from '../../../core/http/agent-exclude.decorator.js';
 import { SsoPolicy } from '../sso.policy.js';
 import { ApiKeyAuth } from '../../auth/api-key-auth.provider.js';
 import type { ClientPrincipal } from '../../auth/principal.js';
+import { UserThrottle } from '../../auth/user-throttle.guard.js';
 import {
   SCIM_CONTENT_TYPE,
   SCIM_SCHEMA,
@@ -84,11 +85,17 @@ const patchBody = {
  * details.
  *
  * Rate: an IdP's full sync (Entra ID, Okta) sends thousands of requests
- * from a handful of addresses, which the default per-address limit (600 a
- * minute) would cut short; SCIM gets ten times that. Raised, not
- * skipped: an unknown token is throttled too.
+ * from a handful of addresses with one token, which the defaults per address
+ * and per caller (RATE_LIMIT_PER_IP, RATE_LIMIT_PER_CALLER) would cut short:
+ * both are 6000 a minute here, and a client with a `rateLimitPerMinute` of
+ * its own keeps that. Raised, not skipped: an unknown token is throttled too.
  */
 @Throttle({ default: { limit: 6000, ttl: minutes(1) } })
+@UserThrottle({
+  limit: 6000,
+  ttl: minutes(1),
+  when: (_request, ownLimit) => ownLimit === null,
+})
 @ApiTags('scim')
 @ApiBearerAuth('api-key')
 @ApiProduces(SCIM_CONTENT_TYPE)

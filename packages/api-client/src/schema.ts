@@ -3453,7 +3453,7 @@ export interface paths {
         get: operations["MessagingController_devices_v1"];
         /**
          * Register this mobile device for push, or refresh it
-         * @description Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for DEVICES_RETENTION_DAYS is removed. The token is stored encrypted and never returned.
+         * @description Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for MESSAGING_DEVICE_RETENTION_DAYS is removed. The token is stored encrypted and never returned.
          */
         put: operations["MessagingController_registerDevice_v1"];
         post?: never;
@@ -8502,7 +8502,7 @@ export interface components {
             result: {
                 [key: string]: unknown;
             };
-            /** @description The records whose references point at the duplicate and move to the survivor. What other add-ons keep (tags, comments…) follows after the commit. */
+            /** @description The records whose references point at the duplicate and move to the survivor. What other add-ons keep (tags, comments…) moves too, in the same transaction. */
             moves: {
                 references: {
                     subject: string;
@@ -9386,7 +9386,7 @@ export interface operations {
                             emailVerified: boolean;
                             /** @description The language they chose, or null. */
                             locale: string | null;
-                            /** @description Their IANA time zone, or null (APP_TIMEZONE). */
+                            /** @description Their IANA time zone, or null. */
                             timezone: string | null;
                             /** @description The membership in this tenant and the account, together. */
                             active: boolean;
@@ -9560,7 +9560,7 @@ export interface operations {
                         emailVerified: boolean;
                         /** @description The language they chose, or null. */
                         locale: string | null;
-                        /** @description Their IANA time zone, or null (APP_TIMEZONE). */
+                        /** @description Their IANA time zone, or null. */
                         timezone: string | null;
                         /** @description The membership in this tenant and the account, together. */
                         active: boolean;

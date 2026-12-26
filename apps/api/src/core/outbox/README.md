@@ -13,6 +13,25 @@ Events that are delivered if, and only if, the change that caused them commits. 
 - **Retention:** every night at 04:20 UTC, old dead letters and old consumer records are deleted.
 - **Metric:** workers report `outbox_lag_seconds`, the wait of the longest-waiting due event. Aggregate with `max()`.
 
+One event, from publish to handler:
+
+```mermaid
+sequenceDiagram
+    participant S as Your service
+    participant O as Outbox table
+    participant R as Relay
+    participant H as Handler
+    S->>O: publish in the transaction
+    R->>O: claim once committed
+    R->>H: deliver in the tenant
+    alt succeeds
+        H-->>R: done
+    else fails
+        R->>H: retry, 20 attempts in all
+        R->>O: then dead-letter
+    end
+```
+
 ## Use it
 
 Define an event in the module that owns it. There is no central list.

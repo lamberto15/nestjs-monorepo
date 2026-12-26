@@ -19,7 +19,7 @@ To change a key, follow [changing the encryption keys](../../../../../docs/encry
 3. Wait until `GET /v1/encryption/status` (or `pnpm ops keys:status`) says `upToDate`. Rows move within the hour.
 4. Only then remove the old keys. A backup made earlier still needs them.
 
-`pnpm ops keys:generate`, `keys:status` and `keys:reencrypt` are the commands ([CLI](../../cli/README.md)). The module exports `EncryptionAdminService` (`status()`, `schedule()`, `runNow()`).
+`pnpm ops keys:generate`, `keys:status` and `keys:reencrypt` are the commands ([CLI](../../cli/README.md)). `keys:reencrypt` does the work at once, in its own process, audited as `encryption.reencrypted`. The module exports `EncryptionAdminService` (`status()`, `schedule()`, `runNow()`).
 
 ## Routes
 

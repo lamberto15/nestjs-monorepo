@@ -33,4 +33,4 @@ POST /v1/client-errors
 ## Remove it
 
 `pnpm module:remove client-errors` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
-The web app calls the route (`lib/report-error.ts`), so delete or mark that code first. A failed report is ignored silently.
+In the web app, `lib/report-error.ts` then only logs to the console.

@@ -72,7 +72,7 @@ export const createShareSchema = z.object({
     .boolean()
     .default(false)
     .describe(
-      "List the record's files and hand out their download links: its uploaded files, not an issued document (which may show fields the link leaves out).",
+      "List the record's files and hand out their download links: its uploaded files, and an issued document only when `fields` cover all it shows.",
     ),
   expiresAt: z.iso
     .datetime()

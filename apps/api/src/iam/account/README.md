@@ -41,6 +41,23 @@ In code:
 - **Security alerts,** except that of a refresh token used twice, are published as the domain event `account.security-alerted` (`account.events.ts`: `{ userId, kind, args, tenantId, at }`). It is published in the change's transaction, and only with the outbox. modules/notifications stores it as an in-app notice; the mail is only sent here.
 - **`AccountOperations`** (exported) sets a password, removes two-factor and clears the lockout. The `pnpm ops` commands use it.
 
+A token client, and what a reused refresh token does:
+
+```mermaid
+sequenceDiagram
+    participant A as App
+    participant S as API
+    participant C as Holder of a copy
+    A->>S: POST /v1/auth/token
+    S-->>A: access token, refresh token 1
+    A->>S: refresh with token 1
+    S-->>A: access token, refresh token 2
+    C->>S: refresh with token 1 again
+    S-->>C: 401, family revoked
+    A->>S: refresh with token 2
+    S-->>A: 401
+```
+
 ## Routes
 
 "Users" means a session cookie or an access token. "Recent" means a recent sign-in (403 `reauthentication_required`).

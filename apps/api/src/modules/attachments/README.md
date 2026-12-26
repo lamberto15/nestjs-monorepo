@@ -11,6 +11,19 @@ Files on a record: uploads, downloads, versions, malware scanning, image copies 
 - **Malware scanning, thumbnails and text search** are optional.
 - **Large files** go straight to S3, or in resumable chunks.
 
+An upload's life:
+
+```mermaid
+flowchart TD
+    U[Upload] -->|scanner on| P["pending<br/>download: 409"]
+    U -->|scanner off| C["clean<br/>download allowed"]
+    P -->|scan finds it clean| C
+    P -->|infected| X["File deleted,<br/>uploader notified"]
+    C -->|image| R["renditions pending"]
+    R --> Y[ready]
+    R --> F["failed<br/>(kept as uploaded)"]
+```
+
 ## Use it
 
 Generate a feature with it:

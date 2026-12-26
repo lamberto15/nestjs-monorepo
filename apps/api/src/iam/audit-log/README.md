@@ -44,7 +44,6 @@ Both are for users only, never while impersonating.
 ## Limits
 
 - Nothing here writes or deletes. Retention is [audit](../audit/README.md)'s.
-- Sign-in entries carry `via` and `userAgent` fields that sign-ins do not fill today.
 
 ## Remove it
 

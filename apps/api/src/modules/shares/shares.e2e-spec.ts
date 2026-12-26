@@ -326,7 +326,10 @@ describe('record shares (e2e)', () => {
       ),
     );
     expect(made.filter((r) => r.statusCode === 201)).toHaveLength(20);
-    expect(made.filter((r) => r.statusCode === 400)).toHaveLength(10);
+    const refused = made.filter((r) => r.statusCode === 400);
+    expect(refused.map((r) => r.json().code)).toEqual(
+      Array.from({ length: 10 }, () => 'share_limit'),
+    );
   });
 
   it('lists the files of a link made with files, and hands out a download link for each', async () => {

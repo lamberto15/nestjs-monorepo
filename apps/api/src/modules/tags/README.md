@@ -63,7 +63,7 @@ Automations get an `addTag` action (`{ tagId }`, a tag of the subject), for reco
 
 ## Limits
 
-- A `PUT` takes at most 50 tags. An automation's `addTag` and a merge may go past that.
+- A record takes at most 50 tags: a `PUT` or `addTag` past that is a 400 `validation_failed`. A merge keeps both records' tags, so it may go past that.
 - A name is at most 100 characters, a description 500.
 
 ## Remove it

@@ -6,7 +6,7 @@ The operators' view of the background work of every tenant together: queues and 
 
 - **Operators only.** Every route needs membership of `OPERATOR_TENANT` (the one tenant with `TENANCY=single`) and an `Access` action.
 - **No payloads.** A job's or message's data may be a person's, so none is shown. Failure reasons are masked as in the logs and cut.
-- **Changes are audited** in the operators' tenant (`ops.*`).
+- **Changes are audited** (`ops.*`): a route's in the operators' tenant, a command's as `system:ops` in no tenant (`backlog:*` with `--tenant`: in that tenant).
 - **Queues are found by discovery.** Any queue a module registers with `BullModule.registerQueue()` appears.
 
 ## Use it

@@ -1,11 +1,16 @@
 import {
   BadRequestException,
+  type CallHandler,
   Controller,
+  type ExecutionContext,
   HttpCode,
   HttpStatus,
+  Injectable,
+  type NestInterceptor,
   Param,
   Post,
   UseGuards,
+  UseInterceptors,
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
@@ -19,6 +24,7 @@ import {
   type SchemaObject,
 } from '@nestjs/swagger';
 import { IncomingWebhook, VerifyWebhook } from '@nestjs/webhooks';
+import { map } from 'rxjs';
 import { z } from 'zod';
 import { IncomingEventHandlers } from './incoming-events.js';
 import {
@@ -29,6 +35,31 @@ import {
 import { TenantSenderGuard } from './tenant-sender.guard.js';
 import { TENANT_SENDERS_RECEIVER } from './tenant-sender.scheme.js';
 import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
+
+/**
+ * A redelivered webhook-id: `@VerifyWebhook()` skips the handler and answers
+ * nothing, so the documented body is given here. On the controller, to wrap
+ * the route's inbox interceptor.
+ */
+@Injectable()
+class RedeliveryAnswer implements NestInterceptor {
+  constructor(private readonly handlers: IncomingEventHandlers) {}
+
+  intercept(context: ExecutionContext, next: CallHandler) {
+    const { body } = context.switchToHttp().getRequest<{ body: unknown }>();
+    return next.handle().pipe(
+      map(
+        (result: unknown) =>
+          result ?? {
+            received: true as const,
+            duplicate: true,
+            // Verified and processed once: the body parsed then.
+            handled: !!this.handlers.find((body as IncomingEvent).type),
+          },
+      ),
+    );
+  }
+}
 
 /**
  * Incoming webhooks of a tenant's own senders: the tenant is in the URL, and
@@ -42,6 +73,7 @@ import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 @Public() // Signed by the sender and verified by @VerifyWebhook(): no sign-in.
 @UseGuards(TenantSenderGuard) // Before the signature check: finds the sender and its tenant.
 @AgentExclude() // Called by the tenant's sender, signed: never by an agent.
+@UseInterceptors(RedeliveryAnswer)
 @Controller('webhooks/tenants/:tenantId/senders/:name')
 export class TenantWebhookReceiverController {
   constructor(private readonly handlers: IncomingEventHandlers) {}

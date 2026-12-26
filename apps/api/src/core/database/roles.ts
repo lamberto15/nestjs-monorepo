@@ -120,6 +120,11 @@ export async function ensureRoles(
       ? [{ credentials: maintenance, bypassRls: true, withheld: [] }]
       : []),
   ];
+  if (!maintenance) {
+    log(
+      'DATABASE_MAINTENANCE_URL is not set: the maintenance role is not made or granted, and work across every tenant (retention sweeps, notification digests, scheduled reports, job retries) is refused in a process without it.',
+    );
+  }
   const created = new Set<string>();
   const crossTenantViews = collectCrossTenantViews(acrossTenantsReaders);
 

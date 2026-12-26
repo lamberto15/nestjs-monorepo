@@ -11,6 +11,24 @@ An action of a record, such as publishing or marking as paid, waits for approval
 - **Delegation** while an approver is away.
 - **People are told** by notification, realtime, the [inbox](../inbox/README.md), webhooks and the audit log.
 
+The statuses of a request:
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> pending: next stage, or escalated
+    pending --> approved: last stage approves
+    pending --> rejected: rejected
+    pending --> changes_requested: sent back
+    changes_requested --> pending: resubmitted
+    pending --> cancelled: withdrawn
+    changes_requested --> cancelled: withdrawn
+    pending --> expired: overdue
+    changes_requested --> expired: too late
+    pending --> failed: no approvers
+    approved --> failed: not applied
+```
+
 ## Use it
 
 Generate a feature with it, naming the actions:

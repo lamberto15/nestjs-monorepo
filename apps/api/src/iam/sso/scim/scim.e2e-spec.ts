@@ -103,8 +103,11 @@ describe('SCIM provisioning (e2e)', () => {
     app.get(Tenancy).run(id, work);
 
   /** An API client of the tenant whose role holds Access.provisionScim: its headers. */
-  const scimToken = async (tenant: string) => {
-    const { client, headers } = await apiClient(app, tenant);
+  const scimToken = async (
+    tenant: string,
+    options?: { rateLimitPerMinute: number },
+  ) => {
+    const { client, headers } = await apiClient(app, tenant, options);
     await inTenant(tenant, async () => {
       const [role] = await db()
         .insert(roles)
@@ -263,6 +266,21 @@ describe('SCIM provisioning (e2e)', () => {
     const config = await send('GET', '/ServiceProviderConfig', scim);
     expect(config.statusCode).toBe(200);
     expect(config.json().patch.supported).toBe(true);
+  });
+
+  it("allows 6000 requests a minute to a route, or the client's own limit", async () => {
+    const limits = async (headers: Headers) => {
+      const response = await send('GET', '/Users', headers);
+      expect(response.statusCode).toBe(200);
+      return [
+        response.headers['x-ratelimit-limit'],
+        response.headers['x-ratelimit-limit-user'],
+      ].map(Number);
+    };
+    expect(await limits(scim)).toEqual([6000, 6000]);
+    expect(
+      await limits(await scimToken(tenantId, { rateLimitPerMinute: 50 })),
+    ).toEqual([6000, 50]);
   });
 
   it('provisions a user of a verified domain, found as IdPs look, once', async () => {

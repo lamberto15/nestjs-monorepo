@@ -157,7 +157,7 @@ export class MergeModule {
       @Can.Anyone() // Checked by MergeService, on both records.
       @ApiOperation({
         summary: `Merge a duplicate into ${aNoun(record)}`,
-        description: `In one transaction, or not at all: the references to the duplicate point at the survivor, the duplicate goes to the recycle bin (restorable: POST /v1/${record.path}/{id}/restore) and the survivor takes the values \`fields\` chooses from it, each through the record's own write (hooks, audit, events). Audited \`.merged\` with what moved, and announced as the domain event of that name so the add-ons that keep rows about it (tags, comments…) move theirs. The checks are the preview's. Answers the survivor.`,
+        description: `In one transaction, or not at all: the references to the duplicate point at the survivor, the duplicate goes to the recycle bin (restorable: POST /v1/${record.path}/{id}/restore) and the survivor takes the values \`fields\` chooses from it, each through the record's own write (hooks, audit, events). The add-ons that keep rows about it (tags, comments…) move theirs in that transaction. Audited \`.merged\` with what moved, and announced as the domain event of that name. The checks are the preview's. Answers the survivor.`,
       })
       @ApiOkResponse({ standardSchema: mergedRecordSchema })
       @ApiBadRequestResponse({

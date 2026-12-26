@@ -90,7 +90,7 @@ export const mergePreviewSchema = z
         ),
       })
       .describe(
-        'The records whose references point at the duplicate and move to the survivor. What other add-ons keep (tags, comments…) follows after the commit.',
+        'The records whose references point at the duplicate and move to the survivor. What other add-ons keep (tags, comments…) moves too, in the same transaction.',
       ),
   })
   .meta({ id: 'MergePreview' });

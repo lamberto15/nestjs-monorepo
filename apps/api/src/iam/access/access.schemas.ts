@@ -15,10 +15,7 @@ export const userViewSchema = z.object({
   name: z.string(),
   emailVerified: z.boolean(),
   locale: z.string().nullable().describe('The language they chose, or null.'),
-  timezone: z
-    .string()
-    .nullable()
-    .describe('Their IANA time zone, or null (APP_TIMEZONE).'),
+  timezone: z.string().nullable().describe('Their IANA time zone, or null.'),
   active: z
     .boolean()
     .describe('The membership in this tenant and the account, together.'),

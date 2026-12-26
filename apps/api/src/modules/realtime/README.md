@@ -10,6 +10,17 @@ Live events to browsers and apps over socket.io, namespace `/realtime`. You can 
 - **Sockets end with their credential.** Sign-out, revocation and expiry close them.
 - **Feature flag:** `GET /v1/features` reports `realtime`.
 
+How a push reaches a browser on another process:
+
+```mermaid
+flowchart LR
+    P["API or worker<br/>pushes"] --> R[(Redis)]
+    R --> A["API instance 1"]
+    R --> B["API instance 2"]
+    A --> S["Sockets in<br/>the room"]
+    B --> T["Sockets in<br/>the room"]
+```
+
 ## Use it
 
 Declare the event next to the code that pushes it, import `RealtimeModule`, and inject `Realtime`:

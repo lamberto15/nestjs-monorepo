@@ -40,8 +40,8 @@ import type {
 export const DATA_QUALITY_QUEUE = 'data-quality';
 /** Records one job checks: a scan is many short jobs, never one long one. */
 export const SCAN_BATCH = 500;
-/** A scan queued or running longer than this is taken as lost (its worker gone): a new one may start. */
-const SCAN_STALE_MS = 60 * 60 * 1000;
+/** A scan this young may not have queued its first batch yet. */
+const SCAN_QUEUING_MS = 60 * 1000;
 
 /** One batch of a scan: the subject's records after `after`, by id. */
 export interface DataQualityJob extends TenantEnvelope {
@@ -129,7 +129,10 @@ export class DataQualityService {
     const scan = await this.txHost.withTransaction(async () => {
       const running = await this.repository.lockRunningScan();
       if (running) {
-        if (Date.now() - running.createdAt.getTime() < SCAN_STALE_MS) {
+        if (
+          Date.now() - running.createdAt.getTime() < SCAN_QUEUING_MS ||
+          (await this.hasBatch(running.id))
+        ) {
           throw new ConflictException({
             code: 'scan_running',
             message: 'A data-quality scan is already running.',
@@ -174,6 +177,20 @@ export class DataQualityService {
       }
     }
     return scanView(scan);
+  }
+
+  /**
+   * Whether a batch of the scan is still to run: a dead worker's job is
+   * queued again, or failed by BullMQ, so a scan with none is lost.
+   */
+  private async hasBatch(scanId: string) {
+    const jobs = await this.queue.getJobs([
+      'waiting',
+      'active',
+      'delayed',
+      'prioritized',
+    ]);
+    return jobs.some((job) => job?.data.scanId === scanId);
   }
 
   /**

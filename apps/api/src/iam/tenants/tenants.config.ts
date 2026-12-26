@@ -24,7 +24,7 @@ export const schema = z.object({
   TENANT_DELETION_GRACE_DAYS: integer(30, { min: 1, max: 365 }),
   /**
    * Tenants' own domains (`/v1/branding/domains`), proved by a DNS TXT
-   * record. Off: the routes answer 404 and no host names a tenant.
+   * record. Off: adding and verifying answer 404 and no host names a tenant.
    */
   CUSTOM_DOMAINS: flag('off'),
 });

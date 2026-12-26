@@ -33,11 +33,15 @@ import {
 
 type Suppression = typeof mailSuppressions.$inferSelect;
 
-/** Which reason wins when a new report arrives for a listed address: a fact beats a decision. */
+/**
+ * Which reason wins when a new report arrives for a listed address: the
+ * stricter one. The first two also stop essential mail (`check`), so a
+ * complaint never replaces them.
+ */
 const RANK: Record<SuppressionReason, number> = {
-  complaint: 3,
-  hard_bounce: 2,
-  manual: 1,
+  hard_bounce: 3,
+  manual: 2,
+  complaint: 1,
   soft_bounce: 0,
 };
 
@@ -195,8 +199,8 @@ export class SuppressionsService implements MailSuppression {
    * Records a provider's events and keeps the list from them, in one
    * transaction: each event once (the unique index on provider, message
    * and address makes a redelivery a no-op), then per address: a hard
-   * bounce or a complaint suppresses it (a stronger reason replaces a
-   * weaker one), a soft bounce is counted and suppresses it at
+   * bounce or a complaint suppresses it (a stricter reason replaces a
+   * looser one), a soft bounce is counted and suppresses it at
    * MAIL_SOFT_BOUNCE_THRESHOLD in a row, a delivery resets that count.
    * The audit log gets an entry when an address becomes suppressed or its
    * reason changes, as `system`.

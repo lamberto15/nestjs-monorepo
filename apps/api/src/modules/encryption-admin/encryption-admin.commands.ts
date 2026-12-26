@@ -1,12 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { SystemContext } from '../../iam/access/system-context.js';
+import { AuditService } from '../../iam/audit/audit.service.js';
 import {
   carryOut,
   type ChangeOptions,
   Confirmer,
   YES,
 } from '../../iam/ops-cli/confirm.js';
+import { OPS_JOB } from '../../iam/ops-cli/ops-cli.jobs.js';
+import { by } from '../../iam/ops-cli/plan.js';
 import { EncryptionAdminService } from './encryption-admin.service.js';
 
 /** The encryption keys' operator commands (`pnpm ops keys:*`, iam/ops-cli). */
@@ -65,6 +69,8 @@ export class KeyReencryptCommand extends CommandRunner {
   constructor(
     private readonly encryption: EncryptionAdminService,
     private readonly confirmer: Confirmer,
+    private readonly system: SystemContext,
+    private readonly audit: AuditService,
   ) {
     super();
   }
@@ -78,7 +84,20 @@ export class KeyReencryptCommand extends CommandRunner {
         summary: [
           'Rewrite every encrypted row still on an old key under the current keys (keys:status then says whether the old ones may leave).',
         ],
-        apply: () => this.encryption.runNow(),
+        apply: async (operator) => {
+          const done = await this.encryption.runNow();
+          // Not the route's `encryption.reencryption-queued`: nothing is queued.
+          await this.system.run(
+            OPS_JOB,
+            (system) =>
+              this.audit.record(system, {
+                action: 'encryption.reencrypted',
+                details: { ...done, ...by(operator) },
+              }),
+            { tenantId: null },
+          );
+          return done;
+        },
       },
       options,
     );

@@ -44,7 +44,7 @@ import { normalizeEmail, UsersRepository } from '../auth/users.repository.js';
 import { AccountRepository } from './account.repository.js';
 import { AccountWork } from './account-work.js';
 import { BreachedPasswordsService } from './breached-passwords.service.js';
-import { deviceLabel } from './devices.js';
+import { deviceLabel } from '../auth/devices.js';
 import { PasswordHashLimiter } from './password-hashing.js';
 import { PasswordHistoryService } from './password-history.service.js';
 import { ReauthenticationService } from './reauthentication.service.js';
@@ -543,7 +543,10 @@ export class AccountService {
     context: RequestContext,
     tenantId?: string,
   ) {
-    const user = await this.passwords.verify(email, password, context.ip);
+    const user = await this.passwords.verify(email, password, {
+      ...context,
+      via: 'token',
+    });
     const tenant =
       tenantId === undefined
         ? await this.gates.tenantFor(user, 'password', context.ip)
@@ -556,6 +559,8 @@ export class AccountService {
         user,
         method: 'password',
         ip: context.ip,
+        userAgent: context.userAgent,
+        via: 'token',
       } satisfies SignInFailedEvent);
       throw new UnauthorizedException(t('auth.invalidCredentials'));
     }
@@ -576,6 +581,7 @@ export class AccountService {
       method: 'password',
       ip: context.ip,
       userAgent: context.userAgent,
+      via: 'token',
       tenantId: tenant,
     } satisfies SignedInEvent);
     return tokens;

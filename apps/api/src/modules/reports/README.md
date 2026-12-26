@@ -71,4 +71,4 @@ Each caller sees only their own reports. Another's is a 404.
 ## Remove it
 
 `pnpm module:remove reports` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
-The web app's `components/list-page.tsx` uses the reports pages. Delete that part, or mark it `// capability:reports begin` and `end`, first.
+In the web app, the reports page and the lists' Schedule report button go with it.

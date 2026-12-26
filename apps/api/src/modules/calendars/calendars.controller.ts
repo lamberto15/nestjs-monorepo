@@ -46,7 +46,7 @@ import { CalendarsService } from './calendars.service.js';
  * Business calendars: working hours, time zone and holidays, and the
  * deadline calculation on them. Anyone signed in reads them and computes
  * deadlines; creating, changing and deleting takes Access.manageCalendars
- * (users only).
+ * (never an impersonating session).
  */
 @ApiTags('calendars')
 @ApiBearerAuth('api-key')

@@ -116,4 +116,4 @@ A render claims the document with its own token and file key. So a job that runs
 
 ## Remove it
 
-`pnpm module:remove documents` is a dry run; `--apply` does it. It refuses while the web app calls the download route. Put that part between `// capability:documents begin` and `// capability:documents end`; the dry run names the files. See [removing a module](../../../../../docs/removing-a-module.md).
+`pnpm module:remove documents` is a dry run; `--apply` does it. In the web app, the records' documents tab goes with it. See [removing a module](../../../../../docs/removing-a-module.md).

@@ -50,4 +50,4 @@ Anyone signed in, on the views they see: their own, their units' and the tenant'
 
 ## Remove it
 
-`pnpm module:remove views` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Remove `favorites` first. The web app's list page imports the views: edit it by hand. The `saved_views` table stays unless you pass `--drop-tables`.
+`pnpm module:remove views` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Remove `favorites` first. The lists' saved views menu goes with it. The `saved_views` table stays unless you pass `--drop-tables`.

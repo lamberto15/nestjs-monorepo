@@ -71,7 +71,11 @@ export class PasswordSignIn {
    * address not proved yet: a mistyped replacement must not lock the only
    * administrator out.
    */
-  async verify(email: string, password: string, ip: string) {
+  async verify(
+    email: string,
+    password: string,
+    { ip, userAgent, via }: SignInRequest & { via?: 'token' },
+  ) {
     const failures = `sign-in-failures:${createHash('sha256').update(clientNetwork(ip)).digest('hex')}`;
     await this.refuseFlood(failures);
     const found = await this.users.findActiveByEmail(email);
@@ -92,6 +96,8 @@ export class PasswordSignIn {
         ...(found && { user: found.user }),
         method: 'password',
         ip,
+        userAgent,
+        via,
       } satisfies SignInFailedEvent);
       throw new UnauthorizedException(t('auth.invalidCredentials'));
     }
@@ -124,7 +130,7 @@ export class PasswordSignIn {
    * pending until its second factor (`mfaRequired`).
    */
   async signIn(email: string, password: string, request: SignInRequest) {
-    const user = await this.verify(email, password, request.ip);
+    const user = await this.verify(email, password, request);
     const tenantId = await this.gates.tenantFor(user, 'password', request.ip);
     const issued = await this.signInService.signIn(user.id, {
       method: 'password',

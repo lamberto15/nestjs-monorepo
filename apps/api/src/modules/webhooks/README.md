@@ -10,6 +10,27 @@ Sends events to API clients as signed HTTP requests, and receives signed request
 - **A delivery log** keeps each delivery's attempts and the last request sent, never a secret.
 - **A new API key** is announced to the rotated client only, as `security.api-key-rotated`.
 
+An outgoing delivery, from your event to the receiver:
+
+```mermaid
+sequenceDiagram
+    participant M as Your module
+    participant R as Outbox relay
+    participant W as Delivery worker
+    participant C as Receiver
+    M->>R: publish in the transaction
+    R->>W: a message per allowed client
+    W->>C: signed POST
+    alt 2xx
+        C-->>W: succeeded
+    else 410 or refused address
+        W->>W: failed, no retry
+    else other failure
+        W->>C: retry, up to 50 attempts
+        W->>W: then failed
+    end
+```
+
 ## Use it
 
 **A record's events.** Use the generator, `pnpm feature:add <name> --addons webhooks` ([adding a feature](../../../../../docs/adding-a-feature.md)), or add:

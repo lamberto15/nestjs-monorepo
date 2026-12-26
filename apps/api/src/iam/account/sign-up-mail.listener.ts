@@ -3,7 +3,7 @@ import { EmailVerificationService } from '@nestjs/authentication';
 import { OnEvent } from '@nestjs/event-emitter';
 import type { UserPrincipal } from '../auth/principal.js';
 import { AccountRepository } from './account.repository.js';
-import { normalizeIp } from './devices.js';
+import { normalizeIp } from '../auth/devices.js';
 import { SecurityAlerts } from './security-alerts.service.js';
 
 /**

@@ -80,4 +80,4 @@ A meter limits nothing. A rate quota ([quotas](../quotas/README.md), `consume()`
 ## Remove it
 
 `pnpm module:remove usage` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
-The web app's API clients pages call the usage route. Delete or mark that code first.
+In the web app, the usage page and the quota on the API clients pages go with it.

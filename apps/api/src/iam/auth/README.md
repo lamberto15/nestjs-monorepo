@@ -16,6 +16,19 @@ Who is calling. This module does password sign-in, the session cookie, access to
 - **Sessions are pruned** every hour at :25 UTC, on one instance: expired sessions and refresh-token families, 5000 rows a statement. No session's end is announced, only `auth.sign-ins-ended`.
 - **An API key's `lastUsedAt`** is written at most once a minute.
 
+How a request's credential becomes its principal:
+
+```mermaid
+flowchart LR
+    R[Request] -->|session cookie| U[User]
+    R -->|"Bearer sk_…"| K[API client]
+    R -->|"a module's token"| D["Delegated<br/>principal"]
+    R -->|other Bearer JWT| U
+    U --> T["Enters its<br/>tenant"]
+    K --> T
+    D --> T
+```
+
 ## Use it
 
 In a feature's controller:
@@ -44,7 +57,7 @@ Other decorators that narrow a route:
 | `@RecentAuthentication({ maxAgeMinutes })` | A shorter window than `REAUTHENTICATION_MAX_AGE_MINUTES`. Never while impersonating. API clients are not checked. |
 | `@OperatorOnly()` | Members of the operators' tenant only (403 `operator_required`). |
 | `@RequiresSwitch('auth.impersonation', 'IMPERSONATION')` | 404 `feature_off` while the switch is off. |
-| `@UserThrottle({ limit, ttl })` | This route's limit per caller, instead of the default. |
+| `@UserThrottle({ limit, ttl })` | This route's limit per caller, instead of the default and of an API client's own `rateLimitPerMinute`. `when` picks the requests it holds for. |
 | `@AddressThrottle({ name, limit, ttl })` | A limit per address, shared by the routes of one `name`. |
 | `@DuringOnboarding()`, `@DuringMfaEnrollment()` | Reachable while onboarding or enrollment is pending. |
 | `@WithoutSso()` | Reachable by a session that "SSO required" refuses. |

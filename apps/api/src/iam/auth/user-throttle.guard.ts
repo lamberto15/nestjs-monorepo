@@ -33,8 +33,12 @@ export interface UserThrottleOptions {
   limit: number;
   /** The window, in milliseconds (`minutes(15)`). */
   ttl: number;
-  /** Only the requests this holds for; the others keep the default. */
-  when?: (request: Request) => boolean;
+  /**
+   * Only the requests this holds for; the others keep the default.
+   * `ownLimit` is the API client's `rateLimitPerMinute`, null without one: a
+   * limit that raises the default leaves such a client its own.
+   */
+  when?: (request: Request, ownLimit: number | null) => boolean;
 }
 
 const USER_THROTTLE = Symbol('user-throttle');
@@ -113,8 +117,10 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
     const own = this.reflector.getAllAndOverride<
       UserThrottleOptions | undefined
     >(USER_THROTTLE, targets);
+    const ownLimit =
+      caller.kind === 'client' ? this.apiKeys.rateLimitOf(caller) : null;
     const options: UserThrottleOptions =
-      own && (own.when?.(req as unknown as Request) ?? true)
+      own && (own.when?.(req as unknown as Request, ownLimit) ?? true)
         ? own
         : { limit: this.defaultLimitOf(caller), ttl: minutes(1) };
     return this.handleRequest({

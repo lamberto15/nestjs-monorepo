@@ -15,6 +15,27 @@ A tenant's own identity provider signs its people in, over OpenID Connect, OAuth
 - **Domains are checked again every night** (02:25 UTC, one instance). A record that is gone (ENOTFOUND, ENODATA, another value) is verified no more (`sso.domain-suspended`) and loses its sign-in route. A failed lookup changes nothing.
 - **SSO required** and **SCIM** have sections of their own below.
 
+A sign-in, from the address to the session:
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    participant I as Identity provider
+    B->>A: POST /v1/auth/sso/discover
+    A-->>B: loginUrl
+    B->>A: GET login
+    A-->>B: redirect, with a cookie
+    B->>I: signs in
+    alt OpenID Connect or OAuth 2.0
+        I-->>A: callback with a code
+        A->>I: exchange the code
+    else SAML
+        I-->>A: signed response to the ACS
+    end
+    A-->>B: session cookie, web app
+```
+
 ## Use it
 
 As the tenant's administrator:
@@ -180,7 +201,7 @@ by adding its `count`, whatever came back.
 | `GET /v1/scim/Users`, `POST /v1/scim/Users`, `GET /v1/scim/Users/{id}`, `PUT /v1/scim/Users/{id}`, `PATCH /v1/scim/Users/{id}`, `DELETE /v1/scim/Users/{id}` | the same | Users. |
 | `GET /v1/scim/Groups`, `POST /v1/scim/Groups`, `GET /v1/scim/Groups/{id}`, `PUT /v1/scim/Groups/{id}`, `PATCH /v1/scim/Groups/{id}`, `DELETE /v1/scim/Groups/{id}` | the same | Groups. |
 
-The `/v1/sso` routes take user sessions and access tokens. The SCIM routes allow 6000 requests a minute from one address. The token's API client keeps its own limit too: 600 a minute for each route, unless you set its `rateLimitPerMinute`. Raise it before a large first sync.
+The `/v1/sso` routes take user sessions and access tokens. Each SCIM route allows 6000 requests a minute from one address and from one token. A token whose API client has its own `rateLimitPerMinute` keeps that limit instead.
 
 ## Settings
 

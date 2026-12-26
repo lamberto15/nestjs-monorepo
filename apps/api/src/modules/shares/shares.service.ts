@@ -191,9 +191,10 @@ export class SharesService {
       if (
         (await this.repository.countWorking(record)) >= MAX_SHARES_PER_RECORD
       ) {
-        throw new BadRequestException(
-          `At most ${MAX_SHARES_PER_RECORD} working links per record: revoke one first.`,
-        );
+        throw new BadRequestException({
+          code: 'share_limit',
+          message: t('shares.limit', { args: { max: MAX_SHARES_PER_RECORD } }),
+        });
       }
       const created = await this.repository.insert({
         subject: record.subject,

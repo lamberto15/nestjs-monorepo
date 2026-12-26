@@ -73,7 +73,7 @@ export class MessagingController {
   @ApiOperation({
     summary: 'Register this mobile device for push, or refresh it',
     description:
-      'Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for DEVICES_RETENTION_DAYS is removed. The token is stored encrypted and never returned.',
+      'Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for MESSAGING_DEVICE_RETENTION_DAYS is removed. The token is stored encrypted and never returned.',
   })
   @ApiOkResponse({ standardSchema: deviceSchema })
   @ApiBadRequestResponse({ description: 'validation_failed.' })

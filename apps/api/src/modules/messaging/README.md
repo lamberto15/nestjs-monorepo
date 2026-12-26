@@ -111,4 +111,4 @@ Metrics: `sms_sent`, `sms_spend_minor`, `sms_blocked`. A nightly job (03:45 UTC)
 
 ## Remove it
 
-`pnpm module:remove messaging` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Change the web app's phone and devices screen by hand.
+`pnpm module:remove messaging` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). In the web app, the SMS number and the mobile devices go with it; the browsers' web push stays.

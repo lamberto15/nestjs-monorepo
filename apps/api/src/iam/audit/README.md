@@ -15,7 +15,7 @@ What it records itself:
 | Action | When |
 | --- | --- |
 | `auth.signed-in`, `auth.sign-in-failed` | every sign-in attempt, in no tenant |
-| `member.signed-in`, `member.sign-in-failed` | the same, in the tenant it lands in (a failure: the account's first tenant) |
+| `member.signed-in`, `member.sign-in-failed` | the same, in the tenant it lands in (a failure: the account's first tenant), with the device (`Chrome on macOS`) and `via: token` for a token client |
 | `client.ip-denied` | an API key used from a refused address |
 | `auth.mfa-failed` | a wrong code |
 | `auth.mfa-locked` | too many wrong codes; one entry per 15 minutes |

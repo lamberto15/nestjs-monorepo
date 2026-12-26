@@ -126,4 +126,28 @@ describe('SuppressionsService', () => {
       expect.objectContaining({ action: 'mailSuppression.created' }),
     );
   });
+
+  it.each([
+    ['manual', 'complaint', undefined],
+    ['hard_bounce', 'complaint', undefined],
+    ['complaint', 'hard_bounce', 'hard_bounce'],
+    ['manual', 'hard_bounce', 'hard_bounce'],
+  ])(
+    'never loosens an entry: %s, then a %s',
+    async (current, type, replacedBy) => {
+      repository.insertEvent.mockResolvedValue({ id: 'e1' });
+      repository.lockOfAddress.mockResolvedValue(entry({ reason: current }));
+      repository.update.mockResolvedValue(entry({}));
+      await service.apply(system, 'ses', 'm1', [
+        {
+          type,
+          address: 'a@example.com',
+          occurredAt: new Date().toISOString(),
+        },
+      ] as never);
+      const [, changes] = repository.update.mock.calls[0]!;
+      expect(changes.reason).toBe(replacedBy);
+      expect(audit.record).toHaveBeenCalledTimes(replacedBy ? 1 : 0);
+    },
+  );
 });

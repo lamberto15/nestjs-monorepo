@@ -75,11 +75,14 @@ export const updateTagSchema = z.object({
 });
 export type UpdateTagDto = z.infer<typeof updateTagSchema>;
 
+/** The most tags a record is given: by its PUT and by `addTag()` (a merge keeps both records' tags). */
+export const MAX_RECORD_TAGS = 50;
+
 /** Body of `PUT /<records>/{id}/tags`: the record's whole set. */
 export const setTagsSchema = z.object({
   tagIds: z
     .array(z.uuid())
-    .max(50)
+    .max(MAX_RECORD_TAGS)
     .describe('Every tag the record carries afterwards; [] removes all.'),
 });
 export type SetTagsDto = z.infer<typeof setTagsSchema>;

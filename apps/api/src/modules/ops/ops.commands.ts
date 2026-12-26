@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { SystemContext } from '../../iam/access/system-context.js';
-import { AuditService } from '../../iam/audit/audit.service.js';
+import {
+  type AuditEntry,
+  AuditService,
+} from '../../iam/audit/audit.service.js';
 import {
   carryOut,
   type ChangeOptions,
@@ -10,6 +13,7 @@ import {
 } from '../../iam/ops-cli/confirm.js';
 import { OPS_JOB } from '../../iam/ops-cli/ops-cli.jobs.js';
 import { OpsCliService } from '../../iam/ops-cli/ops-cli.service.js';
+import type { Operator } from '../../iam/ops-cli/operator.js';
 import { by, CliError, dateOf, type Plan } from '../../iam/ops-cli/plan.js';
 import { OpsBacklog } from './ops.backlog.js';
 import { OpsDiagnostics } from './ops.diagnostics.js';
@@ -39,25 +43,60 @@ export class QueueListCommand extends CommandRunner {
   }
 }
 
-/** A queue's command: the plan is one line, the change is the service's. */
-abstract class QueueChange extends CommandRunner {
+/** A queue or dead-letter command: the change is the service's, its audit entry the route's (OpsActions). */
+@Injectable() // The constructor's types, which the commands inherit.
+abstract class OpsChange extends CommandRunner {
   constructor(
     protected readonly ops: OpsService,
     protected readonly confirmer: Confirmer,
+    private readonly system: SystemContext,
+    private readonly audit: AuditService,
   ) {
     super();
   }
   @Option(YES) parseYes() {
     return true;
   }
+  /** The entry as `system:ops`, naming the operator. */
+  protected record(operator: Operator, entry: AuditEntry) {
+    return this.system.run(
+      OPS_JOB,
+      (system) =>
+        this.audit.record(system, {
+          ...entry,
+          details: { ...entry.details, ...by(operator) },
+        }),
+      { tenantId: null },
+    );
+  }
+}
+
+/** A queue's command: the plan is one line; `apply` returns the entry's details, if any. */
+abstract class QueueChange extends OpsChange {
   protected async change(
     name: string,
     options: ChangeOptions,
     summary: string,
-    apply: () => Promise<unknown>,
+    action: string,
+    apply: () => Promise<Record<string, unknown> | void>,
   ) {
     this.ops.queue(name); // a 404 before asking
-    await carryOut(this.confirmer, { summary: [summary], apply }, options);
+    await carryOut(
+      this.confirmer,
+      {
+        summary: [summary],
+        apply: async (operator) => {
+          const details = (await apply()) ?? undefined;
+          await this.record(operator, {
+            action,
+            targetType: 'queue',
+            targetId: name,
+            details,
+          });
+        },
+      },
+      options,
+    );
     console.log('Done.');
   }
 }
@@ -74,7 +113,10 @@ export class QueuePauseCommand extends QueueChange {
       name!,
       options,
       `Pause the queue "${name}": its jobs wait, running ones finish.`,
-      () => this.ops.pause(name!),
+      'ops.queue-paused',
+      async () => {
+        await this.ops.pause(name!);
+      },
     );
   }
 }
@@ -87,8 +129,14 @@ export class QueuePauseCommand extends QueueChange {
 @Injectable()
 export class QueueResumeCommand extends QueueChange {
   run([name]: string[], options: ChangeOptions) {
-    return this.change(name!, options, `Resume the queue "${name}".`, () =>
-      this.ops.resume(name!),
+    return this.change(
+      name!,
+      options,
+      `Resume the queue "${name}".`,
+      'ops.queue-resumed',
+      async () => {
+        await this.ops.resume(name!);
+      },
     );
   }
 }
@@ -105,7 +153,8 @@ export class QueueRetryCommand extends QueueChange {
       name!,
       options,
       `Run the failed jobs of "${name}" again.`,
-      () => this.ops.retryFailed(name!),
+      'ops.queue-failed-retried',
+      async () => ({ retried: await this.ops.retryFailed(name!) }),
     );
   }
 }
@@ -132,16 +181,7 @@ export class DeadLetterListCommand extends CommandRunner {
 }
 
 /** Retry and discard take ids, or `--all`. */
-abstract class DeadLetterChange extends CommandRunner {
-  constructor(
-    protected readonly ops: OpsService,
-    protected readonly confirmer: Confirmer,
-  ) {
-    super();
-  }
-  @Option(YES) parseYes() {
-    return true;
-  }
+abstract class DeadLetterChange extends OpsChange {
   @Option({
     flags: '--all',
     description: 'every dead letter (when no id is given)',
@@ -170,7 +210,14 @@ export class DeadLetterRetryCommand extends DeadLetterChange {
       this.confirmer,
       {
         summary: [`Retry ${ids.length || 'every'} dead letter(s).`],
-        apply: () => this.ops.retryDeadLetters(target),
+        apply: async (operator) => {
+          const retried = await this.ops.retryDeadLetters(target);
+          await this.record(operator, {
+            action: 'ops.dead-letters-retried',
+            details: { ids: target.ids ?? 'all', retried },
+          });
+          return retried;
+        },
       },
       options,
     );
@@ -191,7 +238,14 @@ export class DeadLetterDiscardCommand extends DeadLetterChange {
       this.confirmer,
       {
         summary: [`Delete ${ids.length || 'every'} dead letter(s) for good.`],
-        apply: () => this.ops.discardDeadLetters(target),
+        apply: async (operator) => {
+          const discarded = await this.ops.discardDeadLetters(target);
+          await this.record(operator, {
+            action: 'ops.dead-letters-discarded',
+            details: { ids: target.ids ?? 'all', discarded },
+          });
+          return discarded;
+        },
       },
       options,
     );

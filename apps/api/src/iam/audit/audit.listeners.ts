@@ -20,6 +20,7 @@ import {
   type SignedInEvent,
   type SignInFailedEvent,
 } from '../auth/auth.events.js';
+import { deviceLabel } from '../auth/devices.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { UsersRepository } from '../auth/users.repository.js';
 import { AuditService } from './audit.service.js';
@@ -203,15 +204,20 @@ export class AuditListeners implements OnModuleInit, OnApplicationShutdown {
     user: UserPrincipal,
     action: string,
     tenantId: string,
-    event: { method: string; ip: string },
+    event: Pick<SignedInEvent, 'method' | 'ip' | 'userAgent' | 'via'>,
   ) {
+    const device = deviceLabel(event.userAgent);
     return this.tenancy.run(tenantId, () =>
       this.audit.record(user, {
         action,
         targetType: 'user',
         targetId: user.id,
         ip: event.ip || undefined,
-        details: { method: event.method },
+        details: {
+          method: event.method,
+          ...(event.via && { via: event.via }),
+          ...(device && { userAgent: device }),
+        },
       }),
     );
   }

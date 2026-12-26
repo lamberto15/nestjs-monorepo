@@ -55,4 +55,4 @@ The in-app assistant reads the list with its `list_inbox` tool.
 
 ## Remove it
 
-`pnpm module:remove inbox` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Remove [approvals](../approvals/README.md) first. Change the web app's work page by hand.
+`pnpm module:remove inbox` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). Remove [approvals](../approvals/README.md) first. The web app's work page goes with it.

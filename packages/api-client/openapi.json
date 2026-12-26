@@ -1845,7 +1845,7 @@
                           },
                           "timezone": {
                             "nullable": true,
-                            "description": "Their IANA time zone, or null (APP_TIMEZONE).",
+                            "description": "Their IANA time zone, or null.",
                             "type": "string"
                           },
                           "active": {
@@ -2196,7 +2196,7 @@
                     },
                     "timezone": {
                       "nullable": true,
-                      "description": "Their IANA time zone, or null (APP_TIMEZONE).",
+                      "description": "Their IANA time zone, or null.",
                       "type": "string"
                     },
                     "active": {
@@ -30732,7 +30732,7 @@
     },
     "/v1/messaging/devices": {
       "put": {
-        "description": "Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for DEVICES_RETENTION_DAYS is removed. The token is stored encrypted and never returned.",
+        "description": "Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for MESSAGING_DEVICE_RETENTION_DAYS is removed. The token is stored encrypted and never returned.",
         "operationId": "MessagingController_registerDevice_v1",
         "parameters": [],
         "requestBody": {
@@ -73248,7 +73248,7 @@
               "references"
             ],
             "additionalProperties": false,
-            "description": "The records whose references point at the duplicate and move to the survivor. What other add-ons keep (tags, comments…) follows after the commit."
+            "description": "The records whose references point at the duplicate and move to the survivor. What other add-ons keep (tags, comments…) moves too, in the same transaction."
           }
         },
         "required": [

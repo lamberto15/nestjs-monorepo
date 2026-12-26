@@ -12,6 +12,7 @@ import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { Records } from '../records/records.service.js';
 import { TagsRegistry } from './tags.registry.js';
 import { TagsRepository } from './tags.repository.js';
+import { MAX_RECORD_TAGS } from './tags.schemas.js';
 import { TagsService } from './tags.service.js';
 
 vi.mock('@nestjs-cls/transactional', async (actual) => ({
@@ -59,6 +60,18 @@ describe('TagsService', () => {
     }).compile();
     service = moduleRef.get(TagsService);
     repository.tagsOf.mockResolvedValue([]);
+  });
+
+  it('adds no tag past the most a record takes, as the PUT refuses it', async () => {
+    records.of.mockReturnValue({});
+    repository.lockTags.mockResolvedValue(['one-more']);
+    repository.tagIdsOf.mockResolvedValue(
+      Array.from({ length: MAX_RECORD_TAGS }, (_, i) => `tag-${i}`),
+    );
+    await expect(
+      service.addTag(user, 'Note', 'note-1', 'one-more'),
+    ).rejects.toThrow(BadRequestException);
+    expect(repository.link).not.toHaveBeenCalled();
   });
 
   it("counts the tags' records only where the count is asked for", async () => {

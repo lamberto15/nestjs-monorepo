@@ -77,6 +77,20 @@ A dry run checks your right to create or change each record, child rows too. It 
 - Refused rows land in an errors CSV (row, field, message). Row 1 is the first under the header; blank rows are not counted.
 - The uploaded file is deleted when the import ends.
 
+An import from upload to report:
+
+```mermaid
+flowchart TD
+    A[Upload a file] -->|refused| R[4xx answer]
+    A -->|202| Q[queued]
+    Q -->|cancelled| X[cancelled]
+    Q --> W["Worker: check rights,<br/>write rows in groups"]
+    W -->|"end of file or a limit"| D["completed: counts<br/>and errors file"]
+    W -->|"broke or cancelled, rows saved"| D
+    W -->|"broke, nothing saved"| F[failed]
+    W -->|"cancelled, nothing saved"| X
+```
+
 **When an import breaks:**
 
 - If some groups were saved, it finishes with their counts. `stopped` says why, and from which row to go on.

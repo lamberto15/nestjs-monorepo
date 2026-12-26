@@ -230,7 +230,12 @@ export class TenantMoveService {
    * left out (the target computes its own). Audited in no tenant (a frozen
    * tenant's own log takes no entry).
    */
-  async export(actor: Principal, tenantId: string, out: string) {
+  async export(
+    actor: Principal,
+    tenantId: string,
+    out: string,
+    details: Record<string, unknown> = {},
+  ) {
     const tenant = await this.tenantOf(tenantId);
     if (!tenant.frozenAt) {
       throw new MoveRefused(
@@ -360,6 +365,7 @@ export class TenantMoveService {
           targetType: 'tenant',
           targetId: tenant.id,
           details: {
+            ...details,
             slug: tenant.slug,
             rows: tables.reduce((sum, table) => sum + table.rows, 0),
             files: files.length,
@@ -625,7 +631,12 @@ export class TenantMoveService {
    * verified against the archive, the files it lacks are copied, and a
    * difference is refused.
    */
-  async import(actor: Principal, dir: string, keyText: string) {
+  async import(
+    actor: Principal,
+    dir: string,
+    keyText: string,
+    details: Record<string, unknown> = {},
+  ) {
     const { manifest, key, present, problems } = await this.inspect(
       dir,
       keyText,
@@ -688,6 +699,7 @@ export class TenantMoveService {
           targetType: 'tenant',
           targetId: manifest.tenant.id,
           details: {
+            ...details,
             slug: manifest.tenant.slug,
             rows: manifest.tables.reduce((sum, t) => sum + t.rows, 0),
             files: manifest.files.length,

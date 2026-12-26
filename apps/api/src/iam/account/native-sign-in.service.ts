@@ -44,7 +44,7 @@ import { AccountStores } from './account.stores.js';
 import { accountConfig } from './account.config.js';
 import { OidcAccounts } from './account.handlers.js';
 import { AccountWork } from './account-work.js';
-import { deviceLabel } from './devices.js';
+import { deviceLabel } from '../auth/devices.js';
 import {
   type NativeAccountFlow,
   type NativeHandoff,
@@ -613,6 +613,7 @@ export class NativeSignIn {
         method: handoff.method,
         ip: context.ip,
         userAgent: context.userAgent,
+        via: 'token',
         tenantId: tenant,
       } satisfies SignedInEvent);
     }
@@ -623,7 +624,7 @@ export class NativeSignIn {
     user: UserPrincipal,
     handoff: { method: string },
     tenantId: string | undefined,
-    context: { ip: string },
+    context: { ip: string; userAgent: string | undefined },
   ) {
     // A tenant that lets the method in (`@SignInGate()`: 403 `sso_required`).
     if (tenantId === undefined) {
@@ -635,6 +636,8 @@ export class NativeSignIn {
         user,
         method: handoff.method,
         ip: context.ip,
+        userAgent: context.userAgent,
+        via: 'token',
       } satisfies SignInFailedEvent);
       throw new UnauthorizedException(t('auth.invalidCredentials'));
     }

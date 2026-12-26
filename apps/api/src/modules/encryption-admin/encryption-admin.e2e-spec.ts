@@ -8,6 +8,7 @@ import {
   type WorkflowContext,
   type WorkflowRunner,
 } from '@nestjs/workflows';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { seededAdmin, tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
@@ -21,6 +22,7 @@ import { Secrets } from '../../core/secrets/secrets.service.js';
 import { appSecrets } from '../../core/secrets/secrets.tables.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { SharedWorkflowsModule } from '../../core/workflows/workflows.module.js';
+import { auditLog } from '../../iam/audit/audit.tables.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
@@ -29,9 +31,11 @@ import {
 } from '../settings/settings.tables.js';
 import { defineSettings, setting } from '../settings/settings.types.js';
 import { incomingWebhookSenders } from '../webhooks/webhooks.tables.js';
-import { KeyStatusCommand } from './encryption-admin.commands.js';
+import {
+  KeyReencryptCommand,
+  KeyStatusCommand,
+} from './encryption-admin.commands.js';
 import { EncryptionAdminModule } from './encryption-admin.module.js';
-import { EncryptionAdminService } from './encryption-admin.service.js';
 
 const keys = await vi.hoisted(async () => {
   const { randomBytes } = await import('node:crypto');
@@ -272,10 +276,31 @@ describe('encryption admin (e2e)', () => {
     expect((await call('POST', '/v1/encryption/reencryption')).json()).toEqual({
       queued: 0,
     });
-    expect(await app.get(EncryptionAdminService).runNow()).toEqual({
-      rewritten: 0,
-      failed: 0,
-    });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const reencrypt = app.get(KeyReencryptCommand);
+      await expect(reencrypt.run([], {})).rejects.toThrow(/--yes/);
+      await reencrypt.run([], { yes: true });
+      expect(log).toHaveBeenLastCalledWith('Rewrote 0, 0 did not open.');
+    } finally {
+      log.mockRestore();
+    }
+    const entries = await app
+      .get(Tenancy)
+      .run(null, () =>
+        db().select().from(auditLog).where(eq(auditLog.actor, 'system:ops')),
+      );
+    expect(entries).toMatchObject([
+      {
+        action: 'encryption.reencrypted',
+        details: {
+          rewritten: 0,
+          failed: 0,
+          operator: { user: expect.any(String), host: expect.any(String) },
+          via: 'cli',
+        },
+      },
+    ]);
   });
 
   it('says the old key may leave once nothing needs it, and then everything opens without it', async () => {

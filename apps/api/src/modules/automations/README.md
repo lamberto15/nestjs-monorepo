@@ -11,6 +11,19 @@ A tenant's own business rules, without code. When a record is created or changed
 - **Actions:** set a field, notify people, send a webhook, add a tag.
 - **Try it first** with a simulation that changes nothing. Read what each run did in the run log.
 
+One run of a rule:
+
+```mermaid
+flowchart TD
+    T["Record created<br/>or updated"] --> C{Condition holds?}
+    C -->|no| S[No run]
+    C -->|yes| A{Actions allowed?}
+    A -->|no| F["Failed run<br/>(5 in a row: rule off)"]
+    A -->|yes| L{"Under 100<br/>an hour?"}
+    L -->|no| W["Waits its turn,<br/>then checks again"]
+    L -->|yes| R["All actions, in<br/>one transaction"]
+```
+
 ## Use it
 
 Generate a feature with it:

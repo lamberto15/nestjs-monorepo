@@ -128,6 +128,22 @@ describe('migrations (e2e)', () => {
     }
   }, 60_000);
 
+  it('says, without DATABASE_MAINTENANCE_URL, that the maintenance role is not made', async () => {
+    const database = await empty();
+    const lines: string[] = [];
+    try {
+      await migrateAll(
+        { ownerUrl: database.ownerUrl, appUrl: database.appUrl },
+        { migrations: ALL, log: (line) => lines.push(line) },
+      );
+      expect(
+        lines.filter((line) => line.startsWith('DATABASE_MAINTENANCE_URL')),
+      ).toHaveLength(1);
+    } finally {
+      await database.drop();
+    }
+  }, 60_000);
+
   it('lets go of its locks when a transaction in progress has one it needs, and starts again', async () => {
     const database = await empty();
     const first = {

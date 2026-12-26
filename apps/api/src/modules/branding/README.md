@@ -63,4 +63,4 @@ Operators set values or the lock for every tenant through [settings](../settings
 ## Remove it
 
 `pnpm module:remove branding` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)).
-Remove documents first. The web app also calls `/v1/branding` (`lib/branding.ts`, the setup steps), so delete or mark that code.
+Remove documents first. In the web app, the branding page, the tenant's logo and colour, and the setup checklist's step go with it.

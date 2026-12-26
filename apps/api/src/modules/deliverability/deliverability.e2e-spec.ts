@@ -242,7 +242,7 @@ describe('email deliverability (e2e)', () => {
     ).toMatchObject({ reason: 'soft_bounce', softBounces: 2, events: 3 });
   });
 
-  it('keeps the strongest reason: a complaint outranks a later hard bounce, a hard bounce replaces a soft one', async () => {
+  it('keeps the strictest reason: a hard bounce replaces a complaint or a soft bounce, a later complaint replaces neither it nor a manual entry', async () => {
     const address = `rank-${randomUUID().slice(0, 6)}@example.com`;
     await post(snsNotification(complaint(address)));
     const complained = await entry(address);
@@ -252,9 +252,30 @@ describe('email deliverability (e2e)', () => {
     });
     await post(snsNotification(bounce(address)));
     expect(await entry(address, (row) => row.events === 2)).toMatchObject({
-      reason: 'complaint',
+      reason: 'hard_bounce',
       suppressedAt: complained!.suppressedAt,
     });
+    await post(snsNotification(complaint(address)));
+    expect(await entry(address, (row) => row.events === 3)).toMatchObject({
+      reason: 'hard_bounce',
+    });
+    const manual = `manual-${randomUUID().slice(0, 6)}@example.com`;
+    await db.insert(mailSuppressions).values({
+      address: manual,
+      reason: 'manual',
+      source: 'manual',
+      suppressedAt: new Date(),
+    });
+    await post(snsNotification(complaint(manual)));
+    expect(await entry(manual, (row) => row.events === 1)).toMatchObject({
+      reason: 'manual',
+      source: 'manual',
+    });
+    const essential = await suppression.check([address, manual], {
+      essential: true,
+      mail: 'Reset',
+    });
+    expect([...essential.keys()].sort()).toEqual([address, manual].sort());
     const soft = `soft-hard-${randomUUID().slice(0, 6)}@example.com`;
     await post(snsNotification(bounce(soft, 'Transient')));
     await entry(soft);

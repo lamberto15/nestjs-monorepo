@@ -279,7 +279,9 @@ export class ListsService implements OnModuleInit {
 
   /** Whether the principal may read the subject's list description (ListPolicy). */
   mayRead(principal: Principal | null, subject: string): Promise<boolean> {
-    const { readable } = this.source(subject);
+    const readable = this.others.find((o) => o.subject === subject)?.readable;
+    // Neither a record, a list nor a reference target (only its options are asked for): a 404.
+    if (!readable && !referenceTargetOf(subject)) this.source(subject);
     return readable
       ? readable(principal)
       : this.access.can(principal, 'read', subject);

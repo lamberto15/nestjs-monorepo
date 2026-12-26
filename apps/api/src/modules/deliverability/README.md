@@ -8,7 +8,8 @@ Keeps the mail the app sends out of the spam folder. Mail providers report bounc
 - **Keeps a suppression list** for the whole deployment, all tenants together. The mail worker asks it before every send.
 - **Hard bounce, complaint and manual entries** stay until removed.
 - **Soft bounces** suppress after `MAIL_SOFT_BOUNCE_THRESHOLD` in a row, then expire. A delivery resets the count.
-- **Essential mail** (`@EssentialMail()`) still reaches a complaint or soft-bounce address. It never reaches a hard bounce or a manual entry, unless a later complaint replaced that entry's reason.
+- **Essential mail** (`@EssentialMail()`) still reaches a complaint or soft-bounce address. It never reaches a hard bounce or a manual entry.
+- **An entry never gets looser.** A hard bounce replaces any other reason. A complaint replaces only a soft bounce.
 - **Restricts mail per tenant** through the `mail.delivery` setting and the `mail.perDay` quota.
 
 ## Use it
@@ -85,4 +86,4 @@ JSON bodies are read from the raw bytes (`rawBody: true`). SNS posts `text/plain
 
 ## Remove it
 
-`pnpm module:remove deliverability` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). No other module needs to go first. Change the web app's suppressions page by hand.
+`pnpm module:remove deliverability` is a dry run; `--apply` does it ([removing a module](../../../../../docs/removing-a-module.md)). No other module needs to go first. The web app's mail suppressions page goes with it.

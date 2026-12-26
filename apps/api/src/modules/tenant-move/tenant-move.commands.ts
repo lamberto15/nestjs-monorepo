@@ -192,7 +192,7 @@ export class TenantExportCommand extends Moving {
               );
               frozenHere = true;
             }
-            return this.moves.export(this.actor, tenant.id, out);
+            return this.moves.export(this.actor, tenant.id, out, by(operator));
           },
         },
         options,
@@ -284,7 +284,8 @@ export class TenantImportCommand extends Moving {
         this.confirmer,
         {
           summary,
-          apply: () => this.moves.import(this.actor, dir!, key),
+          apply: (operator) =>
+            this.moves.import(this.actor, dir!, key, by(operator)),
         },
         options,
       ),

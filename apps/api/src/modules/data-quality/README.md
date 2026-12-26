@@ -88,7 +88,7 @@ curl 'http://localhost:3000/v1/data-quality/subjects/Invoice/findings?severity=e
 
 - A duplicate finding keeps at most 50 other records, first by id.
 - Without `.matchable()`, every scan batch reads all the tenant's records for that rule.
-- A scan older than one hour is taken as lost, and a new one may start.
+- A scan with no batch left in the queue, a minute after it started, is taken as lost: a new one may start.
 - A batch that fails its last attempt marks the scan `failed`.
 - Records in the recycle bin are not checked.
 - Money and JSON fields can't be recommended or matched as duplicates.

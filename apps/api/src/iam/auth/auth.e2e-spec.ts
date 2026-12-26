@@ -256,6 +256,28 @@ describe('sign-in and the principal (e2e)', () => {
       expect(tenant.map((entry) => entry.actor)).toEqual([`user:${user.id}`]);
     });
 
+    it("tells the tenant's entry the device, for a success and a failure", async () => {
+      const { email, tenantId } = await createUser(app);
+      const userAgent =
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+      for (const password of [TEST_PASSWORD, 'not the password']) {
+        await app.inject({
+          method: 'POST',
+          url: '/v1/auth/sign-in',
+          headers: { 'user-agent': userAgent },
+          payload: { email, password },
+        });
+      }
+      await app.get(AuditListeners).settled();
+      for (const action of ['member.signed-in', 'member.sign-in-failed']) {
+        const [entry] = await entries(tenantId, action);
+        expect(entry!.details).toEqual({
+          method: 'password',
+          userAgent: 'Chrome on macOS',
+        });
+      }
+    });
+
     it('refuses an unproved address (verify first), its right password as a wrong one', async () => {
       const { email } = await createUser(app, { emailVerified: false });
       const attempt = async (password: string) => {

@@ -44,6 +44,8 @@ export interface SignedInEvent {
   method: string;
   ip: string;
   userAgent?: string;
+  /** A token client's sign-in; absent for a browser's. */
+  via?: 'token';
   /** The tenant the session acts in, null for none. */
   tenantId: string | null;
 }
@@ -55,6 +57,9 @@ export interface SignInFailedEvent {
   user?: UserPrincipal;
   method: string;
   ip: string;
+  userAgent?: string;
+  /** A token client's sign-in; absent for a browser's. */
+  via?: 'token';
 }
 
 export interface PasswordVerifiedEvent {

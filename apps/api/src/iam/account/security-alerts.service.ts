@@ -21,7 +21,7 @@ import {
 } from './account.mails.js';
 import { AccountWork } from './account-work.js';
 import { AccountRepository } from './account.repository.js';
-import { deviceOf, normalizeIp } from './devices.js';
+import { deviceOf, normalizeIp } from '../auth/devices.js';
 
 /** A device unseen for this long is new again. */
 const KNOWN_DEVICE_DAYS = 30;

@@ -49,7 +49,7 @@ import { AccountRepository } from './account.repository.js';
 import { AccountWork } from './account-work.js';
 import { accountConfig } from './account.config.js';
 import { verifiedEmailOnly } from './account.schemas.js';
-import { deviceLabel } from './devices.js';
+import { deviceLabel } from '../auth/devices.js';
 import type { PasskeyView } from './passkey.schemas.js';
 import { type Passkey, PasskeysRepository } from './passkeys.repository.js';
 import {
@@ -615,7 +615,11 @@ export class PasskeysService implements OnModuleInit {
           ? tenantId
           : null;
     if (tenantId !== undefined && !tenant) {
-      await this.signInFailed(user.email, 'tenant', context.ip, user);
+      await this.signInFailed(user.email, 'tenant', context.ip, {
+        user,
+        userAgent: context.userAgent,
+        via: 'token',
+      });
       throw new UnauthorizedException(t('account.passkeyInvalid'));
     }
     if (tenantId !== undefined && tenant) {
@@ -636,6 +640,7 @@ export class PasskeysService implements OnModuleInit {
       method: 'passkey',
       ip: context.ip,
       userAgent: context.userAgent,
+      via: 'token',
       tenantId: tenant,
     } satisfies SignedInEvent);
     return tokens;
@@ -688,11 +693,12 @@ export class PasskeysService implements OnModuleInit {
     label: string,
     reason: string,
     ip: string,
-    user?: UserPrincipal,
+    /** The account, when the assertion proved one, and its client. */
+    known?: Pick<SignInFailedEvent, 'user' | 'userAgent' | 'via'>,
   ) {
     await this.events.emitAsync(AUTH_EVENTS.signInFailed, {
       email: label,
-      ...(user && { user }),
+      ...known,
       method: `passkey:${reason}`,
       ip,
     } satisfies SignInFailedEvent);

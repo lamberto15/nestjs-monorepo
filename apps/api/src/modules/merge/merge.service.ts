@@ -84,7 +84,8 @@ function setAt(record: Values, name: string, value: unknown) {
  * record's store (hooks, legal hold, audit entries, domain events): the
  * references to the duplicate move to the survivor, the duplicate goes to
  * the recycle bin, the survivor takes the chosen values, `<item>.merged` is
- * audited and published for the add-ons that keep rows about it.
+ * audited and published for other modules.
+ * The add-ons move what they keep about it first (RecordHooks.merged).
  */
 @Injectable()
 export class MergeService {

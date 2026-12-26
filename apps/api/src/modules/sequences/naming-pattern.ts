@@ -212,7 +212,7 @@ export function printValue(value: unknown): string | undefined {
   return text === '' ? undefined : text;
 }
 
-/** The date parts of a moment in a time zone (the app's: APP_TIMEZONE). */
+/** The date parts of a moment in a time zone (sequences: SEQUENCES_TIMEZONE). */
 export function dateValues(at: Date, timeZone: string): DateValues {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en', {

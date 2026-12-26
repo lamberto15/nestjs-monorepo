@@ -42,6 +42,11 @@ import {
   BacklogCountCommand,
   BacklogDiscardCommand,
   BacklogRetryCommand,
+  DeadLetterDiscardCommand,
+  DeadLetterRetryCommand,
+  QueuePauseCommand,
+  QueueResumeCommand,
+  QueueRetryCommand,
 } from './ops.commands.js';
 import { OpsModule } from './ops.module.js';
 
@@ -426,5 +431,59 @@ describe('ops (e2e)', () => {
       .get(BacklogCountCommand)
       .count({ tenant: tenant!.slug });
     expect(counted.outbox.pending.total).toBe(0);
+  });
+
+  // The entries of the routes, as `system:ops`, naming the operator.
+  it('queue:* and dead-letter:* audit what they did, and nothing when refused', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const id = randomUUID();
+    const yes = { yes: true };
+    try {
+      await expect(app.get(QueuePauseCommand).run([QUEUE], {})).rejects.toThrow(
+        /--yes/,
+      );
+      await expect(
+        app.get(DeadLetterDiscardCommand).run([id], {}),
+      ).rejects.toThrow(/--yes/);
+      await app.get(QueuePauseCommand).run([QUEUE], yes);
+      await app.get(QueueResumeCommand).run([QUEUE], yes);
+      await app.get(QueueRetryCommand).run([QUEUE], yes);
+      await app.get(DeadLetterRetryCommand).run([id], yes);
+      await app.get(DeadLetterDiscardCommand).run([], { ...yes, all: true });
+    } finally {
+      log.mockRestore();
+    }
+    const db = app.get<Database>(getDrizzleToken());
+    const entries = await app
+      .get(Tenancy)
+      .run(null, () =>
+        db
+          .select()
+          .from(auditLog)
+          .where(eq(auditLog.actor, 'system:ops'))
+          .orderBy(auditLog.id),
+      );
+    const by = {
+      operator: { user: expect.any(String), host: expect.any(String) },
+      via: 'cli',
+    };
+    const queue = { targetType: 'queue', targetId: QUEUE };
+    expect(entries).toMatchObject([
+      { action: 'ops.queue-paused', ...queue, details: by },
+      { action: 'ops.queue-resumed', ...queue, details: by },
+      {
+        action: 'ops.queue-failed-retried',
+        ...queue,
+        details: { retried: expect.any(Number), ...by },
+      },
+      {
+        action: 'ops.dead-letters-retried',
+        details: { ids: [id], retried: 0, ...by },
+      },
+      {
+        action: 'ops.dead-letters-discarded',
+        details: { ids: 'all', discarded: 0, ...by },
+      },
+    ]);
   });
 });

@@ -21,6 +21,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { tenantQuotas } from '../quotas/quotas.tables.js';
+import { Realtime } from '../realtime/realtime.service.js';
 import { AiModule } from './ai.module.js';
 import { AiRunRetentionJob } from './ai.retention.job.js';
 import { AI, AiService, OUTPUT_KEPT_SECONDS } from './ai.service.js';
@@ -255,8 +256,20 @@ describe('AI helper (e2e)', () => {
       object: { summary: 42 },
       usage: { inputTokens: 5, outputTokens: 5 },
     }));
+    const pushed = vi.spyOn(app.get(Realtime), 'toPrincipal');
     const asked = await ask(team.admin.headers, record.id);
     const run = await done(team.admin.headers, asked.json().id);
+    // The worker's `failed` handler runs after the row is failed.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(
+      pushed.mock.calls.map(([, event, data]) => [event.name, data]),
+    ).toEqual([
+      [
+        'ai.failed',
+        expect.objectContaining({ id: asked.json().id, error: 'invalid' }),
+      ],
+    ]);
+    pushed.mockRestore();
     expect(run).toMatchObject({
       status: 'failed',
       errorCode: 'invalid',

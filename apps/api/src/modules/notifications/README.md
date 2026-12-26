@@ -15,6 +15,18 @@ Tells people and API clients that something happened. Each recipient reads it in
 - **API clients** get a `notification.created` webhook ([webhooks](../webhooks/README.md)), when they subscribed to it.
 - **Sends its own types**: account security alerts (`security.*`) and `security.break-glass-started` to a tenant's administrators.
 
+Where one notification goes:
+
+```mermaid
+flowchart LR
+    N["notify() in your<br/>transaction"] --> D["Worker reads<br/>preferences"]
+    D --> A[In-app and realtime]
+    D -->|immediate| M[Mail]
+    D -->|hourly or daily| G[Digest mail]
+    D -->|push on| P["Web push, after<br/>quiet hours"]
+    D -->|API client| W[Webhook]
+```
+
 ## Use it
 
 Declare your types, and import them in the module that sends them:

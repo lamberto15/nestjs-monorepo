@@ -42,7 +42,7 @@ describe('DataQualityService', () => {
     conditionalFields: vi.fn(),
     sqlFilter: vi.fn(),
   };
-  const queue = { add: vi.fn() };
+  const queue = { add: vi.fn(), getJobs: vi.fn() };
   const audit = { record: vi.fn() };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const scan = { id: 's1', status: 'running', createdAt: new Date(0) };
@@ -54,6 +54,7 @@ describe('DataQualityService', () => {
     registry.find.mockReturnValue(registration);
     access.deniedFields.mockResolvedValue([]);
     access.conditionalFields.mockResolvedValue([]);
+    queue.getJobs.mockResolvedValue([]);
     const moduleRef = await Test.createTestingModule({
       providers: [
         DataQualityService,
@@ -84,6 +85,15 @@ describe('DataQualityService', () => {
       ConflictException,
     );
     expect(repository.insertScan).not.toHaveBeenCalled();
+  });
+
+  it('starts no scan while an old one still has a job in the queue', async () => {
+    repository.lockRunningScan.mockResolvedValue(scan);
+    queue.getJobs.mockResolvedValue([{ data: { scanId: 's1' } }]);
+    await expect(service.startScan(user)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(repository.updateScan).not.toHaveBeenCalled();
   });
 
   it('fails a lost scan and starts another, queued', async () => {

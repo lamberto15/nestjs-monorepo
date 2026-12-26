@@ -137,6 +137,25 @@ describe('account (e2e)', () => {
     return { ...created, agent };
   }
 
+  it("marks a token client's sign-ins in the tenant's log, a refused one too", async () => {
+    const { email, password, tenantId, user } = await createUser(app);
+    for (const tried of [password, 'not the password']) {
+      await browser(app).post('/v1/auth/token', { email, password: tried });
+    }
+    await app.get(AuditListeners).settled();
+    const logged = await app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        db.select().from(auditLog).where(eq(auditLog.targetId, user.id)),
+      );
+    expect(logged.map((entry) => [entry.action, entry.details?.via])).toEqual(
+      expect.arrayContaining([
+        ['member.signed-in', 'token'],
+        ['member.sign-in-failed', 'token'],
+      ]),
+    );
+  });
+
   it('resets a forgotten password once, signing the account out everywhere', async () => {
     const user = await signedIn();
     // The same answer with or without an account.

@@ -152,7 +152,13 @@ describe('incoming webhook senders of a tenant (e2e)', () => {
     ]);
 
     // The sender's retry of the same event id: answered without running the handler.
-    expect(await status(call(sender.path, sender.secret, { id }))).toBe(200);
+    const again = await call(sender.path, sender.secret, { id });
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual({
+      received: true,
+      duplicate: true,
+      handled: true,
+    });
     expect(seen).toHaveLength(1);
 
     // An event nobody handles is acknowledged, not retried.

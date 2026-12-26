@@ -1051,7 +1051,7 @@ export class AiService {
       error?: AiError;
     },
   ) {
-    await this.txHost.withTransaction(async () => {
+    const done = await this.txHost.withTransaction(async () => {
       const done = await this.repository.updateIn(row.id, OPEN, {
         status: outcome.status,
         model: outcome.model,
@@ -1077,7 +1077,12 @@ export class AiService {
           ...(outcome.error ? { error: outcome.error } : {}),
         },
       });
+      return done;
     });
+    // Here: once the run is no longer open, fail() tells nobody.
+    if (done && outcome.error) {
+      this.tellFailed(principal, done, outcome.error);
+    }
     await this.spend(billableTokens(outcome.usage));
   }
 
@@ -1110,12 +1115,20 @@ export class AiService {
       }
       return failed;
     });
-    if (!failed) return;
-    this.realtime.toPrincipal(principal as Principal, aiFailed, {
-      id: failed.id,
-      subject: failed.subject,
-      recordId: failed.recordId,
-      error: reason,
+    if (failed) this.tellFailed(principal, failed, reason);
+  }
+
+  /** After the commit that failed the run: the one `ai.failed` its requester hears. */
+  private tellFailed(
+    principal: Pick<Principal, 'kind' | 'id'>,
+    run: AiRunRow,
+    error: AiError,
+  ) {
+    this.realtime.toPrincipal(principal, aiFailed, {
+      id: run.id,
+      subject: run.subject,
+      recordId: run.recordId,
+      error,
     });
   }
 

@@ -15,7 +15,12 @@ import { AuditService } from '../../iam/audit/audit.service.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { Records } from '../records/records.service.js';
 import { TagsRepository } from './tags.repository.js';
-import type { CreateTagDto, TagRef, UpdateTagDto } from './tags.schemas.js';
+import {
+  type CreateTagDto,
+  MAX_RECORD_TAGS,
+  type TagRef,
+  type UpdateTagDto,
+} from './tags.schemas.js';
 import { TagsRegistry } from './tags.registry.js';
 import type { tags } from './tags.tables.js';
 
@@ -264,6 +269,15 @@ export class TagsService {
     const wanted = keep ? [...new Set([...before, ...asked])] : asked;
     const added = wanted.filter((id) => !before.includes(id));
     const removed = before.filter((id) => !wanted.includes(id));
+    // Only an addition: a merge's union stays as it is.
+    if (added.length && wanted.length > MAX_RECORD_TAGS) {
+      throw invalid([
+        {
+          path: 'tagIds',
+          message: `A record takes at most ${MAX_RECORD_TAGS} tags`,
+        },
+      ]);
+    }
     if (removed.length) {
       await this.repository.unlinkExcept(subject, recordId, wanted);
     }

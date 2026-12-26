@@ -70,9 +70,9 @@ export const schema = z.object({
     'comma-separated `TEAMID.bundle.identifier`',
   ),
   /**
-   * Android apps Play Integrity vouches for: `package.name:AA:BB:…`
-   * (the signing certificate's SHA-256 fingerprint (comma-separated; the fingerprint as `keytool`
-   * prints it, 32 colon-separated hex pairs).
+   * Android apps Play Integrity vouches for: `package.name:AA:BB:…`,
+   * comma-separated (the signing certificate's SHA-256 fingerprint as
+   * `keytool` prints it, 32 colon-separated hex pairs).
    */
   APP_ATTESTATION_ANDROID_APPS: list().refine(
     (apps) =>
