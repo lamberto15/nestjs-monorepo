@@ -70,6 +70,7 @@ export const nestrixModule = () =>
       // A collector that refuses the data (401, 403, 429) is counted in
       // telemetry_rejected (core/metrics), so an alert sees it.
       export: {
+        profiler: config.nestrixProfiler,
         // Room for a server far away: a full process makes some 11,000 spans a
         // second, and the defaults (512 a send, 2,048 waiting) lose the first
         // of them at 150 ms and a third at 300 ms. Memory only while they wait.

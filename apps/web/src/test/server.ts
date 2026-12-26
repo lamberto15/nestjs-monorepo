@@ -90,6 +90,11 @@ export const handlers = [
   http.post('/v1/client-errors', () => new HttpResponse(null, { status: 204 })),
   // capability:client-errors end
   http.get('/v1/auth/me', () => problem(401, 'unauthorized')),
+  // Asked when the user menu opens; no build is named in tests.
+  http.get('/version.json', () => HttpResponse.json({ sha: '', version: '' })),
+  http.get('/health/version', () =>
+    HttpResponse.json({ sha: '', version: '' }),
+  ),
   http.get('/v1/auth/methods', () => HttpResponse.json(allMethods)),
   http.get('/v1/features', () => HttpResponse.json(allFeatures)),
   http.get('/v1/settings', () => HttpResponse.json({ items: [] })),

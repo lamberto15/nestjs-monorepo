@@ -513,7 +513,6 @@
     "tab": "This tab",
     "web": "Deployed web",
     "api": "API",
-    "notChecked": "Not checked",
     "current": "Up to date with deployed web",
     "stale": "Update available",
     "unknownStatus": "Version unknown",

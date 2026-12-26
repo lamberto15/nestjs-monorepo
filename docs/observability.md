@@ -21,6 +21,8 @@ For a collector across the internet, add its credential in `OTEL_EXPORTER_OTLP_H
 
 **What it costs:** with Nestrix, about a fifth more work per request, and 50 KB per trace on its server. `NESTRIX_SAMPLE_RATE=0.1` stores a tenth. Failed requests are always sent.
 
+**CPU profiles:** set `NESTRIX_PROFILER=on`, and an admin of the Nestrix server can record what a running process spends its CPU on, from the **Profiler** tab. Off by default: a capture pauses the process for tens of milliseconds.
+
 ### Traces in development
 
 ```bash
