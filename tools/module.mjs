@@ -752,13 +752,16 @@ export function appModuleEdit(ts, text, target) {
 export function docsOf(root, target) {
   const links = [];
   const mdFiles = files(root, '**/*.md').filter(
-    (file) => !under(file, target.dir) && !file.includes('node_modules'),
+    (file) =>
+      !under(file, target.dir) &&
+      !file.includes('node_modules') &&
+      !under(file, 'website/generated'), // written again by the site's build
   );
   const moduleRef = new RegExp(`(?:^|[^\\w/-])${target.id}(?:$|[^\\w-])`);
   for (const file of mdFiles) {
     read(root, file)
       .split('\n')
-      .forEach((line, at) => {
+      .forEach((line, at, lines) => {
         const into = [...line.matchAll(/\]\(([^)\s#]+)/g)].some(([, href]) => {
           if (/^[a-z]+:/i.test(href)) return false;
           const to = rel(root, path.resolve(root, path.dirname(file), href));
@@ -766,10 +769,13 @@ export function docsOf(root, target) {
         });
         const mentioned = !into && moduleRef.test(line);
         if (!into && !mentioned) return;
-        // A line that is only a link to it (a list's entry) goes with it;
-        // a sentence that links to or mentions it is the adopter's to rewrite.
+        // A list's entry for it, the link alone or `[name](link): what it is`
+        // on one line, goes with it (docs/modules.md); a sentence that links
+        // to or mentions it is the adopter's to rewrite.
         const alone =
-          into && /^\s*[-*]\s*\[[^\]]*\]\([^)]*\)[.;,]?\s*$/.test(line);
+          into &&
+          /^\s*[-*]\s*\[[^\]]*\]\([^)]*\)([.;,]?\s*$|: )/.test(line) &&
+          !/^\s+[^\s*-]/.test(lines[at + 1] ?? '');
         links.push({ file, line: at + 1, text: line.trim(), alone });
       });
   }
@@ -1211,7 +1217,7 @@ export function describe(p) {
     'Docs linking to it:',
     p.docs.links.map(
       (l) =>
-        `${l.file}:${l.line} ${l.alone ? '(removed: a line that is only the link)' : '(rewrite it)'}  ${l.text}`,
+        `${l.file}:${l.line} ${l.alone ? '(removed: its entry in a list)' : '(rewrite it)'}  ${l.text}`,
     ),
   );
   list(
