@@ -1,10 +1,20 @@
 import { Logger } from '@nestjs/common';
-import { and, eq, isNotNull, not, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  isNotNull,
+  not,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import {
   boolean,
   index,
   PgDialect,
   pgTable,
+  QueryBuilder,
   text,
   timestamp,
   uuid,
@@ -85,8 +95,15 @@ describe('RetentionRules', () => {
         },
         (t) => [index('jobs_idx').on(t.tenantId, t.endedAt).where(condition!)],
       );
-    const { status, urgent, email, endedAt } = jobs();
+    const { id, status, urgent, email, endedAt } = jobs();
     const done = eq(status, 'DONE');
+    // What a hold keeps: a subquery, with an `and` of its own.
+    const notHeld = notExists(
+      new QueryBuilder()
+        .select({ id: things.id })
+        .from(things)
+        .where(and(eq(things.id, id), eq(things.email, 'DONE'))),
+    );
     const warns = (
       condition: SQL,
       over: Partial<RetentionRule>,
@@ -112,6 +129,17 @@ describe('RetentionRules', () => {
     it.each<[string, SQL, Partial<RetentionRule>, boolean?]>([
       ['its where', sql`${status} = 'DONE'`, { where: done }],
       ['a part of its where', done, { where: and(eq(urgent, true), done) }],
+      ['a part beside a subquery', done, { where: and(done, notHeld) }],
+      [
+        'a part beside an or',
+        done,
+        { where: and(or(eq(urgent, true), isNotNull(email)), done) },
+      ],
+      [
+        'a part beside a text with a parenthesis',
+        done,
+        { where: and(eq(email, "it's :("), done) },
+      ],
       ['rows with a date', isNotNull(endedAt), {}],
       [
         'rows not yet anonymised',
@@ -138,6 +166,16 @@ describe('RetentionRules', () => {
       ['another where among the live rows', done, {}, true],
       ['fewer rows', and(done, eq(urgent, true))!, { where: done }],
       ['one side of an or', done, { where: or(done, eq(urgent, true)) }],
+      [
+        'one side of an or in an and',
+        done,
+        { where: and(notHeld, or(done, eq(urgent, true))) },
+      ],
+      [
+        'what its subquery asks of another table',
+        sql`email = 'DONE'`,
+        { where: and(done, notHeld) },
+      ],
       [
         'what a not refuses',
         done,

@@ -91,23 +91,47 @@ export class RetentionRegistration {
 
 const dialect = new PgDialect();
 
+/** What `text` joins with `and`, itself when with `or`; what is in parentheses or quotes joins nothing. */
+function joined(text: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  /** Whether the parenthesis it starts with closes at its end. */
+  let enclosed = text.startsWith('(');
+  for (const [token] of text.matchAll(/'[^']*'| and | or |[^]/g)) {
+    if (token === '(') depth++;
+    else if (token === ')') depth--;
+    else if (depth === 0) {
+      enclosed = false;
+      if (token === ' or ') return [text];
+      if (token === ' and ') {
+        parts.push('');
+        continue;
+      }
+    }
+    parts[parts.length - 1] += token;
+  }
+  if (enclosed) return joined(text.slice(1, -1).trim());
+  return parts.length > 1
+    ? parts.flatMap((part) => joined(part.trim()))
+    : parts;
+}
+
 /**
  * The terms `condition` joins with `and`, as SQL text with their values, bare
  * column names, lower case and single spaces: an index and a rule may each
- * write one their own way. Joined in another way (`or`, `not (…)`, a
- * subquery), it stays whole.
+ * write one their own way. One joined in another way (`or`, `not (…)`, a
+ * subquery) stays whole.
  */
-const terms = (condition: SQL) => {
+const terms = (condition: SQL) =>
   // In a `sql` of its own: inlineParams() marks what it is called on.
-  const text = dialect
-    .sqlToQuery(sql`${condition}`.inlineParams())
-    .sql.toLowerCase()
-    .replace(/"\w+"\.|"/g, '')
-    .replace(/\s+/g, ' ');
-  return (
-    /\bor\b|\bnot ?\(|\bselect\b/.test(text) ? [text] : text.split(' and ')
-  ).map((term) => term.replace(/^[( ]+|[) ]+$/g, ''));
-};
+  joined(
+    dialect
+      .sqlToQuery(sql`${condition}`.inlineParams())
+      .sql.toLowerCase()
+      .replace(/"\w+"\.|"/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
 
 /** What a run asks of a row beside its age: that it has one, that it is live (it reads a recycle bin apart), and the rule's own conditions. */
 const asked = ({ table, ageColumn, where, anonymise }: RetentionRule) =>
