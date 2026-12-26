@@ -98,6 +98,7 @@ Each step needs the one before it.
    - In `app.module.ts`, `src/module-graph.spec.ts`, `knip.jsonc`, `tools/ci/raw-sql.allow.json` and web files with `capability:` blocks: take the release's changes, without the lines of modules you removed.
    - In a template file you edited: keep both edits, by hand.
 4. **Remove again what came back.** Run `pnpm install`. Then run `pnpm module:remove <name> --apply` for each module you removed whose folder the merge brought back. It keeps the tables. If `packages/api-client/openapi.json` still has conflict markers, it warns and finds the module's web pages by name only.
+   Links to a removed module also come back, on pages the release changed. They lead nowhere but break nothing: `git grep -n "modules/<name>/README.md"` lists them.
 5. **Regenerate:**
    - `pnpm --filter <workspace> remove <package>` for a removed module's dependency that the release's lockfile brought back (`pnpm knip` names it)
    - the generated fixture and its migration ([adding a feature](adding-a-feature.md#examples))
@@ -135,13 +136,33 @@ git merge --allow-unrelated-histories -s ours template/v0.24.0 -m "chore: connec
 
 ## A project older than 0.24.0
 
-It keeps working as it did. It has the template's history, so it merges the tags of that history:
+It has the template's whole history, so it merges the tags of that history (`v0.25.0`, without `template/`). They also bring what only the template uses: its site, its release workflows, and the parts between `template-only` marks. A clean copy (`template/v0.25.0`) has none of that. Change to those once:
 
-```bash
-git fetch template --tags
-pnpm template:check v0.25.0
-git merge v0.25.0
-```
+1. Merge the release's own tag, and [resolve the conflicts](#resolve-in-this-order):
+
+   ```bash
+   git fetch template --tags
+   pnpm template:check v0.25.0
+   git merge v0.25.0
+   ```
+
+2. Take out what only the template uses, then the parts between the `template-only begin` and `template-only end` marks that the second command lists:
+
+   ```bash
+   git rm -r website tools/starter .github/workflows/docs.yml .github/workflows/starter.yml .github/workflows/release.yml packages/create-nestjs-monorepo
+   git grep -n template-only
+   ```
+
+3. Connect the clean copy of the same release, and take only those from then on:
+
+   ```bash
+   git config remote.template.fetch '+refs/tags/template/*:refs/tags/template/*'
+   git config remote.template.tagOpt --no-tags
+   git fetch template
+   git merge --allow-unrelated-histories -s ours template/v0.25.0 -m "chore: connect the template's 0.25.0"
+   ```
+
+   `-s ours` changes no file. The next upgrade is `git merge template/v0.26.0`, like any other project's.
 
 Its own versions stay `app-v1.2.3`, because the template's `v*` tags are in it. The history it has can't be taken out without rewriting its own commits, so leave it.
 
