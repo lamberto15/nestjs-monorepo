@@ -3,6 +3,7 @@ import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
 import { unwrap } from '@nestjs-monorepo/api-client';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { cn } from 'cn';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -151,9 +152,10 @@ export function Dashboard() {
           // min-w-0: a grid item is at least as wide as its content, so when
           // the window narrows (or zooms in) a chart's last width would hold
           // its column, and the page, wide instead of shrinking to fit.
+          // empty:hidden: a card with nothing to show leaves no gap.
           <div
             key={card.id}
-            className={card.wide ? 'min-w-0 lg:col-span-2' : 'min-w-0'}
+            className={cn('min-w-0 empty:hidden', card.wide && 'lg:col-span-2')}
           >
             <LazyPart loading={<Spinner />}>
               <card.component />
