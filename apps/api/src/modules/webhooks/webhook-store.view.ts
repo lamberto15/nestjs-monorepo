@@ -52,6 +52,8 @@ export const storeEndpoints = store.table('endpoints', {
   tenant: text('tenant'),
   secrets: jsonb('secrets').$type<WebhookEndpointRecord['secrets']>().notNull(),
   enabled: boolean('enabled').notNull(),
+  /** Since when every attempt failed; null once one succeeds. */
+  failingSince: bigint('failing_since', { mode: 'number' }),
 });
 
 /** Outgoing messages stored by `@nestjs/webhooks` (`tenant` is the API client's id). */
