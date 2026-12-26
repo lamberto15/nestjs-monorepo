@@ -82,6 +82,8 @@ jobs:
             git fetch "$remote" starter:starter
           fi
           node tools/starter/starter.mjs
+          # Refused when a workflow changed: push the copy by hand, then rerun
+          # (docs/upgrading.md, the maintainer's step 4).
           git push --atomic "$remote" starter "refs/tags/template/v$VERSION"
       - name: Test the package
         working-directory: packages/create-nestjs-monorepo

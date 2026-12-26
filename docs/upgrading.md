@@ -161,7 +161,15 @@ Its own versions stay `app-v1.2.3`, because the template's `v*` tags are in it. 
    ```
 
 3. Wait until CI passes on that commit and `publish.yml` has built its image (`sha-<commit>`).
-4. Tag it:
+4. If `.github/workflows` changed since the last release, push the clean copy yourself. GitHub refuses a changed workflow from `release.yml`'s own token, and the release then skips this step:
+
+   ```bash
+   git fetch origin +starter:starter
+   node tools/starter/starter.mjs
+   git push --atomic origin starter template/v0.2.0
+   ```
+
+5. Tag it:
 
    ```bash
    git tag v0.2.0
