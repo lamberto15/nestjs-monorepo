@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   // Vite injects this global into production bundles; test runs do not use
   // vite.config.ts, so provide the local/unknown-build default explicitly.
-  define: { __APP_GIT_SHA__: JSON.stringify('') },
+  define: { __APP_GIT_SHA__: "''", __APP_VERSION__: "''" },
   plugins: [react()],
   resolve: {
     alias: [

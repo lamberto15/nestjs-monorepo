@@ -291,6 +291,14 @@ jobs:
           cleanup: false
       - id: date
         run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: app
+        name: The app's version (package.json; none shows the commit alone)
+        run: |
+          version=$(jq -r '.version // ""' package.json)
+          # template-only begin
+          version=$(jq -r .version template.json)
+          # template-only end
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           # No build-record artifact: nothing reads it, and it counts toward
@@ -304,6 +312,7 @@ jobs:
           # from the cache unless this changes; a day's value picks up OS fixes.
           build-args: |
             GIT_SHA=${{ github.sha }}
+            APP_VERSION=${{ steps.app.outputs.version }}
             APT_DATE=${{ steps.date.outputs.date }}
           cache-from: type=gha
           # Main and the nightly run write the cache; pull requests only read it.
@@ -333,6 +342,14 @@ jobs:
           cleanup: false
       - id: date
         run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: app
+        name: The app's version (package.json; none shows the commit alone)
+        run: |
+          version=$(jq -r '.version // ""' package.json)
+          # template-only begin
+          version=$(jq -r .version template.json)
+          # template-only end
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
@@ -342,6 +359,7 @@ jobs:
           tags: app:ci
           build-args: |
             GIT_SHA=${{ github.sha }}
+            APP_VERSION=${{ steps.app.outputs.version }}
             APT_DATE=${{ steps.date.outputs.date }}
           cache-from: type=gha
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1

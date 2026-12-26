@@ -20,6 +20,8 @@ Sometimes you must edit `core`, `iam` or a shipped module. Keep the edit small a
 
 ## Your own version tags
 
+Before you tag, put the number in the root `package.json` (`"version": "1.2.3"`) and push. The image is built from that commit, and the web app's user menu shows `1.2.3` beside the commit. Without a `version`, it shows the commit alone.
+
 Tag your versions `v1.2.3`: `publish.yml` then gives the image the tags `1.2.3` and `1.2`. The template's own tags all start with `template/`.
 
 Push a tag by name: `git push origin v1.2.3`. `git push --tags` would send the template's tags too.

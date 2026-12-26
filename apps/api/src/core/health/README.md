@@ -6,7 +6,7 @@ Readiness, liveness and version probes for load balancers and orchestrators, in 
 
 - **Readiness:** 200 when every check passes, 503 with the failing checks when one does not. Each check has 2 seconds.
 - **Liveness:** 200 while the process serves requests, even while it drains. It checks no dependency.
-- **Version:** `{ "sha": "…" }` from `GIT_SHA`, empty when unknown. The web app's user menu shows it beside its own `/version.json`.
+- **Version:** `{ "sha": "…", "version": "…" }` from `GIT_SHA` and `APP_VERSION`, each empty when unknown. The web app's user menu shows them beside its own `/version.json`.
 - **Shutdown:** readiness answers 503 as soon as shutdown starts. This lasts while queue workers finish their jobs.
 - **Drain:** after SIGTERM, readiness stays 503 for `SHUTDOWN_DRAIN_MS` before the server closes.
 - **Open to probes:** the health routes are public, never rate limited or request-logged, and answer during maintenance.
@@ -43,7 +43,7 @@ List it in your module's providers. To ask it only in some [process roles](../qu
 | `GET /health/ready` | Anyone | Readiness. |
 | `GET /health` | Anyone | The same as `/health/ready`. |
 | `GET /health/live` | Anyone | Liveness. |
-| `GET /health/version` | Anyone | The commit being run. |
+| `GET /health/version` | Anyone | The version and the commit being run. |
 
 ## Settings
 

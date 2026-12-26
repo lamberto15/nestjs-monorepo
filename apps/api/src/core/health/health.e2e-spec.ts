@@ -78,7 +78,7 @@ describe('health', () => {
     expect(response.json()).toMatchObject({ status: 'ok', info: {} });
   });
 
-  it('GET /health/version names the commit being run, empty when unknown', async () => {
+  it('GET /health/version names the version and the commit being run, empty when unknown', async () => {
     // What the web app's user menu asks (apps/web, build-info.tsx).
     const version = async (of: NestNodeApplication) => {
       const response = await of.inject({
@@ -90,20 +90,22 @@ describe('health', () => {
     };
     const sha = 'a'.repeat(40);
     vi.stubEnv('GIT_SHA', sha);
+    vi.stubEnv('APP_VERSION', '1.2.3');
     const built = await bootModules(DatabaseModule, HealthModule).finally(() =>
       vi.unstubAllEnvs(),
     );
     try {
-      expect(await version(built)).toEqual({ sha });
+      expect(await version(built)).toEqual({ sha, version: '1.2.3' });
     } finally {
       await built.close();
     }
     vi.stubEnv('GIT_SHA', '');
+    vi.stubEnv('APP_VERSION', '');
     const unknown = await bootModules(DatabaseModule, HealthModule).finally(
       () => vi.unstubAllEnvs(),
     );
     try {
-      expect(await version(unknown)).toEqual({ sha: '' });
+      expect(await version(unknown)).toEqual({ sha: '', version: '' });
     } finally {
       await unknown.close();
     }

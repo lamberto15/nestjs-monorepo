@@ -15,6 +15,9 @@ export const schema = z.object({
   GIT_SHA: optional().describe(
     "The commit being run (the image's build argument): the release in traces and error reports, and what GET /health/version answers.",
   ),
+  APP_VERSION: optional().describe(
+    "The app's version, for people (the image's build argument, from package.json): GET /health/version answers it beside the commit.",
+  ),
   NODE_ENV: optional(),
   OBSERVE_APP_KEY: secret(optional()).describe(
     "NestJS Observe (traces, metrics, errors, logs): on when both keys are set (your project's API keys page, or `npx @nestjs/observe link`).",
@@ -63,6 +66,7 @@ export const observabilityConfig = registerAs('observability', () => {
   return {
     serviceName: env.SERVICE_NAME,
     release: env.GIT_SHA,
+    version: env.APP_VERSION,
     environment: env.NODE_ENV,
     observeKey: env.OBSERVE_APP_KEY,
     observeSecret: env.OBSERVE_APP_SECRET,

@@ -100,7 +100,7 @@ The `Dockerfile` has a build stage and a final stage with production dependencie
 
 - **A tag is refused** when its commit has no image: it is not on `main`, its CI failed, or the image is still publishing. Push the tag again once the image exists.
 - **No `latest`:** a deployment names the version it runs.
-- **In each image:** its commit (`GIT_SHA`, `org.opencontainers.image.revision`), a provenance attestation and an SBOM.
+- **In each image:** its commit (`GIT_SHA`, `org.opencontainers.image.revision`), the `version` of the root `package.json` when it has one (`APP_VERSION`), a provenance attestation and an SBOM.
 - **Who may pull** is the package's visibility on GitHub. A host pulls a private one with a token that may read packages.
 
 <!-- template-only begin -->

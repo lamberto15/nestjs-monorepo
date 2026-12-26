@@ -17,6 +17,7 @@ const api = process.env.API_URL ?? 'http://localhost:3000';
 const proxy = devProxy(api);
 
 const gitSha = process.env.GIT_SHA ?? '';
+const version = process.env.APP_VERSION ?? '';
 const webRoot = fileURLToPath(new URL('.', import.meta.url));
 // Behind a local HTTPS proxy (`https://app.example.test` → this dev server):
 // its host name, from the environment or a git-ignored apps/web/.env.local
@@ -36,7 +37,10 @@ const lazyLanguages = readdirSync(new URL('./src/locales', import.meta.url))
   .toSorted();
 
 export default defineConfig({
-  define: { __APP_GIT_SHA__: JSON.stringify(gitSha) },
+  define: {
+    __APP_GIT_SHA__: JSON.stringify(gitSha),
+    __APP_VERSION__: JSON.stringify(version),
+  },
   plugins: [
     {
       name: 'build-version-manifest',
@@ -45,7 +49,7 @@ export default defineConfig({
         this.emitFile({
           type: 'asset',
           fileName: 'version.json',
-          source: JSON.stringify({ sha: gitSha }),
+          source: JSON.stringify({ sha: gitSha, version }),
         });
       },
     },
