@@ -55,10 +55,15 @@ export const EXPLORER_PAGE = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>API reference | nestjs-monorepo</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <p style="font: 16px/1.6 system-ui; padding: 2rem">
+        Loading the reference (1.6 MB)… The <a href="../api-reference">list of routes</a> opens at once.
+      </p>
+    </div>
     <script src="scalar.js"></script>
     <script>
       Scalar.createApiReference('#app', {
