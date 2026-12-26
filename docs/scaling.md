@@ -23,7 +23,7 @@ The balancer needs no sticky sessions. It must let WebSockets through.
 
 ## Connections
 
-Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), and a worker 3 more for work across tenants (`DATABASE_MAINTENANCE_POOL_MAX`). The sum over all processes must stay under PostgreSQL's `max_connections`.
+Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), kept through 10 minutes of rest, and a worker 3 more for work across tenants (`DATABASE_MAINTENANCE_POOL_MAX`). The sum over all processes must stay under PostgreSQL's `max_connections`.
 
 Past that, put a pooler in front, in transaction mode. For PgBouncer:
 

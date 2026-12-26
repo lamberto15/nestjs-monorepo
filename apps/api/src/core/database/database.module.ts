@@ -47,6 +47,13 @@ const ANSWER_MARGIN_MS = 5_000;
           });
         }
         const limits = {
+          // pg closes a connection after 10 s of rest, and a new one pays for
+          // the sign-in and ten times the first queries (5 ms, not 0.5): every
+          // page opened after a pause. Kept, and probed so that no firewall
+          // on the way forgets it.
+          idleTimeoutMillis: 600_000,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: 60_000,
           // Fail fast when the pool is exhausted, never hang.
           connectionTimeoutMillis: config.poolTimeoutMs,
           // Server-side limits, so a slow query or a forgotten transaction
