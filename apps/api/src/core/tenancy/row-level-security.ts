@@ -642,6 +642,30 @@ async function assertWall(
   }
 }
 
+/**
+ * PostgreSQL's statistics have a tenant's rows soon after it brings many.
+ * It takes a tenant it has not seen for one of no rows, and then finds one
+ * row by its id by reading every row of the tenant (60,000 for one lead, in
+ * a load test). By default it looks again once a tenth of the table has
+ * changed: in a table of millions, not for months. A table with a setting
+ * of its own keeps it.
+ */
+async function analyzeOften(owner: ClientBase, log: (line: string) => void) {
+  const { rows } = await owner.query<{ name: string }>(
+    `select c.oid::regclass::text as name from pg_class c
+     join pg_attribute a on a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped
+     where c.relkind = 'r' and c.relowner = current_user::regrole
+       and not exists (select from unnest(c.reloptions) o where o like 'autovacuum_analyze_%')
+     order by 1`,
+  );
+  for (const { name } of rows) {
+    await owner.query(
+      `alter table ${name} set (autovacuum_analyze_threshold = 500, autovacuum_analyze_scale_factor = 0.001)`,
+    );
+  }
+  if (rows.length) log(`Statistics kept fresh on ${rows.length} tables.`);
+}
+
 /** Row-level security: the isolation of this app (tenant-isolation.ts). */
 export const rowLevelSecurity: TenantIsolation = {
   tableWall: tenantPolicies,
@@ -687,6 +711,7 @@ export const rowLevelSecurity: TenantIsolation = {
     }
     const search = await ensureSearch(owner, { app, tenant: CURRENT_TENANT });
     await assertWall(owner, search);
+    await analyzeOften(owner, log);
   },
 
   // A tenant is a row of `tenants`: its rows need no storage of their own.

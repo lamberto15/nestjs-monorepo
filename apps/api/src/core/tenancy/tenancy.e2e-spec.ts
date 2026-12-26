@@ -692,6 +692,39 @@ describe('the wall at migrate (e2e)', { timeout: 60_000 }, () => {
     };
   }
 
+  it("keeps a tenant table's statistics fresh, and a setting of the owner's own", async () => {
+    const { migrate, owner, close } = await migrated();
+    try {
+      const options = async () =>
+        (
+          await owner.query<{ reloptions: string[] | null }>(
+            `select reloptions from pg_class where relname = 'test_tenant_items'`,
+          )
+        ).rows[0]!.reloptions;
+      const fresh = [
+        'autovacuum_analyze_threshold=500',
+        'autovacuum_analyze_scale_factor=0.001',
+      ];
+      expect(await options()).toEqual(fresh);
+      await owner.query(
+        'alter table test_tenant_items reset (autovacuum_analyze_threshold, autovacuum_analyze_scale_factor)',
+      );
+      await migrate();
+      expect(await options()).toEqual(fresh);
+
+      await owner.query(
+        'alter table test_tenant_items reset (autovacuum_analyze_threshold)',
+      );
+      await owner.query(
+        'alter table test_tenant_items set (autovacuum_analyze_scale_factor = 0.02)',
+      );
+      await migrate();
+      expect(await options()).toEqual(['autovacuum_analyze_scale_factor=0.02']);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
   it('forces row-level security again, and refuses a policy changed by hand or a table without its wall', async () => {
     const { migrate, owner, close } = await migrated();
     try {
