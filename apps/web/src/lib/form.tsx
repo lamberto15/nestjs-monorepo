@@ -396,7 +396,11 @@ function SelectField(props: {
       <Select
         name={field.name}
         items={props.options}
-        value={field.state.value || null}
+        // '' is nothing chosen, unless an option says so ("None").
+        value={
+          field.state.value ||
+          (props.options.some((option) => option.value === '') ? '' : null)
+        }
         onValueChange={(value) => field.handleChange(value ?? '')}
       >
         <SelectTrigger

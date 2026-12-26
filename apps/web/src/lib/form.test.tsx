@@ -11,6 +11,38 @@ import { z } from '@/lib/zod';
 const required = z.string().min(1, 'Required');
 const options = [{ value: 'en', label: 'English' }];
 
+function Choice(props: { options: { value: string; label: string }[] }) {
+  const form = useAppForm({ defaultValues: { value: '' } });
+  return (
+    <form.AppField
+      name="value"
+      children={(f) => (
+        <f.SelectField
+          label="Calendar"
+          placeholder={props.options === options ? 'Choose' : undefined}
+          options={props.options}
+        />
+      )}
+    />
+  );
+}
+
+describe('a select with nothing chosen', () => {
+  it('shows the option for nothing when it has one, else the placeholder', () => {
+    const view = render(
+      <Choice options={[{ value: '', label: 'None' }, ...options]} />,
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Calendar' }),
+    ).toHaveTextContent('None');
+    view.unmount();
+    render(<Choice options={options} />);
+    expect(
+      screen.getByRole('combobox', { name: 'Calendar' }),
+    ).toHaveTextContent('Choose');
+  });
+});
+
 function Form(props: {
   field: 'text' | 'textarea' | 'code' | 'select' | 'date';
 }) {
