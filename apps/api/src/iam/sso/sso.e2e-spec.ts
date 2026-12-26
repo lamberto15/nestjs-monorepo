@@ -45,6 +45,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { userRoles } from '../access/access.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
+import { PolicyCache } from '../auth/policy-cache.js';
 import { AUTH_EVENTS } from '../auth/auth.events.js';
 import { memberships, sessions, users } from '../auth/auth.tables.js';
 import { tokenClaims } from '../auth/authentication-method.js';
@@ -1580,8 +1581,8 @@ describe('enterprise SSO (e2e)', () => {
   });
 
   it("judges a break-glass read by the operators' own tenant's rule", async () => {
-    const requireSso = (tenant: string, on: boolean) =>
-      app.get(Tenancy).run(tenant, () =>
+    const requireSso = async (tenant: string, on: boolean) => {
+      await app.get(Tenancy).run(tenant, () =>
         db()
           .insert(ssoPolicies)
           .values({ requireSso: on })
@@ -1590,6 +1591,8 @@ describe('enterprise SSO (e2e)', () => {
             set: { requireSso: on },
           }),
       );
+      await app.get(PolicyCache).invalidate(tenant);
+    };
     const operators = await tenantWithAdmin(app);
     const enterprise = await tenantWithAdmin(app);
     await requireSso(enterprise.tenantId, true);

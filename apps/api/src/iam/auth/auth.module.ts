@@ -26,6 +26,7 @@ import { MfaEnrollmentGuard } from './mfa-enrollment.guard.js';
 import { OnboardingGuard } from './onboarding.guard.js';
 import { OperatorGuard } from './operator-only.js';
 import { PasswordSignIn } from './password-sign-in.service.js';
+import { PolicyCache } from './policy-cache.js';
 import { PrincipalGuard } from './principal.guard.js';
 import { RecentAuthenticationCheck } from './recent-authentication.js';
 import { ACCESS_TOKEN_TTL_MS, SessionLifetime } from './session-lifetime.js';
@@ -135,6 +136,7 @@ const JWT_KEY_SECRET = 'jwt-signing-key';
     ApiKeysRepository,
     DrizzleAuthenticationStore,
     AuthPolicy,
+    PolicyCache,
     SessionLifetime,
     SignInContext,
     SessionAuth,
@@ -165,6 +167,7 @@ const JWT_KEY_SECRET = 'jwt-signing-key';
     UsersRepository,
     DrizzleAuthenticationStore,
     AuthPolicy,
+    PolicyCache,
     SessionLifetime,
     SignInContext,
     SessionAuth,

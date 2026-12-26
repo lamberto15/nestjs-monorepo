@@ -9,7 +9,6 @@ import type { ConfigType } from '@nestjs/config';
 import { MfaService } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { t } from '@nestjs/i18n';
-import { ClsService } from 'nestjs-cls';
 import { afterCommit } from '../../core/database/after-commit.js';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -18,6 +17,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { authConfig } from '../auth/auth.config.js';
 import { AUTH_EVENTS, type PolicyChangedEvent } from '../auth/auth.events.js';
 import { AuthPolicySource } from '../auth/auth-policy.js';
+import { PolicyCache } from '../auth/policy-cache.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { OrganizationService } from '../organization/organization.service.js';
 import type {
@@ -35,9 +35,6 @@ const DEFAULTS: AuthPolicyView = {
   allowBreakGlass: true,
 };
 
-/** The policies read in this request, by tenant (CLS). */
-const POLICIES = Symbol('auth-policy.read');
-
 /**
  * The tenants' sign-in policies (README.md): stored here, applied by
  * iam/auth through `@AuthPolicySource()` under the environment's ceiling
@@ -54,7 +51,7 @@ export class TenantAuthPolicies implements AuthPolicySource {
     private readonly audit: AuditService,
     private readonly mfa: MfaService,
     private readonly tenancy: Tenancy,
-    private readonly cls: ClsService,
+    private readonly cache: PolicyCache,
     private readonly organization: OrganizationService,
     @Inject(authConfig.KEY)
     private readonly auth: ConfigType<typeof authConfig>,
@@ -63,22 +60,11 @@ export class TenantAuthPolicies implements AuthPolicySource {
     private readonly events: EventEmitter2,
   ) {}
 
-  /**
-   * The tenant's policy, its defaults where it chose nothing. Read once per
-   * request (CLS): a request's session limits and two-factor check ask it
-   * several times.
-   */
-  get(tenantId: string): Promise<AuthPolicyView> {
-    if (!this.cls.isActive()) return this.read(tenantId);
-    let read = this.cls.get<Map<string, Promise<AuthPolicyView>>>(POLICIES);
-    if (!read) this.cls.set(POLICIES, (read = new Map()));
-    let found = read.get(tenantId);
-    if (!found) {
-      found = this.read(tenantId);
-      read.set(tenantId, found);
-      found.catch(() => read.delete(tenantId));
-    }
-    return found.then((policy) => ({ ...policy }));
+  /** The tenant's policy, its defaults where it chose nothing. Every request asks (PolicyCache). */
+  async get(tenantId: string): Promise<AuthPolicyView> {
+    return {
+      ...(await this.cache.get('sign-in', tenantId, () => this.read(tenantId))),
+    };
   }
 
   private async read(tenantId: string): Promise<AuthPolicyView> {
@@ -138,8 +124,6 @@ export class TenantAuthPolicies implements AuthPolicySource {
       );
     }
     return this.txHost.withTransaction(async () => {
-      // Read fresh, and forgotten for the rest of the request: it changes.
-      this.cls.get<Map<string, unknown>>(POLICIES)?.delete(tenantId);
       const next = { ...(await this.read(tenantId)), ...changes };
       await this.repository.saveTenantPolicy(tenantId, next);
       await this.audit.record(user, {
@@ -154,11 +138,10 @@ export class TenantAuthPolicies implements AuthPolicySource {
     });
   }
 
-  private changed(tenantId: string | null) {
+  private async changed(tenantId: string | null) {
+    await this.cache.invalidate(tenantId);
     const event: PolicyChangedEvent = { tenantId };
-    return afterCommit(() =>
-      this.events.emit(AUTH_EVENTS.policyChanged, event),
-    );
+    await afterCommit(() => this.events.emit(AUTH_EVENTS.policyChanged, event));
   }
 
   /**
@@ -258,14 +241,20 @@ export class TenantAuthPolicies implements AuthPolicySource {
    * can enrol, so nobody is required to.
    */
   async requireMfa(user: UserPrincipal) {
-    if (!this.account.mfa || !user.tenantId) return false;
-    const platform = await this.repository.findPlatformPolicy();
-    if (platform?.requireMfa) return true;
-    if ((await this.get(user.tenantId)).requireMfa) return true;
-    return this.tenancy.run(user.tenantId, async () => {
+    const { tenantId } = user;
+    if (!this.account.mfa || !tenantId) return false;
+    const platform = await this.cache.get('platform', null, () =>
+      this.platformPolicy(),
+    );
+    if (platform.requireMfa) return true;
+    if ((await this.get(tenantId)).requireMfa) return true;
+    return this.tenancy.run(tenantId, async () => {
       // Asked first, on every request: few tenants have such a unit, and
       // without one the member's units and those above are not read.
-      if (!(await this.repository.anyUnitRequiresMfa())) return false;
+      const some = await this.cache.get('units', tenantId, () =>
+        this.repository.anyUnitRequiresMfa(),
+      );
+      if (!some) return false;
       const units = (
         await this.organization.ancestry(
           await this.organization.unitsOf(user.id),

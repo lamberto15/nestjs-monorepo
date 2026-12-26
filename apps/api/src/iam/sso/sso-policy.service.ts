@@ -17,6 +17,7 @@ import {
   authenticationOf,
   type CredentialAuthentication,
 } from '../auth/authentication-method.js';
+import { PolicyCache } from '../auth/policy-cache.js';
 import { AUTH_EVENTS, type PolicyChangedEvent } from '../auth/auth.events.js';
 import type { RequestPrincipal, UserPrincipal } from '../auth/principal.js';
 import {
@@ -75,6 +76,7 @@ export class SsoPolicyService implements SignInGateProvider {
     private readonly users: UsersRepository,
     private readonly moduleRef: ModuleRef,
     private readonly events: EventEmitter2,
+    private readonly cache: PolicyCache,
   ) {}
 
   // The tenant's administrators (current tenant)
@@ -250,11 +252,10 @@ export class SsoPolicyService implements SignInGateProvider {
     });
   }
 
-  private changed() {
+  private async changed() {
     const event: PolicyChangedEvent = { tenantId: this.tenancy.tenantId() };
-    return afterCommit(() =>
-      this.events.emit(AUTH_EVENTS.policyChanged, event),
-    );
+    await this.cache.invalidate(event.tenantId);
+    await afterCommit(() => this.events.emit(AUTH_EVENTS.policyChanged, event));
   }
 
   /** Whether the user has a confirmed authenticator; false without two-factor in the app. */
@@ -321,7 +322,10 @@ export class SsoPolicyService implements SignInGateProvider {
     authentication: CredentialAuthentication | null,
   ): Promise<'free' | 'sso' | 'exempt' | false> {
     return this.tenancy.run(tenantId, async () => {
-      const policy = await this.repository.findPolicy(tenantId);
+      // Every request asks (PolicyCache); the way in is read each time.
+      const policy = await this.cache.get('sso', tenantId, () =>
+        this.repository.findPolicy(tenantId),
+      );
       if (!policy?.requireSso) {
         return 'free';
       }
