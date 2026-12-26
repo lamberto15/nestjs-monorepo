@@ -13,7 +13,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
-import { updatedRow } from '../../core/database/updated-row.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -114,7 +114,7 @@ export class FormsRepository {
   }
 
   async update(id: string, values: Partial<NewForm>) {
-    return updatedRow(
+    return changedRow(
       await this.db
         .update(forms)
         .set(values)
@@ -134,7 +134,12 @@ export class FormsRepository {
   }
 
   async delete(id: string) {
-    await this.db.delete(forms).where(eq(forms.id, id));
+    changedRow(
+      await this.db
+        .delete(forms)
+        .where(eq(forms.id, id))
+        .returning({ id: forms.id }),
+    );
   }
 
   async insertVersion(values: NewVersion) {

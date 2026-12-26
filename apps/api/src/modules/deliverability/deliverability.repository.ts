@@ -2,7 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
-import { updatedRow } from '../../core/database/updated-row.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -110,7 +110,7 @@ export class DeliverabilityRepository {
   }
 
   async update(id: string, values: Partial<NewSuppression>) {
-    return updatedRow(
+    return changedRow(
       await this.db
         .update(mailSuppressions)
         .set(values)

@@ -2,7 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
-import { updatedRow } from '../../core/database/updated-row.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import { incomingWebhookSenders } from './webhooks.tables.js';
 
 export type Sender = typeof incomingWebhookSenders.$inferSelect;
@@ -49,7 +49,7 @@ export class IncomingSendersRepository {
   }
 
   async update(id: string, values: Partial<NewSender>) {
-    return updatedRow(
+    return changedRow(
       await this.db
         .update(incomingWebhookSenders)
         .set(values)
@@ -59,8 +59,11 @@ export class IncomingSendersRepository {
   }
 
   async delete(id: string) {
-    await this.db
-      .delete(incomingWebhookSenders)
-      .where(eq(incomingWebhookSenders.id, id));
+    changedRow(
+      await this.db
+        .delete(incomingWebhookSenders)
+        .where(eq(incomingWebhookSenders.id, id))
+        .returning({ id: incomingWebhookSenders.id }),
+    );
   }
 }

@@ -14,7 +14,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
-import { updatedRow } from '../../core/database/updated-row.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import { roles, userRoles } from '../access/access.tables.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import {
@@ -43,7 +43,7 @@ export class InvitationsRepository {
   }
 
   async update(id: string, values: Partial<typeof invitations.$inferInsert>) {
-    return updatedRow(
+    return changedRow(
       await this.db
         .update(invitations)
         .set(values)

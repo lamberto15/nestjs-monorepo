@@ -23,6 +23,7 @@ import {
   userRoles,
 } from './access.tables.js';
 import type { PermissionInput } from './permissions.js';
+import { changedRow } from '../../core/database/changed-row.js';
 
 export type Role = typeof roles.$inferSelect;
 
@@ -66,7 +67,12 @@ export class RolesRepository {
   }
 
   async delete(id: string) {
-    await this.db.delete(roles).where(eq(roles.id, id));
+    changedRow(
+      await this.db
+        .delete(roles)
+        .where(eq(roles.id, id))
+        .returning({ id: roles.id }),
+    );
   }
 
   /**

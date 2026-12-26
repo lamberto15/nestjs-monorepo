@@ -2,7 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, eq, inArray, lte } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
-import { updatedRow } from '../../core/database/updated-row.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { normalizeEmail } from '../../iam/auth/users.repository.js';
 import type { ListQuery } from '../../core/http/list-query.js';
@@ -82,7 +82,7 @@ export class ReportsRepository {
   }
 
   async update(id: string, values: Partial<NewReport>) {
-    return updatedRow(
+    return changedRow(
       await this.db
         .update(reportSchedules)
         .set(values)
@@ -109,7 +109,12 @@ export class ReportsRepository {
   }
 
   async delete(id: string) {
-    await this.db.delete(reportSchedules).where(eq(reportSchedules.id, id));
+    changedRow(
+      await this.db
+        .delete(reportSchedules)
+        .where(eq(reportSchedules.id, id))
+        .returning({ id: reportSchedules.id }),
+    );
   }
 
   async countActiveOf(owner: string) {

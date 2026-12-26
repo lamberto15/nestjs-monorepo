@@ -33,6 +33,7 @@ import {
   retentionPolicies,
   retentionUnitPolicies,
 } from './retention.tables.js';
+import { changedRow } from '../../core/database/changed-row.js';
 
 export type RetentionUnitScope = {
   /** Only rows belonging to this unit (a unit override run). */
@@ -206,16 +207,17 @@ export class RetentionRepository {
   }
 
   async deleteUnitPolicy(rule: string, unitId: string) {
-    const deleted = await this.db
-      .delete(retentionUnitPolicies)
-      .where(
-        and(
-          eq(retentionUnitPolicies.rule, rule),
-          eq(retentionUnitPolicies.unitId, unitId),
-        ),
-      )
-      .returning({ id: retentionUnitPolicies.id });
-    return deleted.length > 0;
+    changedRow(
+      await this.db
+        .delete(retentionUnitPolicies)
+        .where(
+          and(
+            eq(retentionUnitPolicies.rule, rule),
+            eq(retentionUnitPolicies.unitId, unitId),
+          ),
+        )
+        .returning({ id: retentionUnitPolicies.id }),
+    );
   }
 
   /** All unit ids that have an override (enabled or disabled) for `rule`. */
