@@ -48,14 +48,18 @@ describe('mergeNav', () => {
     // with `pnpm feature:remove`) sits among them by its `order`.
     expect(tos('home')).toEqual([
       '/',
+      // capability:inbox begin
       '/work',
+      // capability:inbox end
       '/notifications',
       // capability:approvals begin
       '/approvals',
       // capability:approvals end
       '/transfers',
     ]);
+    // capability:reports begin
     expect(tos('workspace')).toContain('/reports');
+    // capability:reports end
   });
 });
 

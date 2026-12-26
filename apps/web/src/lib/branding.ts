@@ -1,3 +1,4 @@
+// capability:branding begin
 import { useQuery, queryOptions } from '@tanstack/react-query';
 import { unwrap, type GetResponse } from '@nestjs-monorepo/api-client';
 import { useTheme } from '@nestjs-monorepo/ui/components/theme-provider';
@@ -79,6 +80,13 @@ export function useBranding() {
   }).data;
 }
 
+/** The tenant's logo: the dark-mode one in the dark theme, when it has one. */
+export function useTenantLogo() {
+  const branding = useBranding();
+  const dark = useIsDark();
+  return (dark && branding?.darkLogoUrl) || branding?.logoUrl;
+}
+
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /** Whether the app shows its dark theme: the chosen one, or the system's when it follows it. */
@@ -134,3 +142,4 @@ export function useHostBrand() {
     name: brand?.mailFromName ?? null,
   };
 }
+// capability:branding end

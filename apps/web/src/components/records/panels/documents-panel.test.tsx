@@ -1,3 +1,4 @@
+// capability:documents begin
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
@@ -260,3 +261,4 @@ describe('documents panel gating', () => {
     ).not.toBeInTheDocument();
   });
 });
+// capability:documents end

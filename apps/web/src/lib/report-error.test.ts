@@ -1,5 +1,7 @@
 import { ApiError } from '@nestjs-monorepo/api-client';
+// capability:client-errors begin
 import { http, HttpResponse } from 'msw/http';
+// capability:client-errors end
 import {
   afterEach,
   beforeEach,
@@ -17,7 +19,9 @@ import {
   resetErrorReports,
   rootErrorHandlers,
 } from '@/lib/report-error';
+// capability:client-errors begin
 import { server } from '@/test/server';
+// capability:client-errors end
 
 let logged: MockInstance<typeof console.error>;
 beforeEach(() => {
@@ -47,6 +51,7 @@ describe('reportClientError', () => {
     expect(sent()).toHaveLength(20);
   });
 
+  // capability:client-errors begin
   it("posts the report to the API (POST /v1/client-errors), with the route's path", async () => {
     let body: unknown;
     server.use(
@@ -66,11 +71,14 @@ describe('reportClientError', () => {
     });
     expect((body as { stack?: string }).stack).toContain('boom');
   });
+  // capability:client-errors end
 
+  // capability:client-errors begin
   it('never throws when the report fails to send', async () => {
     server.use(http.post('/v1/client-errors', () => HttpResponse.error()));
     expect(() => reportClientError(new Error('boom'), 'window')).not.toThrow();
   });
+  // capability:client-errors end
 
   it('gives React root callbacks a report each', () => {
     const error = new Error('render');

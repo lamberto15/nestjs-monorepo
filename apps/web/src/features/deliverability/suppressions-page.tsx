@@ -62,7 +62,7 @@ const urlState = {
 };
 
 function ReasonBadge(props: { reason: SuppressionReason }) {
-  const { t } = useTranslation('suppressions');
+  const { t } = useTranslation('deliverability');
   return (
     <Badge
       variant={
@@ -89,7 +89,7 @@ function ReasonBadge(props: { reason: SuppressionReason }) {
  * filter menu is built from it), so the filters are the few the list takes.
  */
 export function SuppressionsPage() {
-  const { t } = useTranslation('suppressions');
+  const { t } = useTranslation('deliverability');
   const format = useDateTimeFormat();
   const canManage = useCan('MailSuppression.delete');
   const [filters, setFilters] = useQueryStates(urlState);

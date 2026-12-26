@@ -1,3 +1,4 @@
+// capability:documents begin
 import { isApiError } from '@nestjs-monorepo/api-client';
 import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
 import { Button, buttonVariants } from '@nestjs-monorepo/ui/components/button';
@@ -220,3 +221,4 @@ export function DocumentsPanel(props: { base: string; id: string }) {
     </div>
   );
 }
+// capability:documents end

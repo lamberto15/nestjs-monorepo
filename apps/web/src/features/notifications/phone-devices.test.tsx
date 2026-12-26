@@ -1,21 +1,37 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import {
+  screen,
+  waitFor,
+  // capability:messaging begin
+  within,
+  // capability:messaging end
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from '@/test/render-app';
-import { allFeatures, problem, server, signedInUser } from '@/test/server';
+import {
+  allFeatures,
+  // capability:messaging begin
+  problem,
+  // capability:messaging end
+  server,
+  signedInUser,
+} from '@/test/server';
 import { findToast } from '@/test/toast';
 import { rememberDevice } from './web-push';
 
 /** The messaging routes as the API serves them; writes change what a read brings. */
 function messagingApi(
   options: {
+    // capability:messaging begin
     phone?: { phone: string | null; verified: boolean; optedOut: boolean };
     verifyFails?: boolean;
+    // capability:messaging end
     publicKey?: string | null;
   } = {},
 ) {
   const state = {
+    // capability:messaging begin
     phone: options.phone ?? { phone: null, verified: false, optedOut: false },
     setBodies: [] as unknown[],
     verifyBodies: [] as unknown[],
@@ -29,6 +45,7 @@ function messagingApi(
         createdAt: '2026-10-01T09:00:00.000Z',
       },
     ],
+    // capability:messaging end
     // Browsers: web push is `/v1/devices`, phones are `/v1/messaging/devices`.
     browsers: [] as {
       id: string;
@@ -51,6 +68,7 @@ function messagingApi(
     http.get('/v1/notifications/preferences', () =>
       HttpResponse.json({ types: {} }),
     ),
+    // capability:messaging begin
     http.get('/v1/messaging/phone', () => HttpResponse.json(state.phone)),
     http.put('/v1/messaging/phone', async ({ request }) => {
       const body = (await request.json()) as { phone: string };
@@ -71,6 +89,7 @@ function messagingApi(
       state.phone = { phone: null, verified: false, optedOut: false };
       return new HttpResponse(null, { status: 204 });
     }),
+    // capability:messaging end
     http.get('/v1/devices/web-push', () =>
       HttpResponse.json({ publicKey: options.publicKey ?? null }),
     ),
@@ -87,23 +106,28 @@ function messagingApi(
       return HttpResponse.json(device);
     }),
     http.get('/v1/devices', () => HttpResponse.json({ items: state.browsers })),
+    // capability:messaging begin
     http.get('/v1/messaging/devices', () =>
       HttpResponse.json({ items: state.devices }),
     ),
+    // capability:messaging end
     http.delete('/v1/devices/:id', ({ params }) => {
       state.removedDevices.push(String(params.id));
       state.browsers = state.browsers.filter((d) => d.id !== params.id);
       return new HttpResponse(null, { status: 204 });
     }),
+    // capability:messaging begin
     http.delete('/v1/messaging/devices/:id', ({ params }) => {
       state.removedDevices.push(String(params.id));
       state.devices = state.devices.filter((d) => d.id !== params.id);
       return new HttpResponse(null, { status: 204 });
     }),
+    // capability:messaging end
   );
   return state;
 }
 
+// capability:messaging begin
 describe('the SMS number', () => {
   it('adds a number, confirms the code and removes it', async () => {
     const state = messagingApi();
@@ -196,6 +220,7 @@ describe('the devices', () => {
     expect(await screen.findByText('No devices registered.')).toBeVisible();
   });
 });
+// capability:messaging end
 
 /** A browser with a service worker and the Push API; `permission` is what the prompt answers. */
 function fakeBrowserPush(permission: NotificationPermission = 'granted') {
@@ -232,10 +257,14 @@ describe('push on this browser', () => {
   });
 
   it('is not offered while Web Push is off', async () => {
-    messagingApi({ publicKey: null });
+    const state = messagingApi({ publicKey: null });
+    const seen = new Date().toISOString();
+    state.browsers = [
+      { id: 'd2', name: 'My laptop', lastSeenAt: seen, createdAt: seen },
+    ];
     fakeBrowserPush();
     await renderApp('/account/notifications');
-    expect(await screen.findByText('Ada iPhone')).toBeVisible();
+    expect(await screen.findByText('My laptop')).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Enable on this browser' }),
     ).toBeNull();

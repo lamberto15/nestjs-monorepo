@@ -49,6 +49,7 @@ export const setupSteps: SetupStep[] = [
     permission: 'Access.manageOrganizationalUnits',
     done: () => nonEmpty(unwrap(api.GET('/v1/access/organizational-units'))),
   },
+  // capability:branding begin
   {
     id: 'branding',
     to: '/branding',
@@ -60,6 +61,7 @@ export const setupSteps: SetupStep[] = [
       );
     },
   },
+  // capability:branding end
   // capability:tags begin
   {
     id: 'tags',

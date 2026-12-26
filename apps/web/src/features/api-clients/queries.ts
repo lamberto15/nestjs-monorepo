@@ -11,7 +11,9 @@ import {
 import { api } from '@/lib/api';
 
 export type Client = GetResponse<'/v1/access/clients'>['items'][number];
+// capability:usage begin
 export type Usage = GetResponse<'/v1/access/clients/{id}/usage'>;
+// capability:usage end
 
 /** Every API-clients query starts with this key (one invalidation covers all). */
 export const clientsKey = ['api-clients'] as const;
@@ -47,6 +49,7 @@ export type CreateClientBody = JsonBody<paths['/v1/access/clients']['post']>;
 /** What a PATCH changes: active, the allowlist, the roles and their ends. */
 export type ClientChanges = JsonBody<paths['/v1/access/clients/{id}']['patch']>;
 
+// capability:usage begin
 /** Per UTC day and route, `from` to `to` included (yyyy-mm-dd). */
 export const usageQuery = (id: string, from: string, to: string) =>
   queryOptions({
@@ -58,6 +61,7 @@ export const usageQuery = (id: string, from: string, to: string) =>
         }),
       ),
   });
+// capability:usage end
 
 /** Whether the key's expiry has passed. */
 export function isExpired(key: { expiresAt: string | null }, now = Date.now()) {
@@ -119,6 +123,7 @@ export function useRotateKey(id: string) {
   });
 }
 
+// capability:usage begin
 /**
  * Sets or removes (null) a client's daily request quota: the usage module's
  * (`PUT /v1/access/clients/{id}/daily-quota`, USAGE=on), not the client's.
@@ -142,6 +147,7 @@ export function useSetQuota() {
     onSuccess: refresh,
   });
 }
+// capability:usage end
 
 /** `errorToast: false`: the caller shows a refusal itself, on a field. */
 export function useUpdateClient(

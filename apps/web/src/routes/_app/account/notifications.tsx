@@ -1,12 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Page, PageHeader } from '@/components/page-header';
-// capability:messaging begin
 import {
   DevicesSection,
+  // capability:messaging begin
   PhoneSection,
+  // capability:messaging end
 } from '@/features/notifications/phone-devices';
-// capability:messaging end
 import { PreferencesForm } from '@/features/notifications/preferences';
 import { useMe } from '@/lib/features';
 
@@ -35,8 +35,8 @@ function NotificationPreferencesPage() {
             <PreferencesForm />
             {/* capability:messaging begin */}
             <PhoneSection />
-            <DevicesSection />
             {/* capability:messaging end */}
+            <DevicesSection />
           </>
         )
       )}

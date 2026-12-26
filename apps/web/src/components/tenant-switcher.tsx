@@ -21,7 +21,9 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/lib/api';
-import { useBranding, useIsDark } from '@/lib/branding';
+// capability:branding begin
+import { useTenantLogo } from '@/lib/branding';
+// capability:branding end
 import { useFeatures, useMe } from '@/lib/features';
 import { createSession, tenantsQuery } from '@/lib/session';
 
@@ -62,10 +64,11 @@ export function TenantSwitcher() {
   const choosing = features?.tenancy === 'multi' && !me?.user.impersonator;
   const tenants = useQuery({ ...tenantsQuery, enabled: choosing });
   const switchTenant = useSwitchTenant();
-  const branding = useBranding();
-  const dark = useIsDark();
-  // The dark-mode logo in the dark theme, when the tenant has one.
-  const logoUrl = (dark && branding?.darkLogoUrl) || branding?.logoUrl;
+  const { logoUrl }: { logoUrl?: string | null } = {
+    // capability:branding begin
+    logoUrl: useTenantLogo(),
+    // capability:branding end
+  };
 
   const current = me?.tenant;
   const items = tenants.data?.items ?? [];

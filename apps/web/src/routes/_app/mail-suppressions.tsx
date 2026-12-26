@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { requireMailOperator } from '@/features/suppressions/gate';
-import { SuppressionsPage } from '@/features/suppressions/suppressions-page';
+import { requireMailOperator } from '@/features/deliverability/gate';
+import { SuppressionsPage } from '@/features/deliverability/suppressions-page';
 
 export const Route = createFileRoute('/_app/mail-suppressions')({
   beforeLoad: requireMailOperator,

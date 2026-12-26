@@ -37,12 +37,15 @@ const LIMIT = 20;
 const WINDOW_MS = 60_000;
 let sent: number[] = [];
 
+// capability:client-errors begin
 /** Field limits of apps/api/src/modules/client-errors/client-errors.schemas.ts. */
 const truncate = (text: string, max: number) =>
   text.length > max ? text.slice(0, max) : text;
+// capability:client-errors end
 
 function send(id: string, source: ErrorSource, error: unknown) {
   console.error(`[${id}] ${source} error`, error);
+  // capability:client-errors begin
   const message = error instanceof Error ? error.message : String(error);
   void fetch('/v1/client-errors', {
     method: 'POST',
@@ -59,6 +62,7 @@ function send(id: string, source: ErrorSource, error: unknown) {
     }),
     // Best effort: a failed report must never become one of its own.
   }).catch(() => {});
+  // capability:client-errors end
 }
 
 const newId = () => crypto.randomUUID().slice(0, 8);

@@ -5,7 +5,7 @@ export default {
   group: 'platform',
   order: 30,
   to: '/mail-suppressions',
-  label: 'suppressions:nav',
+  label: 'deliverability:nav',
   icon: MailXIcon,
   permission: 'MailSuppression.read',
   operatorTenant: true,

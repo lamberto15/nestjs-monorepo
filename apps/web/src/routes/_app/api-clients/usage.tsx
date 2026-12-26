@@ -1,3 +1,4 @@
+// capability:usage begin
 import { createFileRoute } from '@tanstack/react-router';
 import { requireFeature } from '@/features/api-clients/gate';
 import { UsagePage, usageRanges } from '@/features/api-clients/usage-page';
@@ -20,3 +21,4 @@ export const Route = createFileRoute('/_app/api-clients/usage')({
     return <UsagePage client={search.client} days={search.days} />;
   },
 });
+// capability:usage end

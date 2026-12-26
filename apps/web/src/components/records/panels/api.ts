@@ -59,8 +59,10 @@ const MAX_PAGES = 10;
 
 export const panelKeys = {
   all: (base: string, id: string) => ['panels', base, id] as const,
+  // capability:documents begin
   documents: (base: string, id: string) =>
     ['panels', base, id, 'documents'] as const,
+  // capability:documents end
   related: (base: string, id: string, path: string, field: string) =>
     ['panels', base, id, 'related', path, field] as const,
 };
@@ -131,6 +133,7 @@ export const watchRecord = (base: string, id: string) =>
 export const unwatchRecord = (base: string, id: string) =>
   unwrap(call<unknown>('DELETE', base, '/watch', { params: { path: { id } } }));
 
+// capability:documents begin
 /**
  * Asks for the record's PDF in `lang` (`POST <base>/pdf?lang=`,
  * apps/api/src/modules/documents/README.md): 202 with the document's id, a
@@ -160,3 +163,4 @@ export const listDocuments = (base: string, id: string) =>
 /** An issued document's PDF: a redirect to a signed link (GET /v1/documents/{id}/download). */
 export const documentDownloadUrl = (id: string) =>
   `/v1/documents/${id}/download`;
+// capability:documents end

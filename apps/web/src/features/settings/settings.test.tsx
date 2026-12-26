@@ -12,7 +12,14 @@ import {
 import { peopleHandler, unitsHandler } from '@/test/people';
 import { renderComponent } from '@/test/render-component';
 import { renderApp } from '@/test/render-app';
-import { allFeatures, problem, server, signedInUser } from '@/test/server';
+import {
+  allFeatures,
+  // capability:config-bundles begin
+  problem,
+  // capability:config-bundles end
+  server,
+  signedInUser,
+} from '@/test/server';
 import { findToast } from '@/test/toast';
 import {
   fromDraft,
@@ -1373,6 +1380,7 @@ describe('targeting rules', () => {
   });
 });
 
+// capability:config-bundles begin
 describe('promoting configuration', () => {
   const bundle = {
     format: 'config-bundle',
@@ -1445,3 +1453,4 @@ describe('promoting configuration', () => {
     ).toBeVisible();
   });
 });
+// capability:config-bundles end

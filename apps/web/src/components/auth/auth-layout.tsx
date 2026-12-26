@@ -10,7 +10,9 @@ import { GalleryVerticalEndIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MAIN_CONTENT_ID } from '@/components/route-accessibility';
+// capability:branding begin
 import { useHostBrand } from '@/lib/branding';
+// capability:branding end
 
 /**
  * The pages before signing in: shadcn's login-03 block (muted page, one
@@ -25,7 +27,11 @@ export function AuthLayout(props: {
   footer?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const brand = useHostBrand();
+  const brand: { logoUrl?: string | null; name?: string | null } = {
+    // capability:branding begin
+    ...useHostBrand(),
+    // capability:branding end
+  };
   return (
     <main
       id={MAIN_CONTENT_ID}

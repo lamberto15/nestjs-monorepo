@@ -23,7 +23,7 @@ export function SuppressionDialog(props: {
   id: string | undefined;
   onClose: () => void;
 }) {
-  const { t } = useTranslation('suppressions');
+  const { t } = useTranslation('deliverability');
   const format = useDateTimeFormat();
   const one = useQuery({
     ...suppressionQuery(props.id ?? ''),

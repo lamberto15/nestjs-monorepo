@@ -1,3 +1,4 @@
+// capability:inbox begin
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ListTodoIcon } from 'lucide-react';
 import type { NavContribution } from '@/nav';
@@ -15,3 +16,4 @@ export default {
   icon: ListTodoIcon,
   badge: useWaiting,
 } satisfies NavContribution;
+// capability:inbox end

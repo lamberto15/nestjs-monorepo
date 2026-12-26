@@ -54,7 +54,8 @@ function copy() {
   for (const file of listed.stdout.split('\0').filter(Boolean)) {
     if (!existsSync(path.join(REPO, file))) continue;
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    cpSync(path.join(REPO, file), path.join(root, file));
+    // recursive: the skills in .claude are links to folders.
+    cpSync(path.join(REPO, file), path.join(root, file), { recursive: true });
   }
   for (const dir of ['node_modules', 'apps/api/node_modules']) {
     symlinkSync(path.join(REPO, dir), path.join(root, dir), 'dir');
@@ -75,7 +76,8 @@ describe(
     after(() => root && rmSync(root, { recursive: true, force: true }));
 
     it('lists the modules only code outside every module holds', async () => {
-      const held = (await list(REPO))
+      const rows = await list(REPO);
+      const held = rows
         .filter(({ dependents }) =>
           dependents.some(
             (d) =>
@@ -85,6 +87,31 @@ describe(
         )
         .map(({ id }) => id);
       assert.deepEqual(held, HELD);
+    });
+
+    // Their part of a shared web file is marked `capability:<name>`; another
+    // module may still go first (approvals before inbox, documents before branding).
+    it('finds nothing of the web app to change by hand', async () => {
+      const freed = [
+        'branding',
+        'client-errors',
+        'config-bundles',
+        'deliverability',
+        'documents',
+        'inbox',
+        'messaging',
+        'reports',
+        'usage',
+        'views',
+      ];
+      for (const name of freed) {
+        const { dependents } = await plan(REPO, name);
+        assert.deepEqual(
+          dependents.filter((d) => d.kind.startsWith('web')),
+          [],
+          name,
+        );
+      }
     });
 
     // Their commands are their own, and no other module's tests reach into their folders.

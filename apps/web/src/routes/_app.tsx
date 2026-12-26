@@ -31,7 +31,9 @@ import { AiAssistant } from '@/features/ai/ai-assistant';
 import { NotificationsBell } from '@/features/notifications/bell';
 import { useRenewPush } from '@/features/notifications/web-push';
 import { languages } from '@/i18n';
+// capability:branding begin
 import { BrandTheme } from '@/lib/branding';
+// capability:branding end
 import { useMe } from '@/lib/features';
 import { useModeWatch } from '@/lib/mode';
 import { RealtimeProvider } from '@/lib/realtime';
@@ -104,8 +106,10 @@ function AppLayout() {
     <TooltipProvider>
       {/* Before the menu: the keyboard's way straight to the page. */}
       <SkipToContent />
+      {/* capability:branding begin */}
       {/* The tenant's colour on the theme; read again after a tenant switch. */}
       <BrandTheme />
+      {/* capability:branding end */}
       <RealtimeProvider>
         {/* Only its starting state: the provider keeps its own after that. */}
         <SidebarProvider defaultOpen={savedSidebarOpen()}>
@@ -127,7 +131,7 @@ function AppLayout() {
               <SidebarTrigger className="-ms-1" />
               <Separator
                 orientation="vertical"
-                className="me-2 data-[orientation=vertical]:h-4"
+                className="me-2 data-vertical:h-4 data-vertical:self-center"
               />
               <HeaderBreadcrumb />
               <div className="ms-auto flex items-center gap-1">

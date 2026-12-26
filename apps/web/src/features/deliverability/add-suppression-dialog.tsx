@@ -26,7 +26,7 @@ export function AddSuppressionDialog(props: {
   onOpenChange: (open: boolean) => void;
   onAdd: (body: AddSuppressionBody) => Promise<unknown>;
 }) {
-  const { t } = useTranslation('suppressions');
+  const { t } = useTranslation('deliverability');
   const [error, setError] = useState<string>();
   const form = useAppForm({
     defaultValues: { address: '', note: '' },

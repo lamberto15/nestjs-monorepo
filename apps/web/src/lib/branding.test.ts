@@ -1,3 +1,4 @@
+// capability:branding begin
 import { describe, expect, it } from 'vitest';
 import { applyBrandColor, readableOn } from './branding';
 
@@ -44,3 +45,4 @@ describe('applyBrandColor', () => {
     expect(html.getAttribute('style') ?? '').not.toContain('evil');
   });
 });
+// capability:branding end

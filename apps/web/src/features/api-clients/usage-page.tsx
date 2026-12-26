@@ -1,3 +1,4 @@
+// capability:usage begin
 import { useQuery } from '@tanstack/react-query';
 import {
   ChartContainer,
@@ -280,3 +281,4 @@ function UsageReport(props: { id: string; days: UsageRange }) {
     </>
   );
 }
+// capability:usage end

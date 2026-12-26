@@ -243,7 +243,8 @@ function CommentItem(props: {
             <PersonAvatar
               size="sm"
               value={comment.author}
-              name={authorName(comment, me, t)}
+              // Your own initials, not those of "You".
+              name={comment.authorName ?? authorName(comment, me, t)}
             />
           )}
           {authorName(comment, me, t)}

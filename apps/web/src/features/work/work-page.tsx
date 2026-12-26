@@ -1,3 +1,4 @@
+// capability:inbox begin
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
@@ -94,3 +95,4 @@ export function WorkPage() {
     </Page>
   );
 }
+// capability:inbox end

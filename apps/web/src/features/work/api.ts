@@ -1,10 +1,19 @@
-import { unwrap, type GetResponse } from '@nestjs-monorepo/api-client';
 import {
+  unwrap,
+  // capability:inbox begin
+  type GetResponse,
+  // capability:inbox end
+} from '@nestjs-monorepo/api-client';
+import {
+  // capability:inbox begin
   infiniteQueryOptions,
+  // capability:inbox end
   // capability:presence begin
   queryOptions,
   // capability:presence end
+  // capability:inbox begin
   useMutation,
+  // capability:inbox end
   // capability:presence begin
   useQuery,
   // capability:presence end
@@ -19,6 +28,7 @@ import { useAttended } from '@/lib/attended';
 import { useRealtimeEvent } from '@/lib/realtime';
 // capability:presence end
 
+// capability:inbox begin
 /** What waits on the person (apps/api/src/modules/inbox/README.md): `GET /v1/inbox`. */
 export type WorkItem = GetResponse<'/v1/inbox'>['items'][number];
 
@@ -46,6 +56,7 @@ export function useDismissWork() {
       queryClient.invalidateQueries({ queryKey: workQuery.queryKey }),
   });
 }
+// capability:inbox end
 
 // capability:presence begin
 /** Beats this often while the page is open; the API forgets a person after 45 seconds. */

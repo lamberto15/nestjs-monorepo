@@ -11,7 +11,7 @@ const none = { items: [], nextCursor: null };
 function useTenant(state: {
   members?: number;
   roleKeys?: (string | null)[];
-  primaryColor?: string | null;
+  units?: number;
 }) {
   server.use(
     http.get('/v1/access/users', () =>
@@ -31,13 +31,12 @@ function useTenant(state: {
         })),
       }),
     ),
-    http.get('/v1/branding', () =>
+    http.get('/v1/access/organizational-units', () =>
       HttpResponse.json({
-        primaryColor: state.primaryColor ?? null,
-        mailFromName: null,
-        logoUrl: null,
-        locked: false,
-        canEdit: true,
+        items: Array.from({ length: state.units ?? 0 }, (_, i) => ({
+          id: `o${i}`,
+        })),
+        nextCursor: null,
       }),
     ),
   );
@@ -53,9 +52,9 @@ describe('the organization setup checklist', () => {
     useSignedIn([
       'Access.manageUsers',
       'Access.manageRoles',
-      'Branding.update',
+      'Access.manageOrganizationalUnits',
     ]);
-    useTenant({ members: 3, roleKeys: ['administrator'], primaryColor: null });
+    useTenant({ members: 3, roleKeys: ['administrator'] });
     await renderApp('/');
 
     expect(await screen.findByText('1 of 3 steps done')).toBeVisible();
@@ -64,19 +63,44 @@ describe('the organization setup checklist', () => {
     expect(
       list.getByRole('link', { name: 'Create a custom role' }),
     ).toBeVisible();
-    expect(list.getByRole('link', { name: 'Add your branding' })).toBeVisible();
+    expect(
+      list.getByRole('link', { name: 'Set up organizational units' }),
+    ).toBeVisible();
     // No permission, no step.
     expect(list.queryByRole('link', { name: 'Create tags' })).toBeNull();
     expect(list.getAllByLabelText('Done')).toHaveLength(1);
   });
 
   it('reads the tenant, not the administrator: a second one sees the progress of the first', async () => {
-    useSignedIn(['Access.manageRoles', 'Branding.update']);
-    useTenant({ roleKeys: ['administrator', null], primaryColor: '#336699' });
+    useSignedIn(['Access.manageRoles', 'Access.manageOrganizationalUnits']);
+    useTenant({ roleKeys: ['administrator', null], units: 1 });
     await renderApp('/');
 
     expect(await screen.findByText('2 of 2 steps done')).toBeVisible();
   });
+
+  // capability:branding begin
+  it('ticks the branding step once the tenant has a colour', async () => {
+    useSignedIn(['Branding.update']);
+    server.use(
+      http.get('/v1/branding', () =>
+        HttpResponse.json({
+          primaryColor: '#336699',
+          mailFromName: null,
+          logoUrl: null,
+          locked: false,
+          canEdit: true,
+        }),
+      ),
+    );
+    await renderApp('/');
+
+    expect(await screen.findByText('1 of 1 steps done')).toBeVisible();
+    expect(
+      within(card()).getByRole('link', { name: 'Add your branding' }),
+    ).toBeVisible();
+  });
+  // capability:branding end
 
   it('shows no card to someone with no setup permission', async () => {
     useSignedIn([]);

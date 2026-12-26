@@ -32,7 +32,9 @@ import { Page, PageHeader } from '@/components/page-header';
 import { useCurrentPath } from '@/features/favorites/api';
 import { FavoriteButton } from '@/features/favorites/favorite-button';
 // capability:favorites end
+// capability:reports begin
 import { ScheduleReportButton } from '@/features/reports/schedule-button';
+// capability:reports end
 import { useExporterFor } from '@/features/transfer/api';
 import { ExportButton } from '@/features/transfer/export-button';
 import { useViewKind, viewKinds } from '@/features/record-views/api';
@@ -40,7 +42,9 @@ import {
   RecordViewOf,
   ViewSwitcher,
 } from '@/features/record-views/record-views';
+// capability:views begin
 import { ViewsPicker } from '@/features/views/views-picker';
+// capability:views end
 // capability:bulk begin
 import { ListBulkBar } from '@/features/bulk/list-bulk-bar';
 import type { BulkContext } from '@/features/bulk/types';
@@ -278,6 +282,7 @@ function ListTable<P extends ListPath>({
   const phone = useIsMobile();
   const tools = (
     <>
+      {/* capability:views begin */}
       <ViewsPicker
         subject={subject}
         description={description}
@@ -286,12 +291,15 @@ function ListTable<P extends ListPath>({
         // Applying a saved view sets the search; the box follows `q`.
         onSearch={query.search}
       />
+      {/* capability:views end */}
       <DataTableFilterMenu table={table} />
       <DataTableSortMenu table={table} />
       {exporter && (
         <>
           <ExportButton exporter={exporter} {...exported} />
+          {/* capability:reports begin */}
           <ScheduleReportButton exporter={exporter} {...exported} />
+          {/* capability:reports end */}
         </>
       )}
     </>

@@ -5,7 +5,13 @@ import {
   TabsTrigger,
 } from '@nestjs-monorepo/ui/components/tabs';
 import { useTranslation } from 'react-i18next';
-import { useCan, useFeature, type Permission } from '@/lib/features';
+import {
+  useCan,
+  // capability:documents begin
+  useFeature,
+  // capability:documents end
+  type Permission,
+} from '@/lib/features';
 import { useListDescription } from '@/lib/list-query';
 // capability:tags begin
 import type { Tag } from '@/features/tags/tags';
@@ -28,7 +34,9 @@ import { RevisionsPanel } from '@/features/revisions/revisions-panel';
 // capability:journal begin
 import { JournalPanel } from '@/features/journal/journal-panel';
 // capability:journal end
+// capability:documents begin
 import { DocumentsPanel } from './documents-panel';
+// capability:documents end
 import { RelatedPanel } from './related-panel';
 
 /**
@@ -75,7 +83,9 @@ export function RecordPanels(props: {
   canUpdate?: boolean;
 }) {
   const { t } = useTranslation('records');
+  // capability:documents begin
   const documentsOn = useFeature('documents');
+  // capability:documents end
   const canRead = useCan(`${props.subject}.read` as Permission);
   const mayUpdate = useCan(`${props.subject}.update` as Permission);
   const canUpdate = props.canUpdate ?? mayUpdate;
@@ -109,8 +119,10 @@ export function RecordPanels(props: {
     // capability:journal begin
     capabilities.journal && 'journal',
     // capability:journal end
+    // capability:documents begin
     // PDFs: the subject has them and the deployment has Gotenberg.
     capabilities.pdf && documentsOn && 'documents',
+    // capability:documents end
     related.length > 0 && 'related',
     // Absent from an older API's answer.
     // capability:merge begin
@@ -124,7 +136,9 @@ export function RecordPanels(props: {
       | 'attachments'
       | 'revisions'
       | 'journal'
+      // capability:documents begin
       | 'documents'
+      // capability:documents end
       | 'related'
       | 'duplicates' => !!tab,
   );
@@ -212,11 +226,13 @@ export function RecordPanels(props: {
             </TabsContent>
           )}
           {/* capability:journal end */}
+          {/* capability:documents begin */}
           {capabilities.pdf && documentsOn && (
             <TabsContent value="documents" className="pt-4">
               <DocumentsPanel base={props.path} id={props.id} />
             </TabsContent>
           )}
+          {/* capability:documents end */}
           {related.length > 0 && (
             <TabsContent value="related" className="flex flex-col gap-6 pt-4">
               {related.map((relation) => (

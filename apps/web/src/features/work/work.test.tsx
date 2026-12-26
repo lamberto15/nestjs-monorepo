@@ -2,23 +2,30 @@
 import { act } from '@testing-library/react';
 // capability:presence end
 import { screen, waitFor } from '@testing-library/react';
+// capability:inbox begin
 import userEvent from '@testing-library/user-event';
+// capability:inbox end
 import { http, HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 // capability:presence begin
 import { onTestFinished, vi } from 'vitest';
 import { ATTENDED_MS } from '@/lib/attended';
 // capability:presence end
+// capability:inbox begin
 import { renderApp } from '@/test/render-app';
+// capability:inbox end
 // capability:presence begin
 import { renderComponent } from '@/test/render-component';
 // capability:presence end
 import { server } from '@/test/server';
+// capability:inbox begin
 import { useSignedIn } from '@/test/signed-in';
+// capability:inbox end
 // capability:presence begin
 import { PresenceIndicator } from './presence-indicator';
 // capability:presence end
 
+// capability:inbox begin
 const approval = {
   key: 'approval:a1',
   source: 'approval',
@@ -68,23 +75,26 @@ describe('my work', () => {
     await waitFor(() => expect(screen.queryByText('Budget')).toBeNull());
   });
 });
+// capability:inbox end
 
 // capability:presence begin
 describe('record presence', () => {
-  const people = (items: object[]) =>
+  // The read and the beat answer the same, as the API does: whichever lands last.
+  const people = (items: object[]) => [
     http.put('/v1/presence/:subject/:recordId', () =>
       HttpResponse.json({ items }),
-    );
+    ),
+    http.get('/v1/presence/:subject/:recordId', () =>
+      HttpResponse.json({ items }),
+    ),
+  ];
 
   it('shows the others on the record and warns about an editor', async () => {
     server.use(
-      people([
+      ...people([
         { key: 'user:me', name: 'Me', mode: 'viewing', self: true },
         { key: 'user:ada', name: 'Ada', mode: 'editing', self: false },
       ]),
-      http.get('/v1/presence/:subject/:recordId', () =>
-        HttpResponse.json({ items: [] }),
-      ),
       http.delete(
         '/v1/presence/:subject/:recordId',
         () => new HttpResponse(null, { status: 204 }),
@@ -100,10 +110,7 @@ describe('record presence', () => {
 
   it('shows nothing when the person is alone', async () => {
     server.use(
-      people([{ key: 'user:me', name: 'Me', mode: 'viewing', self: true }]),
-      http.get('/v1/presence/:subject/:recordId', () =>
-        HttpResponse.json({ items: [] }),
-      ),
+      ...people([{ key: 'user:me', name: 'Me', mode: 'viewing', self: true }]),
       http.delete(
         '/v1/presence/:subject/:recordId',
         () => new HttpResponse(null, { status: 204 }),

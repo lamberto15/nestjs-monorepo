@@ -629,7 +629,7 @@ export function useListQuery<P extends ListPath>(
 
   // A page with nothing on it past the first (a stale ?page=, the last row of
   // the last page deleted): the last page there is, so the pager stays
-  // reachable rather than "nothing here" (as features/suppressions does).
+  // reachable rather than "nothing here" (as features/deliverability does).
   const pageCount = result.data?.pageCount;
   const stranded =
     page > 1 &&

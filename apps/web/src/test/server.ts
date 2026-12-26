@@ -52,15 +52,21 @@ export const allMethods: Methods = {
 export const allFeatures: Features = {
   realtime: true,
   webhooks: true,
+  // capability:reports begin
   reports: true,
+  // capability:reports end
+  // capability:usage begin
   usage: true,
+  // capability:usage end
   impersonation: false,
   mfa: true,
   apiClients: true,
   passkeys: true,
   signUp: false,
   magicLink: true,
+  // capability:documents begin
   documents: true,
+  // capability:documents end
   presignedUploads: false,
   // capability:ai begin
   ai: true,
@@ -78,9 +84,11 @@ export const problem = (status: number, code: string, extra: object = {}) =>
   );
 
 export const handlers = [
+  // capability:client-errors begin
   // report-error.ts's `send`: any test that triggers an error report (a
   // thrown render, an unhandled rejection) must not also need a handler for it.
   http.post('/v1/client-errors', () => new HttpResponse(null, { status: 204 })),
+  // capability:client-errors end
   http.get('/v1/auth/me', () => problem(401, 'unauthorized')),
   http.get('/v1/auth/methods', () => HttpResponse.json(allMethods)),
   http.get('/v1/features', () => HttpResponse.json(allFeatures)),
@@ -92,9 +100,11 @@ export const handlers = [
   // The work surfaces (the inbox, revisions and presence READMEs in
   // apps/api/src/modules), asked on every signed-in page and record: an empty
   // inbox and history, nobody else on the record.
+  // capability:inbox begin
   http.get('/v1/inbox', () =>
     HttpResponse.json({ items: [], nextCursor: null }),
   ),
+  // capability:inbox end
   // capability:recents begin
   http.get('/v1/recents', () => HttpResponse.json({ items: [] })),
   http.post('/v1/recents', async ({ request }) =>
@@ -123,6 +133,7 @@ export const handlers = [
     HttpResponse.json({ items: [], nextCursor: null, total: 0 }),
   ),
   // capability:approvals end
+  // capability:branding begin
   // The tenant's branding (apps/api/src/modules/branding/README.md), read on
   // every signed-in page: none, unless a test says so.
   http.get('/v1/branding', () =>
@@ -146,6 +157,7 @@ export const handlers = [
       darkLogoUrl: null,
     }),
   ),
+  // capability:branding end
   // The dashboard's unread-notifications card asks on the home page.
   http.get('/v1/notifications', () =>
     HttpResponse.json({ items: [], nextCursor: null }),

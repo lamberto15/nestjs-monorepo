@@ -6,7 +6,9 @@ import { createSession } from '@/lib/session';
 import { renderApp } from '@/test/render-app';
 import { allFeatures, problem, server, signedInUser } from '@/test/server';
 import { findToast } from '@/test/toast';
+// capability:usage begin
 import { rangeFor } from './usage-page';
+// capability:usage end
 
 /** The sidebar's menu (the header's breadcrumb names the page too). */
 const menu = async () =>
@@ -63,6 +65,7 @@ function api(
     revokedKeys: [] as string[],
     patches: [] as unknown[],
     deleted: [] as string[],
+    // capability:usage begin
     usageQueries: [] as URLSearchParams[],
     // The usage module's, by client (PUT …/daily-quota).
     quotas: { '0199a3f2-0000-7000-8000-00000000c001': 100 } as Record<
@@ -70,6 +73,7 @@ function api(
       number | null
     >,
     quotaPuts: [] as { id: string; dailyQuota: number | null }[],
+    // capability:usage end
   };
   server.use(
     http.get('/v1/auth/me', () =>
@@ -142,6 +146,7 @@ function api(
       state.revokedKeys.push(String(params.keyId));
       return new HttpResponse(null, { status: 204 });
     }),
+    // capability:usage begin
     http.get('/v1/access/clients/:id/usage', ({ params, request }) => {
       const query = new URL(request.url).searchParams;
       state.usageQueries.push(query);
@@ -179,6 +184,7 @@ function api(
         return HttpResponse.json({ dailyQuota });
       },
     ),
+    // capability:usage end
   );
   return state;
 }
@@ -296,16 +302,22 @@ describe('creating a client: the key is shown once', () => {
     await screen.findByText('Billing exporter');
     await user.click(screen.getByRole('button', { name: 'New client' }));
     await user.type(screen.getByLabelText('Name'), 'Mail relay');
+    // capability:usage begin
     await user.type(screen.getByLabelText(/Daily quota/), '250');
+    // capability:usage end
     await user.click(await screen.findByRole('checkbox', { name: 'Exporter' }));
     await user.click(screen.getByRole('button', { name: 'Create client' }));
     await screen.findByRole('dialog', { name: 'Copy the key of Mail relay' });
     expect(state.created).toEqual({
       name: 'Mail relay',
       roleIds: [ROLE],
+      // capability:usage begin
       dailyQuota: 250,
+      // capability:usage end
     });
+    // capability:usage begin
     expect(state.quotaPuts).toEqual([]);
+    // capability:usage end
     expect(state.patches).toEqual([]);
   });
 });
@@ -431,6 +443,7 @@ describe('a client', () => {
     expect(await screen.findByText('No API clients yet.')).toBeVisible();
   });
 
+  // capability:usage begin
   it('saves and removes the quota', async () => {
     const state = api();
     const user = userEvent.setup();
@@ -451,6 +464,7 @@ describe('a client', () => {
     );
     expect(state.patches).toEqual([]);
   });
+  // capability:usage end
 
   it('shows the allowlist, one entry a line, and saves an edit', async () => {
     const state = api();
@@ -522,6 +536,7 @@ describe('a client', () => {
   });
 });
 
+// capability:usage begin
 describe('usage', () => {
   it('shows today against the quota, the daily chart and the routes', async () => {
     const state = api();
@@ -574,6 +589,7 @@ describe('usage', () => {
     });
   });
 });
+// capability:usage end
 
 describe('gating', () => {
   it('shows both entries and both pages when the switches are on', async () => {
@@ -582,9 +598,11 @@ describe('gating', () => {
     expect(
       await (await menu()).findByRole('link', { name: 'API clients' }),
     ).toBeVisible();
+    // capability:usage begin
     expect(
       (await menu()).getByRole('link', { name: 'API usage' }),
     ).toBeVisible();
+    // capability:usage end
   });
 
   it('has no entry and no route with apiClients off', async () => {
@@ -594,6 +612,7 @@ describe('gating', () => {
     expect(screen.queryByRole('link', { name: 'API clients' })).toBeNull();
   });
 
+  // capability:usage begin
   it('has no usage entry and no usage route with usage off', async () => {
     api({ features: { usage: false } });
     await renderApp('/api-clients/usage');
@@ -616,6 +635,7 @@ describe('gating', () => {
     await screen.findByRole('heading', { name: 'Billing exporter' });
     expect(screen.queryByRole('link', { name: 'View usage' })).toBeNull();
   });
+  // capability:usage end
 
   it('hides the entries from a user without the permission', async () => {
     api({ can: false });

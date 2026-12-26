@@ -21,7 +21,9 @@ import {
 import { RoleGrantsPicker } from '@/features/access/pickers';
 import { useTimeZone } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
+// capability:usage begin
 import { useFeature } from '@/lib/features';
+// capability:usage end
 import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
 import { API_CLIENT_LIMITS, type CreateClientBody } from './queries';
@@ -38,7 +40,9 @@ export function CreateClientDialog(props: {
   onCreate: (body: CreateClientBody) => Promise<unknown>;
 }) {
   const { t } = useTranslation('api-clients');
+  // capability:usage begin
   const hasUsage = useFeature('usage');
+  // capability:usage end
   const [error, setError] = useState<string>();
   const roles = useQuery({ ...rolesQuery, enabled: props.open });
   const zone = useTimeZone();
@@ -112,6 +116,7 @@ export function CreateClientDialog(props: {
                 />
               )}
             </form.AppField>
+            {/* capability:usage begin */}
             {hasUsage && (
               <form.AppField name="dailyQuota">
                 {(field) => (
@@ -122,6 +127,7 @@ export function CreateClientDialog(props: {
                 )}
               </form.AppField>
             )}
+            {/* capability:usage end */}
             {roles.isPending ? (
               <Spinner />
             ) : roles.isError ? (

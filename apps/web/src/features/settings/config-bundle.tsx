@@ -1,3 +1,4 @@
+// capability:config-bundles begin
 import {
   isApiError,
   unwrap,
@@ -197,3 +198,4 @@ export function ConfigBundleCard() {
     </Card>
   );
 }
+// capability:config-bundles end

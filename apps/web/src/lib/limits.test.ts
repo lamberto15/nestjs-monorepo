@@ -5,7 +5,9 @@ import {
   UNIT_LIMITS,
 } from '@/features/access/api';
 import { API_CLIENT_LIMITS } from '@/features/api-clients/queries';
+// capability:reports begin
 import { REPORT_LIMITS } from '@/features/reports/api';
+// capability:reports end
 // capability:tags begin
 import { TAG_LIMITS } from '@/features/tags/api';
 // capability:tags end
@@ -61,6 +63,7 @@ const forms: {
     requests: [['/v1/access/users', 'post']],
     limits: { name: { maxLength: INVITATION_LIMITS.name } },
   },
+  // capability:reports begin
   {
     form: 'a scheduled report',
     requests: [
@@ -69,6 +72,7 @@ const forms: {
     ],
     limits: { name: { maxLength: REPORT_LIMITS.name } },
   },
+  // capability:reports end
   {
     form: 'a tenant',
     requests: [

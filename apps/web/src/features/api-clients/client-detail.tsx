@@ -41,17 +41,23 @@ import { RoleGrantsPicker } from '@/features/access/pickers';
 import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
+// capability:usage begin
 import { useFeature } from '@/lib/features';
 import { z } from '@/lib/zod';
+// capability:usage end
 import {
   clientQuery,
   isExpired,
   useDeleteClient,
   useRevokeKey,
   useRotateKey,
+  // capability:usage begin
   useSetQuota,
+  // capability:usage end
   useUpdateClient,
+  // capability:usage begin
   usageQuery,
+  // capability:usage end
   type Client,
 } from './queries';
 import { cidrList, cidrProblems } from './cidr';
@@ -72,7 +78,9 @@ export function ClientDetail(props: { id: string }) {
     meta: { errorToast: false },
   });
   const client = read.data;
+  // capability:usage begin
   const hasUsage = useFeature('usage');
+  // capability:usage end
   if (read.isPending) {
     return <Spinner />;
   }
@@ -101,6 +109,7 @@ export function ClientDetail(props: { id: string }) {
                 {t(`status.${client.active ? 'active' : 'revoked'}`)}
               </Badge>
             }
+            // capability:usage begin
             actions={
               hasUsage && (
                 <Link
@@ -112,6 +121,7 @@ export function ClientDetail(props: { id: string }) {
                 </Link>
               )
             }
+            // capability:usage end
           />
           <KeysSection client={client} />
           <RolesSection
@@ -119,7 +129,9 @@ export function ClientDetail(props: { id: string }) {
             key={client.updatedAt}
             client={client}
           />
+          {/* capability:usage begin */}
           {hasUsage && <QuotaSection client={client} />}
+          {/* capability:usage end */}
           <AllowlistSection
             // Refetched after a change: the saved (normalized) list.
             key={client.updatedAt}
@@ -315,6 +327,7 @@ function RolesSection({ client }: { client: Client }) {
   );
 }
 
+// capability:usage begin
 /**
  * The daily quota is the usage module's: read from today's usage report,
  * set with its own route. Shown only with usage on.
@@ -406,6 +419,7 @@ function QuotaForm(props: { client: Client; dailyQuota: number | null }) {
     </Section>
   );
 }
+// capability:usage end
 
 /**
  * The addresses the client's keys may be used from, one per line (empty: any).

@@ -8,18 +8,24 @@ import { unwrap, type GetResponse } from '@nestjs-monorepo/api-client';
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
 import { Button } from '@nestjs-monorepo/ui/components/button';
 import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
+// capability:messaging begin
 import { FieldGroup } from '@nestjs-monorepo/ui/components/field';
+// capability:messaging end
 import { SmartphoneIcon } from 'lucide-react';
+// capability:messaging begin
 import { useState } from 'react';
+// capability:messaging end
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Section } from '@/components/account/section';
 import { ConfirmButton } from '@/components/confirm-button';
 import { api } from '@/lib/api';
 import { useDateTimeFormat } from '@/lib/date-time';
+// capability:messaging begin
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
+// capability:messaging end
 import {
   dropSubscription,
   pushRegistration,
@@ -28,33 +34,30 @@ import {
   unsubscribe,
 } from './web-push';
 
+// capability:messaging begin
 export const phoneQuery = queryOptions({
   queryKey: ['messaging', 'phone'],
   queryFn: () => unwrap(api.GET('/v1/messaging/phone')),
 });
+// capability:messaging end
 
-type MobileDevice = GetResponse<'/v1/messaging/devices'>['items'][number];
-type Device = Omit<MobileDevice, 'platform'> & {
-  platform: 'web' | MobileDevice['platform'];
+type Device = GetResponse<'/v1/devices'>['items'][number] & {
+  platform: 'web' | 'ios' | 'android';
 };
 
-/** Browsers (`/v1/devices`, web push) and phones (`/v1/messaging/devices`) in one list. */
+/** Browsers (`/v1/devices`, web push) and the phones the native app registers, in one list. */
 export const devicesQuery = queryOptions({
   queryKey: ['messaging', 'devices'],
   queryFn: async (): Promise<{ items: Device[] }> => {
-    const [browsers, phones] = await Promise.all([
-      unwrap(api.GET('/v1/devices')),
-      unwrap(api.GET('/v1/messaging/devices')),
+    const lists = await Promise.all([
+      unwrap(api.GET('/v1/devices')).then(({ items }) =>
+        items.map((device) => ({ ...device, platform: 'web' as const })),
+      ),
+      // capability:messaging begin
+      unwrap(api.GET('/v1/messaging/devices')).then(({ items }) => items),
+      // capability:messaging end
     ]);
-    return {
-      items: [
-        ...browsers.items.map((device) => ({
-          ...device,
-          platform: 'web' as const,
-        })),
-        ...phones.items,
-      ],
-    };
+    return { items: lists.flat() };
   },
 });
 
@@ -155,6 +158,7 @@ function WebPushToggle() {
   );
 }
 
+// capability:messaging begin
 /**
  * The SMS number (apps/api/src/modules/messaging/README.md): set it (the API
  * texts a code), confirm the code, see its state (including STOP), remove it.
@@ -349,6 +353,7 @@ function VerifyForm(props: { onDone: () => Promise<unknown> }) {
     </form>
   );
 }
+// capability:messaging end
 
 /** The devices registered for push: this browser from here (WebPushToggle), phones by the native app. */
 export function DevicesSection() {
@@ -359,12 +364,18 @@ export function DevicesSection() {
   const remove = useMutation({
     mutationFn: async (device: Device) => {
       const { id } = device;
+      // capability:messaging begin
+      if (device.platform !== 'web') {
+        await unwrap(
+          api.DELETE('/v1/messaging/devices/{id}', {
+            params: { path: { id } },
+          }),
+        );
+        return;
+      }
+      // capability:messaging end
       await unwrap(
-        device.platform === 'web'
-          ? api.DELETE('/v1/devices/{id}', { params: { path: { id } } })
-          : api.DELETE('/v1/messaging/devices/{id}', {
-              params: { path: { id } },
-            }),
+        api.DELETE('/v1/devices/{id}', { params: { path: { id } } }),
       );
       // This browser's own row: its subscription goes with it.
       if (id === rememberedDevice()) await unsubscribe(id);

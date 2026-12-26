@@ -1,4 +1,7 @@
-import { KeyRoundIcon, ChartColumnIcon } from 'lucide-react';
+// capability:usage begin
+import { ChartColumnIcon } from 'lucide-react';
+// capability:usage end
+import { KeyRoundIcon } from 'lucide-react';
 import type { NavContribution } from '@/nav';
 
 export default [
@@ -11,6 +14,7 @@ export default [
     feature: 'apiClients',
     permission: 'Access.manageClients',
   },
+  // capability:usage begin
   {
     group: 'developers',
     order: 20,
@@ -20,4 +24,5 @@ export default [
     feature: 'usage',
     permission: 'Access.manageClients',
   },
+  // capability:usage end
 ] satisfies NavContribution[];
