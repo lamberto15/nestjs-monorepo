@@ -71,10 +71,13 @@ const files = globSync('**/*.md', {
   cwd: ROOT,
   exclude: (name) => /^(node_modules|dist|dist-dev|\.git)$/.test(name),
 });
-const markdownLink = (from, href) => {
+/** A link in the `.md` of a page: to the other's `.md`, or to the page when it has none (the release notes). */
+const markdownLink = (outDir, from, href) => {
   const [page, anchor] = linkOf(from, href).split('#');
   if (!page.startsWith('/')) return linkOf(from, href);
-  return `${SITE}${BASE}${page.slice(1)}.md${anchor ? `#${anchor}` : ''}`;
+  const file = `${page.slice(1)}.md`;
+  const to = existsSync(path.join(outDir, file)) ? file : page.slice(1);
+  return `${SITE}${BASE}${to}${anchor ? `#${anchor}` : ''}`;
 };
 
 export default defineConfig({
@@ -99,7 +102,8 @@ export default defineConfig({
       md.renderer.rules.code_inline = (tokens, at, _options, _env, self) =>
         `<code v-pre${self.renderAttrs(tokens[at])}>${md.utils.escapeHtml(tokens[at].content)}</code>`;
       md.core.ruler.push('repository-links', ({ tokens, env }) => {
-        const from = path.relative(ROOT, env.path);
+        // `path` is the page's address when it is rewritten; `realPath` is the file.
+        const from = path.relative(ROOT, env.realPath ?? env.path);
         for (const token of tokens.flatMap(({ children }) => children ?? [])) {
           if (token.type === 'link_open')
             token.attrSet('href', linkOf(from, token.attrGet('href')));
@@ -156,8 +160,9 @@ export default defineConfig({
       writeFileSync(
         file,
         readFileSync(file, 'utf8').replace(
-          /\]\(([^)\s]+)\)/g,
-          (_, href) => `](${markdownLink(from, href)})`,
+          // Code stays as it is.
+          /```[\s\S]*?```|`[^`\n]*`|\]\(([^)\s]+)\)/g,
+          (text, href) => (href ? `](${markdownLink(outDir, from, href)})` : text),
         ),
       );
     }

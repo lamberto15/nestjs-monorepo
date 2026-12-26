@@ -1,7 +1,7 @@
 // Which of the repository's Markdown files are pages of the site, and where.
 // The site has no text of its own but its home page: a page is the file the
 // repository, its adopters and their coding agents read.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -91,6 +91,7 @@ export function linkOf(from, href) {
   if (/^([a-z][a-z+.-]*:|#|\/)/i.test(href)) return href;
   const [file, anchor] = href.split('#');
   const target = path.posix.join(path.posix.dirname(from), file);
+  if (!existsSync(path.join(ROOT, target))) throw new Error(`${from} links to ${href}: no such file`);
   const page = pageOf(target);
   const to = page
     ? `/${page.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')}`
