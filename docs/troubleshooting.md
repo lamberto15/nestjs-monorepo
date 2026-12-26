@@ -50,7 +50,7 @@ The hooks check the staged files and the message. Messages are [Conventional Com
 
 ### A page answers 500, and the log says "Missing translation"
 
-`pnpm dev` started before the feature or the text was added. Restart it.
+`pnpm dev` was running when the feature was generated, and may have missed a file of its new folder. Restart it.
 
 ### Every route answers 403 `onboarding_required`
 

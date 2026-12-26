@@ -16,6 +16,13 @@ React with Vite, TanStack Router for pages, TanStack Query for data, i18next for
 
 In development Vite serves the app and passes the API's paths on, so both share one origin. In production the API serves the build ([core/web](../apps/api/src/core/web/README.md)).
 
+`pnpm client:generate` carries the API's routes to the pages as types. A page that asks for what the API doesn't have does not compile:
+
+```mermaid
+flowchart LR
+  A["API<br/>routes"] --> O["openapi.json"] --> C["Typed<br/>client"] --> Q["Query<br/>api.ts"] --> P["Page"]
+```
+
 ## Add a page
 
 1. **The data:** a query in `features/loyalty/api.ts`, with the typed client:

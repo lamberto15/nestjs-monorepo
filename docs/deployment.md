@@ -20,6 +20,22 @@ Or let CI publish it: after each push to `main` that passes, `publish.yml` pushe
 
 `/app/.data` is the only path it writes to. Mount a volume there, or use S3 for files and a mail service for mail.
 
+## What runs
+
+```mermaid
+flowchart TD
+  U["People, API clients"] -->|"HTTPS"| X["Your proxy"]
+  X --> A["API containers<br/>with the web app"]
+  A --> D
+  subgraph D ["Shared by all"]
+    P[("PostgreSQL")]
+    R[("Redis")]
+    S[("S3 or a volume")]
+  end
+  D --> W["Worker containers"]
+  W --> M["Mail service"]
+```
+
 ## Services
 
 | Service | Needs |
@@ -40,7 +56,7 @@ The app uses three roles on one database, so a mistake in a request can never re
 | `DATABASE_OWNER_URL` | the owner: runs migrations, makes the other two | `node dist/migrate` only |
 | `DATABASE_MAINTENANCE_URL` | works across tenants | `node dist/migrate`, which makes it, and the workers |
 
-Choose the names and passwords in the URLs. The first migration makes the roles, so give it all three URLs. Without `DATABASE_MAINTENANCE_URL` it makes no maintenance role, and says nothing.
+Choose the names and passwords in the URLs. The first migration makes the roles, so give it all three URLs. Without `DATABASE_MAINTENANCE_URL` it makes no maintenance role, and says so.
 
 The owner must be a superuser or have `BYPASSRLS` to make the maintenance role. If yours isn't, the error says what a superuser runs once ([roles](../apps/api/src/core/database/README.md#roles)).
 

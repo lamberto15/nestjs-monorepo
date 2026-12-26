@@ -6,6 +6,19 @@ A tenant is a customer of your deployment: a company with its own people, roles,
 
 Every tenant table has a `tenant_id` and row-level security policies. At the start of each transaction the app tells PostgreSQL which tenant it is, and PostgreSQL answers with that tenant's rows only.
 
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant A as API
+  participant P as PostgreSQL
+  C->>A: GET /v1/invoices
+  A->>A: Tenant is Acme
+  A->>P: Begin as Acme
+  A->>P: Select invoices
+  P-->>A: Acme's only
+  A-->>C: 200
+```
+
 So a query has no tenant filter, and a forgotten one can't leak:
 
 ```ts

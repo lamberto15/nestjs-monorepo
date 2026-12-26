@@ -34,3 +34,5 @@ features:
     details: Rules, skills and these pages ship inside your project, at its own version.
     link: /ai-assisted-development
 ---
+
+![The dashboard, with demo data](../docs/images/dashboard-light.webp)

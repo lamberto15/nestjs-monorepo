@@ -116,6 +116,22 @@ relay(
 }
 ```
 
+```mermaid
+sequenceDiagram
+  participant S as Your service
+  participant P as PostgreSQL
+  participant W as Worker
+  participant H as Subscriber
+  S->>P: Change + event
+  W->>P: Take due events
+  W->>H: Run in its tenant
+  alt it worked
+    W->>P: Done
+  else it threw
+    W->>P: Try again later
+  end
+```
+
 - **Publish inside a transaction** (a `@Transactional()` method). Outside one it throws. The event is delivered if, and only if, the change commits.
 - **Order:** events with the same `key` are delivered one at a time, in order.
 - **No subscriber:** the event is not stored.

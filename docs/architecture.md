@@ -20,9 +20,12 @@ It is one pnpm workspace, and Turborepo runs a command in every package that has
 
 `apps/api/src` has four folders, and each may import only the ones before it:
 
-```text
-core  ←  iam  ←  modules  ←  features
+```mermaid
+flowchart RL
+  F["features"] --> M["modules"] --> I["iam"] --> C["core"]
 ```
+
+An arrow is "may import".
 
 | Level | Holds | Examples |
 | --- | --- | --- |
@@ -59,6 +62,14 @@ A lower module can't import the one that extends it. So it is the other way roun
 - **It defines a decorator.** `modules/search` defines `@SearchSource()`. Whoever has something to search marks a provider with it, and search finds them at start.
 - **It takes registrations.** A feature calls `AccessModule.forFeature()` with its permissions in its own module.
 
+For example, a key of an API client is changed. `iam/api-clients` doesn't know who listens:
+
+```mermaid
+flowchart LR
+  A["iam/api-clients<br/>publishes the event"] --> E["security.api-key-rotated"]
+  E --> W["modules/webhooks<br/>tells the client's systems"]
+```
+
 All of them, and how to use them in your code: [extending](extending.md).
 
 ## Records
@@ -66,6 +77,18 @@ All of them, and how to use them in your code: [extending](extending.md).
 Most business objects are records: one declaration, from which the engine derives the table, routes, permissions and lists ([how records work](records.md)).
 
 ## Processes
+
+One image runs as the API and as the worker. They share PostgreSQL and Redis, and never call each other.
+
+```mermaid
+flowchart TD
+  B["Browser, mobile app, API client"] -->|"HTTP, WebSocket"| A["API<br/>dist/main"]
+  A -->|"rows, events"| P[("PostgreSQL")]
+  A -->|"jobs"| R[("Redis")]
+  P --> W["Worker<br/>dist/worker"]
+  R --> W
+  W --> X["Mail, webhooks"]
+```
 
 One build has four entry points:
 

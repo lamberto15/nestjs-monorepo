@@ -71,7 +71,7 @@ If it says the database isn't marked as a development database, run `pnpm db:mar
 
 Open http://localhost:5173 and sign in as `noah.fischer@demo.example.com` with the password it printed.
 
-![The dashboard of the demo company](images/dashboard.webp)
+![The dashboard of the demo company](images/dashboard-light.webp)
 
 ## Next
 

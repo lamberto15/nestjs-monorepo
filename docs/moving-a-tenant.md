@@ -48,6 +48,21 @@ A `default` plan does not move either. Make it on the target if you use one.
 
 ## The move
 
+```mermaid
+sequenceDiagram
+  participant S as Source server
+  participant O as You
+  participant T as Target server
+  O->>S: tenant:export
+  Note over S: The tenant is frozen, read only
+  S-->>O: Archive and key
+  O->>T: tenant:import
+  T-->>O: verified
+  O->>T: Migrate, start
+  O->>S: tenant:moved
+  Note over S: The tenant is erased
+```
+
 Each command shows what it will do and asks first. `--yes` skips the question, for scripts. In the image, run `node dist/cli …` in place of `pnpm ops …`, with a terminal (`-it`).
 
 1. **On the source, export.** `--out` names a new or empty directory.

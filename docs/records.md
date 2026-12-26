@@ -23,6 +23,15 @@ export const CUSTOMER = defineRecord({
 });
 ```
 
+```mermaid
+flowchart LR
+  D["customer.record.ts<br/>what a customer is"] --> T["Table, indexes"]
+  D --> S["Request and<br/>response schemas"]
+  D --> L["Filters, sorts"]
+  D --> P["Permissions"]
+  D --> R["Store<br/>reads and writes"]
+```
+
 From it come the table and its indexes, the request and response schemas, the filters and sorts of the list, the permissions, and the store that reads and writes.
 
 The generator writes this file and eight small ones around it: table, schemas, list, permissions, policy, service, controller, module. They are ordinary NestJS code in your repository. Nothing is hidden at runtime, and you edit any of them.
@@ -35,6 +44,17 @@ Whoever writes (the API, an import, a bulk change, an automation), the store doe
 2. writes the row, in the caller's tenant;
 3. writes the audit entry, field by field;
 4. publishes a domain event, delivered only if the transaction commits.
+
+```mermaid
+flowchart TD
+  subgraph tx ["One transaction"]
+    H["Hooks: may refuse, may add values"] --> R["The row"]
+    R --> A["The audit entry"]
+    A --> E["The event"]
+  end
+  W["API, import, bulk change, automation"] --> H
+  E -->|"after the commit"| S["Webhooks and your own handlers"]
+```
 
 A delete goes to the recycle bin, unless the record has none.
 
@@ -57,6 +77,8 @@ imports: [
   CommentsModule.forRecord(CUSTOMER),
 ],
 ```
+
+![A customer with tags and comments](images/record-comments-light.webp)
 
 An add-on brings its own routes and tables, and joins the record's writes through hooks. The engine doesn't know any of them, so removing one is removing its line.
 

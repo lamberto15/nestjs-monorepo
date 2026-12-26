@@ -2,13 +2,15 @@
 
 What happens between a request and its response, and in which order. You need this when you add a guard or an interceptor, or wonder why a request was refused.
 
-```text
-request
-  1 before Nest      request id, security headers, CORS, CSRF, body size, request log
-  2 guards           rate limit → who is calling → what they may do → bots → SSO → mode
-  3 interceptors     idempotency → usage → retries of outbound calls
-  4 handler          validation → controller → service → repository
-  5 response         the declared fields only, or a problem (RFC 9457)
+```mermaid
+flowchart TD
+  Q["Request"] --> N["1. Before Nest<br/>request id, headers, CORS, CSRF, body size"]
+  N --> G["2. Guards<br/>rate limit, sign-in, access, bots, SSO, mode"]
+  G -->|"may go on"| I["3. Interceptors<br/>idempotency, usage, retries"]
+  G -->|"refused"| E["Problem<br/>401, 403, 429, 503"]
+  I --> H["4. Handler<br/>validation, controller, service, repository"]
+  H --> R["5. Response<br/>the declared fields only"]
+  H -->|"an error"| E
 ```
 
 ## 1. Before Nest

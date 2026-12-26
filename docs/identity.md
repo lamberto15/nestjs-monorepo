@@ -4,10 +4,13 @@ How accounts, tenants, roles and sign-in fit together, and which module in `apps
 
 ## Account, membership, unit membership
 
-```text
-account ── membership ── tenant
-              │  └── roles (granted in that tenant)
-              └── unit membership ── organizational unit
+```mermaid
+flowchart TD
+  A["Account"] -->|"has"| M["Membership"]
+  M -->|"in one"| T["Tenant"]
+  M -->|"is granted"| R["Roles"]
+  M -->|"has"| U["Unit membership"]
+  U -->|"in one"| O["Organizational unit"]
 ```
 
 | Thing | Is | Owner |
