@@ -2,6 +2,7 @@ import { Propagation, TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq, sql } from 'drizzle-orm';
+import type { Pool } from 'pg';
 import { bootModules } from '../../../test/boot.js';
 import {
   TestItemsBatch,
@@ -224,6 +225,10 @@ describe('a connection that went silent (e2e)', () => {
     try {
       const db = app.get<Database>(getDrizzleToken());
       await db.select().from(testItems);
+      // A read answers before its commit does (core/tenancy): silenced then,
+      // it would keep the only connection, and the next query wait for one.
+      const pool = (db as Database & { $client: Pool }).$client;
+      await vi.waitFor(() => expect(pool.idleCount).toBe(1));
       server.silence();
       const error = await caught(db.select().from(testItems));
       expect(databaseErrorKind(error)).toBe('connection_lost');
