@@ -382,7 +382,7 @@ describe('data transfer (e2e)', () => {
     const spy = vi
       .spyOn(access, 'can')
       .mockImplementation(async (principal, ...rest) =>
-        principal.kind === 'user' && principal.id === leaver.id
+        principal?.kind === 'user' && principal.id === leaver.id
           ? false
           : can(principal, ...rest),
       );
