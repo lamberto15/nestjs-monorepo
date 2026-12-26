@@ -26,13 +26,15 @@ export const schema = z.object({
   /**
    * Other origins the web app may load files from and send them to
    * (`https://files.example.com`, comma-separated): the bucket's, when
-   * browsers upload and download there directly (STORAGE_DRIVER=s3).
+   * browsers upload and download there directly (STORAGE_DRIVER=s3). Images,
+   * audio and video of theirs are shown too (`img-src`, `media-src` in CSP).
    */
   WEB_FILES_ORIGINS: list(),
   /**
    * Additional origins the web app may connect to (`connect-src` in CSP,
    * comma-separated, e.g. `wss://rtc.example.com,https://api.example.com`).
-   * Unlike `WEB_FILES_ORIGINS`, these are not added to `img-src`.
+   * Unlike `WEB_FILES_ORIGINS`, these are not added to
+   * `img-src` or `media-src`.
    */
   WEB_CONNECT_ORIGINS: list(),
   /**

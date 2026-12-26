@@ -17,7 +17,8 @@ interface Headers {
 
 /**
  * The page's Content-Security-Policy: scripts from this origin and the
- * captcha's (Turnstile), files from this origin and WEB_FILES_ORIGINS,
+ * captcha's (Turnstile), files (images, audio, video) from this origin and
+ * WEB_FILES_ORIGINS, or picked and not yet uploaded (`blob:`),
  * connections to this origin, WEB_FILES_ORIGINS and WEB_CONNECT_ORIGINS.
  * The API's own responses keep the stricter default (core/http).
  */
@@ -33,6 +34,7 @@ export function pagePolicy(
     'frame-src https://challenges.cloudflare.com',
     `connect-src 'self' ${connect}`.trim(),
     `img-src 'self' data: blob: ${files}`.trim(),
+    `media-src 'self' blob: ${files}`.trim(),
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "object-src 'none'",

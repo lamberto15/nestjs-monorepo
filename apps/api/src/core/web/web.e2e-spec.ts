@@ -76,6 +76,9 @@ describe('the web app, served by the API (e2e)', () => {
         "img-src 'self' data: blob: https://files.example.com;",
       );
       expect(page.headers['content-security-policy'], url).toContain(
+        "media-src 'self' blob: https://files.example.com;",
+      );
+      expect(page.headers['content-security-policy'], url).toContain(
         'https://challenges.cloudflare.com',
       );
       expect(page.headers['permissions-policy'], url).toBe(
