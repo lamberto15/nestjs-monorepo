@@ -2,9 +2,8 @@
 
 Each release tag (`v0.10.0`) has a hand-written `<version>.md` here
 (`0.10.0.md`), committed before the tag: what a project merging it must
-know, which commit messages alone don't say. A project reads it from the tag
-before merging (`git show v0.10.0:docs/releases/0.10.0.md`,
-[upgrading](../upgrading.md)); the release's page on GitHub carries the same
+know, which commit messages alone don't say. A project reads it on the
+release's page on GitHub before merging ([upgrading](../upgrading.md)): the same
 text, its links opening the tag's files.
 
 It has these sections, each left out when empty:

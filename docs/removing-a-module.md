@@ -14,7 +14,7 @@ Every module is on by default. Use `pnpm module:remove` to drop one your app won
    pnpm module:remove forms
    ```
 
-   It lists what would go: tables, variables, routes, web files, allowlist entries, knip patterns, dependencies, the docs and `PORTING.md` lines that name the module, and its README's removal note.
+   It lists what would go: tables, variables, routes, web files, allowlist entries, knip patterns, dependencies, the docs lines that name the module, and its README's removal note.
 
 3. Apply it:
 
@@ -102,7 +102,10 @@ Use `--drop-tables` only in a project that takes no more releases. To drop kept 
 
 What knip still reports is most likely an export of a shared file that only this module called. The command leaves it to you: delete it, or tag it `@public` with the reason. `knip --fix` would only drop the `export` keyword, and the lint then fails. Its "Configuration hints" need nothing: they don't fail the check.
 
+<!-- template-only begin -->
 `PORTING.md` is the template's own history. Its lines, and the release notes', can stay.
+
+<!-- template-only end -->
 
 ## Next
 

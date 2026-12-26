@@ -10,18 +10,22 @@ One release at a time: smaller merges, and each has its own notes.
 1. **Where are we?** `template.json` has the project's release. The `template` remote has the later ones:
 
    ```bash
-   git fetch template --tags
-   git tag --list 'v*' --sort=v:refname
+   git fetch template
+   git tag --list 'template/v*' --sort=v:refname
    ```
 
-   No `template` remote? See `docs/upgrading.md`, "A copy made by hand".
-2. **Read the notes** of the next release: `git show v0.13.0:docs/releases/0.13.0.md`. They say what breaks and what to do by hand.
-3. **Preview the conflicts:** `pnpm template:check v0.13.0`.
+   No `template` remote? See `docs/upgrading.md`, "A clone without the remote". No `template/v*` tag? The project is older than 0.24.0: the same page, "A project older than 0.24.0".
+2. **Read the notes** of the next release. They say what breaks and what to do by hand:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/lamberto15/nestjs-monorepo/v0.25.0/docs/releases/0.25.0.md
+   ```
+3. **Preview the conflicts:** `pnpm template:check template/v0.25.0`.
 4. **Merge on a branch,** from a clean tree:
 
    ```bash
-   git switch -c upgrade-v0.13.0
-   git merge v0.13.0
+   git switch -c upgrade-0.25.0
+   git merge template/v0.25.0
    ```
 
 5. **Resolve in this order** (`docs/upgrading.md`, "Merge a release", has each case):

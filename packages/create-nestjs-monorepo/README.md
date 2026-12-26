@@ -8,10 +8,10 @@ pnpm workspace.
 pnpm create nestjs-monorepo my-app
 ```
 
-It clones the newest release of the template with its history, keeps the
-template as the `template` git remote, names the project after its folder,
-commits that on `main` and runs `pnpm install`. A later release is merged
-like a branch: the template's
+It clones the newest release of the template (one commit per release, without
+the template's own history and files), keeps the template as the `template` git
+remote, names the project after its folder, commits that on `main` and runs
+`pnpm install`. A later release is merged like a branch: the template's
 [docs/upgrading.md](https://github.com/lamberto15/nestjs-monorepo/blob/main/docs/upgrading.md).
 
 | Option              | What                                               |

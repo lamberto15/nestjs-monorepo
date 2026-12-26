@@ -6,8 +6,9 @@ The GitHub Actions workflows the template ships, and what you do with them.
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | Pull requests, pushes to `main`, manual runs, nightly | Checks only |
 | `.github/workflows/publish.yml` | After CI passes on a push to `main`, and on `v*` and `app-v*` tags | [Publishes the image](#publishing-the-image) |
-| `.github/workflows/release.yml` | `v1.2.3` tags, in the template's repository only | [Releases the template](#releasing-the-template) |
-| `.github/workflows/docs.yml` | Pull requests, pushes to `main`, `v*` tags and manual runs, in the template's repository only | [Publishes this site](#publishing-the-site) |
+| `.github/workflows/release.yml` | `v1.2.3` tags, in the template's repository only | [Releases the template](#releasing-the-template) <!-- template-only --> |
+| `.github/workflows/docs.yml` | Pull requests, pushes to `main`, `v*` tags and manual runs, in the template's repository only | [Publishes this site](#publishing-the-site) <!-- template-only --> |
+| `.github/workflows/starter.yml` | Pull requests and pushes to `main`, in the template's repository only | [Tries the copy a new project gets](#releasing-the-template) <!-- template-only --> |
 
 Deploying the image is up to you. There are no deploy workflows, load tests or monitoring, on purpose.
 
@@ -15,7 +16,7 @@ Deploying the image is up to you. There are no deploy workflows, load tests or m
 
 - Require the `ci` check in your branch protection rules.
 - Deploy the image `publish.yml` pushes, by version or by `sha-<commit>`.
-- Tag your own versions `app-v1.2.3` ([upgrading](upgrading.md#your-own-version-tags)).
+- Tag your own versions `v1.2.3` ([upgrading](upgrading.md#your-own-version-tags)).
 - Watch for the issue the nightly scan opens.
 - If pushes to `main` can reach a deployment, make the [migration lint](#migration-lint) blocking.
 
@@ -102,9 +103,13 @@ The `Dockerfile` has a build stage and a final stage with production dependencie
 - **In each image:** its commit (`GIT_SHA`, `org.opencontainers.image.revision`), a provenance attestation and an SBOM.
 - **Who may pull** is the package's visibility on GitHub. A host pulls a private one with a token that may read packages.
 
+<!-- template-only begin -->
+
 ## Releasing the template
 
-This is for the template's maintainer. `release.yml` runs only in the template's repository. On a `v1.2.3` tag it publishes `create-nestjs-monorepo@1.2.3` to npm and creates the GitHub release.
+This is for the template's maintainer. `release.yml` runs only in the template's repository. On a `v1.2.3` tag it pushes the clean copy a new project starts from (the branch `starter` and the tag `template/v1.2.3`), publishes `create-nestjs-monorepo@1.2.3` to npm and creates the GitHub release.
+
+`starter.yml` makes that copy from every push, creates a project from it and runs its checks.
 
 It needs all of these:
 
@@ -120,3 +125,5 @@ npm's trusted publishing is used, so no token is stored. Set it up once on npmjs
 Also for the maintainer. `docs.yml` builds `website/` and checks the pages against the code on every pull request and push. On a `v*` tag, or a manual run, it also publishes them to GitHub Pages. So the site describes the newest release, not `main`.
 
 Pages must be on, with **GitHub Actions** as its source, and its `github-pages` environment must allow the tags `v*`.
+
+<!-- template-only end -->

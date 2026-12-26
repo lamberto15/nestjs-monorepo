@@ -1,6 +1,6 @@
 # Security
 
-What the template protects by default, what you turn on, and what stays yours. To report a vulnerability: [security policy](../SECURITY.md).
+What the template protects by default, what you turn on, and what stays yours. To report a vulnerability: [security policy](https://github.com/lamberto15/nestjs-monorepo/security/policy).
 
 ## On by default
 

@@ -41,15 +41,18 @@ describe('create-nestjs-monorepo', () => {
   );
   put('compose.dev.yaml', 'name: nestjs-monorepo-dev\nservices: {}\n');
   put('README.md', '# nestjs-monorepo\n\nA template.\n');
-  for (const tag of ['v0.1.0', 'v0.10.0', 'v0.11.0-rc.1']) {
-    put('template.json', `{ "version": "${tag.slice(1)}" }\n`);
+  for (const version of ['0.1.0', '0.10.0', '0.11.0-rc.1']) {
+    const tag = `template/v${version}`;
+    put('template.json', `{ "version": "${version}" }\n`);
     git(template, 'add', '.');
     git(template, 'commit', '-q', '-m', tag);
     git(template, 'tag', tag);
   }
+  // The template's own history and tags, which no project gets.
   put('unreleased.txt', 'not in a release\n');
   git(template, 'add', '.');
   git(template, 'commit', '-q', '-m', 'unreleased');
+  git(template, 'tag', 'v0.12.0');
 
   it('takes the newest release, numerically, without pre-releases', () => {
     assert.equal(newestVersion(template), '0.10.0');
@@ -60,7 +63,7 @@ describe('create-nestjs-monorepo', () => {
     assert.equal(projectName('acme_api'), 'acme-api');
   });
 
-  it('clones the release with its history, renamed and committed', () => {
+  it('clones the release, renamed and committed, without the template’s own history', () => {
     // create() commits with the user's git identity: the test's, here.
     Object.assign(process.env, env);
     const dir = path.join(root, 'acme');
@@ -75,8 +78,27 @@ describe('create-nestjs-monorepo', () => {
     assert.match(read('template.json'), /"0\.10\.0"/);
     assert.equal(git(dir, 'branch', '--show-current'), 'main');
     assert.equal(git(dir, 'remote'), 'template');
-    // The tag's history is there to merge against; one commit of its own on top.
-    assert.equal(git(dir, 'rev-list', '--count', 'v0.10.0..HEAD'), '1');
+    // The release is there to merge against; one commit of its own on top.
+    assert.equal(
+      git(dir, 'rev-list', '--count', 'template/v0.10.0..HEAD'),
+      '1',
+    );
+    assert.deepEqual(git(dir, 'tag').split('\n'), [
+      'template/v0.1.0',
+      'template/v0.10.0',
+      'template/v0.11.0-rc.1',
+    ]);
+    // A later fetch brings a new release's tag, and still nothing else.
+    git(template, 'tag', 'template/v0.13.0', 'template/v0.10.0');
+    git(dir, 'fetch', '-q', 'template');
+    assert.match(git(dir, 'tag'), /template\/v0\.13\.0/);
+    assert.doesNotMatch(git(dir, 'tag'), /^v/m);
+    git(template, 'tag', '-d', 'template/v0.13.0');
+    assert.throws(
+      () =>
+        create(path.join(root, 'old'), { from: template, version: '0.9.0' }),
+      /no 0\.9\.0 to start from/,
+    );
     assert.equal(git(dir, 'status', '--porcelain'), '');
   });
 

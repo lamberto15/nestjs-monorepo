@@ -12,7 +12,8 @@ Where things are, how the API is layered, and how its parts reach each other. Tw
 | `packages/ui` | The web app's components |
 | `packages/api-client` | The typed client, generated from the API |
 | `tools` | The repository's scripts |
-| `docs`, `website` | These pages, and the site that shows them |
+| `docs` | These pages |
+| `website` | The site that shows them <!-- template-only --> |
 
 It is one pnpm workspace, and Turborepo runs a command in every package that has it.
 

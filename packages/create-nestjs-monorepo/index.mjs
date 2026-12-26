@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // `pnpm create nestjs-monorepo <dir>`: a project from a release of the
-// template. A clone of the release's tag with its history, the template's
-// remote kept as `template`, so a later release is a `git merge` of its tag
-// (docs/upgrading.md). A download without history (degit, "Use this
-// template") would leave nothing to merge against. Node's standard library
-// and git only: nothing to install before the template is there.
+// template. A clone of the release's clean copy (tools/starter/starter.mjs of
+// the template: one commit per release, without what only the template uses),
+// its remote kept as `template`, so a later release is a `git merge` of its
+// tag (docs/upgrading.md). A download (degit, "Use this template") would leave
+// nothing to merge against. Node's standard library and git only: nothing to
+// install before the template is there.
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -44,15 +45,24 @@ const compare = (a, b) => {
   return 0;
 };
 
-/** The newest release: the highest `vX.Y.Z` tag of the repository (pre-releases left out). */
+/** The clean copies' tags, the same in the template's repository and in a project. */
+const TAG = 'template/v';
+
+/** The newest release: the highest `template/vX.Y.Z` tag of the repository. */
 export function newestVersion(from) {
-  const versions = run('git', ['ls-remote', '--tags', '--refs', from, 'v*'])
+  const versions = run('git', [
+    'ls-remote',
+    '--tags',
+    '--refs',
+    from,
+    `${TAG}*`,
+  ])
     .split('\n')
-    .map((line) => /refs\/tags\/v(\d+)\.(\d+)\.(\d+)$/.exec(line))
+    .map((line) => /refs\/tags\/template\/v(\d+)\.(\d+)\.(\d+)$/.exec(line))
     .filter(Boolean)
     .map((match) => match.slice(1).map(Number));
   if (versions.length === 0)
-    throw new Error(`${from} has no release tag (v1.2.3).`);
+    throw new Error(`${from} has no release tag (${TAG}1.2.3).`);
   return versions.sort(compare).at(-1).join('.');
 }
 
@@ -72,7 +82,7 @@ function replaceIn(dir, file, from, to) {
 }
 
 /**
- * The copy: cloned at `v<version>`, on a `main` branch of its own, the
+ * The copy: cloned at `template/v<version>`, on a `main` branch of its own, the
  * project's name where the template carries its own (the root package, the
  * development services' name, the README's title: docs/getting-started.md,
  * "Renaming"), committed.
@@ -82,6 +92,14 @@ export function create(dir, { version, from = TEMPLATE } = {}) {
     throw new Error(`${dir} exists and is not empty.`);
   }
   const release = version ?? newestVersion(from);
+  if (
+    version &&
+    !run('git', ['ls-remote', '--tags', from, `${TAG}${version}`]).trim()
+  ) {
+    throw new Error(
+      `There is no ${version} to start from. One before 0.24.0: pnpm create nestjs-monorepo@0.23.1 <dir> --version <x.y.z>`,
+    );
+  }
   const name = projectName(dir);
   const existed = existsSync(dir);
   run('git', [
@@ -89,13 +107,22 @@ export function create(dir, { version, from = TEMPLATE } = {}) {
     '--quiet',
     '--origin',
     'template',
+    '--single-branch',
+    '--no-tags',
     '--branch',
-    `v${release}`,
+    `${TAG}${release}`,
     from,
     dir,
   ]);
   try {
     run('git', ['switch', '--quiet', '-c', 'main'], { cwd: dir });
+    // `git fetch template` brings the clean copies' tags and nothing else: not
+    // the template's own history, nor tags the project's versions would clash with.
+    const tags = `+refs/tags/${TAG}*:refs/tags/${TAG}*`;
+    run('git', ['config', '--replace-all', 'remote.template.fetch', tags], {
+      cwd: dir,
+    });
+    run('git', ['fetch', '--quiet', 'template'], { cwd: dir });
     replaceIn(dir, 'package.json', /"name": "[^"]*"/, `"name": "${name}"`);
     replaceIn(dir, 'compose.dev.yaml', /^name: .*$/m, `name: ${name}-dev`);
     replaceIn(dir, 'README.md', /^# .*$/m, `# ${name}`);

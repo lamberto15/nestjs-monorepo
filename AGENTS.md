@@ -9,8 +9,15 @@ in `apps/web` or `packages/ui`, [apps/web/AGENTS.md](apps/web/AGENTS.md).
 
 ## Whose repository is this?
 
-`git remote` tells. **With a `template` remote,** it is a project made from the
-template (`pnpm create nestjs-monorepo`):
+<!-- template-only begin -->
+**The template itself:** also read
+[Working on the template](#working-on-the-template). A project made from it has
+no such section, and reads this instead:
+
+<!-- template-only end -->
+A project made from the
+[nestjs-monorepo](https://github.com/lamberto15/nestjs-monorepo) template
+(`pnpm create nestjs-monorepo`). `template.json` names its release.
 
 - **Your code goes where the template has nothing:** business records in
   `apps/api/src/features/<name>`, a capability of your own in a new
@@ -22,9 +29,6 @@ template (`pnpm create nestjs-monorepo`):
 - **The rules below hold.** The template's decisions
   ([docs/decisions.md](docs/decisions.md)) are the reasons it is as it is. The
   project's own go in a section of their own, here.
-
-**Without one,** it is the template itself: also read
-[Working on the template](#working-on-the-template).
 
 ## Tasks
 
@@ -124,6 +128,8 @@ README before you use or change a module.
   [production-checklist](docs/production-checklist.md),
   [security](docs/security.md), [ci](docs/ci.md).
 
+<!-- template-only begin -->
+
 ## Working on the template
 
 - **It stays generic.** Weigh every request first, feedback from a project
@@ -144,5 +150,10 @@ README before you use or change a module.
   owner asks. A required `ci` check stops pull requests; the owner's pushes
   bypass it. A release:
   [docs/upgrading.md](docs/upgrading.md#for-the-templates-maintainer-a-release).
+- **A new project gets none of this section.** What only the template uses is
+  listed in `tools/starter/starter.mjs`, or marked `template-only` where it is a
+  part of a file.
 - [PORTING.md](PORTING.md) lists what came from the earlier template
   (`nestjs-monorepo-template`), and what changed on the way.
+
+<!-- template-only end -->

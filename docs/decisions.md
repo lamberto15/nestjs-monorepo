@@ -49,5 +49,6 @@ The choices behind the template, each with its reason. They are the template own
 
 ## Distribution
 
-- **`pnpm create nestjs-monorepo` clones a release with its history** (2026-11-19). So a project may merge a later release, best-effort, with no compatibility promised. A package you depend on would have made the code not yours.
+- **`pnpm create nestjs-monorepo` gives a copy you own, connected to the template** (2026-11-19). So a project may merge a later release, best-effort, with no compatibility promised. A package you depend on would have made the code not yours.
+- **The copy is clean** (2026-12-26): one commit per release instead of the template's history, and none of the files only the template uses. The template keeps its own history on `main`, and each release is also a commit on the branch `starter`, which is what a project clones and merges.
 - **MIT** (2026-12-19), commercial use included. It was PolyForm Noncommercial until v0.9.0.

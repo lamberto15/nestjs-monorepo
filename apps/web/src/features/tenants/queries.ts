@@ -179,7 +179,7 @@ export function useEndBreakGlass(id: string) {
 }
 
 /** The formats of a tenant's export (`POST /v1/tenants/{id}/export`). */
-// No JSON export: data transfer writes csv and xlsx (PORTING.md).
+// No JSON export: data transfer writes csv and xlsx.
 export const TENANT_EXPORT_FORMATS = ['csv', 'xlsx'] as const;
 export type TenantExportFormat = (typeof TENANT_EXPORT_FORMATS)[number];
 

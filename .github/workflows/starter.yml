@@ -1,0 +1,52 @@
+# The clean copy a new project starts from (tools/starter/starter.mjs), tried
+# on every pull request and push: made from the commit, a project created from
+# it as `pnpm create nestjs-monorepo` does, and that project's own checks. A
+# page that links to a file only the template has fails here, not in somebody's
+# project. release.yml publishes the copy.
+name: Starter
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starter-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  project:
+    if: github.repository == 'lamberto15/nestjs-monorepo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_AUTHOR_NAME: ci
+      GIT_AUTHOR_EMAIL: ci@example.com
+      GIT_COMMITTER_NAME: ci
+      GIT_COMMITTER_EMAIL: ci@example.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26
+          cache: true
+      - name: Create a project from the copy
+        run: |
+          node tools/starter/starter.mjs
+          node packages/create-nestjs-monorepo/index.mjs "$RUNNER_TEMP/my-app" --from "$PWD" --no-install
+      - name: Its own checks
+        working-directory: ${{ runner.temp }}/my-app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm lint
+          pnpm typecheck
+          pnpm knip
+          pnpm raw-sql
+          pnpm env:check
+          pnpm test:tools

@@ -26,6 +26,6 @@ in development Vite proxies the API's paths (`dev-proxy.ts`).
   `pnpm --filter @nestjs-monorepo/web test src/features/tags/tags.test.tsx`.
   A browser test (`apps/web-e2e`, Playwright, against the real API) only for a
   user flow the change adds or changes.
-- **Routes the API keeps:** the pages and the client follow the API's routes
-  (PORTING.md lists a changed route); a page whose route the API does not have
-  yet is removed with the route, not stubbed.
+- **Routes the API keeps:** the pages and the client follow the API's routes;
+  a page whose route the API does not have yet is removed with the route, not
+  stubbed.

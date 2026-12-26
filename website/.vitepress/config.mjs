@@ -157,6 +157,10 @@ html.dark .light-only, html:not(.dark) .dark-only { display: none; }
       };
       md.renderer.rules.code_inline = (tokens, at, _options, _env, self) =>
         `<code v-pre${self.renderAttrs(tokens[at])}>${md.utils.escapeHtml(tokens[at].content)}</code>`;
+      // The marks of what a new project does not get (tools/starter/starter.mjs).
+      md.core.ruler.before('normalize', 'template-only', (state) => {
+        state.src = state.src.replace(/ *<!-- template-only.*?-->/g, '');
+      });
       md.core.ruler.push('repository-links', ({ tokens, env }) => {
         // `path` is the page's address when it is rewritten; `realPath` is the file.
         const from = path.relative(ROOT, env.realPath ?? env.path);

@@ -1,10 +1,10 @@
 # Publishes the image to GitHub's registry (ghcr.io/<owner>/<repo>): from
 # main once CI has passed on that commit (`sha-<commit>`, and `main` while the
-# commit is still main's head), and from a `v*` tag (`1.2.3` and `1.2`; a
-# project made from the template tags `app-v*`, docs/upgrading.md), which
+# commit is still main's head), and from a `v*` tag (`1.2.3` and `1.2`; or
+# `app-v*`, docs/upgrading.md, "Your own version tags"), which
 # re-tags the `sha-<commit>` image CI passed, never a new build. Never
 # `latest`: a deployment names the version it runs. Deploying it is the
-# deployment's own (PORTING.md). docs/ci.md, "Publishing the image".
+# deployment's own. docs/ci.md, "Publishing the image".
 #
 # Third-party actions are pinned by commit SHA (the comment names the
 # release); Dependabot proposes newer ones.

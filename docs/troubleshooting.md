@@ -92,4 +92,4 @@ Run it with `TEST_LOGS=1`, which shows the app's errors.
 
 ## Still stuck?
 
-Every error the API answers carries a `requestId`. Search the log for it. A bug in the template: [open an issue](https://github.com/lamberto15/nestjs-monorepo/issues). A security problem: [report it privately](../SECURITY.md).
+Every error the API answers carries a `requestId`. Search the log for it. A bug in the template: [open an issue](https://github.com/lamberto15/nestjs-monorepo/issues). A security problem: [report it privately](https://github.com/lamberto15/nestjs-monorepo/security/policy).

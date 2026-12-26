@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // `pnpm template:check`: in a copy of the template, what the project changed
 // in the template's own files since the release it is on (docs/upgrading.md).
-// The release is template.json's `version`, whose tag (`v<version>`) a copy
-// has from its `template` remote; a merge of a newer tag brings a newer
-// template.json, so nothing else records it. Git already knows every
+// The release is template.json's `version`, whose tag (`template/v<version>`,
+// or `v<version>` in a project older than 0.24.0) a copy has from its
+// `template` remote; a merge of a newer tag brings a newer template.json, so
+// nothing else records it. Git already knows every
 // difference: this only sorts them, by how an upgrade treats them. Given a
-// later tag (`template:check v0.10.0`), it also lists the files merging it
+// later tag (`template:check template/v0.25.0`), it also lists the files merging it
 // would conflict in (git merge-tree). It warns and exits 0: what the project
 // changes is its own.
 import { spawnSync } from 'node:child_process';
@@ -76,17 +77,16 @@ export function check(root) {
   const { version } = JSON.parse(
     readFileSync(path.join(root, 'template.json'), 'utf8'),
   );
-  const tag = `v${version}`;
-  const known = spawnSync(
-    'git',
-    ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`],
-    {
-      cwd: root,
-    },
+  const asks = (...args) => spawnSync('git', args, { cwd: root }).status === 0;
+  const tags = [`template/v${version}`, `v${version}`];
+  const known = tags.filter((it) =>
+    asks('rev-parse', '--verify', '-q', `refs/tags/${it}`),
   );
-  if (known.status !== 0) {
-    return { tag, missing: true };
-  }
+  if (known.length === 0) return { tag: tags[0], missing: true };
+  // A project may have fetched both: its own is the one it was merged from.
+  const tag =
+    known.find((it) => asks('merge-base', '--is-ancestor', it, 'HEAD')) ??
+    known[0];
   const result = { tag, changed: [], removed: [], expected: [], own: [] };
   // Lines added per file (`-` for a binary one): none is a removal only.
   const added = new Map(
@@ -150,7 +150,7 @@ export function conflicts(root, tag) {
 function report(result) {
   if (result.missing) {
     console.log(
-      `The tag ${result.tag} (template.json) is not here: git fetch template --tags (docs/upgrading.md).`,
+      `The tag ${result.tag} (template.json) is not here: git fetch template (docs/upgrading.md).`,
     );
     return;
   }
@@ -185,7 +185,7 @@ if (import.meta.main) {
   const remotes = lines(git(REPO, 'remote'));
   if (!remotes.includes('template')) {
     console.log(
-      'No `template` remote: this is the template itself, or a copy made without create-nestjs-monorepo (docs/upgrading.md, "A copy made by hand").',
+      'No `template` remote: add it first (docs/upgrading.md, "A clone without the remote").',
     );
     process.exit(0);
   }

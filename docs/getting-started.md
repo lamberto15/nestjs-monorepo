@@ -11,7 +11,7 @@ git remote add origin <your repository's URL>
 git push -u origin main
 ```
 
-`--version 0.2.0` starts from another release. The template stays as the `template` remote, which is what a later release is merged from ([upgrading](upgrading.md)).
+The copy is yours and starts clean: one commit per release of the template, then your own. `--version 0.24.0` starts from another release. The template stays as the `template` remote, which is what a later release is merged from ([upgrading](upgrading.md)).
 
 **The licence.** The template is [MIT](../LICENSE), commercial use included. Your project may take any licence: keep the template's notice with its code (leave `LICENSE`, or rename it `LICENSE-template` and add your own).
 
@@ -27,7 +27,6 @@ git push -u origin main
 | The workspace scope | `@nestjs-monorepo/*`, in every package and import | Optional: the packages are never published |
 | The image | `publish.yml` publishes `ghcr.io/<owner>/<repo>` | Nothing to edit |
 | Internal labels | an advisory lock name (`core/database/roles.ts`), the cursor key label (`core/http/cursor-seal.ts`), the schematic's `$id` | No: nobody sees them |
-| The template's own files | `SECURITY.md`, `CONTRIBUTING.md`, the issue forms, `website/` and `docs/releases/` | Replace the first three with yours. `website/` and `.github/workflows/docs.yml` publish the template's documentation, and do nothing in your repository: delete them if you want. |
 
 To change the scope, for example to `@acme/` (GNU `sed` takes `-i` without `''`):
 
@@ -91,4 +90,4 @@ Then run `pnpm build && pnpm lint && pnpm test && pnpm test:e2e` and commit. Wha
 - [Deployment](deployment.md): the image, its three commands and what it needs.
 - [Production checklist](production-checklist.md): before the first customer.
 
-The app takes your version tags as `app-v1.2.3`, since the `v*` tags are the template's ([your own version tags](upgrading.md#your-own-version-tags)).
+Your version tags are `v1.2.3` ([your own version tags](upgrading.md#your-own-version-tags)).

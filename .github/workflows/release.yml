@@ -1,5 +1,6 @@
 # A release of the template, from its tag (`v1.2.3`, docs/upgrading.md, "For
-# the template's maintainer"): `create-nestjs-monorepo` published to npm at
+# the template's maintainer"): the clean copy a new project starts from pushed
+# (tools/starter/starter.mjs), `create-nestjs-monorepo` published to npm at
 # the tag's version, and the release's notes on GitHub. npm's trusted
 # publishing: no token is stored, the job's OIDC identity is the publisher
 # (set once on npmjs.com, for this repository and this workflow file), and
@@ -27,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write # the GitHub release
+      contents: write # the GitHub release, the branch `starter` and its tag
       actions: read # the CI run of the tagged commit
       id-token: write # npm's trusted publishing and provenance
     env:
@@ -65,6 +66,23 @@ jobs:
             echo "::error::docs/releases/$VERSION.md is missing: write it before tagging (docs/releases/README.md)."
             exit 1
           fi
+      # Before npm: the command it publishes looks for this tag.
+      - name: Push the clean copy a new project starts from
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          remote="https://x-access-token:$GH_TOKEN@github.com/$REPOSITORY"
+          if [ -n "$(git ls-remote --tags "$remote" "template/v$VERSION")" ]; then
+            echo "template/v$VERSION is there already."
+            exit 0
+          fi
+          # None yet at the first release that has one.
+          if [ -n "$(git ls-remote --heads "$remote" starter)" ]; then
+            git fetch "$remote" starter:starter
+          fi
+          node tools/starter/starter.mjs
+          git push --atomic "$remote" starter "refs/tags/template/v$VERSION"
       - name: Test the package
         working-directory: packages/create-nestjs-monorepo
         run: node --test

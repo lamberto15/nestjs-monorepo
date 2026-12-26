@@ -37,7 +37,6 @@ import { auditLog } from '../audit/audit.tables.js';
 import { type AuthConfig, authConfig } from './auth.config.js';
 import { apiKeys, memberships, sessions, users } from './auth.tables.js';
 import { AuthPolicySource } from './auth-policy.js';
-import { AuthenticationOptionsPart } from './authentication-options.js';
 import { ClientOnly } from './client-only.decorator.js';
 import { RequiresSwitch } from './deployment-switch.js';
 import { HostTenantResolver } from './host-tenant.js';

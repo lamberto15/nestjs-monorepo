@@ -45,8 +45,23 @@ describe('template:check', () => {
 
   it('says when the release tag is missing', () => {
     write(root, 'template.json', '{ "name": "t", "version": "9.9.9" }\n');
-    assert.deepEqual(check(root), { tag: 'v9.9.9', missing: true });
+    assert.deepEqual(check(root), {
+      tag: 'template/v9.9.9',
+      missing: true,
+    });
     write(root, 'template.json', '{ "name": "t", "version": "0.1.0" }\n');
+  });
+
+  it('compares with the release the project was merged from', () => {
+    // A project older than 0.24.0 that fetched every tag: the clean copy's too.
+    git(root, 'switch', '-q', '--orphan', 'starter');
+    write(root, 'template.json', '{ "name": "t", "version": "0.1.0" }\n');
+    git(root, 'add', 'template.json');
+    git(root, 'commit', '-q', '-m', 'clean copy');
+    git(root, 'tag', 'template/v0.1.0');
+    assert.equal(check(root).tag, 'template/v0.1.0');
+    git(root, 'switch', '-q', 'main');
+    assert.equal(check(root).tag, 'v0.1.0');
   });
 
   it('sorts the differences by how an upgrade treats them', () => {

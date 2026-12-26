@@ -2,7 +2,9 @@
 
 How to take the template's later fixes and modules into your project, and see first what will conflict. You need it only when you want a newer release.
 
-A project made with `pnpm create nestjs-monorepo` has the template's history and a `template` remote. A release is a tag of that remote, such as `v0.13.0`, and you merge it like any branch. `template.json` names the release you are on.
+A project made with `pnpm create nestjs-monorepo` has a `template` remote. Each release is one commit there, with a tag such as `template/v0.25.0`, and you merge it like any branch. `template.json` names the release you are on.
+
+A project older than 0.24.0 has the template's whole history instead, and merges the tags without `template/` ([below](#a-project-older-than-0240)).
 
 **Your copy is yours to maintain.** Upgrading is best-effort. A release promises no compatibility with what you changed, and you may never merge one.
 
@@ -18,17 +20,15 @@ Sometimes you must edit `core`, `iam` or a shipped module. Keep the edit small a
 
 ## Your own version tags
 
-Tag your versions `app-v1.2.3`. The `v*` tags belong to the template and come with the clone, so yours would clash.
+Tag your versions `v1.2.3`: `publish.yml` then gives the image the tags `1.2.3` and `1.2`. The template's own tags all start with `template/`.
 
-- `publish.yml` tags the image `1.2.3` and `1.2`, as for a `v*` tag.
-- `release.yml` runs only in the template's repository.
-- Push a tag by name: `git push origin app-v1.2.3`. `git push --tags` would send the template's tags too.
+Push a tag by name: `git push origin v1.2.3`. `git push --tags` would send the template's tags too.
 
 ## See what you changed
 
 ```bash
-pnpm template:check            # what you changed since your release
-pnpm template:check v0.13.0    # and what merging that tag would conflict in
+pnpm template:check                     # what you changed since your release
+pnpm template:check template/v0.25.0    # and what merging that tag would conflict in
 ```
 
 It compares your project with your release's tag:
@@ -37,7 +37,7 @@ It compares your project with your release's tag:
 | --- | --- |
 | Template files you changed | Where a merge may conflict, including a line you deleted by hand |
 | Removed | Template files you deleted, and shared files that only lost a dropped module's lines |
-| Expected to differ | Files every project changes or a command writes: `package.json`, the lockfile, `app.module.ts`, migrations, `env.example`, the typed client, the route tree, kept tables, `SECURITY.md` and the like |
+| Expected to differ | Files every project changes or a command writes: `package.json`, the lockfile, the README, `app.module.ts`, migrations, `env.example`, the typed client, the route tree and kept tables |
 | Your own files | Files the template doesn't have |
 
 With a later tag, it also lists the files the merge would conflict in. It counts your commits only and writes nothing. It only reports, and never fails.
@@ -46,19 +46,20 @@ With a later tag, it also lists the files the merge would conflict in. It counts
 
 Take one release at a time, to keep each merge small.
 
-1. Read its notes (what breaks, manual steps, migrations), and preview the conflicts:
+1. Read [its notes](https://github.com/lamberto15/nestjs-monorepo/releases) (what breaks, manual steps, migrations), and preview the conflicts:
 
    ```bash
-   git fetch template --tags
-   git show v0.13.0:docs/releases/0.13.0.md
-   pnpm template:check v0.13.0
+   git fetch template
+   pnpm template:check template/v0.25.0
    ```
+
+   No `template` remote? A clone of your own repository has none: [add it](#a-clone-without-the-remote).
 
 2. Merge on a branch:
 
    ```bash
-   git switch -c upgrade-v0.13.0
-   git merge v0.13.0
+   git switch -c upgrade-0.25.0
+   git merge template/v0.25.0
    ```
 
 3. [Resolve the conflicts](#resolve-in-this-order).
@@ -69,10 +70,10 @@ Take one release at a time, to keep each merge small.
    pnpm install
    pnpm --filter api exec drizzle-kit check
    pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e
-   git switch main && git merge upgrade-v0.13.0
+   git switch main && git merge upgrade-0.25.0
    ```
 
-Your generated features may no longer compile if the records engine changed. The release's notes say what to change ([releases](releases/README.md)).
+Your generated features may no longer compile if the records engine changed. The release's notes say what to change.
 
 ### Resolve in this order
 
@@ -110,21 +111,44 @@ Each migration is its own folder (`apps/api/drizzle/<timestamp>_<name>`), so git
 - **Order differs between databases.** A fresh one (CI, e2e tests) runs all migrations by name, yours and the template's mixed by date. A deployed one runs only the new ones. Both work while your migrations touch only your own tables.
 - **`drizzle-kit check`** (CI runs it) reports when yours and the template's change the same table in ways that depend on order. That happens only if you changed a template table. Resolve it by hand.
 
-## A copy made by hand
+## A clone without the remote
 
-A copy without the template's history (a download, "Use this template") has nothing to merge against. Connect it once, with the release you copied:
+Git doesn't share remotes. In a clone of your own repository, add it once:
 
 ```bash
-git remote add template https://github.com/lamberto15/nestjs-monorepo.git
-git fetch template --tags
-git merge --allow-unrelated-histories -s ours v0.1.0 -m "chore: connect the template's v0.1.0"
+git remote add --no-tags template https://github.com/lamberto15/nestjs-monorepo.git
+git config remote.template.fetch '+refs/tags/template/*:refs/tags/template/*'
+git fetch template
+```
+
+## A copy made by hand
+
+A download, or "Use this template", has nothing to merge against. Add the remote as above, then connect the release you copied:
+
+```bash
+git merge --allow-unrelated-histories -s ours template/v0.24.0 -m "chore: connect the template's 0.24.0"
 ```
 
 `-s ours` keeps every file as it is and records the release as merged. The next merge then brings only what changed after it. Set `template.json` to that release too.
 
+## A project older than 0.24.0
+
+It keeps working as it did. It has the template's history, so it merges the tags of that history:
+
+```bash
+git fetch template --tags
+pnpm template:check v0.25.0
+git merge v0.25.0
+```
+
+Its own versions stay `app-v1.2.3`, because the template's `v*` tags are in it. The history it has can't be taken out without rewriting its own commits, so leave it.
+
+<!-- template-only begin -->
+
 ## For the template's maintainer: a release
 
 1. Set `"version"` in `template.json`, and write the notes in `docs/releases/<version>.md` ([format](releases/README.md)).
+   A file only the template uses goes in the list of `tools/starter/starter.mjs`, and a part of a file between `template-only` marks, so that no project gets it.
    Raise the site's packages too (`cd website && pnpm update --latest`, then `pnpm build && pnpm test`): Dependabot doesn't, so that copies get no pull requests for a site they don't publish.
 2. Commit and push:
 
@@ -144,4 +168,6 @@ git merge --allow-unrelated-histories -s ours v0.1.0 -m "chore: connect the temp
 
 Push the tag only once the image exists. The tag's run of `publish.yml` builds no image: it gives the commit's image the version, and fails if there is none. Then rerun it (`gh run rerun`) once the image is published.
 
-`release.yml` checks that CI passed on the tagged commit, that the tag matches `template.json` and that the notes exist. It then publishes `create-nestjs-monorepo` to npm (trusted publishing, with provenance) and creates the release with the notes ([CI](ci.md)).
+`release.yml` checks that CI passed on the tagged commit, that the tag matches `template.json` and that the notes exist. It then pushes the clean copy a project gets (`tools/starter/starter.mjs`), publishes `create-nestjs-monorepo` to npm (trusted publishing, with provenance) and creates the release with the notes ([CI](ci.md)).
+
+<!-- template-only end -->

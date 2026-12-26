@@ -13,7 +13,9 @@
 **/*.md
 docs
 tools
+# template-only begin
 website
+# template-only end
 compose*.yaml
 Dockerfile
 .dockerignore
