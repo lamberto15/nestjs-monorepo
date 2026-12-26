@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -78,12 +79,9 @@ export class TagsRepository {
   }
 
   async update(id: string, values: Partial<Tag>) {
-    const [updated] = await this.db
-      .update(tags)
-      .set(values)
-      .where(eq(tags.id, id))
-      .returning();
-    return updated!;
+    return updatedRow(
+      await this.db.update(tags).set(values).where(eq(tags.id, id)).returning(),
+    );
   }
 
   async delete(id: string) {

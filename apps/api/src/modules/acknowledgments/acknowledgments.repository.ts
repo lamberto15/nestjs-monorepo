@@ -11,6 +11,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { notHeld } from '../../iam/holds/holds.tables.js';
 import {
@@ -152,12 +153,13 @@ export class AcknowledgmentsRepository {
   }
 
   async markAcknowledged(id: string) {
-    const [row] = await this.db
-      .update(acks)
-      .set({ acknowledgedAt: new Date() })
-      .where(eq(acks.id, id))
-      .returning();
-    return row!;
+    return updatedRow(
+      await this.db
+        .update(acks)
+        .set({ acknowledgedAt: new Date() })
+        .where(eq(acks.id, id))
+        .returning(),
+    );
   }
 
   async markReminded(ids: string[], at: Date) {

@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import { userRoles } from '../access/access.tables.js';
 import { liveGrant } from '../access/roles.service.js';
 import {
@@ -111,12 +112,13 @@ export class SsoConnectionsRepository {
   }
 
   async update(id: string, values: Partial<ConnectionValues>) {
-    const [row] = await this.db
-      .update(ssoConnections)
-      .set(values)
-      .where(eq(ssoConnections.id, id))
-      .returning();
-    return row!;
+    return updatedRow(
+      await this.db
+        .update(ssoConnections)
+        .set(values)
+        .where(eq(ssoConnections.id, id))
+        .returning(),
+    );
   }
 
   async delete(id: string): Promise<SsoConnection | undefined> {

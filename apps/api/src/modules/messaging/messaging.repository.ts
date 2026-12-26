@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import {
   messagingDevices as devices,
@@ -35,12 +36,13 @@ export class MessagingRepository {
   }
 
   async updateDevice(id: string, values: Partial<NewDevice>) {
-    const [row] = await this.db
-      .update(devices)
-      .set(values)
-      .where(eq(devices.id, id))
-      .returning();
-    return row!;
+    return updatedRow(
+      await this.db
+        .update(devices)
+        .set(values)
+        .where(eq(devices.id, id))
+        .returning(),
+    );
   }
 
   /** An upsert: of two registrations of one token at once, the later one takes the row. */

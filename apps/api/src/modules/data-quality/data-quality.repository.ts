@@ -21,6 +21,7 @@ import {
 } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import { afterCursor } from '../../core/http/pagination.js';
 import { matchKey } from '../fields/fields.js';
 import type { RecordRow, RecordTable } from '../records/record.js';
@@ -259,12 +260,13 @@ export class DataQualityRepository {
   }
 
   async updateFinding(id: string, values: Partial<NewFinding>) {
-    const [row] = await this.db
-      .update(findings)
-      .set(values)
-      .where(eq(findings.id, id))
-      .returning();
-    return row!;
+    return updatedRow(
+      await this.db
+        .update(findings)
+        .set(values)
+        .where(eq(findings.id, id))
+        .returning(),
+    );
   }
 
   async deleteOfRecords(subject: string, ids: readonly string[]) {

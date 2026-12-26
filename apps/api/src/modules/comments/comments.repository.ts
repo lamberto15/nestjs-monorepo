@@ -14,6 +14,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -95,12 +96,13 @@ export class CommentsRepository {
   }
 
   async update(id: string, values: Partial<NewComment>) {
-    const [row] = await this.db
-      .update(comments)
-      .set(values)
-      .where(eq(comments.id, id))
-      .returning();
-    return row!;
+    return updatedRow(
+      await this.db
+        .update(comments)
+        .set(values)
+        .where(eq(comments.id, id))
+        .returning(),
+    );
   }
 
   async delete(id: string) {

@@ -13,6 +13,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { updatedRow } from '../../core/database/updated-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -113,12 +114,13 @@ export class FormsRepository {
   }
 
   async update(id: string, values: Partial<NewForm>) {
-    const [row] = await this.db
-      .update(forms)
-      .set(values)
-      .where(eq(forms.id, id))
-      .returning();
-    return row!;
+    return updatedRow(
+      await this.db
+        .update(forms)
+        .set(values)
+        .where(eq(forms.id, id))
+        .returning(),
+    );
   }
 
   /** Replaces the draft while `revision` is still the form's; undefined otherwise. */
