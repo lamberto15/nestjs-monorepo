@@ -322,8 +322,8 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(@nestjs/common@12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.7.4)(drizzle-orm@1.0.0-rc.6(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)(zod@4.6.7))(pg@8.23.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestrix-js/nestjs':
-        specifier: 0.14.0
-        version: 0.14.0(@nestjs/common@12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.7.4)(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-logs-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-metrics-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(pg@8.23.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: 0.15.0
+        version: 0.15.0(@nestjs/common@12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.7.4)(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-logs-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-metrics-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(pg@8.23.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@node-saml/node-saml':
         specifier: 5.2.0
         version: 5.2.0
@@ -3037,14 +3037,14 @@ packages:
       '@nestjs/cqrs':
         optional: true
 
-  '@nestrix-js/nestjs@0.14.0':
-    resolution: {integrity: sha512-wEy/i+LhAKbpqrP2Apna+9LGlG+5kWl972hjpHNLBI16oLEhMxjW0gZtUfIO2aNfeKEAIvUbdzyhSxj4UDIxEg==}
+  '@nestrix-js/nestjs@0.15.0':
+    resolution: {integrity: sha512-Z/9Tnez/zw2gVfbglt5jned4oaVWrKdsJ5cQLhou9re39QcQUoYP0UhT7RS3UWBw2vVw13Dt5fEmDLek2+Jzbw==}
     engines: {node: '>=26.13.0'}
     peerDependencies:
       '@nestjs/common': ^12.0.0
       '@nestjs/core': ^12.0.0
       '@nestjs/microservices': ^12.0.4
-      '@nestrix-js/ui': 0.14.0
+      '@nestrix-js/ui': 0.15.0
       '@opentelemetry/api': '>=1.10.0 <1.11.0'
       '@opentelemetry/exporter-logs-otlp-http': ^0.301.1
       '@opentelemetry/exporter-metrics-otlp-http': ^0.301.1
@@ -12184,7 +12184,7 @@ snapshots:
       - mysql2
       - pg
 
-  '@nestrix-js/nestjs@0.14.0(@nestjs/common@12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.7.4)(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-logs-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-metrics-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(pg@8.23.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
+  '@nestrix-js/nestjs@0.15.0(@nestjs/common@12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/core@12.7.4)(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-logs-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-metrics-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(pg@8.23.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:
       '@nestjs/common': 12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
       '@nestjs/core': 12.7.4(@nestjs/common@12.7.4(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0))(@nestjs/websockets@12.7.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)

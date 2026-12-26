@@ -27,7 +27,7 @@ For a collector across the internet, add its credential in `OTEL_EXPORTER_OTLP_H
 pnpm traces:up
 ```
 
-Add `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` to `apps/api/.env` and restart `pnpm dev`. Open http://localhost:4318 and sign in with `nestrix-dev-password`. **Overview** says what to fix first. **Requests** shows each one's queries.
+Add `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` to `apps/api/.env` and restart `pnpm dev`. Open http://localhost:4318 and sign in with `nestrix-dev-password`. **Overview** says what to fix first. **Requests** shows each one's queries. What the other pages show: [Nestrix's dashboard tour](https://nestrix-js.github.io/nestrix/guide/dashboard-tour).
 
 To stop it: `docker compose -f compose.dev.yaml --profile traces stop nestrix`.
 
