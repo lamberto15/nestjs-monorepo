@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { CLS_REQ, ClsService, ClsServiceManager } from 'nestjs-cls';
+import { ProblemDetailsFilter } from '../../core/http/problem-details.filter.js';
 import { TENANT_SCOPE, tenantScope } from '../../core/tenancy/tenant-scope.js';
 import { LimitedS3Disk } from './storage.disks.js';
 
@@ -105,5 +106,40 @@ describe('LimitedS3Disk', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a store that fails', () => {
+  const answerOf = async (fetch: () => Promise<Response>) => {
+    const disk = new LimitedS3Disk({
+      bucket: 'files',
+      region: 'us-east-1',
+      credentials: { accessKeyId: 'id', secretAccessKey: 'secret' },
+      fetch,
+    });
+    const error: unknown = await disk
+      .put('a', Buffer.from('a file'))
+      .catch((thrown: unknown) => thrown);
+    return ProblemDetailsFilter.toHttp(error);
+  };
+
+  it('is a 503 to try again when it cannot be reached or is overloaded', async () => {
+    const unreachable = () => Promise.reject(new TypeError('fetch failed'));
+    const slowDown = async () =>
+      new Response('<Error><Code>SlowDown</Code></Error>', { status: 503 });
+    for (const fetch of [unreachable, slowDown]) {
+      const http = await answerOf(fetch);
+      expect(http?.getStatus()).toBe(503);
+      expect(http?.getResponse()).toMatchObject({
+        code: 'storage_unavailable',
+        retryAfter: 5,
+      });
+    }
+  });
+
+  it('stays a 500 when it refuses the credentials', async () => {
+    const denied = async () =>
+      new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 });
+    expect(await answerOf(denied)).toBeUndefined();
   });
 });

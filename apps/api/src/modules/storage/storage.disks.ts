@@ -8,8 +8,10 @@ import {
   S3Disk,
   type StorageDisk,
   type StorageModuleOptions,
+  StorageServiceError,
 } from '@nestjs/storage';
 import type { httpConfig } from '../../core/http/http.config.js';
+import { ProblemDetailsFilter } from '../../core/http/problem-details.filter.js';
 import type { Secrets } from '../../core/secrets/secrets.service.js';
 import {
   currentTenantScope,
@@ -62,17 +64,32 @@ export class LimitedS3Disk extends S3Disk {
   }
 }
 
-function busy(cause: unknown): never {
-  throw new HttpException(
-    {
-      code: 'server_busy',
-      message: 'The service is busy: try again shortly.',
-      retryAfter: 5,
-    },
+const later = (code: string, message: string, cause: unknown) =>
+  new HttpException(
+    { code, message, retryAfter: 5 },
     HttpStatus.SERVICE_UNAVAILABLE,
     { cause },
   );
+
+function busy(cause: unknown): never {
+  throw later('server_busy', 'The service is busy: try again shortly.', cause);
 }
+
+/**
+ * A store that can't be reached, or asks for fewer requests, is a 503 to try
+ * again. What it refuses for good (a wrong key, no such bucket) stays a 500:
+ * a setting to correct.
+ */
+ProblemDetailsFilter.map(StorageServiceError, (error) =>
+  ['NetworkError', 'Timeout', 'SlowDown'].includes(error.code) ||
+  (error.upstreamStatus ?? 0) >= 500
+    ? later(
+        'storage_unavailable',
+        'Files cannot be stored or read right now: try again shortly.',
+        error,
+      )
+    : undefined,
+);
 
 /**
  * One private disk, `files` (the default, injected as `StorageDisk`).

@@ -85,6 +85,7 @@ S3 credentials are the standard `AWS_*` variables or the instance role. `STORAGE
   - A job's stream (an export) is not counted. Its queue has its own limit.
   - With S3, browsers send attachments straight to the bucket, which doesn't count. An import's file does.
 - **S3 requests** time out after 60 seconds. Uploads go in 5 MB parts, one after another.
+- **An unreachable store** answers 503 `storage_unavailable` with `Retry-After`. One that refuses the key or the bucket answers 500: correct the settings.
 
 ## Remove it
 
