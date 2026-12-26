@@ -34,7 +34,9 @@ export const exportSchema = z.object({
     .string()
     .min(1)
     .max(80)
-    .describe("What to export: a record's path (`GET /v1/data` lists yours).")
+    .describe(
+      "What to export: a record's path, or another export's name (`GET /v1/data` lists yours).",
+    )
     .meta({ example: 'test-items' }),
   format: z.enum(TRANSFER_FORMATS).default('csv'),
   filters: filtersSchema.optional(),
@@ -144,6 +146,10 @@ export const catalogSchema = z.object({
     .array(
       z.object({
         name: z.string().meta({ example: 'test-items' }),
+        label: z
+          .string()
+          .optional()
+          .describe('Its name for people, when it is no record.'),
         subject: z
           .string()
           .describe(

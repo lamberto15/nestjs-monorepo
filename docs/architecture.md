@@ -121,6 +121,7 @@ sibling) module implements it.
 | `@WebhookEvents(events)`                | `modules/webhooks/webhook-events.ts`                | The webhook events a feature carries.                |
 | `@OnIncomingWebhook(options)`           | `modules/webhooks/incoming-events.ts`               | The handler of an incoming webhook type.             |
 | `@TransferColumns()`                    | `modules/data-transfer/data-transfer.columns.ts`    | Export and import columns of a record.               |
+| `@ListExport()`                         | `modules/data-transfer/list-exporters.ts`           | An export of rows that are no record's.              |
 | `@BundleSection(name)`                  | `modules/config-bundles/config-bundles.sections.ts` | A section of the configuration bundle.               |
 
 Operator commands work the same way: a module lists its nest-commander

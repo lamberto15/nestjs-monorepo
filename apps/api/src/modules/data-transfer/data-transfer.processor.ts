@@ -49,6 +49,7 @@ import {
   FormatError,
   readRecords,
 } from './formats.js';
+import { ListExporters } from './list-exporters.js';
 import { MappingError } from './import-mapping.js';
 import { importRules, type ImportRules, ImportRows } from './import-rows.js';
 import { PrincipalNow } from './principal-now.js';
@@ -146,6 +147,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
 
   constructor(
     private readonly transfers: RecordTransfers,
+    private readonly exporters: ListExporters,
     private readonly tenantExport: TenantExport,
     private readonly principals: PrincipalNow,
     private readonly audit: AuditService,
@@ -243,6 +245,7 @@ export class DataTransferProcessor extends TenantWorkerHost<
     const { name, format, filters, sort, timezone } = job.data;
     let columns: readonly TransferColumn[];
     let pages: AsyncIterable<Record<string, unknown>[]>;
+    const exporter = this.exporters.find(name);
     if (name === TENANT_EXPORT) {
       // The operators' export of a whole tenant: checked again, the operator may have lost the right since.
       const tenantId = filters.tenantId;
@@ -251,6 +254,16 @@ export class DataTransferProcessor extends TenantWorkerHost<
       }
       columns = TENANT_EXPORT_COLUMNS;
       pages = this.tenantExport.batches(tenantId);
+    } else if (exporter) {
+      // As a record's, below: the right to it and its filters may have changed since.
+      if (!(await this.exporters.mayExport(principal, exporter))) {
+        throw new TransferRefused(`Nothing to export named "${name}".`);
+      }
+      ({ columns } = exporter);
+      pages = exporter.pages(
+        principal,
+        this.exporters.parse(exporter, filters, sort),
+      );
     } else {
       const registration = this.transfers.find(name);
       if (!registration)

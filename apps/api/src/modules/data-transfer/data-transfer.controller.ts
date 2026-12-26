@@ -60,7 +60,8 @@ const TOO_MANY = tooMany('exports and imports');
 
 /**
  * Exports and imports of the records that take them
- * (`DataTransferModule.forRecord()`), as CSV or Excel. The work runs on the
+ * (`DataTransferModule.forRecord()`), and exports of other rows
+ * (`@ListExport()`), as CSV or Excel. The work runs on the
  * workers: the request answers 202, and GET /v1/data/transfers/{id} tells
  * the progress and the result.
  */
@@ -69,7 +70,7 @@ const TOO_MANY = tooMany('exports and imports');
 @ApiBearerAuth('user-token')
 @ApiCookieAuth('user-session')
 @ApiUnauthorizedResponse({ description: 'No valid API key or session.' })
-@Can.Anyone() // Each route checks the record's own permission.
+@Can.Anyone() // Each route checks the data's own permission.
 @Controller('data')
 export class DataTransferController {
   constructor(

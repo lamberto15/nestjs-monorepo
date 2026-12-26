@@ -30,6 +30,7 @@ import { ImportLimits } from './import-limits.js';
 import { ImportMappingsController } from './import-mappings.controller.js';
 import { ImportMappingsService } from './import-mappings.service.js';
 import { ImportUpload } from './import-upload.interceptor.js';
+import { ListExporters } from './list-exporters.js';
 import { OpenTransfers } from './open-transfers.js';
 import { PrincipalNow } from './principal-now.js';
 import { RecordTransfers } from './record-transfers.js';
@@ -47,7 +48,8 @@ import { TransferFilesSweep } from './transfer-files.sweep.js';
  * `data-transfers` queue and its processor, saved column mappings and the
  * import limits. A record takes part by importing
  * `DataTransferModule.forRecord(DECLARATION)` in its feature module, which
- * brings this module along. Needs QueuesModule, StorageModule,
+ * brings this module along; rows that are no record's, by a provider marked
+ * `@ListExport()` in a module that imports this one. Needs QueuesModule, StorageModule,
  * SharedOutboxModule, SharedLocksModule (a person's starts, the sweep of the
  * files), JobsModule's Redis and what AccessModule needs.
  */
@@ -80,6 +82,7 @@ export type { TransferRecordOptions };
     ImportLimits,
     ImportMappingsService,
     ImportUpload,
+    ListExporters,
     OpenTransfers,
     PrincipalNow,
     RecordTransfers,

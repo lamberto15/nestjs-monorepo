@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { getQueueToken } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { StorageDisk } from '@nestjs/storage';
@@ -9,6 +10,7 @@ import { Job, type Queue } from 'bullmq';
 import { asc, eq, inArray, like } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { readXlsx } from 'turbosheet';
+import { z } from 'zod';
 import { actingAs, member } from '../../../test/access.js';
 import { accessTokenFor } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
@@ -50,6 +52,7 @@ import {
 import { DataTransferProcessor } from './data-transfer.processor.js';
 import { DATA_TRANSFERS, transferKey } from './data-transfer.service.js';
 import { ImportLimits } from './import-limits.js';
+import { ListExport, type ListExporter } from './list-exporters.js';
 import { TransferFilesSweep } from './transfer-files.sweep.js';
 import { RecordTransfers } from './record-transfers.js';
 import { TRANSFER_KEPT_MS } from './transfer-retention.js';
@@ -115,6 +118,35 @@ type Transfer = {
   };
 };
 
+const visitFilters = z.object({
+  days: z.coerce.number().int().max(1000),
+  sort: z.enum(['day', '-day']).default('day'),
+});
+
+/** Rows that are no record's, two a batch. */
+@ListExport()
+class VisitsExport implements ListExporter<typeof visitFilters> {
+  readonly name = 'visits';
+  readonly label = 'Visits';
+  readonly subject = 'TestItem';
+  readonly columns = [{ key: 'day' }, { key: 'by', header: 'visitor' }];
+  readonly filters = visitFilters;
+
+  async *pages(
+    principal: { id: string },
+    { days, sort }: z.output<typeof visitFilters>,
+  ) {
+    const all = Array.from({ length: days }, (_, i) => ({
+      day: sort === 'day' ? i + 1 : days - i,
+      by: principal.id,
+    }));
+    for (let i = 0; i < days; i += 2) yield all.slice(i, i + 2);
+  }
+}
+
+@Module({ imports: [DataTransferModule], providers: [VisitsExport] })
+class VisitsModule {}
+
 describe('data transfer (e2e)', () => {
   let app: NestNodeApplication;
   let team: Awaited<ReturnType<typeof recordsTenant>>;
@@ -131,6 +163,7 @@ describe('data transfer (e2e)', () => {
       testItemsModule({ imports: [DataTransferModule.forRecord(TEST_ITEM)] }),
       // Codes unique within their test item: files name them by a path.
       TestStagesModule,
+      VisitsModule,
     );
     team = await recordsTenant(app);
   });
@@ -286,6 +319,83 @@ describe('data transfer (e2e)', () => {
       items: { id: string }[];
     }>();
     expect(mine.items.map((item) => item.id)).toContain(csv.id);
+  });
+
+  it('exports rows that are no record’s, to who may read their subject', async () => {
+    type Catalog = { exports: { name: string }[]; imports: { name: string }[] };
+    const named = async (headers: Headers) => {
+      const { exports, imports } = (
+        await get('/v1/data', headers)
+      ).json<Catalog>();
+      expect(imports.map(({ name }) => name)).not.toContain('visits');
+      return exports.find(({ name }) => name === 'visits');
+    };
+    expect(await named(team.editor.headers)).toEqual({
+      name: 'visits',
+      label: 'Visits',
+      subject: 'TestItem',
+      columns: ['day', 'visitor'],
+      formats: ['csv', 'xlsx'],
+    });
+    expect(await named(team.nobody.headers)).toBeUndefined();
+
+    const done = await exportOf({
+      name: 'visits',
+      filters: { days: '3' },
+      sort: '-day',
+    });
+    expect(done).toMatchObject({ status: 'completed', result: { rows: 3 } });
+    const file = await app.inject({ url: local(done.result!.url!) });
+    const { id } = team.editor;
+    expect(file.body.replace(/^\u{feff}/u, '').trim()).toBe(
+      ['day,visitor', `3,${id}`, `2,${id}`, `1,${id}`].join('\r\n'),
+    );
+
+    const refused = async (payload: object) => {
+      const response = await startExport({ name: 'visits', ...payload });
+      expect(response.statusCode).toBe(400);
+      return response
+        .json<{ errors: { path: string }[] }>()
+        .errors.map(({ path }) => path);
+    };
+    expect(await refused({})).toEqual(['filters.days']);
+    expect(
+      await refused({ filters: { days: '3', day: '1' }, sort: 'by' }),
+    ).toEqual(['sort', 'filters.day']);
+    const nobody = await startExport(
+      { name: 'visits', filters: { days: '3' } },
+      team.nobody.headers,
+    );
+    expect(nobody.statusCode).toBe(403);
+  });
+
+  it('refuses rows that are no record’s to who lost the right before the worker ran', async () => {
+    const { worker } = app.get(DataTransferProcessor);
+    const leaver = await member(app, team.tenantId, ['editor']);
+    await worker.pause();
+    const started = await startExport(
+      { name: 'visits', filters: { days: '3' } },
+      leaver.headers,
+    );
+    const access = app.get(AccessService);
+    const can = access.can.bind(access);
+    const spy = vi
+      .spyOn(access, 'can')
+      .mockImplementation(async (principal, ...rest) =>
+        principal.kind === 'user' && principal.id === leaver.id
+          ? false
+          : can(principal, ...rest),
+      );
+    try {
+      await worker.resume();
+      const { id } = started.json<{ id: string }>();
+      expect(await settled(id, leaver.headers)).toMatchObject({
+        status: 'failed',
+        error: 'Nothing to export named "visits".',
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('runs an export again when its worker was lost', async () => {

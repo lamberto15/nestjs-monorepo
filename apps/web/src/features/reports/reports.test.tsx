@@ -59,6 +59,13 @@ function useReportsApi(
             columns: ['title'],
             formats: ['csv', 'xlsx'],
           },
+          {
+            name: 'visits',
+            label: 'Site visits',
+            subject: 'Visit',
+            columns: ['day'],
+            formats: ['csv', 'xlsx'],
+          },
         ],
         imports: [],
       }),
@@ -166,7 +173,11 @@ describe('scheduling a report', () => {
     });
     await user.type(within(dialog).getByLabelText('Name'), 'Daily items');
     await user.click(within(dialog).getByRole('combobox', { name: 'Data' }));
-    await user.click(await screen.findByRole('option', { name: 'test-items' }));
+    // What is no record's list goes by its name for people.
+    expect(
+      await screen.findByRole('option', { name: 'Site visits' }),
+    ).toBeVisible();
+    await user.click(screen.getByRole('option', { name: 'test-items' }));
     await user.click(within(dialog).getByRole('combobox', { name: 'Repeats' }));
     await user.click(await screen.findByRole('option', { name: 'Daily' }));
     await user.click(within(dialog).getByRole('combobox', { name: 'At' }));

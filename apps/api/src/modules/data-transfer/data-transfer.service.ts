@@ -49,6 +49,7 @@ import {
 } from './formats.js';
 import { type ImportMapping, mappingProblems } from './import-mapping.js';
 import { ImportLimits } from './import-limits.js';
+import { ListExporters } from './list-exporters.js';
 import { OpenTransfers } from './open-transfers.js';
 import { RecordTransfers } from './record-transfers.js';
 import { TENANT_EXPORT, TenantExport } from './tenant-export.js';
@@ -167,6 +168,7 @@ export class DataTransferService {
     @InjectQueue(DATA_TRANSFERS)
     private readonly queue: Queue<TransferJob, TransferResult>,
     private readonly transfers: RecordTransfers,
+    private readonly exporters: ListExporters,
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly disk: StorageDisk,
@@ -227,13 +229,22 @@ export class DataTransferService {
         });
       }
     }
+    for (const exporter of this.exporters.all()) {
+      if (!(await this.exporters.mayExport(principal, exporter))) continue;
+      exports.push({
+        name: exporter.name,
+        label: exporter.label,
+        subject: exporter.subject,
+        columns: exporter.columns.map((c) => c.header ?? c.key),
+        formats: [...TRANSFER_FORMATS],
+      });
+    }
     return { importLimits: await this.limits.for(principal), exports, imports };
   }
 
   /** Whether `name` is an export the principal may run. */
   async exportable(principal: Principal, name: string) {
-    const registration = this.transfers.find(name);
-    return !!registration && (await this.mayExport(principal, registration));
+    return (await this.mayExportNamed(principal, name)) ?? false;
   }
 
   /** The time zone of a file of the principal's: the one asked for, else theirs, else the deployment's. */
@@ -242,15 +253,22 @@ export class DataTransferService {
   }
 
   /** Whether the principal may export a record: read some of it. */
-  mayExport(principal: Principal, registration: RecordRegistration) {
+  private mayExport(principal: Principal, registration: RecordRegistration) {
     return this.access.can(principal, 'read', registration.declaration.subject);
   }
 
+  /** Whether the principal may run the export `name`, a record's or a module's own; undefined: there is none. */
+  private async mayExportNamed(principal: Principal, name: string) {
+    const exporter = this.exporters.find(name);
+    if (exporter) return this.exporters.mayExport(principal, exporter);
+    const registration = this.transfers.find(name);
+    return registration && this.mayExport(principal, registration);
+  }
+
   /**
-   * Checks an export as `POST /v1/data/exports` does (the record, the
+   * Checks an export as `POST /v1/data/exports` does (its name, the
    * permission, its filters and sort: 400s naming them, a 403
-   * `field_forbidden`) and answers its record. Scheduled reports check
-   * theirs with it.
+   * `field_forbidden`). Scheduled reports check theirs with it.
    */
   async checkExport(
     principal: Principal,
@@ -258,13 +276,20 @@ export class DataTransferService {
     filters: Record<string, string> = {},
     sort?: string | null,
   ) {
-    const registration = this.transfers.find(name);
-    if (!registration) throw notFound('export', name);
-    if (!(await this.mayExport(principal, registration))) {
-      throw new ForbiddenException();
-    }
+    const allowed = await this.mayExportNamed(principal, name);
+    if (allowed === undefined) throw notFound('export', name);
+    if (!allowed) throw new ForbiddenException();
+    const exporter = this.exporters.find(name);
     try {
-      await this.transfers.query(principal, registration, filters, sort);
+      if (exporter) this.exporters.parse(exporter, filters, sort);
+      else {
+        await this.transfers.query(
+          principal,
+          this.transfers.find(name)!,
+          filters,
+          sort,
+        );
+      }
     } catch (error) {
       const body =
         error instanceof BadRequestException
@@ -281,7 +306,6 @@ export class DataTransferService {
         })),
       );
     }
-    return registration;
   }
 
   async startExport(
@@ -325,7 +349,7 @@ export class DataTransferService {
    * Queues a tenant's export for an operator, in the operator's tenant (its
    * file and status are theirs): the route has asked for a recent sign-in
    * and the worker checks the operator again. Never reachable through
-   * `startExport`, which only knows the records.
+   * `startExport`, which only knows the records and `@ListExport()`.
    */
   startTenantExport(
     principal: RequestPrincipal,
@@ -594,18 +618,19 @@ export class DataTransferService {
   /**
    * Whether the principal still holds the right its transfer was started
    * with, as the start and the worker check it: a tenant's export
-   * (TenantExport.allowed), reading the record (mayExport), importing it
+   * (TenantExport.allowed), reading the data (exportable), importing it
    * (mayImport). Without it, the transfer is shown with no links.
    */
   private async mayStillHold(principal: Principal, job: TransferJob) {
     if (job.kind === 'export' && job.name === TENANT_EXPORT) {
       return this.tenantExport.allowed(principal);
     }
+    if (job.kind === 'export') return this.exportable(principal, job.name);
     const registration = this.transfers.find(job.name);
-    if (!registration) return false;
-    return job.kind === 'export'
-      ? this.mayExport(principal, registration)
-      : this.transfers.mayImport(principal, registration, job.matchOn);
+    return (
+      !!registration &&
+      this.transfers.mayImport(principal, registration, job.matchOn)
+    );
   }
 
   /**

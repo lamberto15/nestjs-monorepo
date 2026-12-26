@@ -12,6 +12,42 @@ routes under `/v1/data`, the queue and its processor; `GET /v1/data` lists
 what the caller may export and import). Needs QueuesModule,
 StorageModule and SharedOutboxModule in the app.
 
+### Rows that are no record's
+
+A module whose list is not a record (a log it appends to, the lines of a report
+over a period) marks a provider `@ListExport()` (list-exporters.ts) and imports
+`DataTransferModule`:
+
+```ts
+const filters = z.object({ from: z.iso.date(), to: z.iso.date().optional() });
+
+@ListExport()
+@Injectable()
+export class MovementsExport implements ListExporter<typeof filters> {
+  readonly name = 'stock-movements'; // in the routes; unique, a record's path included
+  readonly label = 'Stock movements';
+  readonly subject = 'StockMovement'; // what one must be able to read
+  readonly columns = [
+    { key: 'at', type: 'datetime' as const },
+    { key: 'quantity' },
+  ];
+  readonly filters = filters;
+  constructor(private readonly movements: MovementsRepository) {}
+
+  pages(principal: RequestPrincipal, query: z.output<typeof filters>) {
+    return this.movements.pages(principal, query); // yields one batch of rows at a time
+  }
+}
+```
+
+It is then in `GET /v1/data` and exported, scheduled (modules/reports),
+counted, cancelled and kept as a record's list is; it has no import. The right
+to `read` its subject and its filters are checked when it is started or saved,
+and again at each run. **`pages()` answers for the rows**: read only those the
+principal may (`AccessService.sqlFilter(principal, subject, 'read')`), by a
+keyset, not an offset. Filters arrive as texts (`z.coerce` for a number); one
+the schema does not name is a 400, and so is a `sort` unless it names `sort`.
+
 ## Exports
 
 `POST /v1/data/exports { name, format, filters, sort, timezone, includeChildren }` answers

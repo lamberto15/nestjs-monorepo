@@ -86,7 +86,7 @@ export function ReportDialog(props: {
     () =>
       (catalog.data?.exports ?? []).map((e) => ({
         value: e.name,
-        label: e.name,
+        label: e.label ?? e.name,
       })),
     [catalog.data],
   );

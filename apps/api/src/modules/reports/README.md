@@ -15,7 +15,8 @@ list export.
   on `recipients` otherwise), checked again at each mail: the link needs no
   sign-in, so a report never goes to an outside mailbox.
 - The `exporter` is a record exportable through
-  `DataTransferModule.forRecord()`. Its filters and sort are checked as the
+  `DataTransferModule.forRecord()`, or another list's `@ListExport()`
+  ([data-transfer](../data-transfer/README.md)). Its filters and sort are checked as the
   export route checks them.
 - `ReportsRunner` runs every hour at :10 on one instance, as
   `system:report-runner`, in only the tenants with a report due (one read

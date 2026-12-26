@@ -48517,6 +48517,10 @@
                             "type": "string",
                             "example": "test-items"
                           },
+                          "label": {
+                            "description": "Its name for people, when it is no record.",
+                            "type": "string"
+                          },
                           "subject": {
                             "type": "string",
                             "description": "The permission subject of the data: the one of its list (`GET /v1/lists/{subject}`)."
@@ -48726,7 +48730,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80,
-                    "description": "What to export: a record's path (`GET /v1/data` lists yours).",
+                    "description": "What to export: a record's path, or another export's name (`GET /v1/data` lists yours).",
                     "example": "test-items"
                   },
                   "format": {

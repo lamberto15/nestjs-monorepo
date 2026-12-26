@@ -32406,6 +32406,8 @@ export interface operations {
                         exports: {
                             /** @example test-items */
                             name: string;
+                            /** @description Its name for people, when it is no record. */
+                            label?: string;
                             /** @description The permission subject of the data: the one of its list (`GET /v1/lists/{subject}`). */
                             subject: string;
                             /** @description The file's columns, in order. */
@@ -32466,7 +32468,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description What to export: a record's path (`GET /v1/data` lists yours).
+                     * @description What to export: a record's path, or another export's name (`GET /v1/data` lists yours).
                      * @example test-items
                      */
                     name: string;

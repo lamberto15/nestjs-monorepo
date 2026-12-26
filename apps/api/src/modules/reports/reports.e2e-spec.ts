@@ -1,10 +1,12 @@
 import { getQueueToken } from '@nestjs/bullmq';
+import { Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { actingAs, member } from '../../../test/access.js';
 import { createUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
@@ -24,6 +26,10 @@ import { memberships, users } from '../../iam/auth/auth.tables.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
 import { DataTransferModule } from '../data-transfer/data-transfer.module.js';
 import { DATA_TRANSFERS } from '../data-transfer/data-transfer.service.js';
+import {
+  ListExport,
+  type ListExporter,
+} from '../data-transfer/list-exporters.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { ReportsModule } from './reports.module.js';
 import { ReportsRunner } from './reports.runner.js';
@@ -63,6 +69,23 @@ const paths = (body: { errors?: { path: string }[] }) =>
 
 type Report = { id: string; nextRunAt: string; lastStatus: string | null };
 
+/** Rows that are no record's. */
+@ListExport()
+class VisitsExport implements ListExporter {
+  readonly name = 'visits';
+  readonly label = 'Visits';
+  readonly subject = 'TestItem';
+  readonly columns = [{ key: 'place' }];
+  readonly filters = z.object({ place: z.string().max(10) });
+
+  async *pages(_principal: unknown, { place }: Record<string, unknown>) {
+    yield [{ place }];
+  }
+}
+
+@Module({ imports: [DataTransferModule], providers: [VisitsExport] })
+class VisitsModule {}
+
 describe('scheduled reports (e2e)', () => {
   let app: NestNodeApplication;
   let team: Awaited<ReturnType<typeof recordsTenant>>;
@@ -77,6 +100,7 @@ describe('scheduled reports (e2e)', () => {
       ReportsModule,
       ImpersonationModule,
       testItemsModule({ imports: [DataTransferModule.forRecord(TEST_ITEM)] }),
+      VisitsModule,
     );
     team = await recordsTenant(app);
     await createTestItem(app, team.editor.headers, { title: 'Reported' });
@@ -287,6 +311,24 @@ describe('scheduled reports (e2e)', () => {
     });
     // Its schedule stays as it was.
     expect(after.nextRunAt).toBe(report.nextRunAt);
+  });
+
+  it('mails the rows of an export that is no record’s, its filters checked when saved', async () => {
+    const visits = { ...daily, name: 'Visits', exporter: 'visits' };
+    const refused = await call('POST', '/v1/reports', visits);
+    expect(refused.statusCode).toBe(400);
+    expect(paths(refused.json())).toEqual(['filters.place']);
+    const report = (
+      await call('POST', '/v1/reports', {
+        ...visits,
+        filters: { place: 'Cebu' },
+      })
+    ).json<Report>();
+    const run = await call('POST', `/v1/reports/${report.id}/run`);
+    await finished(run.json<{ id: string }>().id);
+    const mail = await mailTo(team.editor.email, /^Report ready: Visits$/);
+    const file = await app.inject({ url: local(linkOf(mail.html!)) });
+    expect(file.body).toContain('Cebu');
   });
 
   it('mails nobody when its owner cancels a run', async () => {
