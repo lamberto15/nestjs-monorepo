@@ -133,7 +133,12 @@ export const observeModule = () =>
         ...observeOtlpOptions(config.otlpEndpoint),
         http: {
           tags: { env: config.environment ?? 'development' },
-          ignore: ['/health', '/health/live', '/health/ready'],
+          ignore: [
+            '/health',
+            '/health/live',
+            '/health/ready',
+            '/health/version',
+          ],
           // The caller's id (TRACE_USERS); Observe takes undefined for a
           // guest though its type says string.
           ...(config.traceUsers && {

@@ -13,7 +13,7 @@ export const schema = z.object({
     "The service's name in traces and error reports.",
   ),
   GIT_SHA: optional().describe(
-    "The commit being run (the image's build argument): the release in traces and error reports.",
+    "The commit being run (the image's build argument): the release in traces and error reports, and what GET /health/version answers.",
   ),
   NODE_ENV: optional(),
   OBSERVE_APP_KEY: secret(optional()).describe(

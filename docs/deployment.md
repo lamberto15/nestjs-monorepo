@@ -181,7 +181,8 @@ of it** for two years. No variable changes it; a proxy can override the header.
   seconds and take an instance out after three failures: one that is only busy
   answers late, and a probe that gives up after a second takes out every
   instance at once.
-  `GET /health/live` is liveness and asks nothing. Both are public, never
+  `GET /health/live` is liveness and asks nothing; `GET /health/version` is
+  the commit being run (`GIT_SHA`). All are public, never
   rate limited and answer in maintenance
   ([core/health](../apps/api/src/core/health/README.md)).
 - Metrics go out over OTLP, not a scrape route: with Nestrix on, to

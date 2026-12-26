@@ -17,6 +17,7 @@ import {
 import { Public } from '@nestjs/authentication';
 import { SkipThrottle } from '@nestjs/throttler';
 import { AllowInMaintenance } from '../http/maintenance.js';
+import { observabilityConfig } from '../observability/observability.config.js';
 import { queuesConfig } from '../queues/queues.config.js';
 import { readinessChecks } from './readiness.js';
 
@@ -28,6 +29,9 @@ import { readinessChecks } from './readiness.js';
  *   or while the app shuts down.
  * - `GET /health/live` (liveness): 200 while the process serves requests,
  *   draining included.
+ *
+ * And for people: `GET /health/version`, the commit being run, which the web
+ * app's user menu shows.
  */
 // Probes are never rate limited.
 @Public()
@@ -44,6 +48,8 @@ export class HealthController implements OnModuleDestroy {
     private readonly discovery: DiscoveryService,
     @Inject(queuesConfig.KEY)
     private readonly queues: ConfigType<typeof queuesConfig>,
+    @Inject(observabilityConfig.KEY)
+    private readonly build: ConfigType<typeof observabilityConfig>,
   ) {}
 
   /**
@@ -93,5 +99,11 @@ export class HealthController implements OnModuleDestroy {
   @Get('live')
   live() {
     return { status: 'ok', info: {}, error: {}, details: {} };
+  }
+
+  /** The shape of the web app's own `/version.json`: empty when unknown. */
+  @Get('version')
+  version() {
+    return { sha: this.build.release ?? '' };
   }
 }

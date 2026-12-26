@@ -78,6 +78,37 @@ describe('health', () => {
     expect(response.json()).toMatchObject({ status: 'ok', info: {} });
   });
 
+  it('GET /health/version names the commit being run, empty when unknown', async () => {
+    // What the web app's user menu asks (apps/web, build-info.tsx).
+    const version = async (of: NestNodeApplication) => {
+      const response = await of.inject({
+        method: 'GET',
+        url: '/health/version',
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    };
+    const sha = 'a'.repeat(40);
+    vi.stubEnv('GIT_SHA', sha);
+    const built = await bootModules(DatabaseModule, HealthModule).finally(() =>
+      vi.unstubAllEnvs(),
+    );
+    try {
+      expect(await version(built)).toEqual({ sha });
+    } finally {
+      await built.close();
+    }
+    vi.stubEnv('GIT_SHA', '');
+    const unknown = await bootModules(DatabaseModule, HealthModule).finally(
+      () => vi.unstubAllEnvs(),
+    );
+    try {
+      expect(await version(unknown)).toEqual({ sha: '' });
+    } finally {
+      await unknown.close();
+    }
+  });
+
   it("asks a role's check only in a process of that role", async () => {
     expect(
       (await app.inject({ method: 'GET', url: '/health/ready' })).statusCode,
