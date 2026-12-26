@@ -176,7 +176,7 @@ describe('the webhook store and its worker (e2e)', () => {
     expect(await store.getDelivery(id!)).toMatchObject({ status: 'pending' });
   });
 
-  it('claims at most two deliveries of an endpoint, those of every worker counted, however long its backlog', async () => {
+  it('claims two deliveries of an endpoint at a time and sixteen in all, those of every worker counted, however long its backlog', async () => {
     const backlog = await due(await endpoint(), BATCH + 10, 2 * LEASE);
     const others = await due(await endpoint(), 3, LEASE);
 
@@ -184,15 +184,31 @@ describe('the webhook store and its worker (e2e)', () => {
       ...backlog.slice(0, 2),
       ...others.slice(0, 2),
     ]);
-    expect(await claim('w2')).toEqual([]);
+    expect(await claim('w2')).toEqual([...backlog.slice(2, 4), others[2]]);
+    for (let next = 4; next < 16; next += 2) {
+      expect(await claim('w3')).toEqual(backlog.slice(next, next + 2));
+    }
+    expect(await claim('w4')).toEqual([]);
 
     // Room again when one is done, and for all once a lease has run out.
-    await store.releaseDeliveries([others[0]!], 'w1', now + 2 * LEASE);
-    expect(await claim('w2')).toEqual([others[2]]);
-    expect(await claim('w3', LEASE)).toEqual([
-      ...backlog.slice(0, 2),
-      ...others.slice(1),
+    await store.releaseDeliveries([backlog[0]!], 'w1', now + 2 * LEASE);
+    expect(await claim('w4')).toEqual([backlog[16]]);
+    expect(await claim('w5', LEASE)).toEqual([
+      ...backlog.slice(1, 3),
+      ...others.slice(0, 2),
     ]);
+  });
+
+  it('claims two in all of an endpoint whose last attempt failed', async () => {
+    const id = await endpoint();
+    const backlog = await due(id, 5, LEASE);
+    await store.recordEndpointFailure(id, {
+      at: now,
+      disableIfFailingSince: null,
+      reason: 'failing',
+    });
+    expect(await claim('w1')).toEqual(backlog.slice(0, 2));
+    expect(await claim('w2')).toEqual([]);
   });
 
   it('claims a whole batch of an endpoint that is switched off: no request holds the worker', async () => {
@@ -200,6 +216,39 @@ describe('the webhook store and its worker (e2e)', () => {
     await app.get(WebhookEndpoints).update(off, { enabled: false });
     const ids = await due(off, BATCH + 1, LEASE);
     expect(await claim('w1')).toEqual(ids.slice(0, BATCH));
+  });
+
+  it('sends an endpoint its backlog side by side, sixteen at most', async () => {
+    let now = 0;
+    let most = 0;
+    let answered = 0;
+    const slow = createServer((_req, res) => {
+      most = Math.max(most, ++now);
+      setTimeout(() => {
+        now--;
+        answered++;
+        res.writeHead(204).end();
+      }, 100);
+    }).listen(0, '127.0.0.1');
+    await once(slow, 'listening');
+    const { port } = slow.address() as AddressInfo;
+    // One after the other: ten seconds.
+    await due(await endpoint(`http://127.0.0.1:${port}`), 100, LEASE);
+
+    process.env.WEBHOOKS_WORKER = 'on';
+    const worker = await bootModules(...webhookModules());
+    try {
+      await vi.waitFor(() => expect(answered).toBe(100), {
+        timeout: 5000,
+        interval: 50,
+      });
+      expect(most).toBeGreaterThan(4);
+      expect(most).toBeLessThanOrEqual(16);
+    } finally {
+      process.env.WEBHOOKS_WORKER = 'off';
+      await worker.close();
+      slow.close();
+    }
   });
 
   it('sends the others theirs while endpoints with a backlog never answer', async () => {

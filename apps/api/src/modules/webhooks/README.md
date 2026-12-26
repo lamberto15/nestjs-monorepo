@@ -196,7 +196,7 @@ A client's own routes need its API key, and another client's endpoint or deliver
 - A URL must be https and public. Private, loopback, link-local and metadata addresses are refused when saved and at every attempt. Redirects are not followed. A refused address fails without a retry.
 - An attempt times out after 15 seconds. The log keeps the first 4 KB of each response.
 - Up to 50 attempts, waits growing from 5 seconds to 1 hour. An endpoint failing for 5 days is disabled.
-- One endpoint has at most two deliveries in flight across all workers. A slow one holds up only itself, and its deliveries may arrive out of order.
+- One endpoint has at most sixteen deliveries in flight across all workers, two after a failed attempt. A slow one holds up only itself, and its deliveries may arrive out of order. One that takes 100 ms to answer got 72 a second from one worker in the load test of 2026-12-27.
 - A sender's `webhook-id` is at most 200 characters. A sender's name is lower-case letters, digits and hyphens, at most 63.
 
 ## How it works

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type {
   WebhookClaimedDelivery,
   WebhookClaimRequest,
@@ -28,8 +29,19 @@ import {
   storeMessages,
 } from './webhook-store.view.js';
 
-/** The deliveries of one endpoint that all the workers together hold at a time. */
-const PER_ENDPOINT = 2;
+/** The deliveries of one endpoint a claim takes: its batch sends them one after the other. */
+const PER_CLAIM = 2;
+/** Those that all the workers together hold at a time: of one that answers, eight batches' (WebhookBatches). */
+const PER_ENDPOINT = 16;
+/** Of one whose last attempt failed. */
+const PER_FAILING_ENDPOINT = 2;
+
+/**
+ * Inside `firstPage.run(true, …)` a claim reads the most overdue deliveries
+ * only, not past an endpoint's backlog to the others: what the batches that
+ * help with a backlog do, many times a second.
+ */
+export const firstPage = new AsyncLocalStorage<true>();
 
 const {
   nextAttemptAt,
@@ -48,9 +60,10 @@ const byDue = [nextAttemptAt, createdAt, id];
  * The package's store with two methods replaced. Custom: its
  * `claimDeliveries()` takes the most overdue deliveries whoever they go to,
  * so the backlog of one endpoint that never answers fills every batch of
- * every worker. This one takes at most PER_ENDPOINT of an endpoint, counting
- * those a worker holds already, and goes on to the other endpoints. The rest
- * is the package's claim: the order, the lease, what is returned.
+ * every worker. This one takes at most PER_CLAIM of an endpoint, and none
+ * once the workers hold PER_ENDPOINT of it, and goes on to the other
+ * endpoints. The rest is the package's claim: the order, the lease, what is
+ * returned.
  *
  * Its `pruneDeliveries()` deletes all that is old in one transaction, which
  * ends by comparing every message with every delivery: with millions, past
@@ -65,20 +78,36 @@ export class FairWebhookStore extends PostgresWebhookStore {
     super({ executor: fromDrizzle(db), migrate: false }, storage);
   }
 
-  override async claimDeliveries(request: WebhookClaimRequest) {
+  private claiming: Promise<unknown> = Promise.resolve();
+
+  /** One claim after the other: side by side, all read the same rows and one gets them. */
+  override claimDeliveries(request: WebhookClaimRequest) {
+    const claim = this.claiming.then(() => this.claim(request));
+    this.claiming = claim.catch(() => undefined);
+    return claim;
+  }
+
+  private async claim(request: WebhookClaimRequest) {
     const { now, limit } = request;
     const claimed: WebhookClaimedDelivery[] = [];
-    const held = new Map<string, number>();
+    const held = new Map<string, { all: number; taken: number }>();
     const full = new Set<string>();
     const free: string[] = [];
     for await (const row of this.due(now, limit, full)) {
+      const leased = row.leaseUntil !== null && row.leaseUntil > now;
       // One switched off or deleted is sent nothing: its deliveries fail at once, all of them may go.
       if (row.enabled) {
-        const count = (held.get(row.endpointId) ?? 0) + 1;
+        const count = held.get(row.endpointId) ?? { all: 0, taken: 0 };
         held.set(row.endpointId, count);
-        if (count === PER_ENDPOINT) full.add(row.endpointId);
+        count.all++;
+        if (!leased) count.taken++;
+        const most =
+          row.failingSince === null ? PER_ENDPOINT : PER_FAILING_ENDPOINT;
+        if (count.all >= most || count.taken === PER_CLAIM) {
+          full.add(row.endpointId);
+        }
       }
-      if (row.leaseUntil !== null && row.leaseUntil > now) continue;
+      if (leased) continue;
       free.push(row.id);
       if (claimed.length + free.length < limit) continue;
       claimed.push(...(await this.lease(free.splice(0), request)));
@@ -105,6 +134,7 @@ export class FairWebhookStore extends PostgresWebhookStore {
           endpointId,
           leaseUntil,
           enabled: storeEndpoints.enabled,
+          failingSince: storeEndpoints.failingSince,
         })
         .from(storeDeliveries)
         .leftJoin(storeEndpoints, eq(storeEndpoints.id, endpointId))
@@ -120,7 +150,7 @@ export class FairWebhookStore extends PostgresWebhookStore {
         .limit(page);
       for (const row of rows) if (!full.has(row.endpointId)) yield row;
       const last = rows.at(-1);
-      if (!last || rows.length < page) return;
+      if (!last || rows.length < page || firstPage.getStore()) return;
       after = [last.nextAttemptAt, last.createdAt, last.id];
     }
   }
