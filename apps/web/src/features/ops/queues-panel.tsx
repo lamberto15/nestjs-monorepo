@@ -13,7 +13,7 @@ import { useAttended } from '@/lib/attended';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
@@ -163,6 +163,7 @@ export function QueuesPanel() {
 /** The latest failed jobs of one queue (asked only for a queue that has some). */
 function FailedJobs({ name }: { name: string }) {
   const { t } = useTranslation('ops');
+  const formatDateTime = useDateTimeFormat();
   const attended = useAttended();
   const jobs = useQuery({
     ...opsFailedJobsQuery(name),

@@ -35,7 +35,7 @@ import {
   InvitationDialog,
 } from '@/features/access/invite-dialog';
 import { MemberSheet } from '@/features/access/member-sheet';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
 import type { DataTableFeatures } from '@/lib/data-table-features';
@@ -75,6 +75,7 @@ function roleNames(roles: Map<string, Role>, ids: readonly string[]) {
 
 function Members() {
   const { t } = useTranslation('access');
+  const formatDateTime = useDateTimeFormat();
   const mayManage = useCan('Access.manageUsers');
   const roles = useQuery(rolesQuery);
   const roleById = useMemo(
@@ -161,7 +162,7 @@ function Members() {
         ),
       },
     ];
-  }, [t, roleById]);
+  }, [t, roleById, formatDateTime]);
 
   // The sheet holds what one does to a member: roles, units, remove or
   // restore access, impersonate (each by its own permission).
@@ -235,6 +236,7 @@ function InvitationRow(props: {
   roles: Map<string, Role>;
 }) {
   const { t } = useTranslation('access');
+  const formatDateTime = useDateTimeFormat();
   const { invitation } = props;
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);

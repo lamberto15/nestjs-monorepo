@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
 import {
@@ -110,6 +110,7 @@ export function DataQualityPage() {
 /** The last scan: when, how far, and a button to scan again. */
 function ScanCard({ scan }: { scan: DataQualityScan | null }) {
   const { t } = useTranslation('data-quality');
+  const formatDateTime = useDateTimeFormat();
   const canManage = useCan('DataQuality.scan');
   const start = useStartScan();
   const running = scan?.status === 'queued' || scan?.status === 'running';

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { useQueryState } from 'nuqs';
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
@@ -8,12 +9,19 @@ import {
   getColumnFilterParser,
   parseColumnFilter,
 } from '@/lib/data-table-parsers';
+import { meQuery } from '@/lib/session';
+import { signedInUser } from '@/test/server';
 
 type Row = { id: string; title: string };
 
 function renderTable() {
+  // Who is signed in: the table's days are of their time zone.
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(meQuery.queryKey, signedInUser);
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <NuqsTestingAdapter hasMemory>{children}</NuqsTestingAdapter>
+    <QueryClientProvider client={queryClient}>
+      <NuqsTestingAdapter hasMemory>{children}</NuqsTestingAdapter>
+    </QueryClientProvider>
   );
   const { result } = renderHook(
     () => ({

@@ -31,10 +31,14 @@ export function customValue(
   type: ListField['type'],
   language: string,
   t: TFunction,
+  /** The user's (`useTimeZone()`); unset, the browser's. */
+  timeZone?: string,
 ): string {
   if (value === null || value === undefined) return NONE;
   if (Array.isArray(value)) {
-    return value.map((item) => customValue(item, type, language, t)).join(', ');
+    return value
+      .map((item) => customValue(item, type, language, t, timeZone))
+      .join(', ');
   }
   if (typeof value === 'boolean') return t(value ? 'list.yes' : 'list.no');
   if (typeof value === 'number') return value.toLocaleString(language);
@@ -46,7 +50,7 @@ export function customValue(
         : new Intl.DateTimeFormat(language, {
             dateStyle: 'medium',
             // A calendar date has no time zone: showing it in the viewer's would shift it.
-            ...(type === 'date' && { timeZone: 'UTC' }),
+            timeZone: type === 'date' ? 'UTC' : timeZone,
           }).format(date);
     }
     return value;
@@ -63,6 +67,7 @@ export function customFieldColumns<TData extends RowData>(
   description: ListDescription,
   language: string,
   t: TFunction,
+  timeZone?: string,
 ): ListColumn<TData>[] {
   return description.fields
     .filter((field) => field.custom && field.name.startsWith('custom.'))
@@ -76,6 +81,7 @@ export function customFieldColumns<TData extends RowData>(
             field.type,
             language,
             t,
+            timeZone,
           ),
         ...header<TData>(field.label ?? key),
       } as ListColumn<TData>;

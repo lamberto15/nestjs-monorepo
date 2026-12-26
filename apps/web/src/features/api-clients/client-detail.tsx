@@ -38,7 +38,7 @@ import {
   type GrantDraft,
 } from '@/features/access/grants';
 import { RoleGrantsPicker } from '@/features/access/pickers';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { useFeature } from '@/lib/features';
@@ -65,6 +65,7 @@ const graces = ['0', '3600', '86400', '604800'] as const;
  */
 export function ClientDetail(props: { id: string }) {
   const { t } = useTranslation('api-clients');
+  const formatDateTime = useDateTimeFormat();
   // A 404 is this page's to say, not a toast's.
   const read = useQuery({
     ...clientQuery(props.id),
@@ -137,6 +138,7 @@ export function ClientDetail(props: { id: string }) {
 
 function KeysSection({ client }: { client: Client }) {
   const { t } = useTranslation('api-clients');
+  const formatDateTime = useDateTimeFormat();
   const revoke = useRevokeKey(client.id);
   const rotate = useRotateKey(client.id);
   const [grace, setGrace] = useState<string>('0');
@@ -261,8 +263,11 @@ function RolesSection({ client }: { client: Client }) {
   const { t } = useTranslation('api-clients');
   const roles = useQuery(rolesQuery);
   const update = useUpdateClient(client.id);
-  const [grants, setGrants] = useState<GrantDraft>(() => draftOf(client.roles));
-  const pastEnd = Object.values(grants).some((until) => endInPast(until));
+  const zone = useTimeZone();
+  const [grants, setGrants] = useState<GrantDraft>(() =>
+    draftOf(client.roles, zone),
+  );
+  const pastEnd = Object.values(grants).some((until) => endInPast(until, zone));
   const ended = client.roles.filter((grant) => isEnded(grant));
   const names = new Map((roles.data ?? []).map((role) => [role.id, role.name]));
   return (
@@ -297,7 +302,7 @@ function RolesSection({ client }: { client: Client }) {
           disabled={update.isPending || pastEnd || !roles.isSuccess}
           // A refusal (a role the user can't grant) is the global toast.
           onClick={() =>
-            update.mutate(grantsBody(grants), {
+            update.mutate(grantsBody(grants, zone), {
               onSuccess: () => toast.success(t('detail.roles.saved')),
             })
           }

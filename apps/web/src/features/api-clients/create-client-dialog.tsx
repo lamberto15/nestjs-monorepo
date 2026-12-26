@@ -19,6 +19,7 @@ import {
   type GrantDraft,
 } from '@/features/access/grants';
 import { RoleGrantsPicker } from '@/features/access/pickers';
+import { useTimeZone } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { useFeature } from '@/lib/features';
 import { FormAlert, useAppForm } from '@/lib/form';
@@ -40,8 +41,9 @@ export function CreateClientDialog(props: {
   const hasUsage = useFeature('usage');
   const [error, setError] = useState<string>();
   const roles = useQuery({ ...rolesQuery, enabled: props.open });
+  const zone = useTimeZone();
   const [grants, setGrants] = useState<GrantDraft>({});
-  const pastEnd = Object.values(grants).some((until) => endInPast(until));
+  const pastEnd = Object.values(grants).some((until) => endInPast(until, zone));
   const form = useAppForm({
     defaultValues: { name: '', dailyQuota: '' },
     validators: {
@@ -65,7 +67,7 @@ export function CreateClientDialog(props: {
     onSubmit: async ({ value }) => {
       setError(undefined);
       if (pastEnd) return;
-      const { roleIds, roleExpiresAt } = grantsBody(grants);
+      const { roleIds, roleExpiresAt } = grantsBody(grants, zone);
       try {
         await props.onCreate({
           name: value.name.trim(),

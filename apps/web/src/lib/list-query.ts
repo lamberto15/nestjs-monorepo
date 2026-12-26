@@ -38,10 +38,13 @@ import type {
 } from '@/lib/data-table-types';
 import {
   getActiveFilters,
+  formatFilterDate,
   isFilterInstant,
   parseFilterDate,
   shiftDay,
 } from '@/lib/data-table-utils';
+import { useTimeZone } from '@/lib/date-time';
+import { dayOf, instantAt } from '@/lib/days';
 import type { RefSources } from '@/lib/list-refs';
 import { recordKeys } from '@/lib/records';
 
@@ -260,28 +263,28 @@ export interface ListState {
   q?: string;
 }
 
-function startOfDay(value: string): Date | undefined {
+/** When a filter's day starts in the zone. */
+function startOfDay(value: string, zone?: string): Date | undefined {
   const date = parseFilterDate(value);
   if (!date) return undefined;
   if (isFilterInstant(value)) return date;
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return new Date(instantAt(formatFilterDate(date), zone));
 }
 
-function ymd(d: Date): string {
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${month}-${day}`;
-}
-
-/** A day the user picked is their local day, as instants (docs/api-conventions.md). */
+/** A day the user picked is a day of their time zone, as instants (docs/api-conventions.md). */
 function dateCondition(
   field: string,
   operator: FilterOperator,
   value: string | string[],
   type: ListField['type'],
+  zone: string | undefined,
 ): Filter | undefined {
-  const first = startOfDay(Array.isArray(value) ? (value[0] ?? '') : value);
-  const last = startOfDay(Array.isArray(value) ? (value[1] ?? '') : '');
+  const first = startOfDay(
+    Array.isArray(value) ? (value[0] ?? '') : value,
+    zone,
+  );
+  const last = startOfDay(Array.isArray(value) ? (value[1] ?? '') : '', zone);
+  const ymd = (date: Date) => dayOf(date.toISOString(), zone);
   const cond = (op: FilterCondition['op'], v: string | string[]): Filter => ({
     field,
     op,
@@ -296,7 +299,7 @@ function dateCondition(
     if (!last) return undefined;
     return type === 'date'
       ? cond('lte', ymd(last))
-      : cond('lt', shiftDay(last, 1).toISOString());
+      : cond('lt', shiftDay(last, 1, zone).toISOString());
   }
   if (!first) return undefined;
 
@@ -318,7 +321,7 @@ function dateCondition(
   }
 
   const from = first.toISOString();
-  const to = shiftDay(first, 1).toISOString();
+  const to = shiftDay(first, 1, zone).toISOString();
   switch (operator) {
     case 'eq':
       return { and: [cond('gte', from), cond('lt', to)] };
@@ -336,7 +339,7 @@ function dateCondition(
       // `between` includes both ends: the last day ends 1 ms before the next.
       return cond('between', [
         from,
-        new Date(shiftDay(last!, 1).getTime() - 1).toISOString(),
+        new Date(shiftDay(last!, 1, zone).getTime() - 1).toISOString(),
       ]);
     default:
       return undefined;
@@ -363,13 +366,14 @@ const SIMPLE: Partial<Record<FilterOperator, ApiOperator>> = {
 export function toCondition(
   item: ColumnFilterItem,
   type: ListField['type'] = 'string',
+  zone?: string,
 ): Filter | undefined {
   const { id: field, operator, value, variant } = item;
   if (operator === 'isEmpty') return { field, op: 'isNull', value: true };
   if (operator === 'isNotEmpty') return { field, op: 'isNull', value: false };
 
   if (variant === 'date' || variant === 'dateRange') {
-    return dateCondition(field, operator, value, type);
+    return dateCondition(field, operator, value, type, zone);
   }
   const op = SIMPLE[operator];
   if (!op) return undefined; // isRelativeToToday: the API has no such thing
@@ -407,10 +411,12 @@ export function toCondition(
 export function listParams(
   state: ListState,
   fields: readonly ListField[],
+  /** Whose days the date filters are (`useTimeZone()`); unset, the browser's. */
+  zone?: string,
 ): Record<string, string> {
   const types = new Map(fields.map((f) => [f.name, f.type]));
   const conditions = getActiveFilters(state.filters)
-    .map((item) => toCondition(item, types.get(item.id)))
+    .map((item) => toCondition(item, types.get(item.id), zone))
     .filter((c): c is Filter => c !== undefined);
 
   const params: Record<string, string> = {
@@ -579,6 +585,7 @@ export function useListQuery<P extends ListPath>(
   );
 
   const selectable = useMemo(() => new Set(description.select), [description]);
+  const timeZone = useTimeZone();
   const params = useMemo(
     () => ({
       ...listParams(
@@ -592,6 +599,7 @@ export function useListQuery<P extends ListPath>(
           q: description.search ? q : '',
         },
         description.fields,
+        timeZone,
       ),
       ...extra,
     }),
@@ -606,6 +614,7 @@ export function useListQuery<P extends ListPath>(
       q,
       description,
       extra,
+      timeZone,
     ],
   );
 

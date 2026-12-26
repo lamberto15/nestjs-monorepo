@@ -4,12 +4,14 @@ import {
   addMonths,
   bounds,
   calendarDay,
+  fromLocalInput,
   instantAt,
   isDay,
   movedTo,
   startOfWeek,
   timeOf,
-} from './dates';
+  toLocalInput,
+} from './days';
 
 const NEW_YORK = 'America/New_York';
 
@@ -84,5 +86,28 @@ describe('time zones and daylight saving', () => {
     expect(instantAt('2026-11-01', NEW_YORK, 90 * 60_000)).toBe(
       '2026-11-01T05:30:00.000Z',
     );
+  });
+});
+
+describe('the text of a datetime-local input', () => {
+  it("is on the zone's clock, both ways", () => {
+    const instant = '2026-10-17T12:30:00.000Z';
+    expect(toLocalInput(instant, NEW_YORK)).toBe('2026-10-17T08:30');
+    expect(fromLocalInput('2026-10-17T08:30', NEW_YORK)).toBe(instant);
+    // An input with seconds sends them.
+    expect(fromLocalInput('2026-10-17T08:30:15', NEW_YORK)).toBe(
+      '2026-10-17T12:30:15.000Z',
+    );
+  });
+
+  it('is no instant when it is no date and time', () => {
+    for (const text of [
+      '',
+      '2026-10-17',
+      '2026-02-30T09:00',
+      '12026-01-01T09:00',
+    ]) {
+      expect(fromLocalInput(text, NEW_YORK), text).toBe('');
+    }
   });
 });

@@ -22,6 +22,7 @@ import { FavoriteButton } from '@/features/favorites/favorite-button';
 // capability:favorites end
 import type { DataTableFeatures } from '@/lib/data-table-features';
 import type { FilterOperator } from '@/lib/data-table-types';
+import { useTimeZone } from '@/lib/date-time';
 import { defaultSorting, type ListDescription } from '@/lib/list-query';
 import { useApplyView, useDeleteView, useViews, type SavedView } from './api';
 import { ViewDialog } from './view-dialog';
@@ -38,6 +39,7 @@ const GROUPS = ['private', 'unit', 'tenant'] as const;
 function contextOf<TData extends RowData>(
   table: ReactTable<DataTableFeatures, TData, unknown>,
   description: ListDescription,
+  timeZone: string | undefined,
 ): ViewContext {
   const types = new Map(description.fields.map((f) => [f.name, f.type]));
   const filterable: Record<string, FilterColumn> = {};
@@ -56,6 +58,7 @@ function contextOf<TData extends RowData>(
   return {
     filterable,
     sortable,
+    timeZone,
     fieldOperators: Object.fromEntries(
       description.fields.map((f) => [f.name, f.operators]),
     ),
@@ -82,6 +85,7 @@ export function ViewsPicker<TData extends RowData>(props: {
   const path = useCurrentPath();
   // capability:favorites end
   const { table, description } = props;
+  const timeZone = useTimeZone();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<SavedView>();
   const [dialog, setDialog] = useState<'save' | 'rename' | 'delete'>();
@@ -92,7 +96,10 @@ export function ViewsPicker<TData extends RowData>(props: {
   async function choose(view: Pick<SavedView, 'id' | 'name'>) {
     try {
       const applied = await apply.mutateAsync(view.id);
-      const state = viewState(applied.params, contextOf(table, description));
+      const state = viewState(
+        applied.params,
+        contextOf(table, description, timeZone),
+      );
       table.setColumnFilters(state.filters);
       table.setJoinOperator(state.joinOperator);
       table.setSorting(

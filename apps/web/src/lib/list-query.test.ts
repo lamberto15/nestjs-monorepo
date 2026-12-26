@@ -193,6 +193,43 @@ describe('listParams', () => {
     expect(at('eq', 'not a date')).toBeUndefined();
   });
 
+  it("cuts a day in the user's time zone, not the browser's", () => {
+    const filter = (value: string, zone: string) =>
+      toCondition(
+        item({ id: 'createdAt', variant: 'date', operator: 'eq', value }),
+        'datetime',
+        zone,
+      );
+    const between = (from: string, to: string) => ({
+      and: [
+        { field: 'createdAt', op: 'gte', value: from },
+        { field: 'createdAt', op: 'lt', value: to },
+      ],
+    });
+    expect(filter('2026-01-31', 'Asia/Manila')).toEqual(
+      between('2026-01-30T16:00:00.000Z', '2026-01-31T16:00:00.000Z'),
+    );
+    // A day of 23 hours (spring), and one whose midnight the zone skips.
+    expect(filter('2026-03-08', 'America/New_York')).toEqual(
+      between('2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'),
+    );
+    expect(filter('2026-09-06', 'America/Santiago')).toEqual(
+      between('2026-09-06T04:00:00.000Z', '2026-09-07T03:00:00.000Z'),
+    );
+    expect(
+      toCondition(
+        item({
+          id: 'day',
+          variant: 'date',
+          operator: 'eq',
+          value: '2026-01-31',
+        }),
+        'date',
+        'Pacific/Kiritimati',
+      ),
+    ).toEqual({ field: 'day', op: 'eq', value: '2026-01-31' });
+  });
+
   it('keeps a calendar date a plain YYYY-MM-DD', () => {
     expect(
       toCondition(

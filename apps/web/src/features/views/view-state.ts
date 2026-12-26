@@ -34,6 +34,8 @@ export interface ViewContext {
   sortable: ReadonlySet<string>;
   /** The operators the list lists for each field (to read `title.contains`). */
   fieldOperators: Record<string, readonly string[]>;
+  /** Whose days the date filters show (`useTimeZone()`); unset, the browser's. */
+  timeZone?: string;
 }
 
 export interface ViewState {
@@ -191,7 +193,8 @@ function toItem(node: Tree, context: ViewContext, index: number) {
   }
   let operator = TABLE_OPERATOR[op];
   if (!operator) throw new UnshowableView(`${field} ${op}`);
-  if (column.type === 'datetime') return dateTime(node, column, index);
+  if (column.type === 'datetime')
+    return dateTime(node, column, index, context.timeZone);
 
   let values: string | string[] = Array.isArray(value)
     ? value.map(String)
@@ -212,12 +215,17 @@ function toItem(node: Tree, context: ViewContext, index: number) {
 }
 
 /** A datetime filtered by the table is a range of instants (dateCondition). */
-function dateTime(node: Condition, column: FilterColumn, index: number) {
+function dateTime(
+  node: Condition,
+  column: FilterColumn,
+  index: number,
+  zone: string | undefined,
+) {
   const { field, op, value } = node;
   const day = (instant: unknown) => {
     const date = dayStart(instant);
     if (!date) throw new UnshowableView(`${field} ${op}`);
-    return filterDay(date);
+    return filterDay(date, zone);
   };
   switch (op) {
     case 'lt':
@@ -235,7 +243,7 @@ function dateTime(node: Condition, column: FilterColumn, index: number) {
       return item(
         field,
         'isBetween',
-        [day(from), filterDay(shiftDay(next, -1))],
+        [day(from), filterDay(shiftDay(next, -1, zone), zone)],
         column,
         index,
       );
@@ -251,6 +259,7 @@ function dayPair(
   context: ViewContext,
   index: number,
 ) {
+  const zone = context.timeZone;
   const [first, second, ...rest] = 'and' in node ? node.and : node.or;
   if (
     first &&
@@ -275,11 +284,11 @@ function dayPair(
       from &&
       to
     ) {
-      if (shiftDay(from, 1).getTime() === to.getTime()) {
+      if (shiftDay(from, 1, zone).getTime() === to.getTime()) {
         return item(
           first.field,
           'and' in node ? 'eq' : 'ne',
-          filterDay(from),
+          filterDay(from, zone),
           column,
           index,
         );
@@ -291,7 +300,7 @@ function dayPair(
         return item(
           first.field,
           'isBetween',
-          [filterDay(from), filterDay(shiftDay(to, -1))],
+          [filterDay(from, zone), filterDay(shiftDay(to, -1, zone), zone)],
           column,
           index,
         );

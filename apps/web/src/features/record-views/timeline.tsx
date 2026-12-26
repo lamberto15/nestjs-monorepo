@@ -13,9 +13,9 @@ import {
   startOfWeek,
   today,
   type Day,
-} from './dates';
+} from '@/lib/days';
 import { RowLink, titleOf, useRecordRows, type ViewProps } from './rows';
-import { useMe } from '@/lib/features';
+import { useTimeZone } from '@/lib/date-time';
 import { formatTotal } from '@/lib/format';
 import { fetchPage, listFilters, type ListPageData } from '@/lib/list-query';
 import { recordKeys } from '@/lib/records';
@@ -61,7 +61,7 @@ function span(
 export function Timeline(props: ViewProps & { start: string; end: string }) {
   const { path, pathParams, description, extra, params } = props;
   const { t, i18n } = useTranslation('record-views');
-  const zone = useMe()?.user.timezone ?? undefined;
+  const zone = useTimeZone();
   const [zoom, setZoom] = useState<Zoom>('week');
   const [anchor, setAnchor] = useState<Day>(() => today(zone));
   const [chart, setChart] = useState(true);

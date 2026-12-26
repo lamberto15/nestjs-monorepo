@@ -214,7 +214,12 @@ function DataTableBody<TData extends RowData>({
   return (
     <TableBody>
       {rows.map((row) => (
-        <DataTableRow key={row.id} row={row} onRowClick={onRowClick} />
+        <DataTableRow
+          key={row.id}
+          row={row}
+          columns={table.options.columns}
+          onRowClick={onRowClick}
+        />
       ))}
     </TableBody>
   );
@@ -222,6 +227,8 @@ function DataTableBody<TData extends RowData>({
 
 interface DataTableRowProps<TData extends RowData> {
   row: Row<DataTableFeatures, TData>;
+  /** Not read: new columns draw the row again (its cells close over more than the row). */
+  columns: unknown;
   onRowClick?: (row: TData) => void;
 }
 
@@ -292,6 +299,7 @@ function DataTableCellImpl<TData extends RowData>({
     <TableCell
       className={getCellClassName(pinned)}
       style={getColumnPinningStyle(cell.column)}
+      onPointerEnter={titleWhenCut}
     >
       <FlexRender cell={cell} />
     </TableCell>
@@ -314,8 +322,15 @@ function DataTableActionBar<TData extends RowData>({
   );
 }
 
+/** The whole of a text the column cuts, as the cell's tooltip. */
+function titleWhenCut({
+  currentTarget: cell,
+}: React.PointerEvent<HTMLElement>) {
+  cell.title = cell.scrollWidth > cell.clientWidth ? cell.innerText : '';
+}
+
 function getCellClassName(pinned: ColumnPinningPosition) {
   return pinned
-    ? 'overflow-hidden bg-background transition-colors group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] group-data-[state=selected]/row:bg-muted'
-    : 'overflow-hidden';
+    ? 'overflow-hidden text-ellipsis bg-background transition-colors group-hover/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] group-has-aria-expanded/row:bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))] group-data-[state=selected]/row:bg-muted'
+    : 'overflow-hidden text-ellipsis';
 }

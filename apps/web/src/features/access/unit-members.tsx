@@ -3,7 +3,6 @@ import { Link } from '@tanstack/react-router';
 import { Alert, AlertDescription } from '@nestjs-monorepo/ui/components/alert';
 import { Button, buttonVariants } from '@nestjs-monorepo/ui/components/button';
 import { Field, FieldLabel } from '@nestjs-monorepo/ui/components/field';
-import { Input } from '@nestjs-monorepo/ui/components/input';
 import {
   Select,
   SelectContent,
@@ -26,6 +25,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
+import { DateTimeInput } from '@/components/date-time-input';
 import { PrincipalPicker } from '@/components/principal-picker';
 import {
   type AccessImpact,
@@ -41,7 +41,8 @@ import {
 import { unitErrorMessage } from '@/features/access/unit-dialog';
 import { ImpactSummary } from '@/features/access/access-impact';
 import { ConfirmDialog } from '@/components/confirm-dialog';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
+import { fromLocalInput } from '@/lib/days';
 import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
@@ -92,13 +93,15 @@ function RoleSelect(props: {
  */
 export function UnitMembers(props: { unitId: string }) {
   const { t } = useTranslation('access');
+  const formatDateTime = useDateTimeFormat();
+  const zone = useTimeZone();
   const units = useQuery(unitsQuery);
   const members = useQuery(unitMembersQuery(props.unitId));
   const mayChange = useCan('Access.manageUsers');
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState('');
   const [role, setRole] = useState<Role>('member');
-  // `datetime-local` values (local time); empty: now, open-ended.
+  // `datetime-local` values (the user's time zone); empty: now, open-ended.
   const [validFrom, setValidFrom] = useState('');
   const [validTo, setValidTo] = useState('');
   // A new picker (an empty input) after each addition.
@@ -155,7 +158,7 @@ export function UnitMembers(props: { unitId: string }) {
         </Alert>
       )}
       {mayChange && (
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-start gap-2">
           <Field className="max-w-sm">
             <FieldLabel htmlFor="unit-add">{t('units.addMember')}</FieldLabel>
             <PrincipalPicker
@@ -187,23 +190,22 @@ export function UnitMembers(props: { unitId: string }) {
             <FieldLabel htmlFor="unit-add-from">
               {t('units.validFrom')}
             </FieldLabel>
-            <Input
+            <DateTimeInput
               id="unit-add-from"
-              type="datetime-local"
               value={validFrom}
               onChange={(event) => setValidFrom(event.target.value)}
             />
           </Field>
           <Field className="w-52">
             <FieldLabel htmlFor="unit-add-to">{t('units.validTo')}</FieldLabel>
-            <Input
+            <DateTimeInput
               id="unit-add-to"
-              type="datetime-local"
               value={validTo}
               onChange={(event) => setValidTo(event.target.value)}
             />
           </Field>
           <Button
+            className="self-end"
             disabled={!adding || change.isPending}
             onClick={() =>
               void run(
@@ -212,10 +214,10 @@ export function UnitMembers(props: { unitId: string }) {
                     userId: adding,
                     role,
                     ...(validFrom && {
-                      validFrom: new Date(validFrom).toISOString(),
+                      validFrom: fromLocalInput(validFrom, zone),
                     }),
                     ...(validTo && {
-                      validTo: new Date(validTo).toISOString(),
+                      validTo: fromLocalInput(validTo, zone),
                     }),
                   }),
                 t('units.memberAdded'),

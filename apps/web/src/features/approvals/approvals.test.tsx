@@ -557,6 +557,40 @@ describe('the inbox', () => {
     ).toHaveValue('');
   });
 
+  it("reads and shows its times in the profile's time zone, and names it", async () => {
+    const api = useApprovalsApi();
+    server.use(
+      http.get('/v1/auth/me', () =>
+        HttpResponse.json({
+          ...signedInUser,
+          user: { ...signedInUser.user, timezone: 'Pacific/Kiritimati' },
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderApp('/approvals');
+    await user.click(await screen.findByRole('button', { name: 'Delegate' }));
+    const dialog = await screen.findByRole('dialog');
+    const from = within(dialog).getByLabelText('From');
+    expect(from).toHaveAccessibleDescription('Pacific/Kiritimati time');
+    fireEvent.change(from, { target: { value: '2026-11-01T09:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Until'), {
+      target: { value: '2026-11-08T09:00' },
+    });
+    await user.click(
+      within(dialog).getByRole('combobox', { name: 'Delegate to' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'Maya Patel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Delegate' }));
+    await findToast('Delegation created.');
+    expect(api.delegations).toMatchObject([
+      {
+        startsAt: '2026-10-31T19:00:00.000Z',
+        endsAt: '2026-11-07T19:00:00.000Z',
+      },
+    ]);
+  });
+
   it('refuses a delegation that ends before it starts', async () => {
     const api = useApprovalsApi();
     const user = userEvent.setup();

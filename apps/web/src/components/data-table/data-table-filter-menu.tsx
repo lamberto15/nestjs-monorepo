@@ -43,6 +43,7 @@ import { generateId } from '@/lib/id';
 import { DataTableRangeFilter } from '@/components/data-table/data-table-range-filter';
 import { Badge } from '@nestjs-monorepo/ui/components/badge';
 import { Button } from '@nestjs-monorepo/ui/components/button';
+import { useTimeZone } from '@/lib/date-time';
 import { Calendar } from '@nestjs-monorepo/ui/components/calendar';
 import { useDirection } from '@nestjs-monorepo/ui/components/direction';
 import {
@@ -982,10 +983,11 @@ function DateFilterValue<TData extends RowData>({
   onFilterUpdate,
 }: FilterValueInputProps<TData>) {
   const { t } = useTranslation();
+  const timeZone = useTimeZone();
   const dir = useDirection();
   const listboxId = `${inputId}-listbox`;
   const label = column.columnDef.meta?.label;
-  const [startDate, endDate] = getFilterDateRange(filter.value);
+  const [startDate, endDate] = getFilterDateRange(filter.value, timeZone);
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -1005,7 +1007,7 @@ function DateFilterValue<TData extends RowData>({
       >
         <CalendarIcon />
         <span className="truncate">
-          {getDateFilterLabel(filter, t) ?? t('list.table.pickDate')}
+          {getDateFilterLabel(filter, t, timeZone) ?? t('list.table.pickDate')}
         </span>
       </PopoverTrigger>
       <PopoverContent

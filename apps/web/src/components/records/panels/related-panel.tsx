@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { PersonName, RecordName, UnitName } from '@/components/person-name';
 import { recordLinkOf } from '@/features/watching/record-links';
 import { useMe } from '@/lib/features';
+import { useTimeZone } from '@/lib/date-time';
 import { formatTotal } from '@/lib/format';
 import { customValue, fieldLabel } from '@/lib/list-columns';
 import { type ListDescription, useListDescription } from '@/lib/list-query';
@@ -448,6 +449,7 @@ function childColumns(
 function Value({ column, value }: { column: Column; value: unknown }) {
   // `list.yes` and `list.no`, as a list's own cells.
   const { t, i18n } = useTranslation('common');
+  const timeZone = useTimeZone();
   if (value === null || value === undefined) return null;
   if (typeof value === 'string' && column.ref) {
     if (column.ref === 'principal') return <PersonName value={value} />;
@@ -460,5 +462,5 @@ function Value({ column, value }: { column: Column; value: unknown }) {
     const money = value as { amount: string; currency: string };
     return <>{`${money.amount} ${money.currency}`}</>;
   }
-  return <>{customValue(value, column.type, i18n.language, t)}</>;
+  return <>{customValue(value, column.type, i18n.language, t, timeZone)}</>;
 }

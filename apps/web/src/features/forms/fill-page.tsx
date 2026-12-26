@@ -17,6 +17,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { EmptyState } from '@/components/empty-state';
 import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
@@ -290,7 +291,8 @@ export function FormFill(props: {
  * otherwise (the server decides), each with its version and answers.
  */
 export function SubmissionsPage(props: { formId: string }) {
-  const { t, i18n } = useTranslation('forms');
+  const { t } = useTranslation('forms');
+  const format = useDateTimeFormat();
   const form = useQuery(formQuery(props.formId));
   const submissions = useInfiniteQuery(submissionsQuery(props.formId));
   const sent = submissions.data?.pages.flatMap((page) => page.items) ?? [];
@@ -328,11 +330,7 @@ export function SubmissionsPage(props: { formId: string }) {
             <TableBody>
               {sent.map((submission) => (
                 <TableRow key={submission.id}>
-                  <TableCell>
-                    {new Date(submission.createdAt).toLocaleString(
-                      i18n.language,
-                    )}
-                  </TableCell>
+                  <TableCell>{format(submission.createdAt)}</TableCell>
                   <TableCell>
                     {t('versionN', { version: submission.version })}
                   </TableCell>

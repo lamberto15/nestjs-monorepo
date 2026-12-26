@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Section } from '@/components/account/section';
 import { ConfirmButton } from '@/components/confirm-button';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { useSignOut } from '@/lib/sign-out';
 
 export const sessionsQuery = queryOptions({
@@ -24,6 +24,7 @@ export const sessionsQuery = queryOptions({
 /** The account's sessions (how each signed in), revoke one, or all. */
 export function SessionsSection() {
   const { t } = useTranslation();
+  const formatDateTime = useDateTimeFormat();
   const queryClient = useQueryClient();
   const list = useQuery(sessionsQuery);
   const signOutEverywhere = useSignOut(true);

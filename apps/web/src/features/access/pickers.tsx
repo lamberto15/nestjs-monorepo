@@ -8,10 +8,11 @@ import {
   FieldLegend,
   FieldSet,
 } from '@nestjs-monorepo/ui/components/field';
-import { Input } from '@nestjs-monorepo/ui/components/input';
 import { useTranslation } from 'react-i18next';
 import type { Role, Unit } from '@/features/access/api';
 import { endInPast, type GrantDraft } from '@/features/access/grants';
+import { DateTimeInput } from '@/components/date-time-input';
+import { useTimeZone } from '@/lib/date-time';
 import { useDescribedBy } from '@/lib/form';
 
 /**
@@ -26,6 +27,7 @@ export function RoleGrantsPicker(props: {
   idPrefix: string;
 }) {
   const { t } = useTranslation('access');
+  const zone = useTimeZone();
   return (
     <FieldSet>
       <FieldLegend variant="label">{t('grants.roles')}</FieldLegend>
@@ -35,7 +37,7 @@ export function RoleGrantsPicker(props: {
           const id = `${props.idPrefix}-role-${role.id}`;
           const on = role.id in props.value;
           const until = props.value[role.id] ?? '';
-          const past = on && endInPast(until);
+          const past = on && endInPast(until, zone);
           return (
             <div key={role.id} className="flex flex-col gap-2">
               <Field orientation="horizontal">
@@ -96,9 +98,8 @@ function GrantEnd(props: {
   return (
     <Field data-invalid={props.past} className="ms-6 max-w-64">
       <FieldLabel htmlFor={props.id}>{t('grants.until')}</FieldLabel>
-      <Input
+      <DateTimeInput
         id={props.id}
-        type="datetime-local"
         value={props.value}
         disabled={props.disabled}
         aria-invalid={props.past}

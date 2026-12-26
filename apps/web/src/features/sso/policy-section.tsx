@@ -6,7 +6,7 @@ import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { ExemptionDialog } from './exemption-dialog';
 import { policyQuery, useRemoveExemption, useSetPolicy } from './queries';
@@ -18,6 +18,7 @@ import { policyQuery, useRemoveExemption, useSetPolicy } from './queries';
  */
 export function PolicySection() {
   const { t } = useTranslation('sso');
+  const formatDateTime = useDateTimeFormat();
   const policy = useQuery({ ...policyQuery, meta: { errorToast: false } });
   const set = useSetPolicy();
   const release = useRemoveExemption();

@@ -16,7 +16,7 @@ import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
 import { ConfirmButton } from '@/components/confirm-button';
 import { ConflictAlert } from '@/components/records/conflict-alert';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { useUnsavedChangesGuard } from '@/lib/unsaved-changes';
@@ -43,6 +43,7 @@ import {
  */
 export function TenantDetail(props: { id: string }) {
   const { t } = useTranslation('tenants');
+  const formatDateTime = useDateTimeFormat();
   // A 404 is this page's to say, not a toast's. Refetched as usual (focus,
   // reconnect): the badges and the state, export and deletion sections show
   // what holds now; the name form keeps the user's edits (NameSection).

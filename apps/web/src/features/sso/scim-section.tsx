@@ -8,7 +8,7 @@ import {
   activeKeys,
   lastUsed,
 } from '@/features/api-clients/queries';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { useCan, useFeature } from '@/lib/features';
 import { CopyValue } from './copy-value';
 
@@ -21,6 +21,7 @@ import { CopyValue } from './copy-value';
  */
 export function ScimSection() {
   const { t } = useTranslation('sso');
+  const formatDateTime = useDateTimeFormat();
   const canClients = useCan('Access.manageClients');
   const clientsOn = useFeature('apiClients');
   const showClients = canClients && clientsOn;

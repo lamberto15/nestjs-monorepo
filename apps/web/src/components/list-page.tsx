@@ -48,6 +48,7 @@ import type { BulkContext } from '@/features/bulk/types';
 import { useWritesPaused } from '@/lib/mode';
 import { useDataTable } from '@/hooks/use-data-table';
 import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
+import { useTimeZone } from '@/lib/date-time';
 import { customFieldColumns, refColumns } from '@/lib/list-columns';
 import { useListRefs } from '@/lib/list-refs';
 import type { DataTableFeatures } from '@/lib/data-table-features';
@@ -178,6 +179,7 @@ function ListTable<P extends ListPath>({
   // capability:bulk end
 }: ListPageProps<P> & { description: ListDescription }) {
   const { t, i18n } = useTranslation();
+  const timeZone = useTimeZone();
   const router = useRouter({ warn: false });
   let checkable = !!selectable;
   // capability:bulk begin
@@ -196,7 +198,12 @@ function ListTable<P extends ListPath>({
     const declared = new Set(columns.map((c) => c.id));
     const extra = [
       ...refColumns<ListRow<P>>(description, refs, t),
-      ...customFieldColumns<ListRow<P>>(description, i18n.language, t),
+      ...customFieldColumns<ListRow<P>>(
+        description,
+        i18n.language,
+        t,
+        timeZone,
+      ),
     ].filter((c) => !declared.has(c.id));
     const withMeta = withListMeta([...columns, ...extra], description, refs);
     const withActions = rowActions
@@ -215,7 +222,16 @@ function ListTable<P extends ListPath>({
         extra.flatMap((c) => (c.id ? [[c.id, false]] : [])),
       ),
     };
-  }, [columns, description, refs, t, i18n.language, rowActions, checkable]);
+  }, [
+    columns,
+    description,
+    refs,
+    t,
+    i18n.language,
+    timeZone,
+    rowActions,
+    checkable,
+  ]);
   const [fields, setFields] = useState(() =>
     cols.flatMap((c) =>
       c.id && !(c.id in hidden) ? [c.meta?.selects ?? c.id] : [],

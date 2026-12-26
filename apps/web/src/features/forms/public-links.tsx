@@ -9,6 +9,8 @@ import { Input } from '@nestjs-monorepo/ui/components/input';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
+import { instantAt } from '@/lib/days';
 import {
   errorsByPath,
   publicLinksQuery,
@@ -23,15 +25,15 @@ import {
  * it.
  */
 export function PublicLinks(props: { formId: string }) {
-  const { t, i18n } = useTranslation('forms');
+  const { t } = useTranslation('forms');
+  const format = useDateTimeFormat();
+  const zone = useTimeZone();
   const links = useQuery(publicLinksQuery(props.formId));
   const create = useCreatePublicLink(props.formId);
   const revoke = useRevokePublicLink(props.formId);
   const [until, setUntil] = useState('');
   const [most, setMost] = useState('');
   const errors = errorsByPath(create.error);
-  const date = (value: string) =>
-    new Date(value).toLocaleDateString(i18n.language);
   // When the panel opened: a link's state is as of then (and after a change, refetched).
   const [now] = useState(() => Date.now());
 
@@ -71,9 +73,9 @@ export function PublicLinks(props: { formId: string }) {
           disabled={create.isPending}
           onClick={() =>
             create.mutate({
-              // The end of that day, where the editor is.
+              // The end of that day, in the editor's time zone.
               ...(until && {
-                expiresAt: new Date(`${until}T23:59:59`).toISOString(),
+                expiresAt: instantAt(until, zone, 86_399_000),
               }),
               ...(most && { maxSubmissions: Number(most) }),
             })
@@ -115,7 +117,7 @@ export function PublicLinks(props: { formId: string }) {
                 </Badge>
                 <span>
                   {t('public.summary', {
-                    until: date(link.expiresAt),
+                    until: format(link.expiresAt, 'date'),
                     submissions: link.submissions,
                     most: link.maxSubmissions,
                   })}

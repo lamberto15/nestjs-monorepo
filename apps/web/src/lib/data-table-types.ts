@@ -12,6 +12,11 @@ import type {
   JOIN_OPERATORS,
 } from '@/lib/data-table-utils';
 
+export interface DataTableMeta {
+  /** Whose days the date filters cut (`useTimeZone()`); unset, the browser's. */
+  timeZone?: string;
+}
+
 export interface DataTableColumnMeta {
   label?: string;
   /**

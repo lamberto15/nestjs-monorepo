@@ -17,7 +17,7 @@ import { ConfirmButton } from '@/components/confirm-button';
 import { providerName } from '@/components/login-form';
 import { api } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { FormAlert } from '@/lib/form';
 import { requestReauthentication } from '@/lib/reauth';
 import { useMe } from '@/lib/features';
@@ -39,6 +39,7 @@ export const identitiesQuery = queryOptions({
  */
 export function IdentitiesSection(props: { error?: string }) {
   const { t } = useTranslation();
+  const formatDateTime = useDateTimeFormat();
   const navigate = useNavigate();
   // The message is kept here and the parameter dropped from the address: the
   // banner doesn't outlive the visit, nor ride along when the step-up dialog

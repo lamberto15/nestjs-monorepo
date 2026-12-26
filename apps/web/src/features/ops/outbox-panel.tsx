@@ -18,7 +18,7 @@ import { useAttended } from '@/lib/attended';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useCan } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
@@ -41,6 +41,7 @@ export function formatLag(ms: number): string {
 /** The outbox: its counters, and the dead letters (requeue, purge). */
 export function OutboxPanel() {
   const { t } = useTranslation('ops');
+  const formatDateTime = useDateTimeFormat();
   const attended = useAttended();
   const refetchInterval = attended && REFRESH_MS;
   const outbox = useQuery({ ...opsOutboxQuery, refetchInterval });

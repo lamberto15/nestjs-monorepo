@@ -15,10 +15,12 @@ import {
 
 import type {
   ColumnFilterItem,
+  DataTableMeta,
   FilterVariant,
   JoinOperator,
 } from '@/lib/data-table-types';
 
+import { addDays, dayOf, instantAt, isDay } from '@/lib/days';
 import {
   createPlainFilter,
   FILTER_VARIANTS,
@@ -28,7 +30,6 @@ import {
   stringifyFilterValue,
 } from '@/lib/data-table-utils';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const GLOBAL_FILTER_ID = '__global__';
 
 const filterResultsByRow = new WeakMap<object, Record<string, boolean>>();
@@ -36,6 +37,8 @@ const filterResultsByRow = new WeakMap<object, Record<string, boolean>>();
 export function matchesFilter(
   cellValue: unknown,
   filter: Pick<ColumnFilterItem, 'operator' | 'variant' | 'value'>,
+  /** Whose days the dates are (`useTimeZone()`); unset, the browser's. */
+  zone?: string,
 ): boolean {
   const { operator, variant, value } = filter;
   const isDate = variant === 'date' || variant === 'dateRange';
@@ -54,13 +57,13 @@ export function matchesFilter(
 
     case 'eq':
       if (variant === 'boolean') return getBooleanString(cellValue) === value;
-      if (isDate) return getIsSameDay(cellValue, value);
+      if (isDate) return getIsSameDay(cellValue, value, zone);
       if (isNumeric) return parseNumber(cellValue) === parseNumber(value);
       return stringifyFilterValue(cellValue) === String(value);
 
     case 'ne':
       if (variant === 'boolean') return getBooleanString(cellValue) !== value;
-      if (isDate) return !getIsSameDay(cellValue, value);
+      if (isDate) return !getIsSameDay(cellValue, value, zone);
       if (isNumeric) return parseNumber(cellValue) !== parseNumber(value);
       return stringifyFilterValue(cellValue) !== String(value);
 
@@ -78,13 +81,13 @@ export function matchesFilter(
     case 'lte':
     case 'gt':
     case 'gte':
-      return compare(cellValue, value, operator, isDate);
+      return compare(cellValue, value, operator, isDate, zone);
 
     case 'isBetween':
-      return getIsBetween(cellValue, value, isDate);
+      return getIsBetween(cellValue, value, isDate, zone);
 
     case 'isRelativeToToday':
-      return getIsRelativeToToday(cellValue, value);
+      return getIsRelativeToToday(cellValue, value, zone);
 
     case 'isEmpty':
       return getIsEmptyValue(cellValue);
@@ -103,7 +106,7 @@ export const dataTableFilterFn = constructFilterFn({
       row.table.getColumn(columnId)?.columnDef.meta,
     );
     const item = createPlainFilter(columnId, variant, filterValue);
-    return !item || matchesFilter(dataValue, item);
+    return !item || matchesFilter(dataValue, item, getTimeZone(row.table));
   },
   autoRemove: (value) => value === undefined,
 });
@@ -340,7 +343,13 @@ function getFilterTest<TFeatures extends TableFeatures, TData extends RowData>(
   );
   if (!getIsActiveFilter(item)) return null;
 
-  return (row) => matchesFilter(row.getValue(column.id), item);
+  return (row) =>
+    matchesFilter(row.getValue(column.id), item, getTimeZone(row.table));
+}
+
+/** What `useDataTable` puts in the table's `meta`. */
+function getTimeZone(table: { options: { meta?: unknown } }) {
+  return (table.options.meta as DataTableMeta | undefined)?.timeZone;
 }
 
 function getGlobalFilterTests<
@@ -467,27 +476,30 @@ function parseNumber(value: unknown) {
   return typeof value === 'number' ? value : Number(value);
 }
 
-function parseTime(value: unknown) {
+/** An instant; a day (`YYYY-MM-DD`) as its start in the zone. */
+function parseTime(value: unknown, zone?: string) {
+  if (typeof value === 'string' && isDay(value)) {
+    return Date.parse(instantAt(value, zone));
+  }
   return parseFilterDate(value)?.getTime() ?? Number.NaN;
 }
 
-function startOfDay(time: number) {
-  const date = new Date(time);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
+/** The start of the zone's day `days` after the one the time is in. */
+function startOfDay(time: number, zone?: string, days = 0) {
+  if (Number.isNaN(time)) return time;
+  const day = dayOf(new Date(time).toISOString(), zone);
+  return Date.parse(instantAt(addDays(day, days), zone));
 }
 
-function endOfDay(time: number) {
-  const date = new Date(time);
-  date.setHours(23, 59, 59, 999);
-  return date.getTime();
+function endOfDay(time: number, zone?: string) {
+  return startOfDay(time, zone, 1) - 1;
 }
 
-function getIsSameDay(cellValue: unknown, value: unknown) {
-  const cell = parseTime(cellValue);
-  const target = parseTime(value);
+function getIsSameDay(cellValue: unknown, value: unknown, zone?: string) {
+  const cell = parseTime(cellValue, zone);
+  const target = parseTime(value, zone);
   if (Number.isNaN(cell) || Number.isNaN(target)) return false;
-  return cell >= startOfDay(target) && cell <= endOfDay(target);
+  return cell >= startOfDay(target, zone) && cell <= endOfDay(target, zone);
 }
 
 function compare(
@@ -495,6 +507,7 @@ function compare(
   value: unknown,
   operator: 'lt' | 'lte' | 'gt' | 'gte',
   isDate: boolean,
+  zone?: string,
 ) {
   if (Array.isArray(value)) return true;
 
@@ -502,12 +515,12 @@ function compare(
   let target: number;
 
   if (isDate) {
-    cell = parseTime(cellValue);
-    const time = parseTime(value);
+    cell = parseTime(cellValue, zone);
+    const time = parseTime(value, zone);
     target =
       operator === 'lt' || operator === 'gte'
-        ? startOfDay(time)
-        : endOfDay(time);
+        ? startOfDay(time, zone)
+        : endOfDay(time, zone);
   } else {
     cell = parseNumber(cellValue);
     target = parseNumber(value);
@@ -527,7 +540,12 @@ function compare(
   }
 }
 
-function getIsBetween(cellValue: unknown, value: unknown, isDate: boolean) {
+function getIsBetween(
+  cellValue: unknown,
+  value: unknown,
+  isDate: boolean,
+  zone?: string,
+) {
   if (!Array.isArray(value) || value.length !== 2) return true;
 
   const [rawStart, rawEnd] = value;
@@ -536,12 +554,12 @@ function getIsBetween(cellValue: unknown, value: unknown, isDate: boolean) {
 
   if (!hasStart && !hasEnd) return true;
 
-  const cell = isDate ? parseTime(cellValue) : parseNumber(cellValue);
+  const cell = isDate ? parseTime(cellValue, zone) : parseNumber(cellValue);
   if (Number.isNaN(cell)) return false;
 
   if (isDate) {
-    const start = hasStart ? startOfDay(parseTime(rawStart)) : null;
-    const end = hasEnd ? endOfDay(parseTime(rawEnd)) : null;
+    const start = hasStart ? startOfDay(parseTime(rawStart, zone), zone) : null;
+    const end = hasEnd ? endOfDay(parseTime(rawEnd, zone), zone) : null;
     return (start === null || cell >= start) && (end === null || cell <= end);
   }
 
@@ -551,7 +569,11 @@ function getIsBetween(cellValue: unknown, value: unknown, isDate: boolean) {
   return (start === null || cell >= start) && (end === null || cell <= end);
 }
 
-function getIsRelativeToToday(cellValue: unknown, value: unknown) {
+function getIsRelativeToToday(
+  cellValue: unknown,
+  value: unknown,
+  zone?: string,
+) {
   if (typeof value !== 'string') return true;
 
   const [amountRaw, unit] = value.split(' ');
@@ -564,22 +586,22 @@ function getIsRelativeToToday(cellValue: unknown, value: unknown) {
 
   switch (unit) {
     case 'days':
-      start = startOfDay(today + amount * DAY_MS);
-      end = endOfDay(start);
+      start = startOfDay(today, zone, amount);
+      end = endOfDay(start, zone);
       break;
     case 'weeks':
-      start = startOfDay(today + amount * 7 * DAY_MS);
-      end = endOfDay(start + 6 * DAY_MS);
+      start = startOfDay(today, zone, amount * 7);
+      end = startOfDay(start, zone, 7) - 1;
       break;
     case 'months':
-      start = startOfDay(today + amount * 30 * DAY_MS);
-      end = endOfDay(start + 29 * DAY_MS);
+      start = startOfDay(today, zone, amount * 30);
+      end = startOfDay(start, zone, 30) - 1;
       break;
     default:
       return true;
   }
 
-  const cell = parseTime(cellValue);
+  const cell = parseTime(cellValue, zone);
   if (Number.isNaN(cell)) return false;
   return cell >= start && cell <= end;
 }

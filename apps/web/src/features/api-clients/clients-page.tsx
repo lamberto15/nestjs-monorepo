@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { CreateClientDialog } from './create-client-dialog';
 import { activeKeys, clientsQuery, lastUsed, useCreateClient } from './queries';
 import { SecretDialog } from './secret-dialog';
@@ -24,6 +24,7 @@ import { SecretDialog } from './secret-dialog';
 /** The API clients; creating one shows its key, once. */
 export function ClientsPage() {
   const { t } = useTranslation('api-clients');
+  const formatDateTime = useDateTimeFormat();
   const list = useQuery(clientsQuery);
   const [creating, setCreating] = useState(false);
   const create = useCreateClient();

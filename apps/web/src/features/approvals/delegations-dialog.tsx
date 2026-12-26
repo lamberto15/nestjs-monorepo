@@ -13,25 +13,20 @@ import {
   FieldLabel,
 } from '@nestjs-monorepo/ui/components/field';
 import { Button } from '@nestjs-monorepo/ui/components/button';
-import { Input } from '@nestjs-monorepo/ui/components/input';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { DateTimeInput } from '@/components/date-time-input';
 import { PersonPicker } from '@/components/person-picker';
-import { useDateTimeFormat } from '@/lib/date-time';
+import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
+import { fromLocalInput, toLocalInput } from '@/lib/days';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { useMe } from '@/lib/features';
 import { FormAlert, useAppForm, useDescribedBy } from '@/lib/form';
 import { personUserId } from '@/lib/people';
 import { z } from '@/lib/zod';
 import { delegationsQuery, useCreateDelegation, useEndDelegation } from './api';
-
-/** `<input type="datetime-local">` value of a moment (local time). */
-function localValue(date: Date) {
-  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return shifted.toISOString().slice(0, 16);
-}
 
 /**
  * Out of office (apps/api/src/modules/approvals/README.md): who decides your
@@ -116,16 +111,18 @@ function DelegationsBody() {
 function DelegationForm() {
   const { t } = useTranslation('approvals');
   const me = useMe();
+  const zone = useTimeZone();
   const create = useCreateDelegation();
   const [error, setError] = useState<string>();
   // Remounts the picker after a delegation: it keeps its own search text.
   const [picker, setPicker] = useState(0);
   // The default period, fixed when the form opens: now, for a week.
   const [period] = useState(() => {
-    const now = new Date();
+    const now = Date.now();
+    const at = (ms: number) => toLocalInput(new Date(ms).toISOString(), zone);
     return {
-      startsAt: localValue(now),
-      endsAt: localValue(new Date(now.getTime() + 7 * 86_400_000)),
+      startsAt: at(now),
+      endsAt: at(now + 7 * 86_400_000),
     };
   });
   const form = useAppForm({
@@ -137,18 +134,20 @@ function DelegationForm() {
           startsAt: z.string().min(1, t('delegations.errors.dates')),
           endsAt: z.string().min(1, t('delegations.errors.dates')),
         })
-        .refine((value) => new Date(value.endsAt) > new Date(value.startsAt), {
-          path: ['endsAt'],
-          message: t('delegations.errors.order'),
-        }),
+        .refine(
+          (value) =>
+            fromLocalInput(value.endsAt, zone) >
+            fromLocalInput(value.startsAt, zone),
+          { path: ['endsAt'], message: t('delegations.errors.order') },
+        ),
     },
     onSubmit: async ({ value }) => {
       setError(undefined);
       try {
         await create.mutateAsync({
           toUserId: personUserId(value.toUserId),
-          startsAt: new Date(value.startsAt).toISOString(),
-          endsAt: new Date(value.endsAt).toISOString(),
+          startsAt: fromLocalInput(value.startsAt, zone),
+          endsAt: fromLocalInput(value.endsAt, zone),
         });
         toast.success(t('delegations.created'));
         form.reset();
@@ -192,9 +191,8 @@ function DelegationForm() {
                 <FieldLabel htmlFor="delegation-from">
                   {t('delegations.from')}
                 </FieldLabel>
-                <Input
+                <DateTimeInput
                   id="delegation-from"
-                  type="datetime-local"
                   value={field.state.value}
                   onChange={(event) => field.handleChange(event.target.value)}
                 />
@@ -271,9 +269,8 @@ function EndsAtField(props: {
   return (
     <Field data-invalid={props.invalid}>
       <FieldLabel htmlFor={controlId}>{t('delegations.to')}</FieldLabel>
-      <Input
+      <DateTimeInput
         id={controlId}
-        type="datetime-local"
         value={props.value}
         aria-invalid={props.invalid}
         aria-describedby={describedBy}

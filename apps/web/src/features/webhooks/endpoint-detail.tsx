@@ -9,7 +9,6 @@ import {
   DialogTitle,
 } from '@nestjs-monorepo/ui/components/dialog';
 import { Field, FieldLabel } from '@nestjs-monorepo/ui/components/field';
-import { Input } from '@nestjs-monorepo/ui/components/input';
 import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
 import { Switch } from '@nestjs-monorepo/ui/components/switch';
 import { useQuery } from '@tanstack/react-query';
@@ -24,10 +23,12 @@ import { Section } from '@/components/account/section';
 import { ConfirmButton } from '@/components/confirm-button';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
+import { DateTimeInput } from '@/components/date-time-input';
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header';
 import { ListPage } from '@/components/list-page';
 import type { DataTableFeatures } from '@/lib/data-table-features';
-import { useDateTimeFormat } from '@/lib/date-time';
+import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
+import { fromLocalInput } from '@/lib/days';
 import { errorMessage } from '@/lib/errors';
 import { FormAlert } from '@/lib/form';
 import type { ListColumn } from '@/lib/list-query';
@@ -334,6 +335,7 @@ function RetryFailedButton(props: { clientId: string; endpointId: string }) {
   const { t } = useTranslation('webhooks');
   const [open, setOpen] = useState(false);
   const [since, setSince] = useState('');
+  const zone = useTimeZone();
   const retry = useRetryFailed(props.clientId, props.endpointId);
   return (
     <>
@@ -359,9 +361,8 @@ function RetryFailedButton(props: { clientId: string; endpointId: string }) {
             <FieldLabel htmlFor="retry-since">
               {t('retryFailed.since')}
             </FieldLabel>
-            <Input
+            <DateTimeInput
               id="retry-since"
-              type="datetime-local"
               value={since}
               onChange={(event) => setSince(event.target.value)}
             />
@@ -374,7 +375,7 @@ function RetryFailedButton(props: { clientId: string; endpointId: string }) {
               disabled={retry.isPending}
               onClick={async () => {
                 const result = await retry.mutateAsync(
-                  since ? new Date(since).toISOString() : undefined,
+                  since ? fromLocalInput(since, zone) : undefined,
                 );
                 toast.success(t('retryFailed.done', { count: result.retried }));
                 setOpen(false);

@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { CopyValue } from '@/features/sso/copy-value';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useStaleDraftSession } from '@/lib/form';
 
@@ -158,6 +158,7 @@ function DomainItem(props: {
   onRemove: () => void;
 }) {
   const { t } = useTranslation('branding');
+  const formatDateTime = useDateTimeFormat();
   const { item } = props;
   return (
     <li className="flex flex-col gap-3 rounded-md border p-4">

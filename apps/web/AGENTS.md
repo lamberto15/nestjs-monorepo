@@ -17,6 +17,10 @@ in development Vite proxies the API's paths (`dev-proxy.ts`).
   by adding `src/locales/<lng>/` (a file per `en` namespace; other languages
   load on demand, `src/i18n.ts`) (its folder is the language), matching the
   API's `LOCALES`.
+- **A time is in the user's zone** (the profile's, else the browser's): shown
+  with `useDateTimeFormat()`, typed in a `<DateTimeInput>`, a day cut with
+  `useTimeZone()` and `lib/days.ts`; never `toLocaleString()`, `setHours()` or
+  `new Date(typed)`.
 - **Tests:** `*.test.tsx` next to the code, with `renderApp()`, the msw
   handlers and `findToast()` (`src/test/`). One file:
   `pnpm --filter @nestjs-monorepo/web test src/features/tags/tags.test.tsx`.

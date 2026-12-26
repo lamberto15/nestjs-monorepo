@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 24 * 3600],
@@ -31,6 +31,7 @@ export function relativeTime(
 /** A `<time>` with the relative text and the full date as its tooltip. */
 export function RelativeTime(props: { value: string }) {
   const { i18n } = useTranslation();
+  const formatDateTime = useDateTimeFormat();
   return (
     <time
       dateTime={props.value}

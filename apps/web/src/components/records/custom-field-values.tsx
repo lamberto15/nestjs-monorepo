@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { DetailItem } from '@/components/records/detail-list';
 import { customFieldsQuery, type CustomField } from '@/lib/custom-fields';
+import { useTimeZone } from '@/lib/date-time';
 import { customValue } from '@/lib/list-columns';
 import type { ListField } from '@/lib/list-query';
 
@@ -11,6 +12,7 @@ function show(
   value: unknown,
   language: string,
   t: (key: string) => string,
+  timeZone: string | undefined,
 ) {
   const label = (v: unknown) =>
     field.options?.find((option) => option.value === v)?.label ?? v;
@@ -20,6 +22,7 @@ function show(
     field.type as ListField['type'],
     language,
     t as never,
+    timeZone,
   );
 }
 
@@ -34,6 +37,7 @@ export function CustomFieldValues(props: {
   values: Record<string, unknown> | undefined;
 }) {
   const { t, i18n } = useTranslation();
+  const timeZone = useTimeZone();
   const { data } = useQuery({
     ...customFieldsQuery(props.subject),
     meta: { errorToast: false },
@@ -46,7 +50,7 @@ export function CustomFieldValues(props: {
         <DetailItem
           key={field.key}
           label={field.label}
-          value={show(field, values[field.key], i18n.language, t)}
+          value={show(field, values[field.key], i18n.language, t, timeZone)}
         />
       ))}
     </>

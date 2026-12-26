@@ -21,7 +21,7 @@ import { EmptyState } from '@/components/empty-state';
 import { SearchBox } from '@/components/list-page';
 import { LoadMore } from '@/components/load-more';
 import { Page, PageHeader } from '@/components/page-header';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useMe } from '@/lib/features';
 import { SEARCH_KEY } from '@/lib/list-query';
@@ -39,6 +39,7 @@ import { deletionPending, tenantsAdminQuery, useCreateTenant } from './queries';
  */
 export function TenantsPage() {
   const { t } = useTranslation('tenants');
+  const formatDateTime = useDateTimeFormat();
   const [search, setSearch] = useQueryState(
     SEARCH_KEY,
     parseAsString.withDefault(''),

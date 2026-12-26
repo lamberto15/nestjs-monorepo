@@ -25,7 +25,7 @@ import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import {
   allTagsQuery,
@@ -48,6 +48,7 @@ const ALL = '*';
  */
 export function TagsPage() {
   const { t } = useTranslation('tags');
+  const formatDateTime = useDateTimeFormat();
   // Every subject's tags give the subjects to choose from; a chosen subject is
   // read on its own (`?subject=`), so a subject past the first MAX_TAGS tags
   // of all is still complete.

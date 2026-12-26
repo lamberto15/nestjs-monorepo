@@ -38,7 +38,7 @@ import {
 import { AccessExplanation } from '@/features/access/access-explanation';
 import { ImpersonateButton } from '@/features/access/impersonate-button';
 import { RoleGrantsPicker, UnitsPicker } from '@/features/access/pickers';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat, useTimeZone } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useCan, useMe } from '@/lib/features';
 import { FormAlert } from '@/lib/form';
@@ -113,6 +113,7 @@ function MemberDetail(props: {
   onDone: () => void;
 }) {
   const { t } = useTranslation('access');
+  const formatDateTime = useDateTimeFormat();
   const { member } = props;
   const me = useMe();
   const self = me?.user.id === member.id;
@@ -123,7 +124,10 @@ function MemberDetail(props: {
   const queryClient = useQueryClient();
   const roles = useQuery(rolesQuery);
   const units = useQuery(unitsQuery);
-  const [grants, setGrants] = useState<GrantDraft>(() => draftOf(member.roles));
+  const zone = useTimeZone();
+  const [grants, setGrants] = useState<GrantDraft>(() =>
+    draftOf(member.roles, zone),
+  );
   const [error, setError] = useState<string>();
   const change = useMutation({
     // Roles are saved whole, so only over the ones shown (412 otherwise).
@@ -153,7 +157,7 @@ function MemberDetail(props: {
   const administrator = member.roles.some(
     (grant) => !isEnded(grant) && roleById.get(grant.roleId)?.system === true,
   );
-  const pastEnd = Object.values(grants).some((until) => endInPast(until));
+  const pastEnd = Object.values(grants).some((until) => endInPast(until, zone));
 
   return (
     <>
@@ -206,7 +210,7 @@ function MemberDetail(props: {
             className="self-start"
             disabled={change.isPending || pastEnd || !roles.isSuccess}
             onClick={() =>
-              void run(grantsBody(grants), t('users.rolesSaved')).catch(
+              void run(grantsBody(grants, zone), t('users.rolesSaved')).catch(
                 () => {},
               )
             }

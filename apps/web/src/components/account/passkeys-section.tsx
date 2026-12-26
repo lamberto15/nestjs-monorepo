@@ -25,7 +25,7 @@ import { ConfirmButton } from '@/components/confirm-button';
 import { api } from '@/lib/api';
 import { AUTH_LIMITS } from '@/lib/auth-limits';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { FormAlert, useAppForm } from '@/lib/form';
 import {
   createPasskey,
@@ -47,6 +47,7 @@ type Passkey = GetResponse<'/v1/auth/passkeys'>['items'][number];
  */
 export function PasskeysSection() {
   const { t } = useTranslation();
+  const formatDateTime = useDateTimeFormat();
   const queryClient = useQueryClient();
   const list = useQuery(passkeysQuery);
   const [adding, setAdding] = useState(false);

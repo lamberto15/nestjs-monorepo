@@ -23,7 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Section } from '@/components/account/section';
 import { ConfirmButton } from '@/components/confirm-button';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { useCan } from '@/lib/features';
@@ -56,6 +56,7 @@ export function BreakGlassSection(props: { tenant: TenantRow }) {
 
 function Grants(props: { tenant: TenantRow }) {
   const { t } = useTranslation('tenants');
+  const formatDateTime = useDateTimeFormat();
   const { tenant } = props;
   const [open, setOpen] = useState(false);
   const grants = useQuery(breakGlassQuery(tenant.id));
@@ -111,6 +112,7 @@ function Grants(props: { tenant: TenantRow }) {
 
 function GrantRow(props: { tenant: TenantRow; grant: BreakGlassGrant }) {
   const { t } = useTranslation('tenants');
+  const formatDateTime = useDateTimeFormat();
   const { grant, tenant } = props;
   const end = useEndBreakGlass(tenant.id);
   const live = grantActive(grant);

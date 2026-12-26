@@ -1,6 +1,7 @@
 /**
- * Calendar days of a time zone, for the calendar and the timeline. A day is
- * a `YYYY-MM-DD` string; an instant is an ISO 8601 string. Days are added
+ * Calendar days of a time zone: for the calendar, the timeline, the lists'
+ * date filters and the moments one types (components/date-time-input.tsx).
+ * The zone is the user's (`useTimeZone()`, lib/date-time.ts). A day is a `YYYY-MM-DD` string; an instant is an ISO 8601 string. Days are added
  * as calendar days (never +24 h), and a day's start is found in the zone,
  * so a daylight-saving change moves nothing it should not.
  */
@@ -116,6 +117,17 @@ export function instantAt(day: Day, zone?: string, time = 0): string {
     (instant) => local(instant, zone).getTime() === wall,
   );
   return new Date(valid.length > 0 ? Math.min(...valid) : before).toISOString();
+}
+
+/** An instant as the text of a `datetime-local` input, on the zone's clock. */
+export const toLocalInput = (instant: string, zone?: string): string =>
+  local(new Date(instant).getTime(), zone).toISOString().slice(0, 16);
+
+/** The instant a `datetime-local` input's text is in the zone; '' for no such text. */
+export function fromLocalInput(text: string, zone?: string): string {
+  const [day = '', time = ''] = text.split('T');
+  const ms = Date.parse(`1970-01-01T${time}Z`);
+  return isDay(day) && !Number.isNaN(ms) ? instantAt(day, zone, ms) : '';
 }
 
 /**

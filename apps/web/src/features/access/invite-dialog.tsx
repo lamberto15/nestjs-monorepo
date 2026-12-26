@@ -30,6 +30,7 @@ import {
   type GrantDraft,
 } from '@/features/access/grants';
 import { RoleGrantsPicker, UnitsPicker } from '@/features/access/pickers';
+import { useTimeZone } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
@@ -106,6 +107,7 @@ function InvitationForm(props: {
 }) {
   const { t } = useTranslation('access');
   const { mode, invitation } = props;
+  const zone = useTimeZone();
   const queryClient = useQueryClient();
   const roles = useQuery(rolesQuery);
   const units = useQuery(unitsQuery);
@@ -119,6 +121,7 @@ function InvitationForm(props: {
             roleId,
             expiresAt: invitation.roleExpiresAt[roleId] ?? null,
           })),
+          zone,
         )
       : ({} as GrantDraft),
     unitIds: invitation?.unitIds ?? ([] as string[]),
@@ -131,7 +134,7 @@ function InvitationForm(props: {
         return invite({
           ...(email && { email }),
           ...(name && { name }),
-          ...grantsBody(value.grants),
+          ...grantsBody(value.grants, zone),
           ...(value.unitIds.length > 0 && { unitIds: value.unitIds }),
           send: mode === 'invite',
         });
@@ -141,7 +144,7 @@ function InvitationForm(props: {
       if (email !== initial.email) changes.email = email || null;
       if (name !== initial.name) changes.name = name || null;
       if (JSON.stringify(value.grants) !== JSON.stringify(initial.grants)) {
-        Object.assign(changes, grantsBody(value.grants));
+        Object.assign(changes, grantsBody(value.grants, zone));
       }
       if (value.unitIds.join() !== initial.unitIds.join()) {
         changes.unitIds = value.unitIds;
@@ -169,7 +172,7 @@ function InvitationForm(props: {
         grants: z
           .record(z.string(), z.string())
           .refine(
-            (grants) => !Object.values(grants).some((v) => endInPast(v)),
+            (grants) => !Object.values(grants).some((v) => endInPast(v, zone)),
             t('grants.untilPast'),
           ),
         unitIds: z.array(z.string()),

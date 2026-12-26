@@ -30,9 +30,9 @@ import {
   startOfWeek,
   today,
   type Day,
-} from './dates';
+} from '@/lib/days';
 import { RecordSummary, titleOf, useRecordRows, type ViewProps } from './rows';
-import { useMe } from '@/lib/features';
+import { useTimeZone } from '@/lib/date-time';
 import { formatTotal } from '@/lib/format';
 import { fetchPage, listFilters, type ListPageData } from '@/lib/list-query';
 import { useInvalidateRecords, useRecordCan, recordKeys } from '@/lib/records';
@@ -87,7 +87,7 @@ export function Calendar(
 ) {
   const { path, pathParams, description, extra, params } = props;
   const { t, i18n } = useTranslation('record-views');
-  const zone = useMe()?.user.timezone ?? undefined;
+  const zone = useTimeZone();
   const canOf = useRecordCan(props.subject);
   const invalidate = useInvalidateRecords(path);
   const [field, setField] = useState(props.fields[0] as string);

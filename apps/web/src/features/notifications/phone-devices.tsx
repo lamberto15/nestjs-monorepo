@@ -16,7 +16,7 @@ import { toast } from 'sonner';
 import { Section } from '@/components/account/section';
 import { ConfirmButton } from '@/components/confirm-button';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
@@ -353,6 +353,7 @@ function VerifyForm(props: { onDone: () => Promise<unknown> }) {
 /** The devices registered for push: this browser from here (WebPushToggle), phones by the native app. */
 export function DevicesSection() {
   const { t } = useTranslation('notifications');
+  const formatDateTime = useDateTimeFormat();
   const queryClient = useQueryClient();
   const devices = useQuery(devicesQuery);
   const remove = useMutation({

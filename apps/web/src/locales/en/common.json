@@ -543,7 +543,8 @@
     "system": "System"
   },
   "form": {
-    "pickDate": "Pick a date for {{label}}"
+    "pickDate": "Pick a date for {{label}}",
+    "timeZone": "{{zone}} time"
   },
   "jobs": {
     "cancel": "Cancel"

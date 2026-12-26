@@ -22,7 +22,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { ConnectionDialog } from './connection-dialog';
 import { CopyValue } from './copy-value';
@@ -131,6 +131,7 @@ function ConnectionCard(props: {
   onRemove: () => void;
 }) {
   const { t } = useTranslation('sso');
+  const formatDateTime = useDateTimeFormat();
   const { connection } = props;
   const update = useUpdateConnection();
   const refresh = useRefreshConnection();

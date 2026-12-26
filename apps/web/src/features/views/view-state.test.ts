@@ -173,6 +173,25 @@ describe('viewState', () => {
     },
   );
 
+  it("shows the days of the user's time zone, not the browser's", () => {
+    const filters = [
+      item({
+        id: 'createdAt',
+        variant: 'date',
+        operator: 'isBetween',
+        value: ['2026-03-01', '2026-03-08'],
+      }),
+    ];
+    const timeZone = 'America/New_York';
+    const saved = listParams(
+      { page: 1, perPage: 20, sorting: [], filters, joinOperator: 'and' },
+      fields,
+      timeZone,
+    );
+    const opened = viewState(saved, { ...context, timeZone });
+    expect(opened.filters[0]?.value).toEqual(['2026-03-01', '2026-03-08']);
+  });
+
   it('opens a 23-hour day of another zone as the same moments', () => {
     const zone = process.env.TZ;
     try {

@@ -25,6 +25,7 @@ import type {
 } from '@/lib/data-table-types';
 
 import { useDebouncedCallback } from '@/hooks/use-debounced-callback';
+import { useTimeZone } from '@/lib/date-time';
 import {
   type DataTableFeatures,
   dataTableFeatures,
@@ -86,6 +87,8 @@ type UseDataTableProps<TData extends RowData> = Omit<
 
 function useDataTable<TData extends RowData>({
   columns,
+  data,
+  meta,
   mode = 'server',
   pageCount,
   initialState,
@@ -320,9 +323,21 @@ function useDataTable<TData extends RowData>({
     debouncedWriteFilters(filters, urlFiltersKey);
   }
 
+  // A row remembers what its columns' accessors gave, so new columns (a name
+  // that arrived, another time zone) need new rows. Not for a client table:
+  // new rows send it back to its first page.
+  const rows = React.useMemo(
+    () => (isServer ? [...data] : data),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `columns` is why.
+    [data, columns, isServer],
+  );
+  const timeZone = useTimeZone();
+
   const table = useTable(
     {
       ...props,
+      data: rows,
+      meta: { ...meta, timeZone },
       features: dataTableFeatures,
       columns,
       initialState: initialTableState,

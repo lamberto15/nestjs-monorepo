@@ -20,7 +20,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Section } from '@/components/account/section';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { applyFieldErrors, errorMessage } from '@/lib/errors';
 import { FormAlert, useAppForm } from '@/lib/form';
 import { z } from '@/lib/zod';
@@ -58,6 +58,7 @@ function asFormError(error: unknown) {
  */
 export function DeletionSection(props: { tenant: TenantRow }) {
   const { t } = useTranslation('tenants');
+  const formatDateTime = useDateTimeFormat();
   const { tenant } = props;
   const [open, setOpen] = useState(false);
   const cancel = useCancelTenantDeletion(tenant.id);
@@ -133,6 +134,7 @@ function DeleteDialog(props: {
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation('tenants');
+  const formatDateTime = useDateTimeFormat();
   const { tenant } = props;
   const [error, setError] = useState<string>();
   const request = useRequestTenantDeletion(tenant.id);

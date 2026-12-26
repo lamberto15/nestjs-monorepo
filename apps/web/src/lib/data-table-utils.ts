@@ -15,6 +15,7 @@ import type {
   FilterVariant,
 } from '@/lib/data-table-types';
 
+import { addDays, dayOf, instantAt, timeOf } from '@/lib/days';
 import { formatDate } from '@/lib/format';
 
 export const FILTER_VARIANTS = [
@@ -315,30 +316,30 @@ function getValidDate(date: Date) {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-// A filter's date is a day of this zone (`YYYY-MM-DD`), or the instant a day
-// of another zone starts at (a saved view from there), kept exact.
+// A filter's date is a day of the user's zone (`YYYY-MM-DD`), or the instant a
+// day of another zone starts at (a saved view from there), kept exact. The
+// zone is `useTimeZone()`'s (lib/date-time.ts): the browser's when unset. The
+// `Date` a calendar takes and gives is the browser's midnight of that day.
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
 
-export function isDayStart(date: Date) {
-  return (
-    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() ===
-    date.getTime()
-  );
+export function isDayStart(date: Date, zone?: string) {
+  const instant = date.toISOString();
+  return instantAt(dayOf(instant, zone), zone) === instant;
 }
 
 /** Calendar days later (never +24 h), at the same time of day. */
-export function shiftDay(date: Date, days: number) {
-  if (isDayStart(date)) {
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-  }
-  const shifted = new Date(date);
-  shifted.setDate(shifted.getDate() + days);
-  return shifted;
+export function shiftDay(date: Date, days: number, zone?: string) {
+  const instant = date.toISOString();
+  const day = addDays(dayOf(instant, zone), days);
+  return new Date(
+    instantAt(day, zone, isDayStart(date, zone) ? 0 : timeOf(instant, zone)),
+  );
 }
 
 /** The filter's value for a day that starts at `date`. */
-export function filterDay(date: Date) {
-  return isDayStart(date) ? formatFilterDate(date) : date.toISOString();
+export function filterDay(date: Date, zone?: string) {
+  const instant = date.toISOString();
+  return isDayStart(date, zone) ? dayOf(instant, zone) : instant;
 }
 
 export function isFilterInstant(value: unknown) {
@@ -348,7 +349,7 @@ export function isFilterInstant(value: unknown) {
 function stringifyFilterDate(value: unknown) {
   const date = parseFilterDate(value);
   if (!date) return '';
-  return isFilterInstant(value) ? filterDay(date) : formatFilterDate(date);
+  return isFilterInstant(value) ? date.toISOString() : formatFilterDate(date);
 }
 
 export function getIsDateVariant(variant: FilterVariant) {
@@ -368,28 +369,44 @@ export function getFilterDateValue(date: Date | undefined) {
   return date ? formatFilterDate(date) : '';
 }
 
-/** A range's start and end, each in its place: either may be left out. */
-export function getFilterDateRange(value: ColumnFilterItem['value']) {
+/** A range's start and end as a calendar's days, each in its place: either may be left out. */
+export function getFilterDateRange(
+  value: ColumnFilterItem['value'],
+  zone?: string,
+) {
+  const day = (text: string | undefined) => {
+    const date = parseFilterDate(text);
+    return date && isFilterInstant(text)
+      ? parseFilterDate(dayOf(date.toISOString(), zone))
+      : date;
+  };
   const [from, to] = Array.isArray(value) ? value : [value];
-  return [parseFilterDate(from), parseFilterDate(to)] as const;
+  return [day(from), day(to)] as const;
 }
 
-export function getDateFilterLabel(filter: ColumnFilterItem, t: TFunction) {
-  const [startDate, endDate] = getFilterDateRange(filter.value);
-  const only = startDate ?? endDate;
-  if (!only) return undefined;
-
-  const label = (date: Date) =>
-    formatDate(date, {
+export function getDateFilterLabel(
+  filter: ColumnFilterItem,
+  t: TFunction,
+  zone?: string,
+) {
+  const label = (text: string | undefined) => {
+    const date = parseFilterDate(text);
+    if (!date) return undefined;
+    if (!isFilterInstant(text)) return formatDate(date, { month: 'short' });
+    return formatDate(date, {
       month: 'short',
-      ...(!isDayStart(date) && { hour: 'numeric', minute: '2-digit' }),
+      timeZone: zone,
+      ...(!isDayStart(date, zone) && { hour: 'numeric', minute: '2-digit' }),
     });
-  if (filter.operator !== 'isBetween') return label(only);
-  if (!endDate) return t('list.table.dateFrom', { date: label(only) });
-  if (!startDate) return t('list.table.dateUntil', { date: label(only) });
-  return startDate.toDateString() === endDate.toDateString()
-    ? label(startDate)
-    : `${label(startDate)} - ${label(endDate)}`;
+  };
+  const [from, to] = Array.isArray(filter.value)
+    ? filter.value
+    : [filter.value];
+  const [start, end] = [label(from), label(to)];
+  if (filter.operator !== 'isBetween') return start ?? end;
+  if (!end) return start && t('list.table.dateFrom', { date: start });
+  if (!start) return t('list.table.dateUntil', { date: end });
+  return start === end ? start : `${start} - ${end}`;
 }
 
 export function stringifyFilterValue(value: unknown): string {

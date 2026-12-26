@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/confirm-button';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useStaleDraftSession } from '@/lib/form';
 import { CopyValue } from './copy-value';
@@ -25,6 +25,7 @@ import {
  */
 export function DomainsSection() {
   const { t } = useTranslation('sso');
+  const formatDateTime = useDateTimeFormat();
   const domains = useQuery({ ...domainsQuery, meta: { errorToast: false } });
   const create = useCreateDomain();
   const verify = useVerifyDomain();

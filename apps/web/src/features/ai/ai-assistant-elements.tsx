@@ -71,7 +71,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { isSafeUrl } from '@/components/markdown/safe-url';
-import { useMe } from '@/lib/features';
+import { useTimeZone } from '@/lib/date-time';
 import {
   aiActionQuery,
   aiKeys,
@@ -165,7 +165,7 @@ export function UsageHoverCard({
   threadTokens: { input: number; cached: number; output: number };
 }) {
   const { t, i18n } = useTranslation('ai');
-  const timeZone = useMe()?.user.timezone ?? undefined;
+  const timeZone = useTimeZone();
   if (!usage) return null;
 
   const { used, limit, resetsAt } = usage.quota;

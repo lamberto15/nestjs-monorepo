@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
 import { Page, PageHeader } from '@/components/page-header';
-import { formatDateTime } from '@/lib/date-time';
+import { useDateTimeFormat } from '@/lib/date-time';
 import { errorMessage } from '@/lib/errors';
 import { useDescribedBy, useStaleDraftSession } from '@/lib/form';
 import {
@@ -74,6 +74,7 @@ export function RetentionPage() {
 
 function RuleCard({ rule }: { rule: RetentionRule }) {
   const { t } = useTranslation('retention');
+  const formatDateTime = useDateTimeFormat();
   const save = useSetRetention();
   const [enabled, setEnabled] = useState(rule.enabled);
   const [days, setDays] = useState(String(rule.days));
