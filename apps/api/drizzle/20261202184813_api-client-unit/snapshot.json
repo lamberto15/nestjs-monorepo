@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "59949c85-853a-41b3-956e-6c1f1090f0b8",
+  "prevIds": [
+    "fe120037-8049-4953-8dd9-7ec6751aa303"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "api_clients",
+        "unit_id"
+      ],
+      "writes": [
+        "s|col|public.api_clients.unit_id",
+        "n|col|public.api_clients.unit_id",
+        "e|col|public.api_clients.unit_id"
+      ],
+      "reads": [
+        "n|tbl|public.api_clients",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "api_clients",
+        "name": "unit_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

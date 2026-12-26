@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>{{#if brand.name}}{{ brand.name }}{{else}}Notification{{/if}}</title>
+  </head>
+  <body
+    style="
+      margin: 0;
+      padding: 24px;
+      background: #f6f7f9;
+      font-family:
+        -apple-system,
+        Segoe UI,
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif;
+      color: #1f2328;
+    "
+  >
+    <div
+      style="
+        max-width: 560px;
+        margin: 0 auto;
+        background: #ffffff;
+        border-radius: 8px;
+        padding: 32px;
+        border-top: 4px solid {{ brand.color }};
+      "
+    >
+      {{#if brand.logoUrl}}
+      <img
+        src="{{ brand.logoUrl }}"
+        alt="{{ brand.name }}"
+        height="40"
+        style="
+          display: block;
+          max-height: 40px;
+          width: auto;
+          margin-bottom: 24px;
+          border: 0;
+        "
+      />
+      {{/if}} {{{ body }}}
+    </div>
+  </body>
+</html>

@@ -1,0 +1,1 @@
+CREATE INDEX "attachment_texts_search_idx" ON "attachment_texts" USING gin ("tenant_id","search") WITH (fastupdate=false);

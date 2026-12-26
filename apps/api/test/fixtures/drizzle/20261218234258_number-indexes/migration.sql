@@ -1,0 +1,2 @@
+CREATE INDEX "generated_items_number_idx" ON "generated_items" ("tenant_id","number","id");--> statement-breakpoint
+CREATE INDEX "test_numbered_items_number_idx" ON "test_numbered_items" ("tenant_id","number","id");

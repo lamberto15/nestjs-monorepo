@@ -1,0 +1,380 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7d9ab90a-41cc-4d63-ba38-2dfacb26dee4",
+  "prevIds": [
+    "0300d7d6-84d2-47c1-8ff3-a459b454a9f4"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|tbl|public.journal_entries",
+        "n|tbl|public.journal_entries",
+        "e|tbl|public.journal_entries",
+        "n|rel|public.journal_entries",
+        "n|type|public.journal_entries",
+        "n|rel|public.journal_entries_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|fk|public.journal_entries.journal_entries_tenant_id_tenants_id_fkey",
+        "n|fk|public.journal_entries.journal_entries_tenant_id_tenants_id_fkey",
+        "e|fk|public.journal_entries.journal_entries_tenant_id_tenants_id_fkey",
+        "n|con|public.journal_entries.journal_entries_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.journal_entries.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|pol|public.journal_entries.journal_entries_tenant_select",
+        "n|pol|public.journal_entries.journal_entries_tenant_select",
+        "e|pol|public.journal_entries.journal_entries_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public",
+        "e|rls|public.journal_entries"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|pol|public.journal_entries.journal_entries_tenant_insert",
+        "n|pol|public.journal_entries.journal_entries_tenant_insert",
+        "e|pol|public.journal_entries.journal_entries_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public",
+        "e|rls|public.journal_entries"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|pol|public.journal_entries.journal_entries_tenant_update",
+        "n|pol|public.journal_entries.journal_entries_tenant_update",
+        "e|pol|public.journal_entries.journal_entries_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public",
+        "e|rls|public.journal_entries"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "journal_entries"
+      ],
+      "writes": [
+        "s|pol|public.journal_entries.journal_entries_tenant_delete",
+        "n|pol|public.journal_entries.journal_entries_tenant_delete",
+        "e|pol|public.journal_entries.journal_entries_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.journal_entries",
+        "n|sch|public",
+        "e|rls|public.journal_entries"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "journal_entries",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "subject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "record_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "data",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "author",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_pkey",
+        "columns": [
+          "tenant_id",
+          "record_id",
+          "at",
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"journal_entries\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"journal_entries\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"journal_entries\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"journal_entries\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "journal_entries",
+        "name": "journal_entries_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"journal_entries\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@nestjs-monorepo/web-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint --type-aware test/ scripts/ playwright.config.ts && tsc -p .",
+    "test:browser": "playwright test",
+    "axe:summary": "node scripts/axe-summary.mjs"
+  },
+  "description": "Playwright end-to-end tests of the web app, against the built SPA and the real API.",
+  "license": "MIT",
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "6.0.3"
+  }
+}

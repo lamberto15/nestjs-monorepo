@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "fe11cd64-e0dc-4a22-beee-f505a198b63c",
+  "prevIds": [
+    "185c272d-ae50-4488-a9fb-530709b929ba"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ai_runs",
+        "cached_input_tokens"
+      ],
+      "writes": [
+        "s|col|public.ai_runs.cached_input_tokens",
+        "n|col|public.ai_runs.cached_input_tokens",
+        "e|col|public.ai_runs.cached_input_tokens"
+      ],
+      "reads": [
+        "n|tbl|public.ai_runs",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ai_runs",
+        "name": "cached_input_tokens",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

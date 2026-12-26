@@ -1,0 +1,54 @@
+# Why it is built this way
+
+The choices behind the template, each with its reason. They are the template owner's. A project made from it keeps the rules in [AGENTS.md](../AGENTS.md), and writes its own decisions in a section of its own.
+
+## Shape
+
+- **Everything is on by default.** `app.module.ts` lists every module, and you delete what you don't want. A deleted module can't be half switched on.
+- **No sample feature ships.** `src/features` starts empty, so a new project has nothing to delete first. The generator is proved by a generated test fixture that may not drift from it. The hand-written example is `apps/api/test/fixtures/test-items`.
+- **Features come from a generator,** a Nest schematics collection. What it writes is plain NestJS code that you own.
+- **The template stays generic** (2026-11-20). Every request is weighed first: would most projects use it, or only that one? What one project alone needs, it builds on an extension point. When none fits, the template gets the extension point, not the feature.
+- **English only for now.** Texts are in catalogs from the start (`<module>/i18n/en.json`), so a language is added, not retrofitted.
+
+## Tenants
+
+- **Row-level security, one schema.** Modules ask the tenancy module for the tenant's database and never know the mode. Schema-per-tenant and database-per-tenant can come later, behind the same seam, when a customer needs one (2026-11-19).
+- **Every tenant table keeps `tenant_id` in every mode,** so a single-tenant project becomes multi-tenant by a switch, not a data migration.
+- **A dedicated customer runs the same app** with `TENANCY=single`. Its tenant moves with [three commands](moving-a-tenant.md). The copies of its accounts are independent from then on.
+- **The wall stays in PostgreSQL** (2026-11-25). A tenant filter in every query was weighed and not taken: one forgotten filter is a leak.
+
+## The API
+
+- **NestJS's own packages first.** Custom code only when nothing fits, with a comment saying why.
+- **Repositories everywhere** (2026-11-25), as NestJS's guidance places data access. A service's rules are then tested without a database. A record feature's repository is the engine's `RecordStore`.
+- **The user is an explicit parameter,** never request-wide state. A job, a test and a request call a service the same way.
+- **CASL stays inside the access service.** Routes and services ask `@nestjs/authorization` policies. A condition is written once, and its SQL is derived from it.
+- **No raw SQL.** The query builder checks table and column names, so a rename can't break a query at run time.
+- **Every route is limited** per address, then per signed-in caller (2026-11-25).
+
+## The web app
+
+- **The API serves it** (`@nestjs/serve-static`): one image and one origin, so the session cookie needs no cross-site rules. HTTPS and certificates are the host's.
+- **The typed client is generated.** The web app can't call a route that doesn't exist.
+
+## What was chosen, and what was not
+
+| For | Chosen | Weighed, not taken |
+| --- | --- | --- |
+| Feature flags | settings ([modules/settings](../apps/api/src/modules/settings/README.md)) | OpenFeature (2026-12-02): there is one backend, and its SDK keeps the user in request-wide state. When a project needs another flag backend, it goes behind `settings.enabled()`, with no caller changed. |
+| Documents | Gotenberg, from HTML templates | Carbone (2026-11-18): its free edition fills no images, colours or HTML, so a PDF couldn't carry the tenant's logo |
+| Spreadsheets | `turbosheet`: Excel and CSV, streaming, password-protected files | separate CSV libraries |
+| Observability | the OpenTelemetry API, sent to NestJS Observe or [Nestrix](https://github.com/nestrix-js/nestrix) by configuration | Sentry, prom-client and a `GET /metrics` route |
+
+`turbosheet` and Nestrix are open-source projects of the template's owner. A gap in either is fixed there, not worked around here.
+
+## What it leaves out
+
+- **Operations.** No monitoring, backups, load tests, proxies or deploy pipelines: they are your platform's. The one exception is `publish.yml`, which publishes the image (2026-11-19).
+- **Analytical reporting.** The app has lists, exports and scheduled exports. Dashboards over history belong in a store fed by replication.
+
+## Distribution
+
+- **`pnpm create nestjs-monorepo` gives a copy you own, connected to the template** (2026-11-19). So a project may merge a later release, best-effort, with no compatibility promised. A package you depend on would have made the code not yours.
+- **The copy is clean** (2026-12-26): one commit per release instead of the template's history, and none of the files only the template uses. The template keeps its own history on `main`, and each release is also a commit on the branch `starter`, which is what a project clones and merges.
+- **MIT** (2026-12-19), commercial use included. It was PolyForm Noncommercial until v0.9.0.

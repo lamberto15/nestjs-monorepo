@@ -1,0 +1,1 @@
+ALTER TABLE "api_clients" ADD COLUMN "unit_id" uuid;

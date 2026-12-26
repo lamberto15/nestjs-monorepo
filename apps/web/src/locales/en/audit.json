@@ -1,0 +1,57 @@
+{
+  "nav": {
+    "title": "Audit log"
+  },
+  "title": "Audit log",
+  "subtitle": "Without a filter, a bulk run is one line. Set a filter to see its entries too.",
+  "columns": {
+    "at": "When",
+    "actor": "Actor",
+    "action": "Action",
+    "targetType": "Subject",
+    "targetId": "Target",
+    "ip": "IP address",
+    "details": "Details"
+  },
+  "details": {
+    "open": "Show details",
+    "actor": "Actor",
+    "actorId": "Actor id",
+    "none": "No details."
+  },
+  "run": {
+    "open": "Show the run",
+    "entries": "What the run did",
+    "loading": "Loading…",
+    "more": "The first {{count}} entries. For the rest, filter the log by action and time."
+  },
+  "dashboard": {
+    "title": "Recent activity",
+    "empty": "No activity yet."
+  },
+  "actions": {
+    "bulk": {
+      "started": "Bulk run",
+      "finished": "Bulk run ended",
+      "failed": "Bulk run failed"
+    },
+    "member": {
+      "signed-in": "Member signed in"
+    },
+    "user": {
+      "impersonation-started": "Impersonation started",
+      "impersonation-stopped": "Impersonation ended"
+    },
+    "note": {
+      "created": "Note created",
+      "updated": "Note updated",
+      "deleted": "Note deleted",
+      "restored": "Note restored"
+    },
+    "auth": {
+      "signed-in": "Signed in",
+      "password-changed": "Password changed",
+      "sign-in-failed": "Sign-in failed"
+    }
+  }
+}

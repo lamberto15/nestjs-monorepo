@@ -1,0 +1,51 @@
+{
+  "save": "Save",
+  "cancel": "Cancel",
+  "customFields": {
+    "required": "This field is required.",
+    "maxLength": "At most {{limit}} characters.",
+    "minLength": "At least {{limit}} characters.",
+    "email": "Enter a valid email address.",
+    "url": "Enter a valid web address (http or https).",
+    "pattern": "This value does not match the expected format.",
+    "number": "Enter a number.",
+    "min": "At least {{limit}}.",
+    "max": "At most {{limit}}.",
+    "minChoices": "Choose at least {{limit}}.",
+    "maxChoices": "Choose at most {{limit}}.",
+    "option": "Choose one of the listed options.",
+    "none": "None",
+    "choose": "Choose…"
+  },
+  "related": {
+    "title": "Related",
+    "headingBy": "{{title}} ({{field}})",
+    "empty": "None yet.",
+    "error": "The related records could not be loaded.",
+    "name": "Name",
+    "actions": "Actions",
+    "add": "Add",
+    "edit": "Change",
+    "editOne": "Change {{name}}",
+    "deleteOne": "Delete {{name}}",
+    "range": "{{from}}–{{to}} of {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "openAll": "Open all",
+    "span": "{{from}}–{{to}}"
+  },
+  "picker": {
+    "placeholder": "Search by name…",
+    "searching": "Searching…",
+    "none": "No match you may read.",
+    "failed": "The records could not be searched."
+  },
+  "bulkRun": {
+    "showing": "Changed by a bulk edit",
+    "clear": "Show all"
+  },
+  "scope": {
+    "showing": "Only those of",
+    "clear": "Show all"
+  }
+}

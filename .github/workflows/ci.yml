@@ -1,0 +1,412 @@
+# The checks every pull request and main must pass. It validates only:
+# publish.yml publishes the image once this passes on main; deploying is the
+# deployment's own. docs/ci.md explains each job.
+#
+# Third-party actions are pinned by commit SHA (the comment names the
+# release); Dependabot proposes newer ones.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # New advisories appear without a commit: the `advisories` job scans the
+  # dependencies and the image once a night, outside the required `ci` check,
+  # so an advisory opens an issue instead of turning every run red.
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a pull request replaces its run; a run on main finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The images of compose.dev.yaml, read from it: CI's PostgreSQL and Redis
+  # cannot drift from development's, and Dependabot's updates of that file
+  # reach CI too.
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      postgres: ${{ steps.read.outputs.postgres }}
+      redis: ${{ steps.read.outputs.redis }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          for service in postgres redis; do
+            image=$(yq ".services.$service.image" compose.dev.yaml)
+            if [ -z "$image" ] || [ "$image" = null ]; then
+              echo "::error file=compose.dev.yaml::services.$service.image is missing"
+              exit 1
+            fi
+            echo "$service: $image"
+            echo "$service=$image" >> "$GITHUB_OUTPUT"
+          done
+
+  # Build, lint, unit tests and the checks that need no service.
+  verify:
+    runs-on: ubuntu-24.04
+    # It took 18-20 minutes once web coverage, the size budget and the module removal test joined it.
+    timeout-minutes: 30
+    # The migration lint reads the pull request's label and when its head was
+    # pushed (tools/migration-lint/lint.mjs).
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The migration lint compares with a commit before this one. A pull
+          # request checks out its merge commit, whose first parent is the
+          # base branch; a push compares with the commit main was at before
+          # it, any number of commits back: the whole history.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26
+          cache: true
+      - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
+      - run: pnpm build
+      - run: pnpm lint
+      # Every package's types, the API's tests and fixtures included (its
+      # build leaves test/ out).
+      - run: pnpm typecheck
+      # No raw SQL where Drizzle's query builder works (AGENTS.md, "No raw
+      # SQL"): the files that hold it are listed with a reason in
+      # tools/ci/raw-sql.allow.json.
+      - run: node tools/ci/raw-sql.mjs
+      # No unused file, export or dependency (knip.jsonc).
+      - run: pnpm knip
+      - run: pnpm test
+      # The unit tests' coverage thresholds (apps/api/vitest.config.ts).
+      - run: pnpm --filter api test:cov
+      # The web app's coverage thresholds (apps/web/vitest.config.ts) and its
+      # bundle budget (apps/web/.size-limit.json, on the build above).
+      - run: pnpm --filter @nestjs-monorepo/web test:cov
+      - run: pnpm --filter @nestjs-monorepo/web size
+      # env.example must be what the modules' environment schemas generate
+      # (it builds the API first; Turborepo replays the build from its cache).
+      - run: pnpm env:check
+      # The committed typed client (packages/api-client) is what the routes
+      # generate: on the checkout as it is, before the generated feature below
+      # adds routes of its own.
+      - run: pnpm client:check
+      # MODULE_APPLY_TEST: also removes a real module in a copy and checks it
+      # still migrates and builds (tools/module.apply.test.mjs, ~35 s).
+      - run: pnpm test:tools
+        env:
+          MODULE_APPLY_TEST: '1'
+      # What a new migration does that breaks the release before it
+      # (tools/migration-lint, docs/ci.md, "Migration lint"): on a pull
+      # request, what it adds to its base branch; on a push to main, the usual
+      # way work lands, what the push adds to main as it was (`before`). The
+      # migrations are the pushed text: workflow commands are off while they
+      # are read, and the lint writes them to the summary only.
+      - name: Destructive statements in the new migrations
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          # A pull request is blocking (`on`): a reviewed contract step takes
+          # the destructive-migration label (re-run the job after adding it).
+          # A push to main reports only (''): its findings are warnings in the
+          # summary, for whoever deploys it. Changing a merged migration fails
+          # either way.
+          MIGRATION_LINT_FAIL: ${{ github.event_name == 'pull_request' && 'on' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if [ -z "$(git rev-parse --verify --quiet HEAD^2)" ]; then
+              echo '::error::HEAD is not a merge commit: the job expects the one a pull request checks out'
+              exit 1
+            fi
+            set -- --base "$(git rev-parse HEAD^1)" --pr "$PR_NUMBER" --head "$HEAD_SHA"
+          else
+            if ! echo "$BEFORE" | grep -Eq '^[0-9a-f]{40}([0-9a-f]{24})?$'; then
+              echo "::error::The commit before the push ($BEFORE) is not a SHA"
+              exit 1
+            fi
+            # All zeros: the push made the branch, there is no release before it.
+            if ! echo "$BEFORE" | grep -q '[1-9a-f]'; then
+              echo '::notice::The push created the branch: no earlier commit to compare the migrations with'
+              exit 0
+            fi
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              echo "::error::$BEFORE (main before this push) is not in the history, after a force push: lint by hand with node tools/migration-lint/lint.mjs --base <the last commit deployed>"
+              exit 1
+            fi
+            set -- --base "$BEFORE"
+          fi
+          annotations="$RUNNER_TEMP/migration-lint-annotations.txt"
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          status=0
+          node tools/migration-lint/lint.mjs "$@" \
+            --summary "$GITHUB_STEP_SUMMARY" --annotations "$annotations" || status=$?
+          echo "::$token::"
+          if [ -f "$annotations" ]; then cat "$annotations"; fi
+          exit "$status"
+      # The committed migrations are consistent (drizzle-kit check) and match
+      # the tables: generating finds nothing to write. The test fixtures keep
+      # migrations of their own.
+      - name: Migrations are consistent and match the tables
+        run: |
+          pnpm --filter api exec drizzle-kit check
+          pnpm --filter api db:generate
+          pnpm --filter api db:generate:fixtures
+          if [ -n "$(git status --porcelain -- apps/api)" ]; then
+            echo '::error::The tables changed without a migration: run pnpm db:generate (and pnpm --filter api db:generate:fixtures) and commit what it writes.'
+            git status --porcelain -- apps/api
+            git diff -- apps/api
+            exit 1
+          fi
+      # The generator's web pages compile against the app and pass their own
+      # test (its API half is proved by test/fixtures/generated-feature). It is
+      # named as the features in the generator's own tests, as a project's may
+      # be: they still pass beside it. Last in the job: it adds a feature to
+      # the checkout.
+      - name: A generated feature's web pages type-check and pass their test
+        run: |
+          pnpm feature:add invoices --fields "title:string,body:text?,notes:markdown?,status:enum(draft|done),amount:money?,dueOn:date?" --addons all --unit fromRequest
+          pnpm client:generate
+          pnpm --filter @nestjs-monorepo/api-client build
+          pnpm --filter @nestjs-monorepo/web typecheck
+          pnpm --filter @nestjs-monorepo/web exec vitest run src/features/invoices
+          pnpm --filter api exec vitest run test/fixtures/generated-feature.spec.ts addon.spec.ts
+
+  # The e2e tests on real PostgreSQL and Redis. Their harness
+  # (apps/api/test/global-setup.ts) needs a role that may create databases and
+  # roles: the services' superuser, as compose.dev.yaml's.
+  e2e:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: ${{ needs.images.outputs.postgres }}
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d app"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: ${{ needs.images.outputs.redis }}
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgres://app:app@127.0.0.1:5432/app
+      REDIS_URL: redis://127.0.0.1:6379
+      # The development Garage (pnpm storage:up): the S3 disk's e2e test.
+      # Its fixed development key (tools/dev/garage-setup.sh), not a secret.
+      S3_TEST_ENDPOINT: http://127.0.0.1:3900
+      AWS_ACCESS_KEY_ID: GK0123456789abcdef01234567
+      AWS_SECRET_ACCESS_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26
+          cache: true
+      - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
+      - run: pnpm storage:up
+      # Gated by apps/api/vitest.config.e2e.ts; the table is in the job summary.
+      - run: pnpm --filter api test:e2e --coverage
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          file=apps/api/coverage/coverage-summary.json
+          if [ -f "$file" ]; then
+            node -e "const t=require('./$file').total; console.log('### e2e coverage\n\n| | % |\n|---|---|\n'+Object.entries(t).map(([k,v])=>'| '+k+' | '+v.pct+' |').join('\n'))" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # No secret in the repository; no high or critical misconfiguration in the
+  # Dockerfile. (Advisories in dependencies and the image: `advisories`.)
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # Trivy's own release (github.com/aquasecurity/trivy); Dependabot does not raise it.
+          version: v0.76.2
+          cache: true
+      - name: No secrets in the repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: '1'
+          cache-dir: ${{ runner.temp }}/trivy
+      - name: No high or critical misconfigurations
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          cache-dir: ${{ runner.temp }}/trivy
+
+  # The production image builds. It is not pushed.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The runner is thrown away: removing the builder only costs time.
+          cleanup: false
+      - id: date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          # No build-record artifact: nothing reads it, and it counts toward
+          # the account's artifact storage.
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          load: true
+          tags: app:ci
+          # APT_DATE: the Dockerfile's `apt-get upgrade` layer is replayed
+          # from the cache unless this changes; a day's value picks up OS fixes.
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_DATE=${{ steps.date.outputs.date }}
+          cache-from: type=gha
+          # Main and the nightly run write the cache; pull requests only read it.
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max' || '' }}
+
+  # The nightly scan: no high or critical advisory in a production dependency
+  # or (fixable) in the image. Not part of `ci`: a failure opens or updates
+  # one issue.
+  advisories:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pnpm (the audit reads the lockfile only)
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          install: false
+      - run: pnpm audit --prod --audit-level high
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+      - id: date
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          load: true
+          tags: app:ci
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            APT_DATE=${{ steps.date.outputs.date }}
+          cache-from: type=gha
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          # Trivy's own release (github.com/aquasecurity/trivy); Dependabot does not raise it.
+          version: v0.76.2
+          cache: true
+      - name: No fixable high or critical vulnerabilities in the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          image-ref: app:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          cache-dir: ${{ runner.temp }}/trivy
+      - name: Open or update the advisory issue
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Nightly advisory scan failed'
+          body="The nightly scan found a high or critical advisory: $RUN_URL"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+
+  # The browser tests (apps/web-e2e): the built API serving the built web
+  # app, on the development services (compose.dev.yaml, whose database is
+  # marked for the demo seed) and the runner's own Google Chrome
+  # (docs/testing.md, "Browser tests").
+  web-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      E2E_BROWSER_CHANNEL: chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26
+          cache: true
+      - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
+      - run: pnpm services:up
+      - run: pnpm test:e2e:web
+
+  # The one check to require in the branch protection rules.
+  ci:
+    if: ${{ always() }}
+    needs: [verify, e2e, web-e2e, security, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *' failure '*|*' cancelled '*|*' skipped '*) exit 1;; esac

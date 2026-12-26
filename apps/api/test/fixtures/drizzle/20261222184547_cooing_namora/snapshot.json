@@ -1,0 +1,1005 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "fa72918a-5852-46b2-a9dd-335c3d984310",
+  "prevIds": [
+    "fae1dc7d-b689-4b67-a0fe-e519037725aa"
+  ],
+  "footprints": [
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "generated_items",
+        "generated_items_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.generated_items_created_at_idx",
+        "n|idx|public.generated_items_created_at_idx",
+        "e|idx|public.generated_items_created_at_idx",
+        "n|rel|public.generated_items_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.generated_items",
+        "n|sch|public",
+        "n|col|public.generated_items.tenant_id",
+        "n|col|public.generated_items.created_at",
+        "n|col|public.generated_items.id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "f24f35ba0fad2b01"
+    },
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "test_record_items",
+        "test_record_items_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.test_record_items_created_at_idx",
+        "n|idx|public.test_record_items_created_at_idx",
+        "e|idx|public.test_record_items_created_at_idx",
+        "n|rel|public.test_record_items_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_items",
+        "n|sch|public",
+        "n|col|public.test_record_items.tenant_id",
+        "n|col|public.test_record_items.created_at",
+        "n|col|public.test_record_items.id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "0e9c841e1bd308e2"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_items"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_items.test_tenant_items_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "7c1ea0a8377fbf01"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_items"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_items.test_tenant_items_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "bb8934f7b71a738c"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_items"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_items.test_tenant_items_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "e0543031ce5a1a8a"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_items"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_items.test_tenant_items_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "bb4451be1a658cd5"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_marks"
+      ],
+      "writes": [
+        "s|pol|public.test_record_marks.test_record_marks_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_marks",
+        "n|sch|public"
+      ],
+      "sqlHash": "4094bb066c8da320"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_marks"
+      ],
+      "writes": [
+        "s|pol|public.test_record_marks.test_record_marks_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_marks",
+        "n|sch|public"
+      ],
+      "sqlHash": "8ce86fb795a61023"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_marks"
+      ],
+      "writes": [
+        "s|pol|public.test_record_marks.test_record_marks_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_marks",
+        "n|sch|public"
+      ],
+      "sqlHash": "78cf22e2622a7fa8"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_marks"
+      ],
+      "writes": [
+        "s|pol|public.test_record_marks.test_record_marks_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_marks",
+        "n|sch|public"
+      ],
+      "sqlHash": "c226ae05a1694e83"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_seen"
+      ],
+      "writes": [
+        "s|pol|public.test_record_seen.test_record_seen_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_seen",
+        "n|sch|public"
+      ],
+      "sqlHash": "9789c152aeed961c"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_seen"
+      ],
+      "writes": [
+        "s|pol|public.test_record_seen.test_record_seen_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_seen",
+        "n|sch|public"
+      ],
+      "sqlHash": "7fb3b5601b1956b8"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_seen"
+      ],
+      "writes": [
+        "s|pol|public.test_record_seen.test_record_seen_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_seen",
+        "n|sch|public"
+      ],
+      "sqlHash": "e969a04d7186b5d8"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_seen"
+      ],
+      "writes": [
+        "s|pol|public.test_record_seen.test_record_seen_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_seen",
+        "n|sch|public"
+      ],
+      "sqlHash": "d5a5961175486a26"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_items"
+      ],
+      "writes": [
+        "s|pol|public.test_record_items.test_record_items_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "15a71ade9bbf0e89"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_items"
+      ],
+      "writes": [
+        "s|pol|public.test_record_items.test_record_items_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "38dc76c393fce13f"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_items"
+      ],
+      "writes": [
+        "s|pol|public.test_record_items.test_record_items_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "2a87d5f5c2c41bc9"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_record_items"
+      ],
+      "writes": [
+        "s|pol|public.test_record_items.test_record_items_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_record_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "1e0a7a442947aff9"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_encrypted_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_encrypted_notes.test_encrypted_notes_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_encrypted_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "f0e2dccf61a4d579"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_encrypted_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_encrypted_notes.test_encrypted_notes_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_encrypted_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "e8b483bdec4bc875"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_encrypted_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_encrypted_notes.test_encrypted_notes_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_encrypted_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "73be864725005ba0"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_encrypted_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_encrypted_notes.test_encrypted_notes_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_encrypted_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "acd87372ccbdd4d9"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "generated_items"
+      ],
+      "writes": [
+        "s|pol|public.generated_items.generated_items_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.generated_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "96c99e444d54945a"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "generated_items"
+      ],
+      "writes": [
+        "s|pol|public.generated_items.generated_items_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.generated_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "a4d21f75ba8f91d7"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "generated_items"
+      ],
+      "writes": [
+        "s|pol|public.generated_items.generated_items_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.generated_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "0e16d22cb1050ddb"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "generated_items"
+      ],
+      "writes": [
+        "s|pol|public.generated_items.generated_items_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.generated_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "1b560c8d018acc3a"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_numbered_items"
+      ],
+      "writes": [
+        "s|pol|public.test_numbered_items.test_numbered_items_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_numbered_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "0170c9de2cef25fe"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_numbered_items"
+      ],
+      "writes": [
+        "s|pol|public.test_numbered_items.test_numbered_items_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_numbered_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "be09d204d2e3bee8"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_numbered_items"
+      ],
+      "writes": [
+        "s|pol|public.test_numbered_items.test_numbered_items_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_numbered_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "f1408425594d1249"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_numbered_items"
+      ],
+      "writes": [
+        "s|pol|public.test_numbered_items.test_numbered_items_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_numbered_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "b0d376061a47ead6"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_referenced_items"
+      ],
+      "writes": [
+        "s|pol|public.test_referenced_items.test_referenced_items_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_referenced_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "a6528d34d093f46f"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_referenced_items"
+      ],
+      "writes": [
+        "s|pol|public.test_referenced_items.test_referenced_items_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_referenced_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "a91299bfc51a014c"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_referenced_items"
+      ],
+      "writes": [
+        "s|pol|public.test_referenced_items.test_referenced_items_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_referenced_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "2597a7d0dd208c1e"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_referenced_items"
+      ],
+      "writes": [
+        "s|pol|public.test_referenced_items.test_referenced_items_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_referenced_items",
+        "n|sch|public"
+      ],
+      "sqlHash": "ac4f4dc13488be78"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_stages"
+      ],
+      "writes": [
+        "s|pol|public.test_stages.test_stages_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_stages",
+        "n|sch|public"
+      ],
+      "sqlHash": "c4bd59a5c5a8c8bf"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_stages"
+      ],
+      "writes": [
+        "s|pol|public.test_stages.test_stages_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_stages",
+        "n|sch|public"
+      ],
+      "sqlHash": "e074837f652c68f3"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_stages"
+      ],
+      "writes": [
+        "s|pol|public.test_stages.test_stages_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_stages",
+        "n|sch|public"
+      ],
+      "sqlHash": "0ec2c9361940e9af"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_stages"
+      ],
+      "writes": [
+        "s|pol|public.test_stages.test_stages_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_stages",
+        "n|sch|public"
+      ],
+      "sqlHash": "85ca2ed85f829c8c"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_notes.test_notes_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "24e8b873cf51eda8"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_notes.test_notes_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "a948830668d0d7d9"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_notes.test_notes_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "5563e4ed2f42b4ca"
+    },
+    {
+      "statementType": "alter_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_notes"
+      ],
+      "writes": [
+        "s|pol|public.test_notes.test_notes_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_notes",
+        "n|sch|public"
+      ],
+      "sqlHash": "12ccce94370dc4b2"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"generated_items_created_at_idx\"]",
+      "set": {
+        "where": "deleted_at is null"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"test_record_items_created_at_idx\"]",
+      "set": {
+        "where": "deleted_at is null"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_tenant_items\",\"test_tenant_items_tenant_select\"]",
+      "set": {
+        "using": "(\"test_tenant_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_tenant_items\",\"test_tenant_items_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_tenant_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_tenant_items\",\"test_tenant_items_tenant_update\"]",
+      "set": {
+        "using": "(\"test_tenant_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_tenant_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_tenant_items\",\"test_tenant_items_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_tenant_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_marks\",\"test_record_marks_tenant_select\"]",
+      "set": {
+        "using": "(\"test_record_marks\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_marks\",\"test_record_marks_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_record_marks\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_marks\",\"test_record_marks_tenant_update\"]",
+      "set": {
+        "using": "(\"test_record_marks\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_record_marks\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_marks\",\"test_record_marks_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_record_marks\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_seen\",\"test_record_seen_tenant_select\"]",
+      "set": {
+        "using": "(\"test_record_seen\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_seen\",\"test_record_seen_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_record_seen\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_seen\",\"test_record_seen_tenant_update\"]",
+      "set": {
+        "using": "(\"test_record_seen\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_record_seen\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_seen\",\"test_record_seen_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_record_seen\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_items\",\"test_record_items_tenant_select\"]",
+      "set": {
+        "using": "(\"test_record_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_items\",\"test_record_items_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_record_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_items\",\"test_record_items_tenant_update\"]",
+      "set": {
+        "using": "(\"test_record_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_record_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_record_items\",\"test_record_items_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_record_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_encrypted_notes\",\"test_encrypted_notes_tenant_select\"]",
+      "set": {
+        "using": "(\"test_encrypted_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_encrypted_notes\",\"test_encrypted_notes_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_encrypted_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_encrypted_notes\",\"test_encrypted_notes_tenant_update\"]",
+      "set": {
+        "using": "(\"test_encrypted_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_encrypted_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_encrypted_notes\",\"test_encrypted_notes_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_encrypted_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"generated_items\",\"generated_items_tenant_select\"]",
+      "set": {
+        "using": "(\"generated_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"generated_items\",\"generated_items_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"generated_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"generated_items\",\"generated_items_tenant_update\"]",
+      "set": {
+        "using": "(\"generated_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"generated_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"generated_items\",\"generated_items_tenant_delete\"]",
+      "set": {
+        "using": "(\"generated_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_numbered_items\",\"test_numbered_items_tenant_select\"]",
+      "set": {
+        "using": "(\"test_numbered_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_numbered_items\",\"test_numbered_items_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_numbered_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_numbered_items\",\"test_numbered_items_tenant_update\"]",
+      "set": {
+        "using": "(\"test_numbered_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_numbered_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_numbered_items\",\"test_numbered_items_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_numbered_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_referenced_items\",\"test_referenced_items_tenant_select\"]",
+      "set": {
+        "using": "(\"test_referenced_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_referenced_items\",\"test_referenced_items_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_referenced_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_referenced_items\",\"test_referenced_items_tenant_update\"]",
+      "set": {
+        "using": "(\"test_referenced_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_referenced_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_referenced_items\",\"test_referenced_items_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_referenced_items\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_stages\",\"test_stages_tenant_select\"]",
+      "set": {
+        "using": "(\"test_stages\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_stages\",\"test_stages_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_stages\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_stages\",\"test_stages_tenant_update\"]",
+      "set": {
+        "using": "(\"test_stages\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_stages\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_stages\",\"test_stages_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_stages\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_notes\",\"test_notes_tenant_select\"]",
+      "set": {
+        "using": "(\"test_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_notes\",\"test_notes_tenant_insert\"]",
+      "set": {
+        "withCheck": "(\"test_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_notes\",\"test_notes_tenant_update\"]",
+      "set": {
+        "using": "(\"test_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "policies\u0000[\"public\",\"test_notes\",\"test_notes_tenant_delete\"]",
+      "set": {
+        "using": "(\"test_notes\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))"
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Journal",
+  "empty": "No journal entries yet.",
+  "error": "The journal could not be loaded.",
+  "kind": "Kind",
+  "kindInvalid": "Use up to 50 lowercase letters, digits, dots, hyphens or underscores, starting with a letter or digit.",
+  "text": "Entry",
+  "textRequired": "Write something first.",
+  "textTooLong": "At most 4000 characters.",
+  "hint": "An entry cannot be changed or deleted.",
+  "add": "Add entry",
+  "by": "By {{name}}"
+}

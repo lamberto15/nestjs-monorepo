@@ -1,0 +1,96 @@
+{
+  "notificationCenter": {
+    "invalidLink": "This link is invalid or has expired.",
+    "mail": {
+      "subject": "{title}",
+      "greeting": "Hi {name},",
+      "open": "Open in {app}",
+      "footer": "You receive this email because of your notification settings in {app}.",
+      "unsubscribe": "Unsubscribe",
+      "digestSubject": {
+        "one": "{count} new notification in {app}",
+        "other": "{count} new notifications in {app}"
+      },
+      "digestIntro": {
+        "one": "{count} new notification in {app}:",
+        "other": "{count} new notifications in {app}:"
+      },
+      "digestMore": "...and {more} more.",
+      "digestFooter": "You receive this digest because of your notification settings in {app}."
+    }
+  },
+  "notifications": {
+    "security": {
+      "break-glass-started": {
+        "label": "An operator opened your organization (break-glass)",
+        "title": "Break-glass access to your organization",
+        "body": "{operator} opened your organization to read it, until {expiresAt}. Their reason: \"{reason}\"."
+      },
+      "new-sign-in": {
+        "label": "New sign-in to your account",
+        "title": "New sign-in",
+        "body": "Your account was signed in from {device} ({ip})."
+      },
+      "password-changed": {
+        "label": "Your password was changed",
+        "title": "Password changed",
+        "body": "The password of your account was changed (from {ip})."
+      },
+      "password-breached": {
+        "label": "Your password appeared in a data breach",
+        "title": "Password found in a data breach",
+        "body": "The password of your account appears in a known data breach. Change it now, to one you use nowhere else."
+      },
+      "mfa-enabled": {
+        "label": "Two-factor sign-in turned on",
+        "title": "Two-factor sign-in on",
+        "body": "Two-factor sign-in was turned on for your account (from {ip})."
+      },
+      "mfa-disabled": {
+        "label": "Two-factor sign-in turned off",
+        "title": "Two-factor sign-in off",
+        "body": "Two-factor sign-in was turned off for your account (from {ip})."
+      },
+      "recovery-codes-created": {
+        "label": "New recovery codes for your account",
+        "title": "New recovery codes",
+        "body": "New two-factor recovery codes were made for your account (from {ip}), and the old ones stopped working."
+      },
+      "passkey-added": {
+        "label": "A passkey was added to your account",
+        "title": "Passkey added",
+        "body": "The passkey \"{name}\" was added to your account (from {ip})."
+      },
+      "passkey-removed": {
+        "label": "A passkey was removed from your account",
+        "title": "Passkey removed",
+        "body": "The passkey \"{name}\" was removed from your account (from {ip})."
+      }
+    },
+    "notification": {
+      "test": {
+        "label": "Test notification",
+        "title": "Test notification",
+        "body": "This is a test notification, sent at {at}."
+      }
+    },
+    "record": {
+      "changed": {
+        "label": "A record you watch changed",
+        "title": "Watched {noun} changed",
+        "body": {
+          "one": "{by} changed the {noun} \"{title}\".",
+          "other": "{count} changes to the {noun} \"{title}\", the latest by {by}."
+        }
+      },
+      "bulk-changed": {
+        "label": "Records you watch changed in a bulk edit",
+        "title": "Watched records changed in a bulk edit",
+        "body": {
+          "one": "{by} changed the {noun} \"{title}\" in a bulk edit.",
+          "other": "{by} changed {count} {noun} records you watch in a bulk edit, the latest \"{title}\"."
+        }
+      }
+    }
+  }
+}

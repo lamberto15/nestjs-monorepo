@@ -1,0 +1,49 @@
+{
+  "automations": {
+    "invalid": "The request is invalid.",
+    "notFound": "Automation rule {id} not found.",
+    "active": "The rule is active already.",
+    "changed": "The rule changed since you looked at it: look at it again, then activate it.",
+    "tooManyActive": "At most {max} active automation rules: disable one first.",
+    "noSubject": "No subject \"{subject}\" takes automation rules (GET /v1/automation-rules/subjects).",
+    "fieldOnUpdated": "A field is watched only on `updated`.",
+    "noField": "{subject} has no field \"{field}\".",
+    "noAction": "{subject} takes no automation action \"{type}\".",
+    "conditionForbidden": "Your permissions hide fields the condition reads: {fields}.",
+    "disabledFor": {
+      "manual": "someone switched it off",
+      "owner_inactive": "you were no longer an active member",
+      "failing": "it failed {max} times in a row (its runs say why)",
+      "subject_gone": "its records take no rules any more"
+    }
+  },
+  "notifications": {
+    "automation": {
+      "notified": {
+        "label": "Automation rule matched",
+        "title": "{rule}",
+        "body": "\"{title}\" matched the rule \"{rule}\"."
+      },
+      "disabled": {
+        "label": "Your automation rule was switched off",
+        "title": "\"{rule}\" was switched off",
+        "body": "Your automation rule \"{rule}\" no longer runs: {reason}."
+      }
+    }
+  },
+  "permissions": {
+    "automation-rule": {
+      "label": "Automation rules",
+      "actions": {
+        "read": "See automation rules and their runs",
+        "configure": "Create, simulate, activate, disable and delete automation rules (they run with your permissions)"
+      }
+    },
+    "systemJobs": {
+      "automations": {
+        "label": "Automation rules",
+        "description": "Runs the tenants' automation rules: keeps their run log and disables a failing one. The actions run as each rule's owner."
+      }
+    }
+  }
+}

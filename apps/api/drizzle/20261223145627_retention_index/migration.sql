@@ -1,0 +1,1 @@
+CREATE INDEX "form_submissions_created_at_idx" ON "form_submissions" ("tenant_id","created_at","id");

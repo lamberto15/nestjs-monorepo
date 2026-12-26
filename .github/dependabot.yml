@@ -1,0 +1,72 @@
+# The newest versions as reviewed pull requests, instead of floating tags.
+version: 2
+updates:
+  - package-ecosystem: npm # the pnpm workspace (apps/*, packages/*) and its lockfile
+    directory: /
+    schedule:
+      interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
+    # Every dependency is an exact version (pnpm-workspace.yaml saveExact):
+    # raise the pinned version itself, never widen it to a range.
+    versioning-strategy: increase
+    groups:
+      nestjs:
+        patterns: ['@nestjs/*']
+      # Drizzle's ORM and its kit share one release line.
+      drizzle:
+        patterns: ['drizzle-orm', 'drizzle-kit']
+      # vitest and its plugins share one version.
+      vitest:
+        patterns: ['vitest', '@vitest/*']
+      # The OpenTelemetry packages version together.
+      opentelemetry:
+        patterns: ['@opentelemetry/*']
+      # Everything else that is not a major, in one pull request a week.
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+    ignore:
+      # @types/node follows the Node.js major the app runs on (engines, the
+      # Dockerfile's node image): raise it with them, by hand.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # TypeScript follows the Nest CLI, which builds with its compiler API and
+      # refuses 7 (7.1.2; @nestjs/cli 12.1.0 asks for ~6.0.2, 2026-12-23):
+      # raise it with the CLI, by hand.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: docker # the Dockerfile at the root
+    directory: /
+    schedule:
+      interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
+    # Node.js is a coordinated platform choice: the image, package.json
+    # engines and CI must agree. Keep receiving Node 26 patch updates; move
+    # to 28 only in a dedicated pull request.
+    ignore:
+      - dependency-name: node
+        versions: ['>=27.0.0']
+  # compose.dev.yaml (and so CI's PostgreSQL and Redis).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3
+    ignore:
+      # A PostgreSQL major won't start on the data volume an older one made:
+      # every developer resets or pg_upgrades theirs. Wait for 19.1, the first
+      # patch release (the owner, 2026-11-30).
+      - dependency-name: postgres
+        versions: ['>= 19.0, < 19.1']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A broken or hijacked release is usually pulled within days (security updates don't wait).
+    cooldown:
+      default-days: 3

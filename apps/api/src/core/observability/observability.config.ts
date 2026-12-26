@@ -1,0 +1,73 @@
+import { registerAs } from '@nestjs/config';
+import { z } from 'zod';
+import { readEnv } from '../config/env.js';
+import { flag, optional, secret, withDefault } from '../config/env.helpers.js';
+
+/**
+ * Every backend is off until its variable is set. Read by the config below
+ * and by `main.ts` and `worker.ts` through `observeInstrument()` and
+ * `nestrixInstrument()`, before Nest builds anything.
+ */
+export const schema = z.object({
+  SERVICE_NAME: withDefault('api').describe(
+    "The service's name in traces and error reports.",
+  ),
+  GIT_SHA: optional().describe(
+    "The commit being run (the image's build argument): the release in traces and error reports, and what GET /health/version answers.",
+  ),
+  NODE_ENV: optional(),
+  OBSERVE_APP_KEY: secret(optional()).describe(
+    "NestJS Observe (traces, metrics, errors, logs): on when both keys are set (your project's API keys page, or `npx @nestjs/observe link`).",
+  ),
+  OBSERVE_APP_SECRET: secret(optional()).describe(
+    'The secret that goes with OBSERVE_APP_KEY.',
+  ),
+  OTEL_EXPORTER_OTLP_ENDPOINT: optional()
+    .pipe(z.url().optional())
+    .describe(
+      'OpenTelemetry export (traces and metrics over OTLP/HTTP), for a self-hosted backend: the Nestrix server (http://nestrix-server:4318), or any collector. On when set: Nestrix (@nestrix-js/nestjs) traces the app and exports there. With NestJS Observe on too, Observe exports its traces there and Nestrix stays off.',
+    ),
+  OTEL_EXPORTER_OTLP_HEADERS: secret(optional()).describe(
+    "The collector's credential, as `name=value,name=value`.",
+  ),
+  // Read by Nestrix itself, which refuses anything but a number from 0 to 1.
+  NESTRIX_SAMPLE_RATE: optional().describe(
+    'The share of requests whose trace Nestrix sends, 0 to 1 (0.1: a tenth). One that failed is always sent. Unset, all are. Less to store, not less work for the app.',
+  ),
+  TRACE_USERS: flag('on').describe(
+    "Who made a request on its trace: the caller's id (Nestrix and Observe), and with Nestrix its kind and tenant. Personal data, as ids only: `off` keeps every trace anonymous.",
+  ),
+});
+
+export type ObservabilityEnv = Partial<z.output<typeof schema>>;
+
+export const observeConfigured = (env: ObservabilityEnv) =>
+  Boolean(env.OBSERVE_APP_KEY && env.OBSERVE_APP_SECRET);
+
+/**
+ * Whether Nestrix traces the app: the endpoint is set and Observe is not.
+ * Both hook Nest's requests and patch pg, so only one of them runs; with
+ * both configured, Observe exports its own spans to the endpoint (observe.ts).
+ */
+export const nestrixEnabled = (env: ObservabilityEnv) =>
+  Boolean(env.OTEL_EXPORTER_OTLP_ENDPOINT) && !observeConfigured(env);
+
+export const observabilityConfig = registerAs('observability', () => {
+  const env = readEnv(schema);
+  if (Boolean(env.OBSERVE_APP_KEY) !== Boolean(env.OBSERVE_APP_SECRET)) {
+    // One key alone would leave Observe off without a word.
+    throw new Error(
+      'Invalid environment:\nOBSERVE_APP_KEY, OBSERVE_APP_SECRET: NestJS Observe needs both, or neither',
+    );
+  }
+  return {
+    serviceName: env.SERVICE_NAME,
+    release: env.GIT_SHA,
+    environment: env.NODE_ENV,
+    observeKey: env.OBSERVE_APP_KEY,
+    observeSecret: env.OBSERVE_APP_SECRET,
+    otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+    nestrix: nestrixEnabled(env),
+    traceUsers: env.TRACE_USERS,
+  };
+});

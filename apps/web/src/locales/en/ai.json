@@ -1,0 +1,121 @@
+{
+  "title": "AI helper",
+  "description": "Ask a model about this record. The fields you may read are sent to the AI provider.",
+  "actions": {
+    "summarize": "Summarize",
+    "classify": "Classify"
+  },
+  "pending": {
+    "summarize": "Summarizing…",
+    "classify": "Classifying…"
+  },
+  "result": {
+    "summary": "Summary",
+    "keyPoints": "Key points",
+    "sentiment": "Sentiment",
+    "topic": "Topic",
+    "notice": "Written by an AI model: check it before relying on it."
+  },
+  "sentiment": {
+    "positive": "Positive",
+    "neutral": "Neutral",
+    "negative": "Negative"
+  },
+  "run": {
+    "error": "The state of the request could not be loaded.",
+    "failed": "The AI helper could not answer.",
+    "expired": "The answer is no longer kept. Ask again."
+  },
+  "errors": {
+    "disabled": "The AI helper is off for this workspace. An administrator can turn it on in the settings.",
+    "unavailable": "The AI helper is not available on this server right now.",
+    "pending": "This request is already running. Try again in a moment.",
+    "quota": "The daily limit of the AI helper has been reached. Try again tomorrow.",
+    "rateLimited": "Too many requests right now. Please wait a moment and try again.",
+    "generic": "The assistant could not complete this request. Please try again."
+  },
+  "assistant": {
+    "trigger": "Open AI assistant",
+    "title": "AI assistant",
+    "description": "Ask how to configure this workspace, query live data, or propose changes with your approval.",
+    "clear": "New chat",
+    "expand": "Expand drawer",
+    "collapse": "Collapse drawer",
+    "history": "History",
+    "historyTitle": "Recent conversations",
+    "noThreads": "No saved conversations yet.",
+    "untitled": "Untitled conversation",
+    "deleteThread": "Delete conversation",
+    "loadingThread": "Loading conversation…",
+    "placeholder": "Ask about roles, settings, approvals, records, or propose a change…",
+    "inputLabel": "Message the AI assistant",
+    "send": "Send",
+    "stop": "Stop",
+    "copy": "Copy response",
+    "copied": "Copied",
+    "thinking": "Thinking…",
+    "thought": "Thought",
+    "toolRunning": "Checking {{name}}…",
+    "toolDone": "Checked {{name}}",
+    "toolFailed": "Failed to check {{name}}",
+    "toolStopped": "Stopped checking {{name}}",
+    "usage": {
+      "label": "AI usage & quota",
+      "dailyQuota": "Daily workspace quota",
+      "unlimited": "{{used}} tokens used today (unlimited)",
+      "ofLimit": "{{used}} / {{limit}} tokens",
+      "resetsAt": "Resets {{time}}",
+      "threadTokens": "This conversation",
+      "threadBreakdown": "{{input}} in ({{cached}} cached) · {{output}} out"
+    },
+    "models": {
+      "label": "Model tier",
+      "default": "Standard",
+      "cheap": "Fast"
+    },
+    "attachments": {
+      "add": "Attach files",
+      "remove": "Remove {{name}}",
+      "tooMany": "You can attach up to 3 files per message.",
+      "tooLarge": "{{name}} was not attached: the files of one message can be up to {{max}} in total.",
+      "unsupported": "{{name}} is not a supported file type."
+    },
+    "checkpoint": {
+      "rewind": "Rewind here"
+    },
+    "sources": {
+      "used_one": "Used 1 source",
+      "used_other": "Used {{count}} sources",
+      "opensNewTab": " (opens in a new tab)"
+    },
+    "confirmation": {
+      "title": "Approval required",
+      "approve": "Approve",
+      "approveAll": "Approve all ({{count}})",
+      "deny": "Deny",
+      "executed": "Approved & applied",
+      "denied": "Denied",
+      "expired": "Expired",
+      "failed": "Failed",
+      "modelTitle": "The assistant describes it as: “{{title}}”",
+      "result": "Result",
+      "approvedFollowUp": "Approved: {{summary}}",
+      "deniedFollowUp": "Denied: {{summary}}"
+    },
+    "questionnaire": {
+      "asked": "Asked: {{prompt}}",
+      "otherPlaceholder": "Or type your own answer…",
+      "previous": "Back",
+      "next": "Next",
+      "skip": "Skip",
+      "submit": "Send answer"
+    },
+    "emptyTitle": "How can I help?",
+    "emptyDescription": "I can guide you through workspace setup, inspect live data, and propose changes that only run after you approve them. Your conversations are saved privately to your account.",
+    "starters": {
+      "permissions": "What permissions does my account have?",
+      "setup": "How do I configure roles, invite users, and require MFA?",
+      "workspace": "Show my workspace settings and any pending approvals."
+    }
+  }
+}

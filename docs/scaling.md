@@ -1,0 +1,40 @@
+# Scaling
+
+How to run more than one instance, and what they share. How much one can take: [sizing](sizing.md).
+
+## Add processes
+
+Run as many API and worker containers as you need, from the same image.
+
+- **Run them apart.** `APP_ROLE=api` for the API and `node dist/worker` for workers, so a heavy job never slows a request.
+- **Give a heavy queue its own worker:** `WORKER_QUEUES` names the queues a worker takes, `WORKER_QUEUES_EXCLUDE` those it leaves.
+- **Scheduled jobs** run on one instance at a time, however many there are.
+
+## What every instance shares
+
+| Shared | Why |
+| --- | --- |
+| The database | Sessions, locks and the app's own keys live there |
+| Redis | Queues, rate limits, and realtime messages between instances |
+| `DATA_ENCRYPTION_KEYS`, `BLIND_INDEX_KEYS` | Each must read what another wrote |
+| Files | S3, or a volume every process mounts |
+
+The balancer needs no sticky sessions. It must let WebSockets through.
+
+## Connections
+
+Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), and a worker 3 more for work across tenants (`DATABASE_MAINTENANCE_POOL_MAX`). The sum over all processes must stay under PostgreSQL's `max_connections`.
+
+Past that, put a pooler in front, in transaction mode. For PgBouncer:
+
+- point the API and the workers at it, and `node dist/migrate` at PostgreSQL itself;
+- set `ignore_startup_parameters = statement_timeout,idle_in_transaction_session_timeout`;
+- set those two on the app's and the maintenance role instead (`ALTER ROLE … SET`).
+
+## Behind a proxy
+
+Set `TRUST_PROXY` to the proxy's address or subnet. Unset, any host on a private network may claim another address, and so pass the rate limits and the allowlists of API keys.
+
+## A customer that outgrows the rest
+
+Move its tenant to a server of its own: [moving a tenant](moving-a-tenant.md).

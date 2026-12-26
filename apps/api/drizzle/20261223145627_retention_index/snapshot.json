@@ -1,0 +1,72 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "52b716be-acdf-4c01-806d-88f9bf2a4e74",
+  "prevIds": [
+    "7d9ab90a-41cc-4d63-ba38-2dfacb26dee4"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "form_submissions",
+        "form_submissions_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.form_submissions_created_at_idx",
+        "n|idx|public.form_submissions_created_at_idx",
+        "e|idx|public.form_submissions_created_at_idx",
+        "n|rel|public.form_submissions_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.form_submissions",
+        "n|sch|public",
+        "n|col|public.form_submissions.tenant_id",
+        "n|col|public.form_submissions.created_at",
+        "n|col|public.form_submissions.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "form_submissions",
+        "name": "form_submissions_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
