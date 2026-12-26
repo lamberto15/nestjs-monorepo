@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { asc, count, eq, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import { MAX_CALENDARS } from './calendars.schemas.js';
 import { businessCalendars } from './calendars.tables.js';
 
@@ -45,18 +46,26 @@ export class CalendarsRepository {
 
   /** `nextVersion`: counted in the statement, so two changes at once never share a version. */
   async update(id: string, values: Partial<NewCalendar>, nextVersion = false) {
-    const [row] = await this.db
-      .update(businessCalendars)
-      .set({
-        ...values,
-        ...(nextVersion && { version: sql`${businessCalendars.version} + 1` }),
-      })
-      .where(eq(businessCalendars.id, id))
-      .returning();
-    return row!;
+    return changedRow(
+      await this.db
+        .update(businessCalendars)
+        .set({
+          ...values,
+          ...(nextVersion && {
+            version: sql`${businessCalendars.version} + 1`,
+          }),
+        })
+        .where(eq(businessCalendars.id, id))
+        .returning(),
+    );
   }
 
   async delete(id: string) {
-    await this.db.delete(businessCalendars).where(eq(businessCalendars.id, id));
+    changedRow(
+      await this.db
+        .delete(businessCalendars)
+        .where(eq(businessCalendars.id, id))
+        .returning({ id: businessCalendars.id }),
+    );
   }
 }

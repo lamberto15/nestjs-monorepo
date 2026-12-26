@@ -14,6 +14,8 @@ Who is calling. This module does password sign-in, the session cookie, access to
 - **Guards run in order:** rate limit, authentication, per-caller limit, two-factor enrollment, onboarding, then authorization.
 - **Break-glass** (`Break-Glass` header, iam/break-glass): the request enters the grant's tenant read only. It is refused (403 `break_glass_invalid`) without a signed-in user, a grant source or a valid grant.
 - **Sessions are pruned** every hour at :25 UTC, on one instance: expired sessions and refresh-token families, 5000 rows a statement. No session's end is announced, only `auth.sign-ins-ended`.
+- **Read on every request:** the session, the account and its membership. An ended session or a deactivated account stops at once.
+- **Kept in memory for up to a minute** (`PolicyCache`): the tenant's sign-in policies. A change applies from the next request, on every instance.
 - **An API key's `lastUsedAt`** is written at most once a minute.
 
 How a request's credential becomes its principal:

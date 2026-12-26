@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { request } from 'node:http';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { ConfigType } from '@nestjs/config';
 import type { httpConfig } from '../../core/http/http.config.js';
 import { createStorageOptions } from './storage.disks.js';
@@ -7,7 +8,7 @@ import type { storageConfig } from './storage.config.js';
 
 /**
  * The `s3` disk as the app makes it, against a real S3-compatible store:
- * the development Garage (`pnpm storage:up`; CI's storage step). Runs when
+ * the development Garage (`pnpm storage:up`; CI's storage step), or any other. Runs when
  * S3_TEST_ENDPOINT is set (with S3_TEST_BUCKET and the AWS_* key the setup
  * prints); skipped otherwise.
  */
@@ -61,9 +62,12 @@ describe.runIf(endpoint)('storage on S3 (e2e)', () => {
       );
 
       // The size is part of the signature: a body of another size (sent
-      // with its true length) is refused. node:http, as fetch() sets the
+      // with its true length) is refused. Not fetch(), which sets the
       // length itself.
       const larger = `${body}!`;
+      const request = upload.url.startsWith('https:')
+        ? httpsRequest
+        : httpRequest;
       const status = await new Promise<number>((resolve, reject) => {
         const sent = request(
           upload.url,

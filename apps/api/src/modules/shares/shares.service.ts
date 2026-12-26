@@ -248,7 +248,8 @@ export class SharesService {
     }
     if (row.revokedAt) return;
     await this.txHost.withTransaction(async () => {
-      await this.repository.revoke(id, principalKey(principal));
+      // Revoked meanwhile: 204 as for one revoked before, audited once.
+      if (!(await this.repository.revoke(id, principalKey(principal)))) return;
       await this.audit.record(principal, {
         action: 'share.revoked',
         targetType: 'share',

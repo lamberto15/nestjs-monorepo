@@ -43,11 +43,24 @@ export class UsersRepository {
     id: string,
     tenantId: string | null | undefined,
   ): Promise<UserPrincipal | null> {
-    const user = await this.findActive(id);
-    if (!user || !tenantId) {
-      return user;
-    }
-    return (await this.isMember(id, tenantId)) ? { ...user, tenantId } : null;
+    if (!tenantId) return this.findActive(id);
+    if (!UUID.test(id) || !UUID.test(tenantId)) return null;
+    // One query for both: every request asks.
+    const [row] = await this.db
+      .select({ user: users })
+      .from(users)
+      .innerJoin(memberships, eq(memberships.userId, users.id))
+      .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
+      .where(
+        and(
+          eq(users.id, id),
+          eq(users.active, true),
+          eq(memberships.tenantId, tenantId),
+          eq(memberships.active, true),
+          eq(tenants.active, true),
+        ),
+      );
+    return row ? { ...toPrincipal(row.user), tenantId } : null;
   }
 
   /** Whether the user's membership in the tenant, and the tenant, are active. */

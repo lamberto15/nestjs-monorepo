@@ -15,6 +15,7 @@ The choices behind the template, each with its reason. They are the template own
 - **Row-level security, one schema.** Modules ask the tenancy module for the tenant's database and never know the mode. Schema-per-tenant and database-per-tenant can come later, behind the same seam, when a customer needs one (2026-11-19).
 - **Every tenant table keeps `tenant_id` in every mode,** so a single-tenant project becomes multi-tenant by a switch, not a data migration.
 - **A dedicated customer runs the same app** with `TENANCY=single`. Its tenant moves with [three commands](moving-a-tenant.md). The copies of its accounts are independent from then on.
+- **PostgreSQL's statistics are kept fresh on every tenant table** (2026-12-27). In a load test, a new tenant imported 60,000 rows into a table of 1.3 million, and each read of one row by its id read all 60,000. The planner knows each tenant on purpose (hiding it makes every tenant an average one), so the migration has PostgreSQL look again sooner.
 - **The wall stays in PostgreSQL** (2026-11-25). A tenant filter in every query was weighed and not taken: one forgotten filter is a leak.
 
 ## The API
@@ -25,6 +26,7 @@ The choices behind the template, each with its reason. They are the template own
 - **CASL stays inside the access service.** Routes and services ask `@nestjs/authorization` policies. A condition is written once, and its SQL is derived from it.
 - **No raw SQL.** The query builder checks table and column names, so a rename can't break a query at run time.
 - **Every route is limited** per address, then per signed-in caller (2026-11-25).
+- **Every request reads its session, account and membership; only the rules are kept in memory** (2026-12-27). So a session that ends or an account that is switched off stops at once. A load test showed the same seven queries at the top of the database's time: four were sign-in policies, which change a few times a year. Those are kept per instance for up to a minute and dropped everywhere on a change, as permissions are. Account and membership became one query.
 
 ## The web app
 

@@ -218,7 +218,7 @@ Client secrets and SAML keys are encrypted, so `DATA_ENCRYPTION_KEYS` is require
 - **A SCIM PATCH** has at most 100 operations, and cannot grow a user past one request's size (100 KB).
 - **SCIM never deletes an account** and never keeps a password.
 - **"SSO required" never holds** API clients or impersonations.
-- **With every administrator locked out**, only the server's operator can turn it off, in the database (`sso_policies`).
+- **With every administrator locked out**, only the server's operator can turn it off, in the database (`sso_policies`). Running instances apply that within a minute.
 
 ## How it plugs in
 

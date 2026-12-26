@@ -73,11 +73,14 @@ export class SharesRepository {
     return created!;
   }
 
+  /** Undefined when it is revoked already. */
   async revoke(id: string, by: string) {
-    await this.db
+    const [row] = await this.db
       .update(recordShares)
       .set({ revokedAt: new Date(), revokedBy: by })
-      .where(and(eq(recordShares.id, id), isNull(recordShares.revokedAt)));
+      .where(and(eq(recordShares.id, id), isNull(recordShares.revokedAt)))
+      .returning({ id: recordShares.id });
+    return row;
   }
 
   async countView(id: string) {

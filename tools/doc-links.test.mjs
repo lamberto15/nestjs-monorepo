@@ -8,6 +8,8 @@ import { it } from 'node:test';
 // or a module's README (apps/api/src/{core,iam,modules}/<name>/README.md);
 // and, when it names one (docs/identity.md, "Tenants"), a section of it.
 const root = path.resolve(import.meta.dirname, '..');
+/** The template itself has every module; only it has this folder. */
+const template = existsSync(path.join(root, 'website'));
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
 const citation =
   /(?<![\w/-])(?:apps\/api\/src\/)?((?:core|iam|modules)\/[a-z-]+\/README\.md)|(?<![\w-])docs\/([a-z-]+\.md)/g;
@@ -32,6 +34,8 @@ it('every cited docs page and module README exists', () => {
   for (const file of files) {
     for (const [match, readme, page] of read(file).matchAll(citation)) {
       const target = readme ? path.join('apps/api/src', readme) : path.join('docs', page);
+      // A project removes modules, and an upgrade brings their mentions back.
+      if (readme && !template && !existsSync(path.join(root, path.dirname(target)))) continue;
       if (!existsSync(path.join(root, target))) missing.push(`${file}: ${match}`);
     }
   }

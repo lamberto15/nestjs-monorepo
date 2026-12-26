@@ -1,4 +1,6 @@
+import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import { and, eq, sql } from 'drizzle-orm';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
@@ -7,12 +9,16 @@ import {
   testItemModules,
   unitWithLead,
 } from '../../../test/records.js';
+import type { Database } from '../../core/database/database.js';
+import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { auditLog } from '../../iam/audit/audit.tables.js';
 import { CustomFieldsModule } from '../custom-fields/custom-fields.module.js';
 import {
   CUSTOM_FIELDS_BODY,
   CUSTOM_FIELDS_RESPONSE,
 } from '../custom-fields/custom-fields.schemas.js';
 import { ViewsModule } from './views.module.js';
+import { savedViews } from './views.tables.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -249,5 +255,73 @@ describe('saved views (e2e)', () => {
       visibility: 'private',
     });
     expect(priv.json()).toMatchObject({ visibility: 'private', unitId: null });
+  });
+
+  it('answers 404 to a change of a view that is being deleted', async () => {
+    const created = await save(team.editor.headers, { name: name() });
+    const { id } = created.json<{ id: string }>();
+    const db = app.get<Database>(getDrizzleToken());
+    let change!: ReturnType<typeof call>;
+    await app.get(Tenancy).run(team.tenantId, () =>
+      db.transaction(async (tx) => {
+        await tx.delete(savedViews).where(eq(savedViews.id, id));
+        // Found by the change's read, which doesn't see the delete yet.
+        change = call('PATCH', `/v1/views/${id}`, team.editor.headers, {
+          name: name(),
+        });
+        void change.then(() => undefined);
+        await vi.waitFor(async () => {
+          const waiting = await db
+            .select({ query: sql`query` })
+            .from(sql`pg_stat_activity`)
+            .where(
+              sql`wait_event_type = 'Lock' and query like 'update "saved_views"%'`,
+            );
+          expect(waiting).toHaveLength(1);
+        }, 5000);
+      }),
+    );
+    expect((await change).statusCode).toBe(404);
+  });
+
+  it('deletes a view once when two delete it at once', async () => {
+    const created = await save(team.editor.headers, { name: name() });
+    const { id } = created.json<{ id: string }>();
+    const db = app.get<Database>(getDrizzleToken());
+    let deletes!: ReturnType<typeof call>[];
+    await app.get(Tenancy).run(team.tenantId, () =>
+      db.transaction(async (tx) => {
+        await tx
+          .select()
+          .from(savedViews)
+          .where(eq(savedViews.id, id))
+          .for('update');
+        // Both find the view, then wait at their delete.
+        deletes = [1, 2].map(() =>
+          call('DELETE', `/v1/views/${id}`, team.editor.headers),
+        );
+        for (const sent of deletes) void sent.then(() => undefined);
+        await vi.waitFor(async () => {
+          const waiting = await db
+            .select({ query: sql`query` })
+            .from(sql`pg_stat_activity`)
+            .where(
+              sql`datname = current_database() and wait_event_type = 'Lock' and query like 'delete from "saved_views"%'`,
+            );
+          expect(waiting).toHaveLength(2);
+        }, 5000);
+      }),
+    );
+    const statuses = (await Promise.all(deletes)).map((r) => r.statusCode);
+    expect(statuses.sort()).toEqual([204, 404]);
+    const audited = await app.get(Tenancy).run(team.tenantId, () =>
+      db
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.action, 'view.deleted'), eq(auditLog.targetId, id)),
+        ),
+    );
+    expect(audited).toHaveLength(1);
   });
 });

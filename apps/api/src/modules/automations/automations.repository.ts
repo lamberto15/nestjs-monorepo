@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -87,12 +88,13 @@ export class AutomationsRepository {
   }
 
   async update(id: string, values: Partial<NewRule>) {
-    const [row] = await this.db
-      .update(automationRules)
-      .set(values)
-      .where(eq(automationRules.id, id))
-      .returning();
-    return row!;
+    return changedRow(
+      await this.db
+        .update(automationRules)
+        .set(values)
+        .where(eq(automationRules.id, id))
+        .returning(),
+    );
   }
 
   /** Disables the rule as it was read; undefined when it was disabled or changed since. */
@@ -112,7 +114,12 @@ export class AutomationsRepository {
   }
 
   async delete(id: string) {
-    await this.db.delete(automationRules).where(eq(automationRules.id, id));
+    changedRow(
+      await this.db
+        .delete(automationRules)
+        .where(eq(automationRules.id, id))
+        .returning({ id: automationRules.id }),
+    );
   }
 
   /**

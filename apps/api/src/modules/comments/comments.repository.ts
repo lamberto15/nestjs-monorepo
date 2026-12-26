@@ -14,6 +14,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -95,16 +96,22 @@ export class CommentsRepository {
   }
 
   async update(id: string, values: Partial<NewComment>) {
-    const [row] = await this.db
-      .update(comments)
-      .set(values)
-      .where(eq(comments.id, id))
-      .returning();
-    return row!;
+    return changedRow(
+      await this.db
+        .update(comments)
+        .set(values)
+        .where(eq(comments.id, id))
+        .returning(),
+    );
   }
 
   async delete(id: string) {
-    await this.db.delete(comments).where(eq(comments.id, id));
+    changedRow(
+      await this.db
+        .delete(comments)
+        .where(eq(comments.id, id))
+        .returning({ id: comments.id }),
+    );
   }
 
   /** A merge: the duplicate's comments move to the survivor. */

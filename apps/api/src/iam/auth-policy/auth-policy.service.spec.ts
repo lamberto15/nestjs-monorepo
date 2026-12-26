@@ -3,11 +3,11 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { MfaService } from '@nestjs/authentication';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
-import { ClsService } from 'nestjs-cls';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { accountConfig } from '../account/account.config.js';
 import { AuditService } from '../audit/audit.service.js';
 import { authConfig } from '../auth/auth.config.js';
+import { PolicyCache } from '../auth/policy-cache.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { OrganizationService } from '../organization/organization.service.js';
 import { AuthPolicyRepository } from './auth-policy.repository.js';
@@ -41,8 +41,11 @@ describe('TenantAuthPolicies', () => {
         { provide: AuditService, useValue: audit },
         { provide: EventEmitter2, useValue: events },
         {
-          provide: ClsService,
-          useValue: { isActive: () => false, get: () => undefined },
+          provide: PolicyCache,
+          useValue: {
+            get: (_: string, __: string, load: () => unknown) => load(),
+            invalidate: vi.fn(),
+          },
         },
         {
           provide: Tenancy,

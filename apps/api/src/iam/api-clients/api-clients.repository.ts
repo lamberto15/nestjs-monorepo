@@ -7,6 +7,7 @@ import { apiClientRoles } from '../access/access.tables.js';
 import { liveGrant } from '../access/roles.service.js';
 import { apiClients, apiKeys } from '../auth/auth.tables.js';
 import { organizationalUnits } from '../organization/organization.tables.js';
+import { changedRow } from '../../core/database/changed-row.js';
 
 export type ApiClient = typeof apiClients.$inferSelect;
 
@@ -69,7 +70,12 @@ export class ApiClientsRepository {
   }
 
   async delete(id: string) {
-    await this.db.delete(apiClients).where(eq(apiClients.id, id));
+    changedRow(
+      await this.db
+        .delete(apiClients)
+        .where(eq(apiClients.id, id))
+        .returning({ id: apiClients.id }),
+    );
   }
 
   /** Every role the client was granted, ended grants too. */

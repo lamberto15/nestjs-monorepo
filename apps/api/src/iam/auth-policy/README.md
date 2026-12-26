@@ -7,7 +7,7 @@ A tenant's own rules for signing in: two-factor, passwords, session lifetimes an
 - **One policy per tenant.** iam/auth applies it.
 - **It only tightens.** A session limit over `SESSION_IDLE_MINUTES` or `SESSION_MAX_HOURS` is refused. So is required two-factor while `AUTH_MFA` is off.
 - **A person in several tenants** meets the strictest password rules.
-- **Requests read the policy as it is.** Each change is also announced (`auth.policy-changed`), so open realtime sockets are judged again.
+- **A change applies from the next request, on every instance.** Every request asks for the policy, so each instance keeps it in memory for up to a minute and forgets it when it changes (`PolicyCache`, [iam/auth](../auth/README.md)). Each change is also announced (`auth.policy-changed`), so open realtime sockets are judged again.
 - **Two-factor has three scopes.** A member needs it when any of these requires it:
   - the **platform**: the operators' value for every tenant, which no tenant can go below;
   - their **tenant**;
@@ -53,6 +53,7 @@ Only users may call these, never while impersonating.
 ## Limits
 
 - With `AUTH_MFA=off`, nobody can enroll, so nobody is required to.
+- If a change cannot be published to the other instances (Redis is away), they apply the old policy for up to a minute.
 
 ## Remove it
 

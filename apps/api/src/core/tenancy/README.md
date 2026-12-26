@@ -96,6 +96,7 @@ The database roles' URLs are [core/database](../database/README.md#roles)'s.
 - **The maintenance pool is shared** by every job of a process that works across tenants (retention, digests, reports): `DATABASE_MAINTENANCE_POOL_MAX` connections.
 - Long cross-tenant reads that must not wait on those jobs run in a process of their own: a `@ProcessRole()` (core/queues), or a worker given only its queue (`WORKER_QUEUES`, `SCHEDULER=off`).
 - There is no second named pool: the scope cannot tell whose sweep a query is.
+- **A tenant's first large import is slow to read until PostgreSQL has analyzed the table.** Until then it takes the tenant for an empty one, and finds one row by its id by reading all of the tenant's. The migration makes that soon: every table with a `tenant_id` is analyzed after 500 rows and a thousandth of it changed, a minute later at most. By default it is a tenth. Set your own with `alter table … set (autovacuum_analyze_scale_factor = …)`; the migration leaves it.
 
 ## How it works
 

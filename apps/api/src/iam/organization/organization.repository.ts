@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 import { type AnyPgColumn, QueryBuilder } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { memberships, users } from '../auth/auth.tables.js';
 import {
@@ -109,13 +110,14 @@ export class OrganizationRepository {
     id: string,
     values: { type?: UnitType; name?: string; parentId?: string | null },
   ) {
-    const [row] = await this.db
-      .update(organizationalUnits)
-      // Never an empty SET (Drizzle throws): a move to where the unit is.
-      .set({ updatedAt: new Date(), ...values })
-      .where(eq(organizationalUnits.id, id))
-      .returning();
-    return row!;
+    return changedRow(
+      await this.db
+        .update(organizationalUnits)
+        // Never an empty SET (Drizzle throws): a move to where the unit is.
+        .set({ updatedAt: new Date(), ...values })
+        .where(eq(organizationalUnits.id, id))
+        .returning(),
+    );
   }
 
   /** Records a new unit in the tree, under `parentId` (null: a root). */
@@ -187,9 +189,12 @@ export class OrganizationRepository {
   }
 
   async delete(id: string) {
-    await this.db
-      .delete(organizationalUnits)
-      .where(eq(organizationalUnits.id, id));
+    changedRow(
+      await this.db
+        .delete(organizationalUnits)
+        .where(eq(organizationalUnits.id, id))
+        .returning({ id: organizationalUnits.id }),
+    );
   }
 
   /** The user's units at `at` (UnitsOfOptions). */
@@ -354,12 +359,13 @@ export class OrganizationRepository {
   }
 
   async setMembershipRole(id: string, role: UnitRole) {
-    const [row] = await this.db
-      .update(organizationalUnitMemberships)
-      .set({ role })
-      .where(eq(organizationalUnitMemberships.id, id))
-      .returning();
-    return row!;
+    return changedRow(
+      await this.db
+        .update(organizationalUnitMemberships)
+        .set({ role })
+        .where(eq(organizationalUnitMemberships.id, id))
+        .returning(),
+    );
   }
 
   async endMembership(id: string, at: Date) {

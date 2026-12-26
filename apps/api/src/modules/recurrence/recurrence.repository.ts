@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, eq, inArray, lt, lte } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -75,16 +76,22 @@ export class RecurrenceRepository {
   }
 
   async update(id: string, values: Partial<NewSchedule>) {
-    const [updated] = await this.db
-      .update(recordSchedules)
-      .set(values)
-      .where(eq(recordSchedules.id, id))
-      .returning();
-    return updated!;
+    return changedRow(
+      await this.db
+        .update(recordSchedules)
+        .set(values)
+        .where(eq(recordSchedules.id, id))
+        .returning(),
+    );
   }
 
   async delete(id: string) {
-    await this.db.delete(recordSchedules).where(eq(recordSchedules.id, id));
+    changedRow(
+      await this.db
+        .delete(recordSchedules)
+        .where(eq(recordSchedules.id, id))
+        .returning({ id: recordSchedules.id }),
+    );
   }
 
   async countActiveOf(owner: string) {

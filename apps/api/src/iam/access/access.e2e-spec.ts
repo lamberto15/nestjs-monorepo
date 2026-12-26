@@ -169,9 +169,7 @@ describe('access control (e2e)', () => {
           const waiting = await db()
             .select({ query: sql`query` })
             .from(sql`pg_stat_activity`)
-            .where(
-              sql`wait_event_type = 'Lock' and query like 'insert into "user_roles"%'`,
-            );
+            .where(sql`wait_event_type = 'Lock' and query like '%roles"%'`);
           expect(waiting).toHaveLength(1);
         });
       }),
@@ -179,6 +177,38 @@ describe('access control (e2e)', () => {
     const answer = await save;
     expect(answer.statusCode).toBe(409);
     expect(answer.json().code).toBe('conflict');
+  });
+
+  it('answers 409, not a deadlock, when a role is deleted while it is given again', async () => {
+    const created = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `racing-${randomUUID().slice(0, 8)}`,
+      permissions: [],
+    });
+    const roleId = created.json().id as string;
+    const target = await member(app, admin.tenantId, [roleId]);
+    let save!: ReturnType<typeof call>;
+    await app.get(Tenancy).run(admin.tenantId, () =>
+      db().transaction(async (tx) => {
+        // As a deletion does: the role first, its grants after.
+        await tx
+          .select({ id: roles.id })
+          .from(roles)
+          .where(eq(roles.id, roleId))
+          .for('update');
+        save = call('PATCH', `/v1/access/users/${target.id}`, admin.headers, {
+          roleIds: [roleId],
+        });
+        await vi.waitFor(async () => {
+          const waiting = await db()
+            .select({ query: sql`query` })
+            .from(sql`pg_stat_activity`)
+            .where(sql`wait_event_type = 'Lock' and query like '%roles"%'`);
+          expect(waiting).toHaveLength(1);
+        });
+        await tx.delete(roles).where(eq(roles.id, roleId));
+      }),
+    );
+    expect((await save).statusCode).toBe(409);
   });
 
   it('refuses a role save or delete from a stale read: 412 with If-Match', async () => {
@@ -263,6 +293,45 @@ describe('access control (e2e)', () => {
         code: 'reauthentication_required',
       });
     }
+  });
+
+  it('deletes a role once when two delete it at once', async () => {
+    const created = await call('POST', '/v1/access/roles', admin.headers, {
+      name: `twice-${randomUUID().slice(0, 8)}`,
+      permissions: [],
+    });
+    const { id } = created.json<{ id: string }>();
+    let deletes!: ReturnType<typeof call>[];
+    await app.get(Tenancy).run(admin.tenantId, () =>
+      db().transaction(async (tx) => {
+        await tx.select().from(roles).where(eq(roles.id, id)).for('update');
+        // Both find the role, then wait for its row.
+        deletes = [1, 2].map(() =>
+          call('DELETE', `/v1/access/roles/${id}`, admin.headers),
+        );
+        for (const sent of deletes) void sent.then(() => undefined);
+        await vi.waitFor(async () => {
+          const waiting = await db()
+            .select({ query: sql`query` })
+            .from(sql`pg_stat_activity`)
+            .where(
+              sql`datname = current_database() and wait_event_type = 'Lock' and query like '%from "roles"%for update'`,
+            );
+          expect(waiting).toHaveLength(2);
+        }, 5000);
+      }),
+    );
+    const statuses = (await Promise.all(deletes)).map((r) => r.statusCode);
+    expect(statuses.sort()).toEqual([204, 404]);
+    const audited = await app.get(Tenancy).run(admin.tenantId, () =>
+      db()
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.action, 'role.deleted'), eq(auditLog.targetId, id)),
+        ),
+    );
+    expect(audited).toHaveLength(1);
   });
 
   describe('safeguards', () => {

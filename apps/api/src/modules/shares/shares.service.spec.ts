@@ -78,6 +78,7 @@ describe('SharesService', () => {
       subject: 'Note',
       recordId: 'n1',
     });
+    repository.revoke.mockResolvedValue({ id: 's1' });
     await service.revoke(user, record, 's1');
     expect(access.can).not.toHaveBeenCalled();
     expect(repository.revoke).toHaveBeenCalledWith('s1', 'user:user-1');

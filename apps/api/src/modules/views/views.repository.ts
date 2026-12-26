@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, count, eq, getColumns, inArray, or, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -67,16 +68,22 @@ export class ViewsRepository {
   }
 
   async update(id: string, values: Partial<typeof savedViews.$inferInsert>) {
-    const [updated] = await this.db
-      .update(savedViews)
-      .set(values)
-      .where(eq(savedViews.id, id))
-      .returning();
-    return updated!;
+    return changedRow(
+      await this.db
+        .update(savedViews)
+        .set(values)
+        .where(eq(savedViews.id, id))
+        .returning(),
+    );
   }
 
   async delete(id: string) {
-    await this.db.delete(savedViews).where(eq(savedViews.id, id));
+    changedRow(
+      await this.db
+        .delete(savedViews)
+        .where(eq(savedViews.id, id))
+        .returning({ id: savedViews.id }),
+    );
   }
 
   /** The unit's id as stored, if there is one. */

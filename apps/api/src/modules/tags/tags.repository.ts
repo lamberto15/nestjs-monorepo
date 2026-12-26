@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -78,16 +79,18 @@ export class TagsRepository {
   }
 
   async update(id: string, values: Partial<Tag>) {
-    const [updated] = await this.db
-      .update(tags)
-      .set(values)
-      .where(eq(tags.id, id))
-      .returning();
-    return updated!;
+    return changedRow(
+      await this.db.update(tags).set(values).where(eq(tags.id, id)).returning(),
+    );
   }
 
   async delete(id: string) {
-    await this.db.delete(tags).where(eq(tags.id, id));
+    changedRow(
+      await this.db
+        .delete(tags)
+        .where(eq(tags.id, id))
+        .returning({ id: tags.id }),
+    );
   }
 
   /** Locks a record's row until the commit. */

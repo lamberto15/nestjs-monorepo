@@ -23,6 +23,7 @@ import {
   userRoles,
 } from './access.tables.js';
 import type { PermissionInput } from './permissions.js';
+import { changedRow } from '../../core/database/changed-row.js';
 
 export type Role = typeof roles.$inferSelect;
 
@@ -66,7 +67,12 @@ export class RolesRepository {
   }
 
   async delete(id: string) {
-    await this.db.delete(roles).where(eq(roles.id, id));
+    changedRow(
+      await this.db
+        .delete(roles)
+        .where(eq(roles.id, id))
+        .returning({ id: roles.id }),
+    );
   }
 
   /**
@@ -96,6 +102,20 @@ export class RolesRepository {
       .from(roles)
       .where(eq(roles.id, id))
       .for('update');
+  }
+
+  /**
+   * Keeps these roles from being deleted until the transaction ends. Taken
+   * before grants are replaced: a role's deletion locks the role, then its
+   * grants, and the other way round is a deadlock.
+   */
+  async lockForGrant(ids: string[]) {
+    await this.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(inArray(roles.id, ids))
+      .orderBy(asc(roles.id))
+      .for('key share');
   }
 
   /** Locks the role of this key (the built-in Administrator's row is the lock of its holders). */

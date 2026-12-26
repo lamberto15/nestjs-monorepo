@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import { roles, userRoles } from '../access/access.tables.js';
 import { liveGrant } from '../access/roles.service.js';
 import { memberships } from '../auth/auth.tables.js';
@@ -82,12 +83,13 @@ export class BreakGlassRepository {
   }
 
   async end(id: string, endedAt: Date) {
-    const [updated] = await this.db
-      .update(breakGlassGrants)
-      .set({ endedAt })
-      .where(eq(breakGlassGrants.id, id))
-      .returning();
-    return updated!;
+    return changedRow(
+      await this.db
+        .update(breakGlassGrants)
+        .set({ endedAt })
+        .where(eq(breakGlassGrants.id, id))
+        .returning(),
+    );
   }
 
   async findOf(

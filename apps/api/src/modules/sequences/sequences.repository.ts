@@ -2,6 +2,7 @@ import { InjectTransaction } from '@nestjs-cls/transactional';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, getColumns, ne, or, sql } from 'drizzle-orm';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -188,16 +189,22 @@ export class SequencesRepository {
   }
 
   async updateSeries(id: string, values: Partial<NewSeries>) {
-    const [updated] = await this.db
-      .update(namingSeries)
-      .set(values)
-      .where(eq(namingSeries.id, id))
-      .returning();
-    return updated!;
+    return changedRow(
+      await this.db
+        .update(namingSeries)
+        .set(values)
+        .where(eq(namingSeries.id, id))
+        .returning(),
+    );
   }
 
   async deleteSeries(id: string) {
-    await this.db.delete(namingSeries).where(eq(namingSeries.id, id));
+    changedRow(
+      await this.db
+        .delete(namingSeries)
+        .where(eq(namingSeries.id, id))
+        .returning({ id: namingSeries.id }),
+    );
   }
 
   /** No series of the subject is the default any more (but `except`). */

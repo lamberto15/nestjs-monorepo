@@ -17,6 +17,7 @@ import {
 } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { changedRow } from '../../core/database/changed-row.js';
 import type { ListQuery } from '../../core/http/list-query.js';
 import {
   afterCursor,
@@ -88,12 +89,13 @@ export class ApprovalsRepository {
   }
 
   async update(id: string, values: Partial<RequestValues>) {
-    const [updated] = await this.db
-      .update(approvalRequests)
-      .set(values)
-      .where(eq(approvalRequests.id, id))
-      .returning();
-    return updated!;
+    return changedRow(
+      await this.db
+        .update(approvalRequests)
+        .set(values)
+        .where(eq(approvalRequests.id, id))
+        .returning(),
+    );
   }
 
   /** Marks round `round`'s outcome applied, if it still has `status` and isn't marked yet. */
