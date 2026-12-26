@@ -39,6 +39,7 @@ reportError(error);
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none (export off) | The Nestrix server or any collector. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | none | The collector's credential, `name=value,name=value`. `_FILE` works. |
 | `NESTRIX_SAMPLE_RATE` | all traces | Share of traces Nestrix sends, 0 to 1. Failed requests are always sent. |
+| `NESTRIX_PROFILER` | `off` | Lets an admin of the Nestrix server take a CPU profile of each process, from its **Profiler** tab. The endpoint must be that server, not a collector. |
 | `TRACE_USERS` | `on` | Puts the caller's ids on traces. `off` keeps traces anonymous. |
 
 ## Limits
