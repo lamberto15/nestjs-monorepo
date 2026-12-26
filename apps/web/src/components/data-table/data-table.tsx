@@ -214,12 +214,7 @@ function DataTableBody<TData extends RowData>({
   return (
     <TableBody>
       {rows.map((row) => (
-        <DataTableRow
-          key={row.id}
-          row={row}
-          columns={table.options.columns}
-          onRowClick={onRowClick}
-        />
+        <DataTableRow key={row.id} row={row} onRowClick={onRowClick} />
       ))}
     </TableBody>
   );
@@ -227,8 +222,6 @@ function DataTableBody<TData extends RowData>({
 
 interface DataTableRowProps<TData extends RowData> {
   row: Row<DataTableFeatures, TData>;
-  /** Not read: new columns draw the row again (its cells close over more than the row). */
-  columns: unknown;
   onRowClick?: (row: TData) => void;
 }
 

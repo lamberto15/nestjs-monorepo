@@ -324,18 +324,23 @@ function useDataTable<TData extends RowData>({
   }
 
   // A row remembers what its columns' accessors gave, so new columns (a name
-  // that arrived, another time zone) need new rows. Not for a client table:
-  // new rows send it back to its first page.
-  const rows = React.useMemo(
-    () => (isServer ? [...data] : data),
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `columns` is why.
-    [data, columns, isServer],
-  );
+  // that arrived, another time zone) need new rows.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- `columns` is why.
+  const rows = React.useMemo(() => [...data], [data, columns]);
+  // New rows send a table that pages its own back to the first page: not when
+  // only the columns changed (TanStack Table's `autoResetPageIndex`).
+  const shown = React.useRef({ data, columns });
+  React.useEffect(() => {
+    shown.current = { data, columns };
+  }, [data, columns]);
+  const { data: shownData, columns: shownColumns } = shown.current;
+  const keepsPage = data === shownData && columns !== shownColumns;
   const timeZone = useTimeZone();
 
   const table = useTable(
     {
       ...props,
+      ...(keepsPage && { autoResetPageIndex: false }),
       data: rows,
       meta: { ...meta, timeZone },
       features: dataTableFeatures,

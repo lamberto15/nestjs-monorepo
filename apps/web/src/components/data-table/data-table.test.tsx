@@ -7,11 +7,21 @@ import { renderComponent } from '@/test/render-component';
 import { DataTable } from './data-table';
 
 type Row = { id: string; unitId: string };
-const data: Row[] = [{ id: '1', unitId: 'u1' }];
+const data: Row[] = [
+  { id: '1', unitId: 'u1' },
+  { id: '2', unitId: 'u2' },
+];
 
 /** Names looked up in a second query, which the columns close over. */
-function Rows({ mode }: { mode: 'server' | 'client' }) {
+function Rows({
+  mode,
+  inline,
+}: {
+  mode: 'server' | 'client';
+  inline?: boolean;
+}) {
   const [names, setNames] = useState<Record<string, string>>({});
+  const [rows, setRows] = useState(data);
   const columns = useMemo(
     () => [
       {
@@ -30,22 +40,28 @@ function Rows({ mode }: { mode: 'server' | 'client' }) {
     [names],
   );
   const { table } = useDataTable<Row>({
-    data,
-    columns,
+    data: rows,
+    // New ones on every render, as a page that forgot its useMemo.
+    columns: inline ? [...columns] : columns,
     getRowId: (row) => row.id,
-    ...(mode === 'server' ? { mode, pageCount: 1 } : { mode }),
+    ...(mode === 'server'
+      ? { mode, pageCount: 1 }
+      : { mode, initialState: { pagination: { pageIndex: 0, pageSize: 1 } } }),
   });
   return (
     <DataTable table={table} aria-label="Rows">
-      <button onClick={() => setNames({ u1: 'North' })}>Names arrive</button>
+      <button onClick={() => setNames({ u1: 'North', u2: 'South' })}>
+        Names arrive
+      </button>
+      <button onClick={() => setRows([...data])}>Rows arrive</button>
     </DataTable>
   );
 }
 
-const show = (mode: 'server' | 'client') =>
+const show = (mode: 'server' | 'client', inline?: boolean) =>
   renderComponent(
-    <NuqsTestingAdapter>
-      <Rows mode={mode} />
+    <NuqsTestingAdapter hasMemory>
+      <Rows mode={mode} inline={inline} />
     </NuqsTestingAdapter>,
   );
 
@@ -59,11 +75,32 @@ describe('DataTable', () => {
     expect(screen.getByText('value North')).toBeVisible();
   });
 
-  it('does so for the cells of a table that pages its own rows', async () => {
+  it.each([
+    ['kept', false],
+    ['new on every render', true],
+  ])(
+    'stays on its page when it pages its own rows, its columns %s',
+    async (_name, inline) => {
+      await show('client', inline);
+      expect(await screen.findByText('cell u1')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+      expect(await screen.findByText('cell u2')).toBeVisible();
+      fireEvent.click(screen.getByText('Names arrive'));
+      expect(await screen.findByText('cell South')).toBeVisible();
+      expect(screen.getByText('value South')).toBeVisible();
+      // The reset, were there one, comes after the render.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.getByText('cell South')).toBeVisible();
+    },
+  );
+
+  it('goes back to its first page when its rows change', async () => {
     await show('client');
     expect(await screen.findByText('cell u1')).toBeVisible();
-    fireEvent.click(screen.getByText('Names arrive'));
-    expect(screen.getByText('cell North')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+    expect(await screen.findByText('cell u2')).toBeVisible();
+    fireEvent.click(screen.getByText('Rows arrive'));
+    expect(await screen.findByText('cell u1')).toBeVisible();
   });
 
   it('gives the whole of a text it cuts, and only then', async () => {
