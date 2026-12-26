@@ -20,7 +20,7 @@ pnpm create nestjs-monorepo my-app
 
 ## What you get
 
-| | |
+| Area | What is in it |
 | --- | --- |
 | **Tenants** | Many customers in one database, kept apart by PostgreSQL row-level security. Or one tenant, with a setting. |
 | **Sign-in** | Passwords, passkeys, magic links, two-factor, Google, Microsoft and GitHub, and each tenant's own SSO with SCIM. |
