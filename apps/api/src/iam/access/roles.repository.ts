@@ -104,6 +104,20 @@ export class RolesRepository {
       .for('update');
   }
 
+  /**
+   * Keeps these roles from being deleted until the transaction ends. Taken
+   * before grants are replaced: a role's deletion locks the role, then its
+   * grants, and the other way round is a deadlock.
+   */
+  async lockForGrant(ids: string[]) {
+    await this.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(inArray(roles.id, ids))
+      .orderBy(asc(roles.id))
+      .for('key share');
+  }
+
   /** Locks the role of this key (the built-in Administrator's row is the lock of its holders). */
   async lockByKey(key: string) {
     await this.db

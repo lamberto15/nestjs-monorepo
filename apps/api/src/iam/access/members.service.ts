@@ -174,6 +174,7 @@ export class MembersService implements OnModuleInit {
         }
         if (changes.roleIds && grants) {
           // Ended grants not given again are deleted here, never rewritten.
+          await this.roles.lockForGrant(changes.roleIds);
           await this.repository.deleteGrants(id);
           await this.writeRoles(id, changes.roleIds, grants.expiries);
         }

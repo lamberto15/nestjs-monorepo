@@ -369,6 +369,11 @@ export class RolesService {
     );
   }
 
+  /** In the transaction that replaces a holder's grants, before it takes the old ones away (RolesRepository). */
+  async lockForGrant(roleIds: string[]) {
+    if (roleIds.length) await this.repository.lockForGrant(roleIds);
+  }
+
   /** The roles exist in this tenant (400 otherwise) and the actor may grant each (403; `lasting`: checkGrant()). */
   async checkRoleGrant(
     actor: Principal,
