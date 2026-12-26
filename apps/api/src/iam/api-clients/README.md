@@ -52,7 +52,7 @@ All are for user sessions and tokens only: an API key never reaches them. With `
 | `GET /v1/access/clients` | any access admin | list clients, never their keys |
 | `GET /v1/access/clients/{id}` | any access admin | one client |
 | `POST /v1/access/clients` | `Access.manageClients` | create it; the key is in the response (409 `client_name_taken`) |
-| `POST /v1/access/clients/{id}/rotate` | `Access.manageClients` | new key; old ones stop after `graceSeconds` (0: now) |
+| `POST /v1/access/clients/{id}/rotate` | `Access.manageClients` | new key; old ones stop after `graceSeconds` (default 0: at once) |
 | `DELETE /v1/access/clients/{id}/keys/{keyId}` | `Access.manageClients` | revoke one key now |
 | `PATCH /v1/access/clients/{id}` | `Access.manageClients` | revoke or reactivate; roles, unit, allowlist, rate limit |
 | `DELETE /v1/access/clients/{id}` | `Access.manageClients` | delete it, its keys and grants; the audit log stays |

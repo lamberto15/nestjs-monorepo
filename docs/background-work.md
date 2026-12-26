@@ -79,6 +79,8 @@ run() {
 }
 ```
 
+`queueDue()` walks the tenants: `this.tenancy.forEachTenant(jobKey, () => …)` runs the callback once in each active tenant's scope ([tenancy](../apps/api/src/core/tenancy/README.md)).
+
 - **`@WithoutOverlapping()`** keeps a slow run from being started again.
 - **Where jobs fire:** only in a process that runs workers and has `SCHEDULER` on. A restricted [app mode](../apps/api/src/modules/mode/README.md) stops them.
 - **Locks** live in PostgreSQL (the `locks` table), on the database's clock. For a lock of your own, use `Locks.withLock()` ([core/locks](../apps/api/src/core/locks/README.md)).

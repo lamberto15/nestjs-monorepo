@@ -71,7 +71,7 @@ A tenant's rows outside the declared tables (a package's own store) need a provi
 
 Under row-level security, PostgreSQL would read all of a tenant's rows for a word match (`@@`), whatever the index. So a tenant table with a `search` column (a `tsvector`) and a GIN index on `(tenant_id, search)` gets a function at every migrate: `tenant_search.<table>()`. `searchIndex()` of [modules/records](../../modules/records/README.md) declares the index.
 
-Ask through `isolation.matching(table, query, { newest, most })`. It returns the ids of the tenant's matching rows, newest first. Read the rows by id, under the wall.
+Ask through `isolation.matching(table, query, { newest, most })`. It gives SQL for a `FROM`: one row with the matching `ids`, newest first, and `complete`. When more than `most` rows match, `ids` holds the `newest` of them and `complete` is false. Read the rows by id, under the wall.
 
 - The function runs as `<owner role>_search`: no login, no `BYPASSRLS`, `SELECT` on `id` and the index's columns only.
 - One more policy on each searched table (`<table>_search`) lets that role read. The function keeps to the tenant by the same setting as the other policies. The migrate check accepts that policy for that role only.

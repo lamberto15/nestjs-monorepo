@@ -106,10 +106,10 @@ Users only. `configure` is never allowed while impersonating. No seeded role has
 
 - A bad definition is a 400 `validation_failed` naming `condition` or `actions.<n>`.
 - A condition that reads a field you may not see is a 403 `field_forbidden`.
-- A change of trigger, condition or actions is a new `version`. An active rule becomes a draft again.
+- A change of trigger, field, condition or actions is a new `version`. An active rule becomes a draft again.
 - Audited: `automation-rule.created`, `.updated`, `.deleted`, `.activated`, `.disabled`.
 
-A simulation reads the most recently changed records you may read, or `recordIds`, at most `limit` (50). It says `truncated` when it hit the limit. It does not replay a `field` trigger (`triggerSimulated: false`). Nothing is written or sent.
+A simulation reads the most recently changed records you may read, or `recordIds`, at most `limit` (default 20, 50 at most). It says `truncated` when it hit the limit. It does not replay a `field` trigger (`triggerSimulated: false`). Nothing is written or sent.
 
 ## Settings
 

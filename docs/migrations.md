@@ -23,7 +23,7 @@ A table declared with `tenantTable()` gets its row-level security policies in th
 - **Never edit, rename or delete a merged migration.** Databases that ran it keep the old version. CI fails the pull request.
 - **Two releases to drop a column.** The migration runs while the old release still serves. Stop using the column in one release, and drop it in the next.
 - **Two branches changed the same table?** Delete your migration, merge, and generate it again.
-- **Changing rows of a tenant table:** row-level security binds the owner too, so an `UPDATE` finds nothing. Put `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` before it, and `FORCE` after it.
+- **Changing rows of a tenant table:** row-level security binds the owner too (unless it is a superuser or has `BYPASSRLS`), so an `UPDATE` finds nothing. Put `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` before it, and `FORCE` after it.
 
 On a pull request, CI reports drops, renames and type changes ([CI](ci.md)).
 
@@ -49,7 +49,7 @@ If it fails, it leaves an `INVALID` index: `DROP INDEX CONCURRENTLY` it, then mi
 ## What happens during a migration
 
 - One process migrates at a time. A second one waits, and finds nothing to do.
-- All pending migrations run in one transaction: they apply together or not at all.
+- All pending migrations run in one transaction: they apply together or not at all. A `CONCURRENTLY` one runs alone, after those before it are saved.
 - A statement that can't get its lock within half a second lets go of everything and starts again, up to 30 times. People using the app don't queue behind it.
 - If it still fails, a long transaction is in the way (a backup, a report). Run it again once that has ended.
 

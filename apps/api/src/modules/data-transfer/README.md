@@ -35,11 +35,11 @@ The columns are:
 - The owner and each `user` field by name ([people](../people/README.md)); the unit by name.
 - `createdAt`.
 
-A CSV starts with a byte-order mark, and formula-like text is quoted. An Excel file has a frozen header and date cells.
+A CSV starts with a byte-order mark. In both formats, text that looks like a formula gets a leading apostrophe. An Excel file has a frozen header and date cells.
 
 ## Imports
 
-Get a file to fill from `GET /v1/data/imports/{name}/template`. The Excel one has a guide sheet, text formatting on text columns and dropdowns.
+Get a file to fill from `GET /v1/data/imports/{name}/template`. The Excel one has a guide sheet, text formatting on text columns and dropdowns. Both have an example row: delete it, or it is imported.
 
 ```bash
 curl -X POST http://localhost:3000/v1/data/imports \
@@ -51,7 +51,7 @@ The request is multipart:
 
 | Field | Does |
 | --- | --- |
-| `name`, `file` | What to import, and the CSV or `.xlsx` file. |
+| `name`, `file` | What to import, and the CSV or `.xlsx` file. Only the first sheet of a workbook is read. |
 | `dryRun` | Writes nothing. `created` and `updated` say what would happen. |
 | `matchOn` | The id or a unique field. A row then updates the readable record that key finds. |
 | `mapping` | JSON: file header to template column, or `null` to skip it. |
@@ -232,7 +232,7 @@ The app does not start unless:
 | --- | --- | --- |
 | `GET /v1/data` | You | What you may export and import, and your import limits. |
 | `POST /v1/data/exports` | Read the data | Starts an export. 202; 400, 403 `field_forbidden`, 404, 429. |
-| `POST /v1/data/imports` | May import it | Starts an import. 202; 400, 403, 404, 429. |
+| `POST /v1/data/imports` | May import it | Starts an import. 202; 400, 403, 404, 413 (over the size limit), 415 (another type), 429. |
 | `GET /v1/data/imports/{name}/template` | May import it | A file to fill (`?format=`, `?timezone=`). 404. |
 | `GET /v1/data/imports/{name}/mappings` | May import it | The saved mappings. 404. |
 | `POST /v1/data/imports/{name}/mappings` | May import it | Saves one. 400, 404, 409 `import_mapping_taken`. |
@@ -266,7 +266,7 @@ A tenant's administrator may lower the two import limits. A value above the depl
 ## Limits
 
 - **Import limits.** They are fixed when the file is uploaded.
-  - At the row limit, or past 10,000 refused rows, the import stops and finishes. What was written stays.
+  - At the row limit, or past 10,000 errors (a row may have several), the import stops and finishes. What was written stays.
   - `stopped` and the errors CSV's last line name the first row not read, and why.
   - A file over 1,000 columns (to its last named one) is refused. So is a row of more than 16,384 cells.
 - **How many a person may start.** For one user or API client:
@@ -274,7 +274,7 @@ A tenant's administrator may lower the two import limits. A value above the depl
   - 5 waiting or running at once in a tenant (429 `too_many_transfers`). A report run by hand counts.
   - Account exports have the same two limits, counted apart.
   - Scheduled reports and a tenant's export are not counted or refused.
-- The workers run two exports or imports at a time, for everyone.
+- Each worker process runs two exports or imports at a time, for everyone.
 - A saved mapping has at most 200 columns, and an import at most 50 mappings.
 - A code page other than UTF-8 is read as Windows-1252.
 

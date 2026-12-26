@@ -24,17 +24,25 @@ The target is then the record's path (`invoices`), and the template is one creat
 For anything else, declare a target yourself:
 
 ```ts
-import { RecurrenceModule } from '../../modules/recurrence/recurrence.module.js';
+import { ScheduleTargetRegistration } from '../../modules/recurrence/recurrence.targets.js';
 
-imports: [
-  RecurrenceModule.forFeature({
-    name: 'notes',
-    subject: 'Note',
-    schema: createNoteSchema,
-    create: (principal, row) => notes.create(principal, row),
-  }),
+providers: [
+  {
+    provide: ScheduleTargetRegistration,
+    inject: [NotesService],
+    useFactory: (notes: NotesService) =>
+      new ScheduleTargetRegistration({
+        name: 'notes',
+        subject: 'Note',
+        schema: createNoteSchema,
+        create: (principal, row) =>
+          notes.create(principal, createNoteSchema.parse(row)),
+      }),
+  },
 ]
 ```
+
+A target that needs no service goes in `RecurrenceModule.forFeature({ … })`, in the module's imports.
 
 - The owner must be allowed `create` on `subject` (`action` or `allowed(principal)` change that).
 - `create` runs in the occurrence's transaction. Throw to fail the attempt.

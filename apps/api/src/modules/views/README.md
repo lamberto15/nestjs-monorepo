@@ -7,7 +7,7 @@ Saved views: a list's filters, sort and columns, kept under a name. They work fo
 - **Every list:** each record's, the users', the audit log's and the sign-ins'. No record opts in.
 - **Visibility:**
   - `private` (the default): yours alone.
-  - `unit`: shared with a unit you belong to, or any unit with `Access.manageViews`.
+  - `unit`: shared with a unit you belong to, or any unit with `Access.manageViews` (a manager outside that unit doesn't see it afterwards, unless it is theirs).
   - `tenant`: shared with everyone; needs `Access.manageViews`.
 - **Who changes a view:** its owner. A shared view, also a view manager (`Access.manageViews`). Only the owner makes it private.
 - **Checked twice:** a view is validated against the list as it is now, when saved and when applied.

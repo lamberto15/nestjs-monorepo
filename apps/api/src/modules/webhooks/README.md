@@ -163,7 +163,7 @@ A client's own routes need its API key, and another client's endpoint or deliver
 
 | Variable | Default | Does |
 | --- | --- | --- |
-| `WEBHOOKS_ALLOW_LOOPBACK` | `off` | Allows `http` to 127.0.0.1 and localhost. Never in production. |
+| `WEBHOOKS_ALLOW_LOOPBACK` | `off` | Allows `http` to 127.0.0.1 (not to the name `localhost`). Never in production. |
 | `WEBHOOKS_WORKER` | `on` | This process sends deliveries. It also needs a worker `APP_ROLE`. |
 | `WEBHOOKS_DELIVERY_RETENTION_DAYS` | `30` | Deletes finished deliveries older than this, nightly at 03:35 UTC. |
 

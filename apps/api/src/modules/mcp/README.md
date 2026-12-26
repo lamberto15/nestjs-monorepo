@@ -144,7 +144,7 @@ In read-only mode the endpoint answers. A tool that declares `readOnlyHint` runs
   - Break-glass, account deletion and the avatar upload.
   - Health checks, the API document and `/.well-known`.
   - Routes marked `@AgentExclude()` or `@ApiExcludeEndpoint()`.
-- An API client's MCP message counts as `POST /v1/mcp` in usage.
+- An API client's MCP message counts as `POST /v1/mcp` in usage. The route a tool calls counts too, so such a call takes two of a daily quota.
 
 ## How it works
 

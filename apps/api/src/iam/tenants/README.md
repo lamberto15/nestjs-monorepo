@@ -11,7 +11,7 @@ How a tenant is made, run and deleted: sign-up, switching tenant, the operators'
 - **Sign-up reveals nothing.** It always answers 202 `{ accepted: true }`, before it looks, so timing tells nothing either. An address with an account is left as it is, and its owner is mailed instead.
 - **A switch** moves a browser session into another of your tenants. The session is rotated, and a recent sign-in does not carry over. Never while impersonating.
 - **Operators** manage tenants from the operators' tenant. Every change is audited there and in the tenant (a frozen tenant's own log takes no entry).
-- **The operators' tenant is protected.** It is never deactivated, deleted or given another slug. No other tenant may take `OPERATOR_TENANT`'s slug.
+- **The operators' tenant is protected.** It is never deactivated or deleted. With `TENANCY=multi` it also keeps its slug. No other tenant may take `OPERATOR_TENANT`'s slug.
 - **Deactivation** ends the tenant's sessions and refresh tokens, and closes its realtime sockets. Its API keys and jobs stop. Nothing is deleted, and reactivating revives no old session.
 - **Deletion** waits `TENANT_DELETION_GRACE_DAYS`, then a nightly job (04:30 UTC) erases it. The accounts stay.
 - **Unverified sign-ups' tenants** are erased after 7 days (nightly, 04:15 UTC).
@@ -88,7 +88,7 @@ A non-operator gets 403 `operator_required` on `/v1/tenants`, whatever their rol
 
 - **Sign-up limits:** 5 per address and email, and 5 per email from anywhere, in 15 minutes; 10 a minute per address. A bot check applies when on.
 - **Never `administrator`** in `SIGN_UP_ROLES`.
-- **A domain** is never an IP, a port, a reserved name or the app's own domain or one under it.
+- **A domain** is never an IP, a port, a reserved name or the host of `APP_URL` or one under it.
 - **One domain, one tenant:** a second tenant proving it gets an error on the check.
 
 ## Remove it

@@ -6,8 +6,8 @@ Sends mail through a queue. The request renders the mail, and a worker sends it,
 
 - **Queued:** `send()` renders the template and returns. A worker sends it.
 - **Retries:** 10 attempts with exponential backoff from 30 s, about four hours. A permanent refusal fails at once.
-- **Data in Redis:** a job holds the rendered mail, one-time links included. It is removed once sent, and a failed one after a day.
-- **Layout:** every HTML body is wrapped in `core/mail/templates/layout.html`.
+- **Data in Redis:** a job holds the rendered mail, one-time links included. It is removed once sent, and a failed one after a day, when a later one fails.
+- **Layout:** the HTML body of a template is wrapped in `core/mail/templates/layout.html`.
 - **Languages:** `<name>.<locale>.html` is used for the mail's `locale`.
 - **Delivery modes:** `all`, `essential` or `off`. A withheld mail is logged and not queued.
 - **Metrics:** `mail_sent`, `mail_withheld{reason}` (`policy`, `budget`) and `mail_suppressed{reason}`.
@@ -72,7 +72,7 @@ Mark a provider with one of these decorators, and mail asks it. The shipped modu
 | `@MailSuppressionList()` | Which recipients the worker skips | [deliverability](../../modules/deliverability/README.md) |
 | `@MailBrand()` | The tenant's `{ name, color, logoUrl }`, available as `{{ brand.* }}` | [branding](../../modules/branding/README.md) |
 
-- A brand name also becomes the sender's name, unless the mail sets its own `from`.
+- A brand name also becomes the sender's name, unless `send()` is given a `from`.
 - If the policy cannot be read, `MAIL_DELIVERY` alone applies.
 - If the brand cannot be read, the mail goes unbranded.
 

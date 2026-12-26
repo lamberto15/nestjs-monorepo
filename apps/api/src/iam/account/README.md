@@ -10,7 +10,7 @@ The signed-in person's own account: passwords, email proof, sessions, tokens for
 - **Proving an address needs a `POST`**, so mail scanners that follow links cannot use it up. If a password was chosen before the proof (a sign-up), verifying also asks for it.
 - **Token clients** (mobile apps, CLIs) get a 15-minute access token and a single-use refresh token. A refresh token used twice revokes its whole family.
 - **Two-factor** is an authenticator app (TOTP) with recovery codes. Changing or removing it needs a session that passed the second factor.
-- **Passkeys** (WebAuthn): several named ones per account. A sign-in that verified the user (Touch ID, a PIN) counts for both factors.
+- **Passkeys** (WebAuthn): several named ones per account. A sign-in that verified the user (Touch ID, a PIN) counts for both factors in a browser. A token client still sends a code when two-factor is on.
 - **Passkey defences:** challenges work once; a signature counter lower than before is refused as a cloned authenticator; ceremonies in a cross-origin frame are refused.
 - **Magic links** work once, for 15 minutes, in the browser that asked. Only accounts with a proved address get one.
 - **Sign in with Google, Microsoft or GitHub.** There is no sign-up here: an account is created by invitation (or sign-up), then signs in.
@@ -38,7 +38,7 @@ The answer is `{ "accessToken", "refreshToken", "expiresIn" }`. With two-factor 
 
 In code:
 
-- **Security alerts** are published as the domain event `account.security-alerted` (`account.events.ts`: `{ userId, kind, args, tenantId, at }`). It is published in the change's transaction, and only with the outbox. modules/notifications stores it as an in-app notice; the mail is only sent here.
+- **Security alerts,** except that of a refresh token used twice, are published as the domain event `account.security-alerted` (`account.events.ts`: `{ userId, kind, args, tenantId, at }`). It is published in the change's transaction, and only with the outbox. modules/notifications stores it as an in-app notice; the mail is only sent here.
 - **`AccountOperations`** (exported) sets a password, removes two-factor and clears the lockout. The `pnpm ops` commands use it.
 
 ## Routes
@@ -116,7 +116,7 @@ A session gets a new id; a token client gets new tokens, and the family of the `
 
 A step-up accepts only an identity already connected to you. An OpenID Connect provider must report an authentication after the step-up began. GitHub cannot, so its step-up is weaker.
 
-### Passkeys (404 when `PASSKEYS=off`)
+### Passkeys (registering and signing in: 404 when `PASSKEYS=off`)
 
 | Route | Who | Does |
 |---|---|---|
@@ -126,7 +126,7 @@ A step-up accepts only an identity already connected to you. An OpenID Connect p
 | `PATCH /v1/auth/passkeys/{id}` | users, recent | Renames. |
 | `DELETE /v1/auth/passkeys/{id}` | users, recent | Removes. 409 `last_sign_in_method`. Audited and mailed. |
 | `POST /v1/auth/passkeys/sign-in/options` | public | Starts a sign-in, with or without an `email`. |
-| `POST /v1/auth/passkeys/sign-in` | public | Signs a browser in. A refusal is a 401 that says no more. |
+| `POST /v1/auth/passkeys/sign-in` | public | Signs a browser in. A refused passkey is a 401 that says no more. 403 `email_unverified` or `sso_required`. |
 | `POST /v1/auth/passkeys/token` | public | Signs a native app in. With two-factor on, send a code too. |
 | `POST /v1/auth/passkeys/reauthentication/options` | users | Options to re-authenticate. 10 per 15 minutes. |
 
@@ -175,7 +175,7 @@ Register each provider's redirect URI as `<APP_URL>/v1/auth/oidc/<provider>/call
 
 - **Passwords** are 12 to 128 characters. A tenant may ask for more.
 - **20 passkeys** per account.
-- **Two-factor locks** the account's second factor after five wrong codes.
+- **Two-factor locks** the account's second factor after five wrong codes within 15 minutes.
 - **Request limits** per 15 minutes: forgot password 5 per email and address and 5 per email (20 per address); reset 10; change 5; verify 10; resend (signed in) 3; email change 5; public resend 5; magic link 5 per email and address (30 a minute per address).
 
 ## Remove it

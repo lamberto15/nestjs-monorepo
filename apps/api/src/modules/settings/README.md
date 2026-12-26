@@ -62,7 +62,7 @@ Other hooks of `SettingsService`:
 
 - `restrict(SETTING, check)` puts a deployment ceiling on values (400 `setting_not_allowed`). What is already stored stays, so apply the ceiling when you read too.
 - `guardWrite(SETTING, check)` refuses a write by a caller with your own `code` (409), such as one that would lock the writer out.
-- `anyOn(FLAG, principal)` is true when the flag is true at any scope. Use it for policies where `true` is the strict side.
+- `anyOn(FLAG, principal)` is true when a stored value of the platform, the tenant, the person or one of their units is true. Rollouts, rules and the default don't count. Use it for policies where `true` is the strict side.
 - In a workflow, read a setting inside a step, so a replay sees the value the instance started with.
 
 ## Precedence

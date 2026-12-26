@@ -7,8 +7,8 @@ Human-readable numbers such as `INV-2026-00042`, gapless per tenant. They sit be
 - **A number is taken in the create's transaction.** A rollback leaves no gap, and two writes never get the same number.
 - **Administrators define formats**, called naming series, such as `INV-.YYYY.-.MM.-.#####`.
 - **A new record uses** the series its body names (`namingSeriesId`), else the first series by priority whose conditions hold, else the default, else the format in code.
-- **A format in code** is the subject's initials, per year, five digits. A series that prints the same carries on its counter.
-- **A number never changes** after it is assigned.
+- **A format in code** is the subject's initials (the first three letters of a one-word subject), per year, five digits. A series that prints the same carries on its counter.
+- **`number` never changes** after it is assigned. A numbered field of your own can still be edited.
 
 ## Use it
 
@@ -71,7 +71,7 @@ Parts are separated by dots.
 
 - A pattern has exactly one counter, at most 12 digits, and is at most 200 characters.
 - The counter needs a non-digit beside it: a separator, date part, variable or field.
-- **The counter is keyed by what the pattern prints around it.** It restarts when a date part changes, and each field value counts on its own. Two patterns that print the same share a counter.
+- **The counter is keyed by what the pattern prints around it.** It restarts when a date part changes, and each field value counts on its own. Two patterns of one subject that print the same share a counter.
 - A field or variable with no value is a 400 when a record is numbered.
 - A series may take its dates from a date field of the record (`dateField`).
 - A series may have up to 10 conditions (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`), all of which must hold.
@@ -90,7 +90,7 @@ Parts are separated by dots.
 | `POST /v1/naming-series/preview` | `Access.manageNamingSeries` | Shows what a pattern would give. 400 `validation_failed`. |
 | `POST /v1/naming-series` | `Access.manageNamingSeries` | Creates one; a subject's first is its default. 400, 409 `naming_series_conflict`. Audited. |
 | `PATCH /v1/naming-series/{id}` | `Access.manageNamingSeries` | Changes it, or makes it the default. 400, 409 `naming_series_conflict`. Audited. |
-| `DELETE /v1/naming-series/{id}` | `Access.manageNamingSeries` | Deletes it. Numbers and counters stay. The oldest series left becomes default. Audited. |
+| `DELETE /v1/naming-series/{id}` | `Access.manageNamingSeries` | Deletes it. Numbers and counters stay. If it was the default, the oldest one left takes its place. Audited. |
 | `PUT /v1/naming-series/{id}/counter` | `Access.manageNamingSeries` | Sets `current`; the next is `current + 1`. 409 below the last taken. Audited. |
 
 ## Settings

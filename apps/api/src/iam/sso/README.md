@@ -4,10 +4,10 @@ A tenant's own identity provider signs its people in, over OpenID Connect, OAuth
 
 ## What it does
 
-- **Connections** (OpenID Connect, OAuth 2.0, SAML) start off. Each sign-in is checked as described in [What is checked](#what-is-checked).
+- **Connections** (OpenID Connect, OAuth 2.0, SAML) start off, unless the request says `enabled`. Each sign-in is checked as described in [What is checked](#what-is-checked).
 - **Turning a connection off or deleting it** refuses a sign-in under way through it. It also ends the browser sessions and token clients' refresh families signed in through it (`method` claim `sso:<connection id>`). Their access tokens live out their minutes, refused where SSO is required.
 - **A sign-in lands on the web app** (`WEB_URL`, else `APP_URL`). A refusal adds `?error=sso_failed`; the reason is in the tenant's audit log (`auth.sign-in-failed`).
-- **A first sign-in** provisions the person just in time (`jitProvisioning`) or links the account of a proved address.
+- **A first sign-in** links the account of a proved address when it is an active member here. Anyone else is let in only with `jitProvisioning` on (off by default).
 - **Roles** come from the connection's default roles and group mappings, granted only within what the mapping's author could grant.
 - **Who may set it up:** adding a connection, turning one on, or changing who its provider is needs the ability to grant every role the tenant's members hold and the connection maps (403 `sso_administrator_required`; in practice an administrator). The provider can sign in any member with an address of a verified domain.
 - **"Who its provider is"** means its protocol settings: issuer, client, endpoints, keys, claim mapping, groups attribute.
@@ -48,7 +48,7 @@ when it turns it off, they need SSO. Then
 every session or token of the tenant not signed in through its own
 connection (an enabled one: turned off, it no longer counts) gets 403
 `sso_required` on every route save those marked
-`@WithoutSso()` (iam/auth: sign-out, the tenants list and switch, an
+`@WithoutSso()` (iam/auth: `GET /v1/auth/me`, sign-out, the tenants list and switch, an
 invitation's acceptance, signing out everywhere); public routes are
 untouched. A password or passkey sign-in asks first (see "How it plugs in").
 A break-glass read (iam/break-glass) is judged by the operators' own
@@ -116,7 +116,7 @@ by adding its `count`, whatever came back.
   NameID is refused (an identity needs a stable subject).
 - **OpenID Connect** (openid-client): the authorization code flow with
   PKCE, `state` (the browser's binding) and `nonce`; the ID token's
-  signature, `iss`, `aud`, `exp`; `email_verified` must be `true`.
+  signature, `iss`, `aud`, `exp`; `email_verified` must be `true` on a first sign-in.
 - **OAuth 2.0** (openid-client, no discovery): the authorization code flow
   with PKCE and `state` (the browser's binding), the configured client
   authentication; one user-info GET, mapped by the connection
@@ -180,7 +180,7 @@ by adding its `count`, whatever came back.
 | `GET /v1/scim/Users`, `POST /v1/scim/Users`, `GET /v1/scim/Users/{id}`, `PUT /v1/scim/Users/{id}`, `PATCH /v1/scim/Users/{id}`, `DELETE /v1/scim/Users/{id}` | the same | Users. |
 | `GET /v1/scim/Groups`, `POST /v1/scim/Groups`, `GET /v1/scim/Groups/{id}`, `PUT /v1/scim/Groups/{id}`, `PATCH /v1/scim/Groups/{id}`, `DELETE /v1/scim/Groups/{id}` | the same | Groups. |
 
-The `/v1/sso` routes take user sessions and access tokens. The SCIM routes allow 6000 requests a minute.
+The `/v1/sso` routes take user sessions and access tokens. The SCIM routes allow 6000 requests a minute from one address. The token's API client keeps its own limit too: 600 a minute for each route, unless you set its `rateLimitPerMinute`. Raise it before a large first sync.
 
 ## Settings
 
@@ -194,7 +194,7 @@ Client secrets and SAML keys are encrypted, so `DATA_ENCRYPTION_KEYS` is require
 
 - **A SAML response** holding or nesting more than 2,000 tags is refused. That is about 940 groups in one attribute, or 470 as separate attributes.
 - **A SCIM list** whose groups hold over 50,000 members together is a 400 `tooMany`.
-- **A SCIM PATCH** cannot grow a user past one request's size (100 KB).
+- **A SCIM PATCH** has at most 100 operations, and cannot grow a user past one request's size (100 KB).
 - **SCIM never deletes an account** and never keeps a password.
 - **"SSO required" never holds** API clients or impersonations.
 - **With every administrator locked out**, only the server's operator can turn it off, in the database (`sso_policies`).

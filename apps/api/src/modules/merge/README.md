@@ -93,7 +93,7 @@ Another module listens to the domain event `<item>.merged`, `{ subject, id, dupl
 import { defineEvent, OnDomainEvent } from '../../core/outbox/events.js';
 
 @OnDomainEvent(defineEvent<{ subject: string; id: string; duplicateId: string }>('invoice.merged'), { consumer: 'reports-merge' })
-async merged({ id, duplicateId }) {
+async merged({ id, duplicateId }: { id: string; duplicateId: string }) {
   // update … set recordId = id where recordId = duplicateId
 }
 ```

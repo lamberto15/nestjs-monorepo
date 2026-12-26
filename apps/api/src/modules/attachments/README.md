@@ -86,7 +86,7 @@ Upload routes also answer `attachment_upload_not_found` (404), `attachment_uploa
 ## Uploads
 
 - A file streams to the private disk ([storage](../storage/README.md)) under `tenants/<id>/attachments/`, after the right to the record is checked.
-- 415 when the type is not allowed or not the one declared. WAV, MP3, Ogg and FLAC are recognized too.
+- 415 when the type is not allowed or not the one declared. WAV, MP3, Ogg and FLAC are recognized, but allowed only when you add them to the allowed types.
 - 413 past `ATTACHMENT_MAX_MB`.
 - 422 `attachment_audio_too_long`. With a length limit set, 422 `attachment_audio_unreadable` when the header has no length.
 - 422 `quota_exceeded` from the `storageBytes` quota ([quotas](../quotas/README.md)). It counts files and versions, not thumbnails or unfinished uploads.
@@ -137,14 +137,14 @@ JPEG, PNG, WebP and GIF get a thumbnail and a preview ([images](../images/README
 
 ## Search inside files
 
-With `ATTACHMENT_TEXT_SEARCH=on`, the text of plain text, CSV, PDF and DOCX files is extracted on a worker, in a sandboxed thread (no environment, 256 MB of heap, and as much for what the file unpacks to). A file over a limit keeps no text and stays. A job every five minutes catches up. `GET /v1/search` merges the hits (`?subject=Attachment` for files only). Hits cover only records you may read now, clean files, never an issued document. Metric: `attachment_texts_extracted`.
+With `ATTACHMENT_TEXT_SEARCH=on`, the text of plain text, CSV, PDF and DOCX files is extracted on a worker, in a sandboxed thread (no environment, 256 MB of heap, and as much for what the file unpacks to). A file over a limit keeps no text and stays. The first 200,000 characters are kept. A job every five minutes catches up. `GET /v1/search` merges the hits (`?subject=Attachment` for files only). Hits cover only records you may read now, clean files, never an issued document. Metric: `attachment_texts_extracted`.
 
 ## Issued documents
 
 `attachStored()` with `locked` makes a file nobody removes (409 `attachment_locked`). With `fields`, the record fields it shows:
 
 - Whoever may not read every one of them gets 404 on the file, its download, versions and restore.
-- It stays in the record's list, so pages and `total` stay right. Its name shows as `<noun>.pdf`, and a filter or sort by name leaves it out.
+- It stays in the record's list, so pages and `total` stay right. Its name shows as the record's noun with the file's extension (`invoice.pdf`), and a filter or sort by name leaves it out.
 - `fields` is in no response. The text is never extracted. A share link includes it only when its own fields cover them.
 
 ## Limits

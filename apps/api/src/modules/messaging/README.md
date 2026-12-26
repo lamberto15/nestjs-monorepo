@@ -52,7 +52,7 @@ The device and phone routes are about the caller's own. They are for people: an 
 | `DELETE /v1/messaging/devices/{id}` | signed in | Deletes a device. 404 if not yours. |
 | `GET /v1/messaging/phone` | signed in | Shows your number, masked, and whether it is verified or opted out. |
 | `PUT /v1/messaging/phone` | signed in | Sets your number and texts a code. 400 `phone_invalid`, `phone_country_not_allowed`; 429 `sms_ip_limit`. 5 per 10 minutes. |
-| `POST /v1/messaging/phone/verify` | signed in | Confirms the code. 400 `code_invalid`, 404 with no number. 10 per 10 minutes. |
+| `POST /v1/messaging/phone/verify` | signed in | Confirms the code. 400 `code_invalid`, also with no number. 10 per 10 minutes. |
 | `DELETE /v1/messaging/phone` | signed in | Removes your number. |
 | `POST /v1/webhooks/sms/{provider}` | signed by the provider | Takes STOP and START. 401 `sms_signature_invalid`, 400 `sms_malformed`, 404 if that provider is not the configured one. 300 a minute. |
 

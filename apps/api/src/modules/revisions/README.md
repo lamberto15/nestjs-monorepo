@@ -60,7 +60,7 @@ A record you may not read is a 404. So is a revision number it lacks, or one you
 
 - Retention always keeps each record's latest revision, and every revision of a record under a legal hold ([holds](../../iam/holds/README.md)).
 - `changedByName` needs [people](../people/README.md); without it, it is null.
-- When a person is erased, their revisions stay and `changedBy` becomes `anonymized`. Revisions are not in the personal data export.
+- When a person is erased, their revisions stay and `changedBy` becomes `anonymized`. A record under a legal hold keeps it until the hold is released. Revisions are not in the personal data export.
 
 ## How it works
 

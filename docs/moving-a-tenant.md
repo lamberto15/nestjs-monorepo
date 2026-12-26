@@ -8,6 +8,7 @@ What moves, what doesn't, and how the archive is protected: [modules/tenant-move
 
 - **The same release** on both servers, migrated (`node dist/migrate`). The import refuses an archive of another schema.
 - **A fresh target database:** migrated, with the app **not yet started** on it. A first start makes a tenant and an administrator. The CLI never does.
+- **`TENANCY=single` on a fresh target.** With `multi`, the first start finds people already there, so it makes no operators' tenant.
 - **On a multi-tenant target,** the tenant's id and slug, and its people's addresses, must not be there yet.
 - **The target's own setup:** `DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS` (new keys: `keys:generate`), its disk (local or S3) and its `.env`.
 - **The tenant's quota plan** exists on the target ([below](#a-tenant-on-a-quota-plan)).
@@ -55,7 +56,7 @@ Each command shows what it will do and asks first. `--yes` skips the question, f
    pnpm ops tenant:export acme --out /backups/acme-move
    ```
 
-   - It first freezes the tenant. Every write is refused (503 `tenant_read_only`), by every instance and worker.
+   - It first freezes the tenant. Every write in the tenant is refused (503 `tenant_read_only`), by every instance and worker.
    - People already signed in keep reading. New sign-ins are refused.
    - Its API clients' webhook endpoints can't be created, changed, deleted, rotated, tested or retried.
    - It writes the encrypted archive and prints its **key once** (`tmk1.…`). Keep the key apart from the archive.

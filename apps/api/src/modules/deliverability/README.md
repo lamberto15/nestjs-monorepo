@@ -8,7 +8,7 @@ Keeps the mail the app sends out of the spam folder. Mail providers report bounc
 - **Keeps a suppression list** for the whole deployment, all tenants together. The mail worker asks it before every send.
 - **Hard bounce, complaint and manual entries** stay until removed.
 - **Soft bounces** suppress after `MAIL_SOFT_BOUNCE_THRESHOLD` in a row, then expire. A delivery resets the count.
-- **Essential mail** (`@EssentialMail()`) still reaches a complaint or soft-bounce address. It never reaches a hard bounce or a manual entry.
+- **Essential mail** (`@EssentialMail()`) still reaches a complaint or soft-bounce address. It never reaches a hard bounce or a manual entry, unless a later complaint replaced that entry's reason.
 - **Restricts mail per tenant** through the `mail.delivery` setting and the `mail.perDay` quota.
 
 ## Use it
@@ -29,7 +29,7 @@ POST /v1/mail/suppressions
 
 **To lift a wrong entry**, find it (`?address=`, or `?source=sendgrid&reason=hard_bounce`; `lastDetail` holds the provider's words) and delete it. A hard bounce is never lifted by itself.
 
-**Delivery rules** are settings, set per tenant ([settings](../settings/README.md), [quotas](../quotas/README.md)):
+**Delivery rules** are settings. A tenant has its own of the first two ([settings](../settings/README.md), [quotas](../quotas/README.md)):
 
 - `mail.delivery`: `all`, `essential` or `off`. Operators can enforce it for all tenants at `PUT /v1/settings/mail.delivery/platform`. `MAIL_DELIVERY` stays the ceiling.
 - `mail.perDay`: mails queued per tenant and UTC day.
@@ -43,7 +43,7 @@ The list routes are for the operators' tenant only, on top of the permission. Im
 | --- | --- | --- |
 | `GET /v1/mail/suppressions` | operator, `MailSuppression` `read` | Lists entries, newest first. Filter by `address`, `reason`, `source`, `suppressedAt`. `suppressedAt.isNull=true` shows addresses only being watched. |
 | `GET /v1/mail/suppressions/{id}` | operator, `read` | Shows one. |
-| `POST /v1/mail/suppressions` | operator, `create` | Adds a manual entry. 409 `suppression_exists`. Takes `Idempotency-Key`. Audited. |
+| `POST /v1/mail/suppressions` | operator, `create` | Adds a manual entry. 409 `suppression_exists`, also for an address only watched for soft bounces. Takes `Idempotency-Key`. Audited. |
 | `DELETE /v1/mail/suppressions/{id}` | operator, `delete` | Sends mail to the address again. Audited. |
 | `POST /v1/webhooks/mail/{provider}` | signed request | Takes a provider's report. 300 a minute. |
 
@@ -72,7 +72,7 @@ The report route refuses with these codes:
 
 ## Limits
 
-- The list itself is never cleaned up. An entry stays until removed, except expired soft bounces.
+- The list itself is never cleaned up. An entry stays until removed. An expired soft bounce stops counting the next time its address is written to.
 - Each event is recorded once, so a redelivered report changes nothing.
 - A person's own address entry and events are in their data export and are deleted with their account.
 - Metrics: `mail_events{provider,type}` and `mail_suppressions{reason}`.

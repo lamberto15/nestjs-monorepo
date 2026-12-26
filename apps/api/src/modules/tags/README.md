@@ -5,7 +5,7 @@ Labels on records, and filters by them. Administrators define the tags; whoever 
 ## What it does
 
 - **Per subject:** a tag belongs to one kind of record. Its name is unique there, whatever its case.
-- **On the record:** `tags`, part of its `ETag` (it changes only through the `PUT`).
+- **On the record:** `tags`, part of its `ETag`.
 - **On the list:** `?tag=<id>` and `?tag.in=<id>,<id>`. The list description has `capabilities.tags`.
 - **Own tables:** `tags` and `record_tags`. The record's table is not touched.
 - **Cleanup:** links of records deleted for good are removed. A merge gives the survivor the duplicate's tags too.
@@ -63,7 +63,7 @@ Automations get an `addTag` action (`{ tagId }`, a tag of the subject), for reco
 
 ## Limits
 
-- At most 50 tags per record.
+- A `PUT` takes at most 50 tags. An automation's `addTag` and a merge may go past that.
 - A name is at most 100 characters, a description 500.
 
 ## Remove it

@@ -103,7 +103,7 @@ The consent kinds are declared in `consent-kinds.ts`, their texts in `i18n/en.js
 - **Records they made stay.**
 - **After a legal hold on a record is released,** it runs `erase` again in that tenant the next night.
 
-`deleteNow(actor, userId)` does an operator's deletion at once (modules/tenant-move uses it), legal holds included.
+`deleteNow(actor, userId)` does an operator's deletion at once (modules/tenant-move uses it). It returns `false` for a person under a legal hold or a tenant's only administrator. The request then stays, and the nightly job does it once nothing stands in the way.
 
 ## Settings
 

@@ -76,7 +76,7 @@ The answer is `200 { "status": "applied" }` or `202 { "status": "pending", "appr
 
 ## Switching it on
 
-- Approval is off until the flag `<camelPath>.<action>Approval` (`invoices.publishApproval`) is on for the tenant or a unit, in [settings](../settings/README.md). `flag: false` always asks.
+- Approval is off until the flag `<camelPath>.<action>Approval` (`invoices.publishApproval`) is on for the tenant or a unit, in [settings](../settings/README.md). With `flag: false` no flag is needed: the policy alone decides.
 - The action runs at once when the flag is off, the policy is disabled, or its `when` condition does not hold.
 
 ## Policies

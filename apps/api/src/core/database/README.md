@@ -99,10 +99,10 @@ The migrate step makes and checks these roles after every migration. Every URL m
 |------|----------------|
 | `DATABASE_URL`, the app (api, worker) | No superuser, no `BYPASSRLS`, member of nothing, owns nothing, may `CREATE` nowhere. Reads and writes every table of `public` and the owner's schemas, except withheld columns (the audit log has some). |
 | `DATABASE_OWNER_URL`, the owner | Runs the migrations and makes the other roles. `CREATEROLE` is enough; a managed PostgreSQL's admin works. Only the migration needs it. |
-| `DATABASE_MAINTENANCE_URL`, maintenance | `BYPASSRLS`, for work across tenants ([core/tenancy](../tenancy/README.md)). It alone may empty a month. Give it to workers only. |
+| `DATABASE_MAINTENANCE_URL`, maintenance | `BYPASSRLS`, for work across tenants ([core/tenancy](../tenancy/README.md)). It alone may empty a month. Give it to the migration, which makes the role, and to the workers. |
 | `<owner role>_search` | No login. The [word searches](../tenancy/README.md#word-searches) run as it. The owner makes it. |
 
-- **The app role is made from its URL** if missing. An existing role's attributes are checked, never changed.
+- **The app role is made from its URL** if missing. An existing role's attributes are checked, not changed. Two things are set on it: `LOGIN`, and its URL's password when that one can't connect.
 - **The maintenance role** is made by an owner that is a superuser or has `BYPASSRLS` itself (some managed PostgreSQL admins do). Otherwise a superuser makes it once by hand, as the error says.
 - **Development needs nothing.** Outside production, the owner defaults to the superuser of `compose.dev.yaml` and the maintenance role to `app_maintenance`, both on `DATABASE_URL`'s server and database. The first start makes the roles.
 

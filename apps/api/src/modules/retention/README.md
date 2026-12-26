@@ -65,7 +65,7 @@ The app fails to start on a duplicate name, an anonymising rule without `anonymi
 
 **Files.** A file goes once no row of the table names it, whether the row was purged or a `set` emptied the column. The batch emits `retention.files-released` (`RETENTION_EVENTS`), and [storage](../storage/README.md) deletes the tenant's own files after the commit. Keys shared with another table's rows are not looked for: remove those in a `@RecordPurge()` of your own.
 
-**Per unit.** An override covers the unit itself, not its sub-units. Units with an override follow it, or are spared when `enabled: false`. The tenant's rule covers the rest.
+**Per unit.** An override covers the unit itself, not its sub-units. Units with an override follow it, or are spared when `enabled: false`. The tenant's rule covers the rest. Turning it off doesn't stop a unit whose own override is enabled.
 
 ## Routes
 

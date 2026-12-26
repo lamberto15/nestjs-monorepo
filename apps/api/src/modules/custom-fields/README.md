@@ -40,14 +40,14 @@ An administrator adds a field, then writes use it:
 POST /v1/custom-fields
 Content-Type: application/json
 
-{ "subject": "Invoice", "key": "poNumber", "label": "PO number", "type": "text" }
+{ "subject": "Invoice", "key": "po_number", "label": "PO number", "type": "text" }
 ```
 
 ```http
 PATCH /v1/invoices/{id}
 Content-Type: application/json
 
-{ "custom": { "poNumber": "PO-1001" } }
+{ "custom": { "po_number": "PO-1001" } }
 ```
 
 ## On a record
@@ -69,9 +69,10 @@ The record's own list route takes them:
 | Field | Filters and sorting |
 | --- | --- |
 | text types, marked `filterable` | the text operators |
-| number and date, marked `filterable` | the ordered operators |
-| select | `eq`, `in`, `notIn` |
-| multiSelect | `in` (holds any of) |
+| number and date, marked `filterable` | the ordered operators; a number also `in`, `notIn` |
+| boolean, marked `filterable` | `eq`, `ne` |
+| select, marked `filterable` | `eq`, `ne`, `in`, `notIn` |
+| multiSelect, marked `filterable` | `in` (holds any of) |
 | any filterable | `isNull` |
 | marked `sortable` | sort |
 | any | `fields=` |
@@ -109,7 +110,7 @@ Changes are audited as `customField.created`, `customField.updated` and `customF
 ## Limits
 
 - At most 100 active fields per subject.
-- **Keys are slugs and never reused.** `constructor` and `prototype` are refused.
+- **A key** starts with a lowercase letter, then has lowercase letters, digits and `_`, 50 characters at most. It is never reused. `constructor` and `prototype` are refused.
 - **While records hold values**, a type change is refused, except `text` to `longText` and `email` or `url` to `text` or `longText`. So is removing a choice records hold.
 
 ## How it works

@@ -97,13 +97,13 @@ Answers are checked against the version they name, never against what the client
 
 A member with `Form.edit` makes a link. API clients get 403, and so does an administrator acting as a member (`not_while_impersonating`).
 
-- **Limits of a link:** `expiresAt` (30 days by default, 365 at most), `maxSubmissions` (1000 by default), and revocation. At most 5 working links per form.
+- **Limits of a link:** `expiresAt` (30 days by default, 365 at most), `maxSubmissions` (1000 by default), and revocation. At most 5 working links per form; one that is used up counts until it is revoked or expires.
 - **The token** is `frm_<tenant id>_<32 random bytes>`, stored as a SHA-256 hash and shown once. The tenant comes from the token, never from the caller.
 - **The web page** is `<WEB_URL>/public-form#<token>`. The routes take the token in the body, never in a URL.
 - **One refusal.** A forged, another tenant's, expired, revoked or used-up link, an archived or unpublished form, or forms off: all answer the same 404 `form_link_not_found`.
 - **What a link shows:** the published version's name, description and definition. Nothing else about the tenant.
 - **What it stores:** the submission is by `public:<link id>`, audited as `anonymous`.
-- **Bot protection:** sending asks for a challenge ([captcha](../../iam/captcha/README.md), action `public-form`).
+- **Bot protection:** with [captcha](../../iam/captcha/README.md) on (`CAPTCHA_MODE`, off by default), sending asks for a challenge (action `public-form`).
 
 ## Option sources
 
@@ -129,7 +129,7 @@ All of them answer 404 while `forms.enabled` is off.
 
 | Route | Who | Does |
 | --- | --- | --- |
-| `GET /v1/forms` | Any signed-in caller | Lists forms. Editors and response readers see all; `read` or `submit` see the published, active ones. |
+| `GET /v1/forms` | Anyone with a right on forms | Lists forms. Editors and response readers see all; `read` or `submit` see the published, active ones. |
 | `POST /v1/forms` | `edit` | Creates a draft. 409 `form_slug_taken`. |
 | `GET /v1/forms/{id}` | As the list | One form, without its definition. |
 | `PATCH /v1/forms/{id}` | `edit` | Changes `slug`, `name`, `description` at once (not versioned). 409 `form_slug_taken`. |

@@ -140,6 +140,15 @@ export default defineConfig({
       path.join(ROOT, 'website/node_modules/@scalar/api-reference/dist/browser/standalone.js'),
       path.join(api, 'scalar.js'),
     );
+    // The plugin leaves the base out of the links of a nested sidebar group.
+    const index = path.join(outDir, 'llms.txt');
+    const links = readFileSync(index, 'utf8').replaceAll(
+      new RegExp(`\\]\\(${SITE}/(?!${BASE.slice(1)})`, 'g'),
+      `](${SITE}${BASE}`,
+    );
+    for (const [, page] of links.matchAll(/\]\(https:\/\/[^/]+\/[^/]+\/([^)#]+)/g))
+      if (!existsSync(path.join(outDir, page))) throw new Error(`llms.txt: no page ${page}`);
+    writeFileSync(index, links);
     // The .md of each page links to the .md of the others.
     for (const from of files) {
       const file = path.join(outDir, pageOf(from) ?? '');

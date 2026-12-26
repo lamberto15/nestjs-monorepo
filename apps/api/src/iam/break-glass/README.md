@@ -8,7 +8,7 @@ Emergency, read-only access for an operator to a tenant that never invited them.
 - **How long:** at most 60 minutes, never extended. A new grant needs a new reason, after the last one ended.
 - **Read only:** only GET, HEAD and OPTIONS. Every transaction is `READ ONLY`, so PostgreSQL refuses any write.
 - **What it reads:** every route an administrator reads, whatever the operator's roles. Lists guarded by a manage action (`manageSso`, `manageLegalHolds`) open too.
-- **Audited in both tenants:** `tenant.break-glass-started` and `tenant.break-glass-ended`. The tenant also gets a sign-in entry (`method: break-glass`).
+- **Audited in both tenants:** `tenant.break-glass-started`, and `tenant.break-glass-ended` when the operator ends it. One that expires writes no second entry. The tenant also gets a sign-in entry (`method: break-glass`).
 - **Every read is audited** as `tenant.break-glass-read` in the tenant (method and path), and logged by `BreakGlass`. Entries are labelled `<email> (break-glass)`.
 - **Administrators are told.** With modules/notifications, they get `security.break-glass-started`, mailed at once, which they cannot turn off.
 - **Opt-out:** the tenant's sign-in policy `allowBreakGlass: false` ([iam/auth-policy](../auth-policy/README.md)) refuses new grants and stops running ones at their next request.

@@ -6,7 +6,7 @@ Values derived from a record's fields by an expression, such as totals, duration
 
 - **Computed on every read:** lists, one record and the answer to a write. `fields=` may pick them.
 - **Part of the `ETag`**, because they depend only on the record.
-- **Null** when a value they read is empty or cannot be computed (division by zero, two currencies).
+- **Null** when arithmetic reads an empty value, or it cannot be computed (division by zero, two currencies). How `==`, `coalesce()` and `if()` treat an empty value: [expressions](../expressions/README.md).
 - **Respects field permissions.** A computed field that reads a field you may not see, even through another computed field, is left out too.
 
 ## Use it

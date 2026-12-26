@@ -755,7 +755,8 @@ export function docsOf(root, target) {
     (file) =>
       !under(file, target.dir) &&
       !file.includes('node_modules') &&
-      !under(file, 'website/generated'), // written again by the site's build
+      !under(file, 'website/generated') && // written again by the site's build
+      !under(file, 'docs/releases'), // history
   );
   const moduleRef = new RegExp(`(?:^|[^\\w/-])${target.id}(?:$|[^\\w-])`);
   for (const file of mdFiles) {
@@ -1477,7 +1478,7 @@ async function remove(root, name, { apply, dropTables }) {
       `${GRAPH_SPEC} or ${KNIP}: an entry for it shares its line with another; remove it by hand.`,
     !knipClean &&
       `knip: what it reports (above), most likely what only ${p.target.id} used. Delete it, or tag an export kept for other callers \`@public\` with the reason.`,
-    'pnpm build && pnpm lint && pnpm knip && pnpm test && pnpm test:e2e, then commit the removal with what was regenerated.',
+    'pnpm build && pnpm lint && pnpm typecheck && pnpm knip && pnpm test && pnpm test:e2e, then commit the removal with what was regenerated.',
   ].filter(Boolean)) {
     console.log(`  - ${line}`);
   }

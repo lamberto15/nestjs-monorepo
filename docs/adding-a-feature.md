@@ -52,7 +52,7 @@ A feature gets routes, permissions, a table, tests, web pages and the add-ons yo
 
 **`user` fields** are always optional. They are stored as `user:<id>`, like the owner. The web pages pick and show the person by name. Exports write the name. Imports take the email or the name.
 
-**`ref` fields** are always optional, and the name ends with `Id`. To make one required, take its `.optional()` off by hand once both features exist. The web pages pick the target by its title, searching as you type (`GET /v1/lists/{subject}/options`). The list, its filter and the detail page show that title. For a picker that depends on another field, pass `filter={{ productId }}`, and `disabled={!productId}` to grey it out until then ([lists](../apps/api/src/modules/lists/README.md)).
+**`ref` fields** are always optional, and the name ends with `Id`. To make one required, see [below](#a-required-reference). The web pages pick the target by its title, searching as you type (`GET /v1/lists/{subject}/options`). The list, its filter and the detail page show that title. For a picker that depends on another field, pass `filter={{ productId }}`, and `disabled={!productId}` to grey it out until then ([lists](../apps/api/src/modules/lists/README.md)).
 
 ### Unique and numbered
 
@@ -138,6 +138,63 @@ The pages wire these add-ons when you choose them, each with a test case:
 
 A bulk run, an import, a merge and an agent's tool do not go through the service. A rule that must hold there too is a hook.
 
+### An action of its own
+
+Say only some people may upgrade a customer. Declare the action, and give it to a seed role if you want (`customer.permissions.ts`):
+
+```ts
+export const CUSTOMER_PERMISSIONS = recordPermissions(CUSTOMER, customers, {
+  actions: { upgrade: ['mine'] }, // the conditions a role may put on it
+  seedRoles: [
+    {
+      key: 'editor',
+      permissions: [
+        { subject: 'Customer', action: 'upgrade', conditions: [{ key: 'mine' }] },
+      ],
+    },
+  ],
+});
+```
+
+Name it for the roles page, in `i18n/en.json` under `permissions.customer.actions`: `"upgrade": "Upgrade customers"`. Then the check (`customer.policy.ts`):
+
+```ts
+@Policy()
+export class CustomerPolicy extends RecordPolicy {
+  upgrade(user: Principal | null, row?: Record<string, unknown>) {
+    return this.access.can(user, 'upgrade', this.record.subject, row);
+  }
+}
+```
+
+The service asks it on the locked row:
+
+```ts
+async upgrade(by: Principal, id: string) {
+  await this.records.findOne(id, { visibleTo: by });
+  const row = await this.records.update(by, id, { tier: 'pro' }, {
+    check: (row) => this.authorization.authorize(CustomerPolicy, 'upgrade', by, row),
+  });
+  return this.presenter.one(by, row);
+}
+```
+
+And the route:
+
+```ts
+@Post(':id/upgrade')
+@HttpCode(HttpStatus.OK)
+@Can.Anyone() // The service checks the record itself.
+@ApiOperation({ summary: 'Upgrade a customer to the pro tier' })
+@ApiOkResponse({ standardSchema: SCHEMAS.response })
+@ApiNotFoundResponse()
+upgrade(@CurrentUser() user: RequestPrincipal, @Param('id', ParseUUIDPipe) id: string) {
+  return this.customers.upgrade(user, id);
+}
+```
+
+Run `pnpm client:generate` after it.
+
 ## A child table
 
 A feature with a `ref` to another feature is its child, like the lines of an invoice:
@@ -145,8 +202,6 @@ A feature with a `ref` to another feature is its child, like the lines of an inv
 ```bash
 pnpm feature:add invoice-lines --fields "item:string,qty:int,price:money,invoiceId:ref(invoices)?"
 ```
-
-Take the reference's `.optional()` off once both features exist, so a line always has its invoice.
 
 The parent's page then gives you, with no code:
 
@@ -167,6 +222,17 @@ What the parent keeps of its latest child (a status, the last activity's date) i
 **A hand-written feature** joins the Related tab by writing two files: see `apps/web/src/components/records/record-forms.ts` and `apps/web/src/features/watching/record-links.ts`.
 
 **Parent and child in one CSV or Excel file:** generate the child with `--embed-in invoiceId:lines`. The child needs that `ref` field, and the parent needs `data-transfer`. The parent's exports, imports and templates then have `lines.*` columns ([data-transfer](../apps/api/src/modules/data-transfer/README.md#embedded-child-tables)).
+
+### A required reference
+
+A line should always have its invoice. Once both features exist:
+
+1. In `<item>.record.ts`, take `.optional()` off the reference. Generate the migration.
+2. In the web form (`<item>-form.tsx`), send the id as it is, without the `: null` for an empty one.
+3. In `<items>.e2e-spec.ts`, boot the parent's module too, create a parent in `beforeAll`, and put its id in `sample()`. The parent's add-ons may need the modules and variables that its own spec sets: copy them.
+4. In `<items>.test.tsx`, give the sample record an id instead of `null`.
+
+A create without one is then a 400.
 
 ## Add-ons
 

@@ -7,7 +7,7 @@ Values that prefill a create, kept under a name. A template creates nothing and 
 - **Preview, then create:** the client previews the template, then creates the record through the record's own route.
 - **Visibility,** as for saved views:
   - `private` (the default): yours alone.
-  - `unit`: a unit you belong to, or any unit with `Access.manageTemplates`.
+  - `unit`: a unit you belong to, or any unit with `Access.manageTemplates` (a manager outside that unit doesn't see it afterwards, unless it is theirs).
   - `tenant`: everyone; needs `Access.manageTemplates`.
 - **Who changes one:** its owner. A shared one, also a template manager. Only the owner makes it private.
 - **Checked on save:** values are checked against the record's create fields and your field permissions.

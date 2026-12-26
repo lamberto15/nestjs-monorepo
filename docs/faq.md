@@ -22,7 +22,7 @@ No. `pnpm module:list` shows what can go, and `pnpm module:remove` takes a modul
 
 Nothing about you or your project is sent to us. The app calls the outside services you configure, and two that are on by default:
 
-- **Breached passwords.** A new password is checked against Have I Been Pwned. Only the first five characters of its hash leave the server. `PASSWORD_BREACH_CHECK=off` stops it.
+- **Breached passwords.** New passwords, and now and then the one used to sign in, are checked against Have I Been Pwned. Only the first five characters of its hash leave the server. `PASSWORD_BREACH_CHECK=off` stops it.
 - **Exchange rates.** They are fetched from the European Central Bank every working day. `EXCHANGE_RATES_FETCH=off` stops it.
 
 ## What it can do

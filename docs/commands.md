@@ -67,7 +67,7 @@ CI fails when one is forgotten: `pnpm client:check` and `pnpm env:check` say so 
 | `pnpm --filter api dev:worker` | A worker of its own, beside an API started with `APP_ROLE=api` |
 | `pnpm --filter api test:watch` | Unit tests again on every change |
 | `pnpm --filter api test:cov` | Unit tests with the coverage thresholds |
-| `pnpm --filter api db:migrate` | Applies the migrations |
+| `pnpm --filter api db:migrate` | Applies the migrations in development. A deployment runs `node dist/migrate`, which also makes the roles. |
 | `pnpm --filter api format` | Prettier |
 
 ## In the image

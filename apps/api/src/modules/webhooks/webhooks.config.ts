@@ -4,7 +4,7 @@ import { readEnv } from '../../core/config/env.js';
 import { flag, integer } from '../../core/config/env.helpers.js';
 
 export const schema = z.object({
-  /** on: webhook endpoints may be http://127.0.0.1 and http://localhost (that address only), for a receiver on this machine. Never in production. */
+  /** on: webhook endpoints may be http://127.0.0.1 (that address only, not the name localhost), for a receiver on this machine. Never in production. */
   WEBHOOKS_ALLOW_LOOPBACK: flag('off'),
   /** The delivery worker, which signs and sends outgoing webhooks: off in tests (they drive it with runOnce()) and in a process that only dispatches. */
   WEBHOOKS_WORKER: flag('on'),

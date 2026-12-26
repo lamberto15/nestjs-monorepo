@@ -100,7 +100,9 @@ Use `--drop-tables` only in a project that takes no more releases. To drop kept 
 6. The web route tree (`apps/web/src/routeTree.gen.ts`), when web files changed.
 7. `pnpm knip`.
 
-What knip still reports is most likely an export of a shared file that only this module called. The command leaves it to you: delete it, or tag it `@public` with the reason. `knip --fix` would only drop the `export` keyword, and the lint then fails.
+What knip still reports is most likely an export of a shared file that only this module called. The command leaves it to you: delete it, or tag it `@public` with the reason. `knip --fix` would only drop the `export` keyword, and the lint then fails. Its "Configuration hints" need nothing: they don't fail the check.
+
+`PORTING.md` is the template's own history. Its lines, and the release notes', can stay.
 
 ## Next
 

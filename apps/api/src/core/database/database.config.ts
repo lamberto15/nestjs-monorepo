@@ -43,7 +43,7 @@ export const schema = z.object({
   DATABASE_MAINTENANCE_URL: secret(
     optional().pipe(postgresUrl().optional()),
   ).describe(
-    `The maintenance role (BYPASSRLS), for work across every tenant (Tenancy.acrossTenants()); the migrations make it. Give it to workers only; unset, that work is refused. Unset outside production: DATABASE_URL as ${DEVELOPMENT.maintenance}.`,
+    `The maintenance role (BYPASSRLS), for work across every tenant (Tenancy.acrossTenants()); the migrations make it when they have this URL. Give it to the migration and the workers only; unset, that work is refused. Unset outside production: DATABASE_URL as ${DEVELOPMENT.maintenance}.`,
   ),
   DATABASE_POOL_MAX: integer(10, { min: 1, max: 500 }).describe(
     'Connections this process may hold: replicas × this must stay under max_connections. With TENANCY=multi, one tenant holds at most half of them (core/tenancy/README.md).',

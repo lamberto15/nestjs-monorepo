@@ -21,7 +21,7 @@ The app connects as a role that owns nothing and can't bypass the policies. It r
 
 - **A request:** from who is calling. Sign-in's guard puts the request in the tenant of the session, token or API key.
 - **A job:** from its data. It is queued with `withTenant()` and runs in that tenant.
-- **Work across every tenant** (retention, digests): asked for by name, `tenancy.forEachTenant()`. It never runs in a request.
+- **Work across tenants** (retention, digests): asked for by name. `tenancy.forEachTenant()` walks them one at a time. `tenancy.acrossTenants()` reads them all at once, as the maintenance role, and never runs in a request.
 
 Outside a tenant, a tenant table shows no rows and takes none.
 
@@ -35,7 +35,7 @@ One account may belong to several tenants, with different roles in each, and swi
 | --- | --- | --- |
 | Tenants | many | one, made at the first start |
 | Operators | the members of the tenant `OPERATOR_TENANT` names | the members of the one tenant |
-| New tenants | the CLI, or self sign-up | none |
+| New tenants | the CLI, the operators' routes, or self sign-up | none |
 
 What an operator may do is still their role's.
 

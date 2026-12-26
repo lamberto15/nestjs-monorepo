@@ -88,7 +88,7 @@ Errors: `validation_failed`, `bulk_too_many`, `forbidden` (no permission for the
 
 ## How it works
 
-`BulkService` checks the action's permission, then parses the selection and input, again in the worker. It selects the records you may act on in SQL and calls the record store for each. Records are written in groups of 100: one transaction per group and a savepoint per record. A record that fails rolls back alone. Runs use the `bulk` queue, and the principal is checked again when the job starts.
+`BulkService` checks the action's permission, then parses the selection and input, again in the worker. It selects the records you may act on in SQL and calls the record store for each. Records are written in groups of 100 (10 when a restore counts against a quota): one transaction per group and a savepoint per record. A record that fails rolls back alone. Runs use the `bulk` queue, and the principal is checked again when the job starts.
 
 ## Remove it
 

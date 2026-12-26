@@ -58,7 +58,7 @@ List filters: `?sort=-createdAt`, `?author=user:<id>`, `?createdAt.gte=`, `?pare
 - The record's watchers who may still read it get `comment.added`, collapsed per record. The author, those mentioned and the thread's author are left out.
 - Your first comment on a record makes you watch it.
 - Each comment carries `authorName` and `mentionNames`. A member who left keeps their name.
-- `record.commented` (`{ subject, recordId, commentId, action }`) goes over realtime to the watchers and the author who may read the record.
+- `record.commented` (`{ subject, recordId, commentId, action }`) goes over realtime to the record's watchers and whoever made the change, those who may read the record, 200 at most.
 
 ## Limits
 

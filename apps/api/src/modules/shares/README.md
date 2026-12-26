@@ -35,7 +35,7 @@ The answer holds `token` and `url` (`<WEB_URL>/shared#<token>`). The token is af
 | Route | Who | Does |
 | --- | --- | --- |
 | `GET /v1/<records>/{id}/shares` | `share` on the record | Lists links, revoked and expired ones too. Never tokens. |
-| `POST /v1/<records>/{id}/shares` | a person with `share` | Makes a link. 400 `validation_failed`, 403 `field_forbidden` or `not_while_impersonating`. |
+| `POST /v1/<records>/{id}/shares` | a person with `share` | Makes a link. 400 `validation_failed` (`bad_request` past the limit of links), 403 `field_forbidden` or `not_while_impersonating`. |
 | `DELETE /v1/<records>/{id}/shares/{shareId}` | its maker, or `share` | Revokes it at once. |
 | `POST /v1/shared/open` | public | `{ token, code? }`. Shows the fields and files. 403 `share_code_required` or `share_code_invalid`. 30 a minute per address. |
 | `POST /v1/shared/code` | public | `{ token }`. Mails a code. 204 whether or not the link has a recipient. 5 per 15 minutes per address. |

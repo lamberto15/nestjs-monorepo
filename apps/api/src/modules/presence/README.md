@@ -6,7 +6,7 @@ Who is viewing or editing a record right now. It is advice, never a lock: the re
 
 - **Heartbeat:** a page reports every 15 s. An entry lasts 45 s, so a closed tab drops out by itself.
 - **Who may see:** whoever may read the record. Anyone else gets 404.
-- **Live updates:** arrivals, departures and mode changes send the [realtime](../realtime/README.md) event `record.presence` `{ subject, recordId }` to those on the record. Then fetch the list.
+- **Live updates:** arrivals, departures and mode changes send the [realtime](../realtime/README.md) event `record.presence` `{ subject, recordId }` to those on the record. Then fetch the list. Someone who only closes the tab drops off when their entry expires, with no event.
 - **Privacy:** only the name and mode are kept, never what is typed.
 - **Redis down:** presence stops, nothing else breaks.
 

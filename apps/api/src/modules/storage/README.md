@@ -83,7 +83,7 @@ S3 credentials are the standard `AWS_*` variables or the instance role. `STORAGE
   - This covers API clients' uploads, chunks of resumable uploads and imports.
   - The next ones wait, unread. Past 100 waiting, or after 30 seconds, the answer is 503 `server_busy`.
   - A job's stream (an export) is not counted. Its queue has its own limit.
-  - Browsers are not affected: with S3 they send attachments straight to the bucket.
+  - With S3, browsers send attachments straight to the bucket, which doesn't count. An import's file does.
 - **S3 requests** time out after 60 seconds. Uploads go in 5 MB parts, one after another.
 
 ## Remove it

@@ -15,7 +15,8 @@ node dist/cli <command>                              # in the image (a deploymen
 
 Every changing command shows what it will do and asks; `--yes` skips the
 question (scripts), and without a terminal it refuses instead. Writes run as
-`system:ops` and each audit entry names the operator's OS user and host.
+`system:ops`, and the audit entry names the operator's OS user and host. The
+queue, dead-letter and `keys:reencrypt` commands write no audit entry.
 One-time passwords go to the terminal only, never the logs or audit.
 
 | Command                                                           | Does                                            |

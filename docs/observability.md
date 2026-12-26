@@ -4,7 +4,7 @@ What the app reports about itself, and where to send it: logs, traces, metrics a
 
 ## Logs
 
-One JSON object per line on standard output, with the request id, and the trace id when tracing is on. Secrets are masked. Collect them as your platform does ([core/logging](../apps/api/src/core/logging/README.md)).
+In production, one JSON object per line on standard output, with the request id, and the trace id when tracing is on. Secrets are masked. Collect them as your platform does ([core/logging](../apps/api/src/core/logging/README.md)).
 
 ## Traces and errors
 

@@ -8,7 +8,7 @@ A small, safe expression language for computed fields and for rules declared in 
 - **Typed:** compiled once against names and types (`int`, `decimal`, `money`, `string`, `bool`, `date`, `datetime`). Mistakes fail the compile.
 - **Exact:** numbers are decimals, so `0.1 + 0.2` is `0.3`. A division keeps 10 decimals (half-up), a product at most 20. Money never mixes currencies.
 - **Deterministic:** no clock, randomness, locale or I/O. No loops.
-- **Null:** an empty input makes arithmetic, comparisons and functions null. Test with `coalesce()` or `== null`. `and`, `or`, `not` and `if()` read null as false.
+- **Null:** an empty input makes arithmetic, ordering (`<`, `<=`, `>`, `>=`) and most functions null. `==` and `!=` always answer true or false: an empty value equals only `null`, so `x != 'a'` is true when `x` is empty. Test with `coalesce()` or `== null`. `and`, `or`, `not` and `if()` read null as false.
 
 ## Use it
 

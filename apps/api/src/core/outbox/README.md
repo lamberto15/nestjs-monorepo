@@ -7,7 +7,7 @@ Events that are delivered if, and only if, the change that caused them commits. 
 - **Publish:** the event is stored in the same transaction as your change, with its tenant.
 - **Delivery:** a worker delivers it within about a second of the commit, in that tenant.
 - **Once per consumer:** an event delivered twice runs each consumer once.
-- **Failures:** errors retry with backoff (10 s to minutes), then the event is dead-lettered. `NonRetryableMessageError` dead-letters at once.
+- **Failures:** an event is tried 20 times, from about a second to at most 5 minutes apart, then dead-lettered. `NonRetryableMessageError` dead-letters at once.
 - **Order:** events with the same `key` are delivered one at a time, in publish order.
 - **Erasure:** events tagged with a `subject` are deleted when that subject is erased.
 - **Retention:** every night at 04:20 UTC, old dead letters and old consumer records are deleted.

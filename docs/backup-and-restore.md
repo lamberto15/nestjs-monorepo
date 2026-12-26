@@ -12,7 +12,7 @@ Redis needs no backup, but it must keep its data on disk: queued jobs live there
 
 ## Back up the database
 
-A provider's snapshots work. So does `pg_dump`, but not as one of the app's three roles: row-level security stops them. Make a role for it once, as a superuser:
+A provider's snapshots work. So does `pg_dump`, but not as the app's roles: row-level security or missing rights stop them. Make a role for it once, as a superuser:
 
 ```sql
 CREATE ROLE backup LOGIN BYPASSRLS PASSWORD '…';

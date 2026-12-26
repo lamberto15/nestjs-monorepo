@@ -16,7 +16,7 @@ Every record gets this from the engine, in the write's transaction:
 - **Legal holds:** 409 `legal_hold` on a delete of a held record (iam/holds).
 - **Relations:**
   - 422 `reference_not_found`: a reference to a record that is missing, in the bin or unreadable.
-  - 409 `record_referenced`: deleting a record that live records refer to.
+  - 409 `record_referenced`: deleting a record that live records refer to. Through a required reference, one in the recycle bin counts too. A reference with `.onDelete('keep')` never counts.
   - 409 `reference_deleted`: restoring a record whose reference is in the bin.
   - Optional references are emptied when their record is purged.
   - `?include=parent` adds `{ id, title }`, null when you may not read it.
@@ -57,7 +57,7 @@ The generator writes the files below ([adding a feature](../../../../../docs/add
      - `.readOnly()`: set by the service only. A body's value is dropped, as unknown keys are.
    - **A reference:** `parentId: field.ref((): Referenced => recordTableOf(ITEM)).optional()`. Add `.onDelete('keep')` to an optional one that stays while its record is in the bin.
    - **`readThrough: 'accountId'`:** a child read through its parent, such as a log of activities on an account.
-     - Whoever may read the parent may read it.
+     - It is for a child that whoever may read the parent may read: its route must check the parent.
      - The feature writes its route under the parent's: `GET /v1/<parents>/:id/<path>` (`limit`, `cursor`; `{ items, nextCursor }`, newest first).
      - The parent's related panel lists it there, with its columns. The app does not start without that route (example: `test/fixtures/notes`).
 2. **`<item>s.tables.ts`**: `export const items = recordTable(ITEM, { columns: numberColumns(), extras: numberIndex(ITEM) })`. The table gets:
@@ -179,7 +179,9 @@ Which hook each kind of add-on uses:
 | custom fields                         | `created`, `updating` validate `input.custom` and store it; `present`, `listFields`, `mergeFields`, `purged` |
 | approvals                             | `updating` (and `deleting`) throw while one is pending                                        |
 | acknowledgments                       | `updated`, `filesChanging` make a new version; `purged`                                       |
-| tags, comments, attachments, watchers | routes, `present`, `filters`, `deleting`/`purged`, `merged` (and favorites, documents)        |
+| tags                                  | routes, `present`, `filters`, `purged`, `merged`                                              |
+| comments, attachments, favorites, documents | routes, `purged`, `merged`; files and documents also `describe`                         |
+| notifications (watchers)              | `created`, `updated`, `purged`, `merged`                                                      |
 | revisions                             | `created`, `updated`, `restored` write a snapshot; `purged`                                   |
 | webhooks, automations, notifications  | `@OnDomainEvent` on `recordEvents()`                                                          |
 

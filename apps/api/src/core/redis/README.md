@@ -30,7 +30,7 @@ constructor(@Inject(REDIS) private readonly redis: Redis) {}
 |----------|---------|------|
 | `REDIS_URL` | `redis://127.0.0.1:6379` | The server; `rediss://` turns TLS on, the path is the database number. A secret. |
 | `REDIS_PASSWORD` | none | Replaces the URL's password, so `REDIS_PASSWORD_FILE` can give it. A secret. |
-| `REDIS_SENTINELS` | none | `host:port` of each sentinel, comma separated; `REDIS_URL` then gives only password, database and TLS. |
+| `REDIS_SENTINELS` | none | `host:port` of each sentinel, comma separated; `REDIS_URL` then gives only the user, password, database and TLS. |
 | `REDIS_SENTINEL_NAME` | `mymaster` | The monitored master's name. |
 | `REDIS_PREFIX` | `app` | Prefix of every key and queue. |
 

@@ -7,11 +7,11 @@ Puts the whole deployment in `read-only` or `maintenance`, for a risky migration
 | Mode | Requests | Workers and cron |
 | --- | --- | --- |
 | `normal` | Everything works. | Run. |
-| `read-only` | GET, HEAD and OPTIONS work. The rest is 503 `read_only`. | Paused and skipped. |
+| `read-only` | GET, HEAD and OPTIONS work. The rest is 503 `read_only`, except routes marked to stay. | Paused and skipped. |
 | `maintenance` | Everything is 503 `maintenance`, except routes marked to stay. | Paused and skipped. |
 
 - **Both refusals** are problem documents with `Retry-After: 30`.
-- **Stays open in maintenance:** health, signing in, the operators' routes and `GET /v1/features` (it carries `mode`).
+- **Marked to stay, in both modes:** health, signing in, switching tenant, the `ops` and platform settings routes, and `GET /v1/features` (it carries `mode`). The operators' other routes, such as `/v1/tenants`, are refused.
 - **Workers.** Where they run (`APP_ROLE` `worker` or `all`), a restricted mode pauses this process's queue workers and stops `@Cron` jobs. Running jobs finish. Requests do not wait for this; the log says `Mode read-only: the queue workers have stopped.` when done. `normal` resumes them.
 - **Metric:** `app_mode{mode}`.
 

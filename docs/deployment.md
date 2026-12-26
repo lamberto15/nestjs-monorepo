@@ -38,9 +38,9 @@ The app uses three roles on one database, so a mistake in a request can never re
 | --- | --- | --- |
 | `DATABASE_URL` | the app's: owns nothing, can't bypass row-level security | API and worker |
 | `DATABASE_OWNER_URL` | the owner: runs migrations, makes the other two | `node dist/migrate` only |
-| `DATABASE_MAINTENANCE_URL` | may read across tenants | workers only |
+| `DATABASE_MAINTENANCE_URL` | works across tenants | `node dist/migrate`, which makes it, and the workers |
 
-Choose the names and passwords in the URLs. The first migration makes the roles.
+Choose the names and passwords in the URLs. The first migration makes the roles, so give it all three URLs. Without `DATABASE_MAINTENANCE_URL` it makes no maintenance role, and says nothing.
 
 The owner must be a superuser or have `BYPASSRLS` to make the maintenance role. If yours isn't, the error says what a superuser runs once ([roles](../apps/api/src/core/database/README.md#roles)).
 
@@ -54,7 +54,7 @@ Its admin is the owner role. Check three things:
 
 ## What a production start needs
 
-The image sets `NODE_ENV=production`. A missing or wrong value stops the start, and the error names every variable at fault.
+The image sets `NODE_ENV=production`. A wrong value stops the start, and the error names the variable. Some of these have a default that suits development only, and don't stop it.
 
 | Variable | Set it to |
 | --- | --- |

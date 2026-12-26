@@ -46,7 +46,7 @@ It is `pnpm run setup`: `pnpm setup` is a command of pnpm's own.
 pnpm dev
 ```
 
-The first start creates the database's tables, the first tenant and its administrator. It is ready when http://localhost:3000/health/ready answers.
+The first start creates the database's tables, the first tenant (a company that uses the app, with its own users and data: [tenancy](tenancy.md)) and its administrator. It is ready when http://localhost:3000/health/ready answers.
 
 - The web app: http://localhost:5173
 - The API's reference: http://localhost:3000/api
@@ -66,6 +66,8 @@ Demo data in the tenant "Demo Company": 7 users, 3 units. Their passwords, shown
   maya.patel@demo.example.com    …  Maya Patel (Editor, Unit lead)
   …
 ```
+
+If it says the database isn't marked as a development database, run `pnpm db:mark-dev` and try again.
 
 Open http://localhost:5173 and sign in as `noah.fischer@demo.example.com` with the password it printed.
 

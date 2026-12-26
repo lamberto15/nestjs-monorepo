@@ -134,7 +134,7 @@ For your own notices about a record, two exported services help:
 
 | Variable | Default | Does |
 | --- | --- | --- |
-| `NOTIFICATIONS_RETENTION_DAYS` | `90` | Deletes read notifications older than this, nightly. |
+| `NOTIFICATIONS_RETENTION_DAYS` | `90` | Deletes notifications read longer ago than this, nightly. |
 | `NOTIFICATIONS_MAX_AGE_DAYS` | `365` | Deletes any notification older than this, read or not. |
 | `NOTIFICATIONS_DIGEST_HOUR` | `8` | The hour (0-23, user's clock) of the daily digest. |
 | `NOTIFICATIONS_TIMEZONE` | `UTC` | The time zone of users who chose none. |

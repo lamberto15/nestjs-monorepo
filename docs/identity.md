@@ -18,7 +18,7 @@ account ── membership ── tenant
 | **Organizational unit** | A division, department or team in a tenant's tree. | [iam/organization](../apps/api/src/iam/organization/README.md) |
 | **Unit membership** (`organizational_unit_memberships`) | A membership's place in a unit, as member or lead, with dates. Ended ones are kept as history. | [iam/organization](../apps/api/src/iam/organization/README.md) |
 
-- Only the account's owner changes the account.
+- A tenant's administrator changes the membership, not the account. The account is its owner's. The exceptions: the operator CLI resets a password or two-factor, and SCIM deactivates an account.
 - Deactivating a **membership** removes access to one tenant.
 - Deactivating the **account** removes access everywhere.
 

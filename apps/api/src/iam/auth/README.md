@@ -152,7 +152,7 @@ To check a session outside a request (a realtime socket), use `SessionLifetime.e
 
 | Variable | Default | Does |
 |---|---|---|
-| `SESSION_IDLE_MINUTES` | `120` | A browser session ends after this long without a request. A tenant may only shorten it. |
+| `SESSION_IDLE_MINUTES` | `120` | A browser session ends after this long without a request. A tenant may only shorten it, which then also ends its idle token families. |
 | `SESSION_MAX_HOURS` | `12` | A session ends this long after sign-in. A tenant may only shorten it, which then also limits its token families. |
 | `SESSION_COOKIE_SECURE` | `on` | Off only for plain HTTP on a host other than localhost; the cookie is then `sid`, not `__Host-sid`. |
 | `JWT_SECRET` | a key made once and kept in the database | Signs access tokens (HS256, at least 32 bytes). |
@@ -166,7 +166,7 @@ To check a session outside a request (a realtime socket), use `SessionLifetime.e
 - **Password sign-in** (here and `POST /v1/auth/token`): 5 tries per email and address, and 20 per email from all addresses, in 15 minutes.
 - **Also 30 failed sign-ins a minute per address**, whatever the emails. Past any limit: 429 `rate_limited` with `Retry-After`. A success never counts toward the 30.
 - **Per email limit:** past it, that address's owner is refused too until the window ends.
-- **Every route** has a limit per address, then per signed-in caller (`RATE_LIMIT_PER_CALLER` a minute, or an API client's own).
+- **Every route** has a limit of its own per address, then per signed-in caller (`RATE_LIMIT_PER_CALLER` a minute, or an API client's own).
 - **First administrator:** routes without `@DuringOnboarding()` answer 403 `onboarding_required` until the placeholder email and generated password are replaced.
 - **Required two-factor:** routes without `@DuringMfaEnrollment()` answer 403 `mfa_enrollment_required`. API clients and impersonations are never held.
 

@@ -37,7 +37,7 @@ Content-Type: application/json
 { "source": "invoices", "recordId": "0198c0de-0000-7000-8000-000000000000", "task": "summarize" }
 ```
 
-The answer is `202 { "id": "…", "status": "queued" }`. Read the run at `GET /v1/ai/runs/{id}`, or wait for the realtime event `ai.ready` or `ai.failed`. `GET /v1/features` reports `ai`: whether a provider is configured.
+The answer is `202 { "id": "…", "status": "queued" }`. Read the run at `GET /v1/ai/runs/{id}`, or wait for the realtime event `ai.ready` or `ai.failed`. An answer that doesn't fit the task's schema fails the run with no event, so also read the run after a while. `GET /v1/features` reports `ai`: whether a provider is configured.
 
 `forRecord()` also gives the assistant tools for the record: `<path>_list`, `<path>_get`, `<path>_propose_create`, `<path>_propose_update` and `<path>_propose_delete`.
 
@@ -45,7 +45,7 @@ The answer is `202 { "id": "…", "status": "queued" }`. Read the run at `GET /v
 
 - **Tools run as the caller**, inside their tenant, with `@Can()` policies and row-level security.
 - **Every `@AgentFunction()` in the app is a tool.** Startup fails when one has no `@Can()` or `@Can.Anyone()`. It also fails when one asks for a write ability without `@AiWriteProposal()`.
-- **Any route is reachable.** The assistant finds routes with `search_api` and `describe_api`, reads with `call_api` and proposes writes with `propose_api_call`. New modules and features need no `*.tools.ts` for this.
+- **Most JSON routes are reachable.** Left out: MCP, the assistant's own, most of sign-in, health, routes marked `@AgentExclude()`, and those that take or give files. The assistant finds routes with `search_api` and `describe_api`, reads with `call_api` and proposes writes with `propose_api_call`. New modules and features need no `*.tools.ts` for this.
 - **Built-in proposals** cover settings, invitations and roles (`propose_update_setting`, `propose_invite_user`, `propose_create_role`). Approving one calls its route, so every guard of the route applies.
 - **A proposal expires after 15 minutes.** Permissions are checked again when it runs.
 - **An approval runs once.** An approved `POST` without an `Idempotency-Key` carries the action's id as its key.
