@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DropdownMenuGroup,
@@ -14,38 +15,37 @@ import {
 } from '@/lib/build-version';
 import { reloadForBuildUpdate } from '@/lib/sw-update';
 
-/** On-demand: no polling or network calls until the user asks. */
+/** Asked each time the menu opens (this mounts with it), and again by its item: no polling. */
 export function BuildInfo() {
   const { t } = useTranslation();
-  const [versions, setVersions] = useState<{
-    web?: Build;
-    api?: Build;
-    checked: boolean;
-  }>({ checked: false });
-  const [busy, setBusy] = useState(false);
   const statusId = useId();
-
-  const refresh = async () => {
-    setBusy(true);
-    try {
+  const {
+    data: versions,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: ['builds'],
+    queryFn: async () => {
       const [web, api] = await Promise.all([
         fetchBuild('/version.json').catch(() => undefined),
         fetchBuild('/health/version').catch(() => undefined),
       ]);
-      setVersions({ web, api, checked: true });
-    } finally {
-      setBusy(false);
-    }
-  };
+      return { web, api };
+    },
+    // Offline it answers "unknown" instead of waiting for the network.
+    networkMode: 'always',
+  });
 
-  const status = buildStatus(loadedBuild, versions.web);
+  const status = buildStatus(loadedBuild, versions?.web);
   const name = (build: Build | undefined, digits?: number) =>
     build ? buildName(build, digits) : t('build.unknown');
+  const served = (build: Build | undefined, digits?: number) =>
+    versions ? name(build, digits) : t('build.checking');
   const copyDetails = () => {
     const details = [
       `${t('build.tab')}: ${name(loadedBuild)}`,
-      `${t('build.web')}: ${name(versions.web)}`,
-      `${t('build.api')}: ${name(versions.api)}`,
+      `${t('build.web')}: ${served(versions?.web)}`,
+      `${t('build.api')}: ${served(versions?.api)}`,
     ].join('\n');
     void globalThis.navigator.clipboard?.writeText(details);
   };
@@ -61,15 +61,15 @@ export function BuildInfo() {
       <div title={name(loadedBuild)}>
         {t('build.tab')}: {name(loadedBuild, 12)}
       </div>
-      <div title={name(versions.web)}>
-        {t('build.web')}: {name(versions.web, 12)}
+      <div title={served(versions?.web)}>
+        {t('build.web')}: {served(versions?.web, 12)}
       </div>
-      <div title={name(versions.api)}>
-        {t('build.api')}: {name(versions.api, 12)}
+      <div title={served(versions?.api)}>
+        {t('build.api')}: {served(versions?.api, 12)}
       </div>
       <div id={statusId}>
-        {!versions.checked
-          ? t('build.notChecked')
+        {!versions
+          ? t('build.checking')
           : status === 'current'
             ? t('build.current')
             : status === 'stale'
@@ -81,10 +81,10 @@ export function BuildInfo() {
       <DropdownMenuItem
         aria-describedby={statusId}
         closeOnClick={false}
-        disabled={busy}
-        onClick={() => void refresh()}
+        disabled={isFetching}
+        onClick={() => void refetch()}
       >
-        {busy ? t('build.checking') : t('build.check')}
+        {isFetching ? t('build.checking') : t('build.check')}
       </DropdownMenuItem>
       {status === 'stale' && (
         <DropdownMenuItem onClick={reloadForBuildUpdate}>
