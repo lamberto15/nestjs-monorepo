@@ -6,7 +6,7 @@ Traces, errors and logs for production, sent to NestJS Observe or to Nestrix (or
 
 - **Two backends, chosen by configuration.** With both set, Observe exports to the OTLP endpoint and Nestrix stays off, so nothing is recorded twice.
 - **NestJS Observe** (hosted): traces, runtime metrics, errors and logs of requests and jobs.
-- **Nestrix** (self-hosted, `@nestrix-js/nestjs`): traces requests by route, your controllers, services and processors, database queries, outgoing calls and queue jobs, with runtime metrics, over OTLP/HTTP.
+- **Nestrix** (self-hosted, `@nestrix-js/nestjs`): traces requests by route, your controllers, services and processors, database queries, outgoing calls, queue jobs and outbox handlers, with runtime metrics, over OTLP/HTTP.
 - **Logs beside traces** (Nestrix): every log line, already redacted, is kept with its trace and exported to `/v1/logs`.
 - **Who made a request** (`TRACE_USERS`): the caller's id as `user.id`. Nestrix also gets `app.principal_kind` (`user`, `client`, `delegated`) and `tenant.id`. A job carries the tenant of the request that queued it.
 - **Only ids:** never an address or a name. A delegated caller's id contains its subject. Observe gets the id alone.
@@ -44,8 +44,8 @@ reportError(error);
 
 ## Limits
 
-- **Cost when on:** with Nestrix, an API process did about a fifth more work per request. Each trace took 50 KB of the Nestrix server's disk.
-- **Sampling** (`0.1`) stores a tenth, but saves no API work: each request is recorded until it ends.
+- **Cost when on:** with Nestrix 0.16, an API process used 18 to 45 % more CPU per request on five routes, the most on the lightest. Each trace took 50 KB of the Nestrix server's disk.
+- **Sampling** (`0.1`) stores a tenth and saves about half of that CPU: each request is still recorded until it ends.
 - **One Observe key without the other** stops the start.
 - **Export queue:** up to 20,000 spans (some 400 requests) wait, four sends at a time. The rest are lost, the log warns `The export queue is full`, and `nestrix.export.dropped` counts them.
 - **No spans** for Redis commands, method calls under 0.05 ms, or `BEGIN` and `COMMIT`, unless they failed.
