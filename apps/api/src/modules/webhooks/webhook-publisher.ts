@@ -11,6 +11,7 @@ import type {
   DatabaseTransactions,
 } from '../../core/database/database.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { OutboxWake } from '../../core/outbox/outbox-wake.js';
 import { currentTenantScope } from '../../core/tenancy/tenant-scope.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import type { ClientPrincipal } from '../../iam/auth/principal.js';
@@ -33,6 +34,7 @@ export class WebhookPublisher {
     private readonly repository: WebhooksRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
     private readonly webhooks: Webhooks<Database>,
+    private readonly wake: OutboxWake,
     private readonly access: AccessService,
     private readonly encryption: EncryptionService,
   ) {}
@@ -117,6 +119,6 @@ export class WebhookPublisher {
         ),
       ),
     );
-    this.webhooks.notify();
+    this.wake.announce();
   }
 }
