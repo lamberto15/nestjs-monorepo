@@ -5,7 +5,7 @@ Events that are delivered if, and only if, the change that caused them commits. 
 ## What it does
 
 - **Publish:** the event is stored in the same transaction as your change, with its tenant.
-- **Delivery:** a worker delivers it within about a second of the commit, in that tenant.
+- **Delivery:** a worker delivers it at once after the commit, in that tenant. Without Redis, within about a second.
 - **Once per consumer:** an event delivered twice runs each consumer once.
 - **Failures:** an event is tried 20 times, from about a second to at most 5 minutes apart, then dead-lettered. `NonRetryableMessageError` dead-letters at once.
 - **Order:** events with the same `key` are delivered one at a time, in publish order.
@@ -87,5 +87,6 @@ For erasure, publish with `{ subject }`: an opaque key from `PersonalDataService
 ## How it works
 
 - The tables are in the `nest_outbox` schema. The app's role may not create tables, so the `background-stores` migration creates them, run as the owner. The store only checks them at start.
+- A commit calls the workers over Redis (`outbox-wake.ts`), and each starts a batch beside the one it is at, four at most. The package wakes the relay of its own process only, and events come from the API. A lost call costs a second: the relay still looks once a second.
 - After upgrading `@nestjs/outbox`, run `pnpm exec nest-outbox sql --from <n> --statement-breakpoints` into a `drizzle-kit generate --custom` migration.
 - Unsubscribed events are skipped because the outbox would retry them and hold back later events of the same key.

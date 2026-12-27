@@ -5,9 +5,11 @@ import {
   OnOutboxMessage,
   type OutboxHandlerContext,
 } from '@nestjs/outbox';
+import { afterCommit } from '../database/after-commit.js';
 import type { DatabaseTransactions } from '../database/database.js';
 import { currentTenantScope } from '../tenancy/tenant-scope.js';
 import { inTenantOf } from '../tenancy/tenant-job.js';
+import { OutboxWake } from './outbox-wake.js';
 
 /**
  * A domain event type, with its payload: `defineEvent<{ noteId: string }>('note.published')`.
@@ -56,14 +58,15 @@ export interface PublishedEvent {
 /**
  * Publishes domain events through the outbox: the event is written in the
  * transaction of the change that caused it (`@Transactional()`), so it is
- * delivered if and only if the change commits. The relay delivers it within
- * a second, in the worker process.
+ * delivered if and only if the change commits. The relay delivers it at once
+ * (`OutboxWake`), within a second without Redis, in the worker process.
  */
 @Injectable()
 export class Events {
   constructor(
     private readonly outbox: Outbox,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
+    private readonly wake: OutboxWake,
   ) {}
 
   /**
@@ -101,6 +104,7 @@ export class Events {
       key,
       headers,
     });
+    await afterCommit(() => this.wake.announce());
     return { id: message.id, occurredAt: new Date(message.createdAt) };
   }
 }

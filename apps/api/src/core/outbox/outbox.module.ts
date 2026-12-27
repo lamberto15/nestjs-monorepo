@@ -4,13 +4,14 @@ import { getDrizzleToken } from '@nestjs/drizzle';
 import { OutboxModule, OutboxStorage } from '@nestjs/outbox';
 import { fromDrizzle, PostgresOutboxStore } from '@nestjs/outbox/postgres';
 import type { Database } from '../database/database.js';
-import { queuesConfig, runsWorkers } from '../queues/queues.config.js';
+import { queuesConfig } from '../queues/queues.config.js';
 import { Events } from './events.js';
 import { OutboxRedactionRepository } from './outbox-redaction.repository.js';
 import { OutboxRedaction } from './outbox-redaction.service.js';
-import { outboxConfig } from './outbox.config.js';
+import { outboxConfig, relaysOutbox } from './outbox.config.js';
 import { OutboxMetrics } from './outbox.metrics.js';
 import { OutboxRetentionJob } from './outbox-retention.job.js';
+import { OutboxWake } from './outbox-wake.js';
 
 /**
  * The transactional outbox (@nestjs/outbox on PostgreSQL), and the domain
@@ -39,7 +40,7 @@ import { OutboxRetentionJob } from './outbox-retention.job.js';
         queues: ConfigType<typeof queuesConfig>,
       ) => ({
         relay: {
-          enabled: outbox.relay && runsWorkers(queues.role),
+          enabled: relaysOutbox(outbox, queues),
           pollInterval: '1s',
           batchSize: outbox.batchSize,
           concurrency: outbox.concurrency,
@@ -58,11 +59,12 @@ import { OutboxRetentionJob } from './outbox-retention.job.js';
         ),
     },
     Events,
+    OutboxWake,
     OutboxRedactionRepository,
     OutboxRedaction,
     OutboxMetrics,
     OutboxRetentionJob,
   ],
-  exports: [Events, OutboxRedaction],
+  exports: [Events, OutboxRedaction, OutboxWake],
 })
 export class SharedOutboxModule {}
