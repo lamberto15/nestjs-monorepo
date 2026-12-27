@@ -27,6 +27,8 @@ The choices behind the template, each with its reason. They are the template own
 - **No raw SQL.** The query builder checks table and column names, so a rename can't break a query at run time.
 - **Every route is limited** per address, then per signed-in caller (2026-11-25).
 - **Every request reads its session, account and membership; only the rules are kept in memory** (2026-12-27). So a session that ends or an account that is switched off stops at once. A load test showed the same seven queries at the top of the database's time: four were sign-in policies, which change a few times a year. Those are kept per instance for up to a minute and dropped everywhere on a change, as permissions are. Account and membership became one query.
+- **Those queries, and only those, are prepared** (2026-12-27). PostgreSQL spent two thirds of its time planning them anew for every request. The queries of a list stay as they are: a prepared one may get one plan for every tenant, and a big tenant needs its own.
+- **An event calls the workers over Redis** (2026-12-27), and the look once a second stays for a lost call. Asking the database more often costs the same with nothing to deliver, and `LISTEN` holds a connection that a pooler in transaction mode can't give.
 
 ## The web app
 
