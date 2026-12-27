@@ -17,7 +17,9 @@ export class SsoPolicyRepository {
     const [row] = await this.db
       .select()
       .from(ssoPolicies)
-      .where(eq(ssoPolicies.tenantId, tenantId));
+      .where(eq(ssoPolicies.tenantId, tenantId))
+      .prepare() // every request asks
+      .execute();
     return row;
   }
 

@@ -45,7 +45,7 @@ export class UsersRepository {
   ): Promise<UserPrincipal | null> {
     if (!tenantId) return this.findActive(id);
     if (!UUID.test(id) || !UUID.test(tenantId)) return null;
-    // One query for both: every request asks.
+    // One query for both, prepared: every request asks.
     const [row] = await this.db
       .select({ user: users })
       .from(users)
@@ -59,7 +59,9 @@ export class UsersRepository {
           eq(memberships.active, true),
           eq(tenants.active, true),
         ),
-      );
+      )
+      .prepare()
+      .execute();
     return row ? { ...toPrincipal(row.user), tenantId } : null;
   }
 

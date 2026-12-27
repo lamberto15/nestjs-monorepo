@@ -79,11 +79,15 @@ export class DrizzleAuthenticationStore
 
   // Sessions
 
+  // Prepared, as is all that every request asks: planning these queries
+  // again each time took three times the database's time of running them.
   async getSession(id: string): Promise<SessionRecord | undefined> {
     const [row] = await this.db
       .select()
       .from(sessions)
-      .where(eq(sessions.id, id));
+      .where(eq(sessions.id, id))
+      .prepare()
+      .execute();
     return (
       row && {
         ...withoutNulls(row),
@@ -118,7 +122,9 @@ export class DrizzleAuthenticationStore
     await this.db
       .update(sessions)
       .set({ lastActiveAt })
-      .where(and(eq(sessions.id, id), lt(sessions.lastActiveAt, lastActiveAt)));
+      .where(and(eq(sessions.id, id), lt(sessions.lastActiveAt, lastActiveAt)))
+      .prepare()
+      .execute();
   }
 
   // Whether this call deleted it: of two rotations of a session, or a rotation and a sign-out, one wins.

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   Controller,
   type ExecutionContext,
@@ -18,7 +19,7 @@ import {
 } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { bootModules } from '../../../test/boot.js';
 import {
   accessTokenFor,
@@ -30,7 +31,10 @@ import {
   signIn,
   TEST_PASSWORD,
 } from '../../../test/auth.js';
-import type { Database } from '../../core/database/database.js';
+import type {
+  Database,
+  DatabaseTransactions,
+} from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditListeners } from '../audit/audit.listeners.js';
 import { auditLog } from '../audit/audit.tables.js';
@@ -41,12 +45,14 @@ import { ClientOnly } from './client-only.decorator.js';
 import { RequiresSwitch } from './deployment-switch.js';
 import { HostTenantResolver } from './host-tenant.js';
 import { ImpersonationRules } from './impersonation.js';
+import { DrizzleAuthenticationStore } from './drizzle-authentication.store.js';
 import { DuringOnboarding } from './onboarding.js';
 import { OperatorOnly } from './operator-only.js';
 import type { RequestPrincipal } from './principal.js';
 import { RecentAuthentication } from './recent-authentication.js';
 import { UserOnly } from './user-only.decorator.js';
 import { UserThrottle } from './user-throttle.guard.js';
+import { UsersRepository } from './users.repository.js';
 
 vi.hoisted(() => {
   process.env.SCHEDULER = 'off';
@@ -446,6 +452,28 @@ describe('sign-in and the principal (e2e)', () => {
       });
       expect(again.statusCode).toBe(401);
     });
+  });
+
+  it('prepares what every request asks the database: planned once a connection', async () => {
+    const { user, tenantId } = await signedInUser(app);
+    const txHost =
+      app.get<TransactionHost<DatabaseTransactions>>(TransactionHost);
+    const prepared = await tenancy.run(tenantId, () =>
+      // One transaction, so one connection: what is prepared is its own.
+      txHost.withTransaction(async () => {
+        await app.get(DrizzleAuthenticationStore).getSession('none');
+        await app.get(UsersRepository).inTenant(user.id, tenantId);
+        const { rows } = await txHost.tx.execute<{ statement: string }>(
+          sql`select statement from pg_prepared_statements`,
+        );
+        return rows.map((row) => row.statement);
+      }),
+    );
+    for (const table of ['sessions', 'users']) {
+      expect(prepared).toContainEqual(
+        expect.stringContaining(`from "${table}"`),
+      );
+    }
   });
 
   describe('the global guard', () => {

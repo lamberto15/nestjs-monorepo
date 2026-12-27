@@ -230,7 +230,7 @@ export class RolesRepository {
   grantedPermissions(kind: 'user' | 'client', ids: string[], now: Date) {
     const grants = kind === 'user' ? userRoles : apiClientRoles;
     const holder = kind === 'user' ? userRoles.userId : apiClientRoles.clientId;
-    return this.db
+    const query = this.db
       .select({
         holderId: holder,
         subject: rolePermissions.subject,
@@ -248,6 +248,8 @@ export class RolesRepository {
           or(isNull(grants.expiresAt), gt(grants.expiresAt, now)),
         ),
       );
+    // One holder: a request's own, prepared. A list would be a statement for each length.
+    return ids.length === 1 ? query.prepare().execute() : query;
   }
 
   /** The unit an API client is limited to (iam/api-clients), or null. */

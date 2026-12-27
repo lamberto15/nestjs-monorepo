@@ -22,7 +22,9 @@ export class AuthPolicyRepository {
     const [row] = await this.db
       .select()
       .from(authPolicies)
-      .where(eq(authPolicies.tenantId, tenantId));
+      .where(eq(authPolicies.tenantId, tenantId))
+      .prepare() // every request asks
+      .execute();
     return row;
   }
 
@@ -60,7 +62,7 @@ export class AuthPolicyRepository {
 
   /** Whether one of these units (any of the tenant's, without) requires two-factor. */
   async anyUnitRequiresMfa(unitIds?: string[]) {
-    const [row] = await this.db
+    const query = this.db
       .select({ unitId: authPolicyUnits.unitId })
       .from(authPolicyUnits)
       .where(
@@ -70,6 +72,8 @@ export class AuthPolicyRepository {
         ),
       )
       .limit(1);
+    // Of the whole tenant: every request asks. A list of units would be a statement for each length.
+    const [row] = await (unitIds ? query : query.prepare().execute());
     return Boolean(row);
   }
 

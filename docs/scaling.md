@@ -28,6 +28,7 @@ Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), kept thr
 Past that, put a pooler in front, in transaction mode. For PgBouncer:
 
 - point the API and the workers at it, and `node dist/migrate` at PostgreSQL itself;
+- leave `max_prepared_statements` above 0 (PgBouncer 1.21 or later): the queries every request makes are prepared once per connection;
 - set `ignore_startup_parameters = statement_timeout,idle_in_transaction_session_timeout`;
 - set those two on the app's and the maintenance role instead (`ALTER ROLE … SET`).
 
