@@ -44,6 +44,8 @@ The choices behind the template, each with its reason. They are the template own
 | Spreadsheets | `turbosheet`: Excel and CSV, streaming, password-protected files | separate CSV libraries |
 | Observability | the OpenTelemetry API, sent to NestJS Observe or [Nestrix](https://github.com/nestrix-js/nestrix) by configuration | Sentry, prom-client and a `GET /metrics` route |
 
+**Production traces leave out the calls of the app's own services** (2026-12-28), and development shows them. They were a third of what tracing costs a request. The requests, queries, outgoing calls, jobs and errors that find a problem are always there; `NESTRIX_METHODS=on` adds the rest while you look into one. Not a lower sample rate: that saves the Nestrix server's disk, and the app next to nothing.
+
 `turbosheet` and Nestrix are open-source projects of the template's owner. A gap in either is fixed there, not worked around here.
 
 ## What it leaves out

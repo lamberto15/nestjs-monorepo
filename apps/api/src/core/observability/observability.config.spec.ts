@@ -11,6 +11,18 @@ describe('observability config', () => {
     expect(observabilityConfig()).toMatchObject({ observeKey: 'key' });
   });
 
+  it("records each call of the app's services outside production, or when told to", () => {
+    const methods = (environment: string, setting: string) => {
+      vi.stubEnv('NODE_ENV', environment);
+      vi.stubEnv('NESTRIX_METHODS', setting);
+      return observabilityConfig().nestrixMethods;
+    };
+    expect(methods('development', '')).toBe(true);
+    expect(methods('production', '')).toBe(false);
+    expect(methods('production', 'on')).toBe(true);
+    expect(methods('development', 'off')).toBe(false);
+  });
+
   it('names the release by its version and commit, or by the one it has', () => {
     const release = (version: string, sha: string) => {
       vi.stubEnv('APP_VERSION', version);

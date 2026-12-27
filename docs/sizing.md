@@ -33,15 +33,19 @@ Measured on 2026-12-27 with the API on servers of its own (4 dedicated cores, 8 
 | 1 | 1,080 | 1,440 | 550 | about 20% |
 | 2 | 1,800 | 2,400 | 910 | about 35% |
 | 3 | 3,000 | 3,600 | 1,370 | about 55% |
-| 4 | 4,200 | 4,800 | 1,800 | 60 to 80% |
+| 4 | 3,600 | 4,800 | 1,800 | 60 to 80% |
 
 With room to spare, 95% of requests were answered within 65 ms; at most, within 220 ms. One step further, they waited for seconds. A person at work does one thing every 12 seconds, about 4.6 requests.
 
-Here the API fills up first, so each server adds the same. With much data PostgreSQL does: see the table above.
+**Plan with room to spare.** Four servers were measured again later that day: 3,600 people held in all eleven runs, 4,200 in two of three, and 4,800 in one of five. At most means an API CPU 90 to 96% busy, where a short delay anywhere grows into seconds.
+
+**Give PostgreSQL dedicated cores.** These were shared, and not steady: one fixed query took 0.4 to 0.6 seconds under load, and now and then up to 3.3. So 95% of the requests of 3,600 people took 36 ms in one run and 370 in another.
+
+Here the API fills up first. With much data PostgreSQL does: see the table above.
 
 At 4,800 people the balancer took one core, and Redis and the workers next to nothing.
 
-**Give Nestrix a PostgreSQL of its own.** With its data in the app's, 2,900 people took that PostgreSQL from about 50% to 80%, and 4,800 were too many: 95% of requests took up to 1.1 seconds instead of 0.17.
+**Give Nestrix a PostgreSQL of its own.** For 2,900 people that PostgreSQL's CPU was 76 to 93% busy with Nestrix's data in it, and 62 to 73% without; 95% of requests took 62 to 173 ms, and 36 to 41 without.
 
 ## Signing in
 
