@@ -21,7 +21,8 @@ import { traceContext, traceUser } from './trace-user.js';
  * On when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and NestJS Observe is not
  * (`nestrixEnabled`): a span for every request (named by its route), for
  * the app's own controllers, services and processors (`nestrixInstrument()`
- * in main.ts and worker.ts), for pg queries, outgoing calls and BullMQ jobs
+ * in main.ts and worker.ts; with `NESTRIX_METHODS=off`, only for the methods
+ * that start work), for pg queries, outgoing calls and BullMQ jobs
  * (core/queues), exported over OTLP with runtime metrics. Off, it registers
  * nothing and loads no OpenTelemetry SDK.
  */
@@ -97,7 +98,10 @@ export const nestrixModule = () =>
       ignore: { paths: ['/health', /^\/health\//] },
       // Nothing to see in a call of microseconds, nor in a BEGIN or COMMIT:
       // half of a request's spans. The two classes are called around every query.
-      methods: { exclude: ['MetricsService', 'Tenancy'], minDurationMs: 0.05 },
+      // Off, scheduled methods, jobs and outbox handlers still start a trace.
+      methods: config.nestrixMethods
+        ? { exclude: ['MetricsService', 'Tenancy'], minDurationMs: 0.05 }
+        : 'entry',
       integrations: { pg: { transactions: false } },
       // The dashboard is the Nestrix server's; this process keeps no copy.
       ui: false,

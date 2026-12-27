@@ -187,9 +187,7 @@ describe('Nestrix against a collector', () => {
       // Nor those of microseconds, though the first one may take longer.
       expect(exported.split('PingController.quick').length).toBeLessThan(50);
       // None is lost of more spans at once than the default queue holds.
-      expect(exported.match(/\bburst\b/g)!.length).toBeGreaterThanOrEqual(
-        3_000,
-      );
+      expect(exported.split('burst').length).toBeGreaterThan(3_000);
       expect(exported).toContain('page=2');
       expect(exported).not.toContain('THE-CODE-1234');
       expect(exported).not.toContain('THE-STATE-5678');

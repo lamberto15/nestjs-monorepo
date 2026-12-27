@@ -37,6 +37,11 @@ export const schema = z.object({
   NESTRIX_SAMPLE_RATE: optional().describe(
     'The share of requests whose trace Nestrix sends, 0 to 1 (0.1: a tenth). One that failed is always sent. Unset, all are. Less to store, not less work for the app.',
   ),
+  NESTRIX_METHODS: optional()
+    .pipe(z.enum(['on', 'off']).optional())
+    .describe(
+      "Whether a trace shows each call of the app's own services, beside its queries, outgoing calls and jobs. Unset: off with NODE_ENV=production, where it is most of what tracing costs a request, and on elsewhere. Turn it on while you look for what makes a request slow.",
+    ),
   NESTRIX_PROFILER: flag('off').describe(
     'Lets an admin of the Nestrix server take a CPU profile of this process, from its Profiler tab. A capture pauses the process for tens of milliseconds. The endpoint must be the Nestrix server, not a collector.',
   ),
@@ -85,6 +90,9 @@ export const observabilityConfig = registerAs('observability', () => {
     observeSecret: env.OBSERVE_APP_SECRET,
     otlpEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     nestrix: nestrixEnabled(env),
+    nestrixMethods:
+      (env.NESTRIX_METHODS ??
+        (env.NODE_ENV === 'production' ? 'off' : 'on')) === 'on',
     nestrixProfiler: env.NESTRIX_PROFILER,
     traceUsers: env.TRACE_USERS,
   };

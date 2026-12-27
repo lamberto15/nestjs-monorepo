@@ -15,11 +15,13 @@ Off until you choose where they go:
 | Any OpenTelemetry endpoint: Nestrix (open source, self-hosted), or a collector | `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | NestJS Observe (hosted) | `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` |
 
-A trace shows where a request spent its time: its services, queries, outgoing calls and the jobs it queued. Traces carry ids only, never a name or an address.
+A trace shows where a request spent its time: its queries, its outgoing calls and the jobs it queued. Traces carry ids only, never a name or an address.
 
 For a collector across the internet, add its credential in `OTEL_EXPORTER_OTLP_HEADERS`. Nestrix compresses what leaves the machine; for a collector that does not take gzip, set `OTEL_EXPORTER_OTLP_COMPRESSION=none`.
 
-**What it costs:** with Nestrix, a fifth to a half more CPU per request, the lighter the request the larger the share, and 50 KB per trace on its server. `NESTRIX_SAMPLE_RATE=0.1` stores a tenth and saves about half of that CPU. Failed requests are always sent.
+**Which of your services took the time?** In production a trace shows the request, its queries, outgoing calls and jobs, not each call of your own services. Set `NESTRIX_METHODS=on` while you look for something slow: it is on in development.
+
+**What it costs:** with Nestrix, a tenth to a quarter more CPU per request. With `NESTRIX_METHODS=on`, a quarter to a half. `NESTRIX_SAMPLE_RATE=0.1` stores a tenth on its server, and saves the app little. Failed requests are always sent.
 
 **CPU profiles:** set `NESTRIX_PROFILER=on`, and an admin of the Nestrix server can record what a running process spends its CPU on, from the **Profiler** tab. Off by default: a capture pauses the process for tens of milliseconds.
 
