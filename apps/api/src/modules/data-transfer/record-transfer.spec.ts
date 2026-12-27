@@ -1,6 +1,12 @@
 import { field } from '../fields/field.js';
 import { defineRecord } from '../records/record.js';
-import { bodyOf, importSchema, matchKeys } from './record-transfer.js';
+import { exampleOf } from './import-columns.js';
+import {
+  bodyOf,
+  importColumns,
+  importSchema,
+  matchKeys,
+} from './record-transfer.js';
 
 const ITEM = defineRecord({
   subject: 'TransferItem',
@@ -47,6 +53,17 @@ describe('a file row as the create body', () => {
     expect(parsed.error?.issues.map((issue) => issue.path[0])).toEqual(
       expect.arrayContaining(['count', 'done']),
     );
+  });
+
+  it("takes its template's own example row", () => {
+    const row = Object.fromEntries(
+      importColumns(ITEM).map((column) => [
+        column.name,
+        String(exampleOf(column, new Date(), 'UTC')),
+      ]),
+    );
+    expect(row.total).toBe('12.50 EUR');
+    expect(importSchema(ITEM).safeParse(bodyOf(ITEM, row)).success).toBe(true);
   });
 
   it('matches on the id and the unique fields', () => {
