@@ -24,7 +24,28 @@ One server for everything (PostgreSQL, Redis, the API and a worker), while there
 
 An API process can reach 280 requests a second. From 230 on, one busy second makes everyone wait, which is why the plan is 180.
 
-**Signing in is slow on purpose:** a process checks 6 passwords a second. Up to 20 more wait, 5 seconds at most. Any beyond that get a 503 `server_busy`.
+## Add API servers
+
+Measured on 2026-12-27 with the API on servers of its own (4 dedicated cores, 8 GB, four processes each), and PostgreSQL (6 shared cores, 16 GB), Redis with the balancer, and two workers each on another. Tracing was on, with the traces kept outside this PostgreSQL. The data was small: 240 tenants, 11,000 users, 139,000 records, 1.2 GB.
+
+| API servers | People at work, with room to spare | At most | Requests a second, at most | PostgreSQL's CPU |
+| --- | --- | --- | --- | --- |
+| 1 | 1,080 | 1,440 | 550 | about 20% |
+| 2 | 1,800 | 2,400 | 910 | about 35% |
+| 3 | 3,000 | 3,600 | 1,370 | about 55% |
+| 4 | 4,200 | 4,800 | 1,800 | 60 to 80% |
+
+With room to spare, 95% of requests were answered within 65 ms; at most, within 220 ms. One step further, they waited for seconds. A person at work does one thing every 12 seconds, about 4.6 requests.
+
+Here the API fills up first, so each server adds the same. With much data PostgreSQL does: see the table above.
+
+At 4,800 people the balancer took one core, and Redis and the workers next to nothing.
+
+**Give Nestrix a PostgreSQL of its own.** With its data in the app's, 2,900 people took that PostgreSQL from about 50% to 80%, and 4,800 were too many: 95% of requests took up to 1.1 seconds instead of 0.17.
+
+## Signing in
+
+**Signing in is slow on purpose:** a process checks 5 to 6 passwords a second. Up to 20 more wait, 5 seconds at most. Any beyond that get a 503 `server_busy`.
 
 ## Storage
 

@@ -3,7 +3,8 @@ import type { AnyField } from '../fields/field.js';
 import type { RecordDeclaration } from '../records/record.js';
 import { recordSchemas } from '../records/record.schemas.js';
 import type { RecordRegistration } from '../records/records.service.js';
-import type { TransferColumn } from './data-transfer.types.js';
+import type { ImportColumn, TransferColumn } from './data-transfer.types.js';
+import { columnsOf } from './import-columns.js';
 
 /**
  * How a record goes into a file and comes back, from its declaration: the
@@ -112,6 +113,19 @@ export function uniqueWithinKey(
 /** An import row: the record's create body (its fields, read-only ones left out, and the unit it may name). */
 export const importSchema = (declaration: RecordDeclaration): z.ZodObject =>
   recordSchemas(declaration).create as unknown as z.ZodObject;
+
+/** The columns of an import row. Money, an object in a body, is one cell of text in a file (`cellValue()`). */
+export const importColumns = (declaration: RecordDeclaration): ImportColumn[] =>
+  columnsOf(importSchema(declaration)).map((column) =>
+    declaration.fields[column.name]?.kind === 'money'
+      ? {
+          ...column,
+          description:
+            column.description ?? 'An amount and its currency: 12.50 EUR.',
+          example: '12.50 EUR',
+        }
+      : column,
+  );
 
 /**
  * The columns a matched import may find a record by: its id, and its unique

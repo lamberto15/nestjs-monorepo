@@ -1,7 +1,8 @@
-import { registerAs } from '@nestjs/config';
+import { type ConfigType, registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import { readEnv } from '../config/env.js';
 import { flag, integer } from '../config/env.helpers.js';
+import { type queuesConfig, runsWorkers } from '../queues/queues.config.js';
 
 export const schema = z.object({
   /** The outbox relay, which delivers events to their subscribers: off in tests, which drive it with runOnce(), and in a worker kept for heavy queues. */
@@ -33,3 +34,9 @@ export const outboxConfig = registerAs('outbox', () => {
     inboxDays: env.OUTBOX_INBOX_RETENTION_DAYS,
   };
 });
+
+/** Whether this process delivers the outbox's events. */
+export const relaysOutbox = (
+  outbox: ConfigType<typeof outboxConfig>,
+  queues: ConfigType<typeof queuesConfig>,
+) => outbox.relay && runsWorkers(queues.role);

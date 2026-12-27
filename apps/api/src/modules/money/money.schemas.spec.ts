@@ -23,6 +23,12 @@ describe('moneySchema', () => {
     ]);
   });
 
+  it('says what a text must be: an amount alone names no currency', () => {
+    expect(
+      moneySchema.safeParse('1250.00').error?.issues.map((i) => i.message),
+    ).toEqual(['must be an amount and its currency (in a file: 12.50 EUR)']);
+  });
+
   it('takes what its column holds, a bigint of minor units, and no more', () => {
     expect(issues('92233720368547758.07', 'EUR')).toEqual([]);
     expect(issues('-92233720368547758.08', 'EUR')).toEqual([]);

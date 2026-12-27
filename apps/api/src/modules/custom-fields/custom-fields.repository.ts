@@ -43,7 +43,9 @@ export class CustomFieldsRepository {
           includeInactive ? undefined : eq(d.active, true),
         ),
       )
-      .orderBy(asc(d.position), asc(d.key));
+      .orderBy(asc(d.position), asc(d.key))
+      .prepare() // every read of a record asks
+      .execute();
     return rows as CustomFieldDefinition[];
   }
 

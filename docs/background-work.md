@@ -135,7 +135,7 @@ sequenceDiagram
 - **Publish inside a transaction** (a `@Transactional()` method). Outside one it throws. The event is delivered if, and only if, the change commits.
 - **Order:** events with the same `key` are delivered one at a time, in order.
 - **No subscriber:** the event is not stored.
-- **Delivery:** in a worker, in the publishing tenant, within about a second of the commit, once per `consumer` name. Keep that name stable.
+- **Delivery:** in a worker, in the publishing tenant, at once after the commit (within about a second without Redis), once per `consumer` name. Keep that name stable.
 - **Writes in a handler:** use `ctx.processInTransaction(tx, work)`, so they happen once.
 - **Failures:** a handler that throws is retried with backoff (10 seconds to minutes), then dead-lettered. `NonRetryableMessageError` dead-letters at once.
 - **Operators:** list, retry and discard dead letters at `/v1/ops/dead-letters` or with `pnpm ops dead-letter:list`.

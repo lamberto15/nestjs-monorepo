@@ -28,8 +28,23 @@ Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), kept thr
 Past that, put a pooler in front, in transaction mode. For PgBouncer:
 
 - point the API and the workers at it, and `node dist/migrate` at PostgreSQL itself;
+- leave `max_prepared_statements` above 0 (PgBouncer 1.21 or later): the queries every request makes are prepared once per connection;
 - set `ignore_startup_parameters = statement_timeout,idle_in_transaction_session_timeout`;
 - set those two on the app's and the maintenance role instead (`ALTER ROLE … SET`).
+
+## When one dies
+
+Measured with four API servers and 2,900 people at work ([sizing](sizing.md#add-api-servers)). The balancer asks `/health/ready` every second, and takes an instance out after two failures.
+
+| What was killed | Requests that failed |
+| --- | --- |
+| One of 16 API processes | none |
+| One of four API servers | 1% in 45 seconds; none when it came back |
+| A worker | none |
+| Redis | 2.7% in 60 seconds, all with a 503 |
+| The balancer, the only one | 0.9% in 45 seconds |
+
+At one and a half times what they could take, 2% of requests got an error and the rest waited for seconds. Once the load was normal again, so was everything, with nothing to restart.
 
 ## Behind a proxy
 

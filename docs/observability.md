@@ -17,9 +17,9 @@ Off until you choose where they go:
 
 A trace shows where a request spent its time: its services, queries, outgoing calls and the jobs it queued. Traces carry ids only, never a name or an address.
 
-For a collector across the internet, add its credential in `OTEL_EXPORTER_OTLP_HEADERS`, and set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`.
+For a collector across the internet, add its credential in `OTEL_EXPORTER_OTLP_HEADERS`. Nestrix compresses what leaves the machine; for a collector that does not take gzip, set `OTEL_EXPORTER_OTLP_COMPRESSION=none`.
 
-**What it costs:** with Nestrix, about a fifth more work per request, and 50 KB per trace on its server. `NESTRIX_SAMPLE_RATE=0.1` stores a tenth. Failed requests are always sent.
+**What it costs:** with Nestrix, a fifth to a half more CPU per request, the lighter the request the larger the share, and 50 KB per trace on its server. `NESTRIX_SAMPLE_RATE=0.1` stores a tenth and saves about half of that CPU. Failed requests are always sent.
 
 **CPU profiles:** set `NESTRIX_PROFILER=on`, and an admin of the Nestrix server can record what a running process spends its CPU on, from the **Profiler** tab. Off by default: a capture pauses the process for tens of milliseconds.
 

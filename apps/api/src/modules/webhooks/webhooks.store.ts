@@ -31,8 +31,11 @@ import {
 
 /** The deliveries of one endpoint a claim takes: its batch sends them one after the other. */
 const PER_CLAIM = 2;
-/** Those that all the workers together hold at a time: of one that answers, eight batches' (WebhookBatches). */
+/** Those that all the workers together hold at a time, of an endpoint that answers. */
 const PER_ENDPOINT = 16;
+/** Of one that answers and still falls behind: its oldest delivery has been due for LATE_MS. */
+const PER_LATE_ENDPOINT = 64;
+const LATE_MS = 1000;
 /** Of one whose last attempt failed. */
 const PER_FAILING_ENDPOINT = 2;
 
@@ -53,16 +56,24 @@ const {
   leaseUntil,
   status,
 } = storeDeliveries;
+/** What a claim has seen of an endpoint: the deliveries held or taken, those it took, and how many there may be. */
+interface Held {
+  all: number;
+  taken: number;
+  readonly most: number;
+}
+
 /** The most overdue first: the package's order, and its index `deliveries_due`. */
 const byDue = [nextAttemptAt, createdAt, id];
 
 /**
- * The package's store with two methods replaced. Custom: its
+ * The package's store with two methods replaced, and a call when deliveries are
+ * stored (webhook-batches.ts). Custom: its
  * `claimDeliveries()` takes the most overdue deliveries whoever they go to,
  * so the backlog of one endpoint that never answers fills every batch of
  * every worker. This one takes at most PER_CLAIM of an endpoint, and none
- * once the workers hold PER_ENDPOINT of it, and goes on to the other
- * endpoints. The rest is the package's claim: the order, the lease, what is
+ * once the workers hold PER_ENDPOINT of it (more when it falls behind), and
+ * goes on to the other endpoints. The rest is the package's claim: the order, the lease, what is
  * returned.
  *
  * Its `pruneDeliveries()` deletes all that is old in one transaction, which
@@ -78,6 +89,17 @@ export class FairWebhookStore extends PostgresWebhookStore {
     super({ executor: fromDrizzle(db), migrate: false }, storage);
   }
 
+  /** Called once new deliveries are stored. */
+  onStored?: () => void;
+
+  override async createDeliveries(
+    ...args: Parameters<PostgresWebhookStore['createDeliveries']>
+  ) {
+    const created = await super.createDeliveries(...args);
+    if (created > 0) this.onStored?.();
+    return created;
+  }
+
   private claiming: Promise<unknown> = Promise.resolve();
 
   /** One claim after the other: side by side, all read the same rows and one gets them. */
@@ -90,20 +112,28 @@ export class FairWebhookStore extends PostgresWebhookStore {
   private async claim(request: WebhookClaimRequest) {
     const { now, limit } = request;
     const claimed: WebhookClaimedDelivery[] = [];
-    const held = new Map<string, { all: number; taken: number }>();
+    const held = new Map<string, Held>();
     const full = new Set<string>();
     const free: string[] = [];
     for await (const row of this.due(now, limit, full)) {
       const leased = row.leaseUntil !== null && row.leaseUntil > now;
       // One switched off or deleted is sent nothing: its deliveries fail at once, all of them may go.
       if (row.enabled) {
-        const count = held.get(row.endpointId) ?? { all: 0, taken: 0 };
+        // The first row of an endpoint is its oldest.
+        const count = held.get(row.endpointId) ?? {
+          all: 0,
+          taken: 0,
+          most:
+            row.failingSince !== null
+              ? PER_FAILING_ENDPOINT
+              : now - row.nextAttemptAt! > LATE_MS
+                ? PER_LATE_ENDPOINT
+                : PER_ENDPOINT,
+        };
         held.set(row.endpointId, count);
         count.all++;
         if (!leased) count.taken++;
-        const most =
-          row.failingSince === null ? PER_ENDPOINT : PER_FAILING_ENDPOINT;
-        if (count.all >= most || count.taken === PER_CLAIM) {
+        if (count.all >= count.most || count.taken === PER_CLAIM) {
           full.add(row.endpointId);
         }
       }

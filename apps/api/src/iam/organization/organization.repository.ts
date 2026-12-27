@@ -217,7 +217,9 @@ export class OrganizationRepository {
           eq(member.userId, userId),
           or(gt(member.validFrom, now), gt(member.validTo, now)),
         ),
-      );
+      )
+      .prepare()
+      .execute();
   }
 
   /**
@@ -228,7 +230,7 @@ export class OrganizationRepository {
   unitTreesOf(userIds: string[], at: Date) {
     const member = organizationalUnitMemberships;
     const tree = organizationalUnitClosure;
-    return this.db
+    const query = this.db
       .select({
         userId: member.userId,
         unitId: member.unitId,
@@ -245,6 +247,8 @@ export class OrganizationRepository {
         ),
       )
       .where(and(inArray(member.userId, userIds), currentMembership(at)));
+    // One user: a request's own, prepared. A list would be a statement for each length.
+    return userIds.length === 1 ? query.prepare().execute() : query;
   }
 
   /** The current memberships of these users. */

@@ -55,11 +55,10 @@ import type {
 } from './data-transfer.types.js';
 import { TransferExtension } from './data-transfer.extension.js';
 import { DataTransferRepository } from './data-transfer.repository.js';
-import { columnsOf } from './import-columns.js';
 import {
   exportChildColumns,
   exportColumns,
-  importSchema,
+  importColumns,
   matchKeys,
   uniqueWithinKey,
 } from './record-transfer.js';
@@ -832,7 +831,7 @@ export class RecordTransfers implements OnModuleInit {
     principal: Principal,
     registration: RecordRegistration,
   ): Promise<ImportColumn[]> {
-    const columns = columnsOf(importSchema(registration.declaration));
+    const columns = importColumns(registration.declaration);
     const forbidden = await this.access.forbiddenFields(
       principal,
       'create',

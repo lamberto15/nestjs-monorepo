@@ -64,6 +64,7 @@ A dry run checks your right to create or change each record, child rows too. It 
 - A reference takes its record's key or id. A path (`ACME/STD/OPEN`) is looked up part by part.
   - A key no readable record holds is that row's error.
   - A code alone (`OPEN`) names no record that has a parent.
+- Money takes the amount and its currency in one cell: `12.50 EUR`. An amount alone is that row's error.
 - A `user` field takes a member's email (any case), their name if no other active member has it, or their key.
 - `custom.<key>` columns are checked by the record's write. A dry run checks them the same way.
 - A record with `unit: 'fromRequest'` takes `unitId`: where a new record goes. Empty means where a create naming none goes. A matched record keeps its unit.

@@ -2,9 +2,10 @@ import { randomUUIDv7 } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
-import { WebhookEndpoints } from '@nestjs/webhooks';
+import { WebhookEndpoints, WebhookWorker } from '@nestjs/webhooks';
 import { PostgresWebhookStore } from '@nestjs/webhooks/postgres';
 import { webhookDeliveryStoreContract } from '@nestjs/webhooks/testing';
 import { eq, sql } from 'drizzle-orm';
@@ -61,7 +62,7 @@ describe('the webhook store and its worker (e2e)', () => {
   const newId = (prefix: string) =>
     `${prefix}_${randomUUIDv7().replaceAll('-', '')}`;
   /** A message to these endpoints, due at `at`: its deliveries' ids. */
-  const send = async (endpointIds: string[], at: number) => {
+  const send = async (endpointIds: string[], at: number, to = store) => {
     const message = newId('msg');
     const type = 'webhook.test';
     const deliveries = endpointIds.map((endpointId) => ({
@@ -80,7 +81,7 @@ describe('the webhook store and its worker (e2e)', () => {
       createdAt: at,
       completedAt: null,
     }));
-    await store.createDeliveries(
+    await to.createDeliveries(
       { id: message, type, tenant, body: '{}', createdAt: at },
       deliveries,
     );
@@ -177,8 +178,8 @@ describe('the webhook store and its worker (e2e)', () => {
   });
 
   it('claims two deliveries of an endpoint at a time and sixteen in all, those of every worker counted, however long its backlog', async () => {
-    const backlog = await due(await endpoint(), BATCH + 10, 2 * LEASE);
-    const others = await due(await endpoint(), 3, LEASE);
+    const backlog = await due(await endpoint(), BATCH + 10, 900);
+    const others = await due(await endpoint(), 3, 700);
 
     expect(await claim('w1')).toEqual([
       ...backlog.slice(0, 2),
@@ -197,6 +198,14 @@ describe('the webhook store and its worker (e2e)', () => {
       ...backlog.slice(1, 3),
       ...others.slice(0, 2),
     ]);
+  });
+
+  it('claims sixty-four in all of an endpoint that answers and falls behind', async () => {
+    const backlog = await due(await endpoint(), 70, LEASE);
+    for (let next = 0; next < 64; next += 2) {
+      expect(await claim('w1')).toEqual(backlog.slice(next, next + 2));
+    }
+    expect(await claim('w2')).toEqual([]);
   });
 
   it('claims two in all of an endpoint whose last attempt failed', async () => {
@@ -218,7 +227,7 @@ describe('the webhook store and its worker (e2e)', () => {
     expect(await claim('w1')).toEqual(ids.slice(0, BATCH));
   });
 
-  it('sends an endpoint its backlog side by side, sixteen at most', async () => {
+  it('sends an endpoint its backlog side by side, more and more of it, sixty-four at most', async () => {
     let now = 0;
     let most = 0;
     let answered = 0;
@@ -232,22 +241,86 @@ describe('the webhook store and its worker (e2e)', () => {
     }).listen(0, '127.0.0.1');
     await once(slow, 'listening');
     const { port } = slow.address() as AddressInfo;
-    // One after the other: ten seconds.
-    await due(await endpoint(`http://127.0.0.1:${port}`), 100, LEASE);
+    // One after the other: forty seconds; sixteen at a time: two and a half.
+    await due(await endpoint(`http://127.0.0.1:${port}`), 400, LEASE);
 
     process.env.WEBHOOKS_WORKER = 'on';
     const worker = await bootModules(...webhookModules());
     try {
-      await vi.waitFor(() => expect(answered).toBe(100), {
+      await vi.waitFor(() => expect(answered).toBe(400), {
         timeout: 5000,
         interval: 50,
       });
-      expect(most).toBeGreaterThan(4);
-      expect(most).toBeLessThanOrEqual(16);
+      expect(most).toBeGreaterThan(16);
+      expect(most).toBeLessThanOrEqual(64);
     } finally {
       process.env.WEBHOOKS_WORKER = 'off';
       await worker.close();
       slow.close();
+    }
+  });
+
+  it('sends a new one at once while those before it wait for their answers', async () => {
+    const came: number[] = [];
+    const slow = createServer((_req, res) => {
+      came.push(Date.now());
+      setTimeout(() => res.writeHead(204).end(), 400);
+    }).listen(0, '127.0.0.1');
+    await once(slow, 'listening');
+    const { port } = slow.address() as AddressInfo;
+    const id = await endpoint(`http://127.0.0.1:${port}`);
+
+    process.env.WEBHOOKS_WORKER = 'on';
+    const worker = await bootModules(...webhookModules());
+    try {
+      const sent: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        sent.push(Date.now());
+        await send([id], Date.now(), worker.get(PostgresWebhookStore));
+        worker.get(WebhookWorker).notify(); // as the package's fan-out does
+        await sleep(60);
+      }
+      await vi.waitFor(() => expect(came).toHaveLength(6), {
+        timeout: 5000,
+        interval: 20,
+      });
+      // One after the other, the last would wait for the five before it: two seconds.
+      expect(Math.max(...came.map((at, i) => at - sent[i]))).toBeLessThan(300);
+    } finally {
+      process.env.WEBHOOKS_WORKER = 'off';
+      await worker.close();
+      slow.close();
+    }
+  });
+
+  it('sends in no request what a request stored, so its log has the request that was sent', async () => {
+    const receiver = await webhookReceiver();
+    const { tenantId } = await tenantWithAdmin(app);
+    const { client, headers } = await apiClient(app, tenantId);
+    const { id } = await app
+      .get(WebhookEndpoints)
+      .create({ url: receiver.url, eventTypes: ['*'], tenant: client.id });
+
+    process.env.WEBHOOKS_WORKER = 'on';
+    const worker = await bootModules(...webhookModules());
+    const call = (method: 'GET' | 'POST', path: string) =>
+      worker.inject({ method, url: `/v1/${path}`, headers });
+    try {
+      await sleep(1200); // past the start, when a batch runs of itself
+      const tested = await call('POST', `webhook-endpoints/${id}/test`);
+      expect(tested.statusCode).toBe(202);
+      await vi.waitFor(async () => {
+        const sent = await call(
+          'GET',
+          `webhook-deliveries/${tested.json().id as string}`,
+        );
+        expect(sent.json().status).toBe('succeeded');
+        expect(sent.json().lastRequest).toMatchObject({ attempt: 1 });
+      });
+    } finally {
+      process.env.WEBHOOKS_WORKER = 'off';
+      await worker.close();
+      await receiver.close();
     }
   });
 

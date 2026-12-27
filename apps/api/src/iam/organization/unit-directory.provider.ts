@@ -4,7 +4,6 @@ import {
   type UnitDirectory as Directory,
 } from '../access/unit-directory.js';
 import type { AccessContext } from '../access/permissions.js';
-import type { UnitsOfOptions } from './memberships.js';
 import { OrganizationRepository } from './organization.repository.js';
 
 /**
@@ -34,18 +33,7 @@ export class OrganizationUnitDirectory implements Directory {
 
   /** A user's units, those and below, those and above, and those they lead and below, at `now`. */
   async unitContext(userId: string, now = new Date()): Promise<AccessContext> {
-    const ids = (options: UnitsOfOptions) =>
-      this.repository.unitIdsOf(userId, options, now);
-    const directUnitIds = await ids({});
-    const unitIdsAndBelow = await ids({ below: true });
-    const unitIdsAndAbove = await ids({ above: true });
-    const ledUnitIdsAndBelow = await ids({ below: true, role: 'lead' });
-    return {
-      directUnitIds,
-      unitIdsAndBelow,
-      unitIdsAndAbove,
-      ledUnitIdsAndBelow,
-    };
+    return (await this.contexts([userId], now)).get(userId)!;
   }
 
   async contexts(userIds: readonly string[], now: Date) {

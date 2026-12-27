@@ -86,12 +86,20 @@ function checkStored(
  * its column. `Money.of(body.amount, body.currency)` reads it.
  */
 export const moneySchema = z
-  .object({
-    amount: decimalSchema.describe(
-      'The amount in major units, as a decimal string: "12.34". At most the currency’s decimals (0 for JPY, 2 for EUR, 3 for KWD).',
-    ),
-    currency: currencyCodeSchema,
-  })
+  .object(
+    {
+      amount: decimalSchema.describe(
+        'The amount in major units, as a decimal string: "12.34". At most the currency’s decimals (0 for JPY, 2 for EUR, 3 for KWD).',
+      ),
+      currency: currencyCodeSchema,
+    },
+    {
+      error: ({ input }) =>
+        typeof input === 'string'
+          ? 'must be an amount and its currency (in a file: 12.50 EUR)'
+          : undefined,
+    },
+  )
   .superRefine(checkMinorUnit)
   .superRefine(checkStored);
 /** @public */
