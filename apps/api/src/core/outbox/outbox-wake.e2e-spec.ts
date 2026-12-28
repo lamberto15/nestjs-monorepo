@@ -52,6 +52,8 @@ describe('an event stored by another process (e2e)', () => {
 
   beforeAll(async () => {
     process.env.SCHEDULER = 'off';
+    // The files run side by side: another's event would call this worker, or its worker take this call.
+    process.env.REDIS_PREFIX = `outbox-wake-${process.pid}-${Date.now()}`;
     worker = await boot('on');
     api = await boot('off');
     await setTimeout(500); // the worker is on the channel by then
@@ -61,6 +63,7 @@ describe('an event stored by another process (e2e)', () => {
     await worker.close();
     delete process.env.OUTBOX_RELAY;
     delete process.env.SCHEDULER;
+    delete process.env.REDIS_PREFIX;
   });
 
   /** The middle wait of eight events, one after the other. */
