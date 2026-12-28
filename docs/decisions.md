@@ -28,6 +28,7 @@ The choices behind the template, each with its reason. They are the template own
 - **Every route is limited** per address, then per signed-in caller (2026-11-25).
 - **Every request reads its session, account and membership; only the rules are kept in memory** (2026-12-27). So a session that ends or an account that is switched off stops at once. A load test showed the same seven queries at the top of the database's time: four were sign-in policies, which change a few times a year. Those are kept per instance for up to a minute and dropped everywhere on a change, as permissions are. Account and membership became one query.
 - **Those queries, and only those, are prepared** (2026-12-27). PostgreSQL spent two thirds of its time planning them anew for every request. The queries of a list stay as they are: a prepared one may get one plan for every tenant, and a big tenant needs its own.
+- **Without Redis, requests are refused unless the project says otherwise** (2026-12-28, `REDIS_AWAY`). Refusing keeps every limit. `serve` keeps the app up without the general limits, never without those against guessing. One setting decides it for the limits and for readiness: a process that is not ready gets no request to serve.
 - **An event calls the workers over Redis** (2026-12-27), and the look once a second stays for a lost call. Asking the database more often costs the same with nothing to deliver, and `LISTEN` holds a connection that a pooler in transaction mode can't give.
 
 ## The web app
@@ -37,12 +38,12 @@ The choices behind the template, each with its reason. They are the template own
 
 ## What was chosen, and what was not
 
-| For | Chosen | Weighed, not taken |
-| --- | --- | --- |
-| Feature flags | settings ([modules/settings](../apps/api/src/modules/settings/README.md)) | OpenFeature (2026-12-02): there is one backend, and its SDK keeps the user in request-wide state. When a project needs another flag backend, it goes behind `settings.enabled()`, with no caller changed. |
-| Documents | Gotenberg, from HTML templates | Carbone (2026-11-18): its free edition fills no images, colours or HTML, so a PDF couldn't carry the tenant's logo |
-| Spreadsheets | `turbosheet`: Excel and CSV, streaming, password-protected files | separate CSV libraries |
-| Observability | the OpenTelemetry API, sent to NestJS Observe or [Nestrix](https://github.com/nestrix-js/nestrix) by configuration | Sentry, prom-client and a `GET /metrics` route |
+| For           | Chosen                                                                                                             | Weighed, not taken                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Feature flags | settings ([modules/settings](../apps/api/src/modules/settings/README.md))                                          | OpenFeature (2026-12-02): there is one backend, and its SDK keeps the user in request-wide state. When a project needs another flag backend, it goes behind `settings.enabled()`, with no caller changed. |
+| Documents     | Gotenberg, from HTML templates                                                                                     | Carbone (2026-11-18): its free edition fills no images, colours or HTML, so a PDF couldn't carry the tenant's logo                                                                                        |
+| Spreadsheets  | `turbosheet`: Excel and CSV, streaming, password-protected files                                                   | separate CSV libraries                                                                                                                                                                                    |
+| Observability | the OpenTelemetry API, sent to NestJS Observe or [Nestrix](https://github.com/nestrix-js/nestrix) by configuration | Sentry, prom-client and a `GET /metrics` route                                                                                                                                                            |
 
 **Production traces leave out the calls of the app's own services** (2026-12-28), and development shows them. They were a third of what tracing costs a request. The requests, queries, outgoing calls, jobs and errors that find a problem are always there; `NESTRIX_METHODS=on` adds the rest while you look into one. Not a lower sample rate: that saves the Nestrix server's disk, and the app next to nothing.
 
