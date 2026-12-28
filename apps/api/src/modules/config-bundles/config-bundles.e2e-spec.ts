@@ -9,6 +9,8 @@ import {
 } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { JSON_BODY_LIMIT } from '../../core/http/body-limit.js';
+import { AccessModule } from '../../iam/access/access.module.js';
+import { definePermissions } from '../../iam/access/permissions.js';
 import { tokenClaims } from '../../iam/auth/authentication-method.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { defineSettings, flag, setting } from '../settings/settings.types.js';
@@ -35,6 +37,13 @@ const DELAY = setting({
   default: '10s',
 });
 const BETA = flag({ key: 'bundleTest.beta', label: 'Beta', default: false });
+const OWN = setting({
+  key: 'bundleTest.own',
+  label: 'Own',
+  schema: z.string().max(10),
+  default: 'a',
+  permission: { subject: 'BundleTest', action: 'set' },
+});
 
 /** Applied after the others, inside the apply's transaction: a test may hold it there. */
 @BundleSection('pause', { order: 20 })
@@ -55,7 +64,12 @@ class PauseSection implements BundleSectionHandler {
 
 /** A module that declares settings, as a real one does. */
 @Module({
-  imports: [SettingsModule.forFeature(defineSettings([DELAY, BETA]))],
+  imports: [
+    AccessModule.forFeature(
+      definePermissions({ subjects: { BundleTest: { actions: { set: [] } } } }),
+    ),
+    SettingsModule.forFeature(defineSettings([DELAY, BETA, OWN])),
+  ],
   providers: [PauseSection],
 })
 class DeclaresSettings {}
@@ -428,6 +442,52 @@ describe('config bundles (e2e)', () => {
       );
     }
     expect(statuses).toEqual([...Array<number>(10).fill(400), 429]);
+  });
+
+  it('writes a setting with a permission of its own only for who holds it, else nothing', async () => {
+    const target = await tenantWithAdmin(app);
+    const role = await call('POST', '/v1/access/roles', target.admin.headers, {
+      name: 'Promoters',
+      description: 'Apply bundles',
+      permissions: ['apply', 'export'].map((action) => ({
+        subject: 'ConfigBundle',
+        action,
+        conditions: [],
+      })),
+    });
+    const promoter = await member(app, target.tenantId, [role.json().id]);
+    const contents = {
+      settings: [
+        { key: DELAY.key, value: '2m', rollout: null, rules: [] },
+        { key: OWN.key, value: 'b', rollout: null, rules: [] },
+      ],
+    };
+    const bundle = {
+      ...(
+        await call('GET', '/v1/config-bundles/export', promoter.headers)
+      ).json(),
+      contents,
+      checksum: checksumOf(contents),
+    };
+    const preview = await call(
+      'POST',
+      '/v1/config-bundles/preview',
+      promoter.headers,
+      { bundle },
+    );
+    const apply = await call(
+      'POST',
+      '/v1/config-bundles/apply',
+      promoter.headers,
+      { bundle, targetVersion: preview.json().targetVersion },
+    );
+    expect(apply.statusCode).toBe(403);
+    // One transaction: the setting before it went back too.
+    for (const key of [DELAY.key, OWN.key]) {
+      expect(
+        (await call('GET', `/v1/settings/${key}`, target.admin.headers)).json(),
+      ).toMatchObject({ source: 'default' });
+    }
   });
 
   it('is for who may export and apply', async () => {

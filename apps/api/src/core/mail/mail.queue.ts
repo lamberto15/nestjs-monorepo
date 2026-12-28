@@ -18,6 +18,7 @@ import {
 } from 'bullmq';
 import type { Counter } from '@opentelemetry/api';
 import { MetricsService } from '../metrics/metrics.service.js';
+import { currentTenantScope } from '../tenancy/tenant-scope.js';
 import { abortable } from '../queues/abortable.js';
 import { DEFAULT_JOB_OPTIONS, onceJob } from '../queues/queues.js';
 import {
@@ -31,6 +32,12 @@ import {
   MailDeliveryPolicy,
   stricterMode,
 } from './mail-delivery.js';
+import {
+  isPlatformMail,
+  type MailAccountChoice,
+  MailAccounts,
+  type MailAccountSource,
+} from './mail-account.js';
 import { markedProvider } from './mail.discovery.js';
 import { mailConfig } from './mail.config.js';
 import { isEssentialMail } from './mail.essential.js';
@@ -83,6 +90,8 @@ export interface QueuedMail {
   headers: Record<string, string>;
   /** Essential mail still reaches an address that complained (mail-suppression.ts). */
   essential?: boolean;
+  /** Whose mail account it goes through; none: the platform's (mail-account.ts). */
+  account?: MailAccountChoice | null;
 }
 
 /**
@@ -127,6 +136,7 @@ export class MailQueue {
       jobId,
       signal,
       essential = false,
+      account,
     }: {
       /** Your own job id when the call may repeat (a retried handler): the mail goes once (`onceJob()`). */
       jobId?: string;
@@ -134,10 +144,16 @@ export class MailQueue {
       signal?: AbortSignal;
       /** Essential for this send (a mandatory notification), besides a class marked `@EssentialMail()`. */
       essential?: boolean;
+      /** The mail account the record chose, or the unit it belongs to; not asked for a mail that goes through the platform's. */
+      account?: Omit<MailAccountChoice, 'tenantId'>;
     } = {},
   ) {
     signal?.throwIfAborted();
     const isEssential = essential || isEssentialMail(mail);
+    const tenantId =
+      isEssential || isPlatformMail(mail)
+        ? null
+        : currentTenantScope()?.tenantId;
     // The mode and the daily budget, before rendering: a mail storm costs
     // neither renders nor Redis memory.
     const reason = await this.withholdReason(mail, isEssential);
@@ -174,6 +190,7 @@ export class MailQueue {
           text: message.text,
           headers: { ...message.headers },
           essential: isEssential,
+          account: tenantId ? { ...account, tenantId } : null,
         },
         jobId ? onceJob(jobId) : { jobId: randomUUID() },
       ),
@@ -275,7 +292,7 @@ export class MailProcessor extends WorkerHost {
   }
 
   async process(job: Job<QueuedMail>) {
-    const { essential = false, ...mail } = job.data;
+    const { essential = false, account: choice = null, ...mail } = job.data;
     // Asked at each try: an address may have bounced since the mail was queued.
     const verdicts = await this.suppression()?.check(
       [...mail.to, ...mail.cc, ...mail.bcc].map(({ address }) => address),
@@ -306,7 +323,12 @@ export class MailProcessor extends WorkerHost {
       return { skipped };
     }
     try {
-      const sent = await this.mailer.send({
+      // Asked at each try too: a key corrected since sends what waited for it.
+      const account = await markedProvider<MailAccountSource>(
+        this.discovery,
+        MailAccounts,
+      )?.accountFor(choice);
+      const message = {
         ...mail,
         to,
         cc,
@@ -314,8 +336,18 @@ export class MailProcessor extends WorkerHost {
         idempotencyKey: job.id,
         // The queue retries, over hours; the mailer makes one attempt per try.
         retry: false,
-      });
+      } as const;
+      const sent = account
+        ? await account.send(message)
+        : await this.mailer.send(message);
       this.sent.add(1);
+      if (account) {
+        this.logger.log('Mail sent through a provider credential', {
+          jobId: job.id,
+          mail: job.name,
+          credentialId: account.id,
+        });
+      }
       return { messageId: sent.messageId, skipped };
     } catch (error) {
       if (error instanceof MailError && error.permanent) {

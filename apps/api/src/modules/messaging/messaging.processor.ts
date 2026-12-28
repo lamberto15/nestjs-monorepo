@@ -4,6 +4,7 @@ import type { ConfigType } from '@nestjs/config';
 import { type Job, UnrecoverableError } from 'bullmq';
 import { TenantWorkerHost } from '../../core/tenancy/tenant-job.js';
 import { SystemContext } from '../../iam/access/system-context.js';
+import { ProviderCredentials } from '../provider-credentials/provider-credentials.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { MessagingLimits } from './messaging-limits.service.js';
 import { messagingConfig } from './messaging.config.js';
@@ -24,6 +25,7 @@ import {
   type PushProvider,
 } from './providers/push-provider.js';
 import {
+  SMS,
   SMS_PROVIDER,
   SmsSendError,
   type SmsProvider,
@@ -31,8 +33,9 @@ import {
 
 /** What a job did, for the queue's record. */
 export type MessagingResult =
-  | { status: 'sent' }
-  | { status: 'skipped'; reason: string }
+  /** `credentialId`: the provider credential it went through; none: the environment's. */
+  | { status: 'sent'; credentialId?: string }
+  | { status: 'skipped'; reason: string; credentialId?: string }
   | { status: 'blocked'; reason: string };
 
 /**
@@ -40,14 +43,17 @@ export type MessagingResult =
  * verification codes, on the workers, in the job's tenant, as
  * `system:messaging` .
  *
- * An SMS passes, in order: the provider is configured; the kill switch
+ * An SMS passes, in order: there is a provider (a credential, the nearest
+ * first, else the environment's: a credential that fails is not replaced by
+ * another, which would bill someone else for it); the kill switch
  * (`messaging.sms`, a flag operators can force off for every tenant); the
  * number is still verified and has not opted out (checked again here: STOP
  * may have arrived since it was queued); the toll-fraud caps
  * (MessagingLimits). Then the provider sends, the text clipped to
  * SMS_MAX_LENGTH. A transient provider failure is retried by the queue; a
  * permanent one fails the job for good, and one that says the number opted
- * out records it. A push to a token the provider reports dead deletes the
+ * out records it, unless it is a tenant's own account that says so: an
+ * opt-out counts in every tenant. A push to a token the provider reports dead deletes the
  * device.
  */
 @Processor(MESSAGING, { concurrency: 5 })
@@ -66,6 +72,7 @@ export class MessagingProcessor extends TenantWorkerHost<
     @Inject(messagingConfig.KEY)
     private readonly config: ConfigType<typeof messagingConfig>,
     private readonly system: SystemContext,
+    private readonly credentials: ProviderCredentials,
   ) {
     super();
   }
@@ -86,8 +93,14 @@ export class MessagingProcessor extends TenantWorkerHost<
     data: SmsJob | CodeJob,
     id: string,
   ): Promise<MessagingResult> {
-    if (!this.sms) {
-      throw new UnrecoverableError('SMS_PROVIDER is off.');
+    const account =
+      data.kind === 'code'
+        ? await this.codeAccount()
+        : await this.credentials.resolve(SMS, data);
+    if (!account && !this.sms) {
+      throw new UnrecoverableError(
+        'No SMS provider: SMS_PROVIDER is off and no credential is set.',
+      );
     }
     if (!(await this.settings.enabled(MESSAGING_SMS_ENABLED))) {
       this.logger.warn('SMS is switched off (messaging.sms): not sent', {
@@ -116,24 +129,48 @@ export class MessagingProcessor extends TenantWorkerHost<
       data.kind === 'code'
         ? verificationText(await this.messaging.issueCode(data.userId, phone))
         : data.text;
+    /** The provider's refusal when the number opted out: no failure of the account's. */
+    const send = async (sms: SmsProvider) => {
+      try {
+        await sms.send({
+          to: phone,
+          body: clip(text, max),
+          idempotencyKey: id,
+        });
+        return null;
+      } catch (error) {
+        if (error instanceof SmsSendError && error.optedOut) return error;
+        throw error;
+      }
+    };
+    const credentialId = account?.id;
     try {
-      await this.sms.send({
-        to: phone,
-        body: clip(text, max),
-        idempotencyKey: id,
-      });
+      const optedOut = await (account ? account.run(send) : send(this.sms!));
+      if (!optedOut) return { status: 'sent', credentialId };
+      if (
+        account &&
+        account.tenantId !== (await this.credentials.platformTenantId())
+      ) {
+        return { status: 'skipped', reason: 'opted_out', credentialId };
+      }
+      await this.messaging.optOut(phone, 'provider');
+      throw optedOut;
     } catch (error) {
-      if (error instanceof SmsSendError) {
-        if (error.optedOut) {
-          await this.messaging.optOut(phone, 'provider');
-        }
-        if (error.permanent) {
-          throw new UnrecoverableError(error.message);
-        }
+      if (error instanceof SmsSendError && error.permanent) {
+        throw new UnrecoverableError(error.message);
       }
       throw error;
     }
-    return { status: 'sent' };
+  }
+
+  /**
+   * A verification code goes through the platform's account, as account mail
+   * does: a tenant could read it at its own provider. Its own only where the
+   * platform has none, or no number could ever be verified.
+   */
+  private async codeAccount() {
+    const platform = await this.credentials.platform(SMS);
+    return platform || this.sms ? platform : this.credentials.resolve(SMS);
   }
 
   private async sendPush(data: PushJob): Promise<MessagingResult> {

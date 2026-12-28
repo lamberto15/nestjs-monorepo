@@ -1,10 +1,15 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, type ConfigType } from '@nestjs/config';
+import { DrizzleModule } from '@nestjs/drizzle';
 import { type LockClock, LocksModule } from '@nestjs/locks';
 import { ScheduleModule } from '@nestjs/schedule';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
+import { databaseConfig } from '../database/database.config.js';
+import { poolLimits } from '../database/database.module.js';
 import { queuesConfig, runsWorkers } from '../queues/queues.config.js';
 import { locksConfig } from './locks.config.js';
-import { DrizzleLockStore } from './locks.store.js';
+import { DrizzleLockStore, RENEWALS } from './locks.store.js';
 
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
@@ -39,6 +44,23 @@ export const monotonicClock: LockClock = {
  */
 @Module({
   imports: [
+    DrizzleModule.forRootAsync({
+      name: RENEWALS,
+      imports: [ConfigModule.forFeature(databaseConfig)],
+      inject: [databaseConfig.KEY],
+      useFactory: (config: ConfigType<typeof databaseConfig>) => {
+        // Opened by the first renewal: a process that holds no lock for long has none.
+        const pool = new Pool({
+          ...poolLimits(config),
+          connectionString: config.url,
+          max: 1,
+          application_name: `${config.applicationName}:locks`,
+        });
+        // A dropped idle connection is the pool's to replace, not a crash.
+        pool.on('error', () => undefined);
+        return { db: drizzle({ client: pool }) };
+      },
+    }),
     LocksModule.forRoot({ clock: monotonicClock }),
     ScheduleModule.forRootAsync({
       imports: [

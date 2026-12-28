@@ -2305,6 +2305,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/personal-data/erasures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase what is held about someone who has no account
+         * @description By a phone number, an email address… in this tenant, at once and for good. What a legal hold keeps stays: ask again after its release. A repeat is safe: it erases what is left, and counts that. Takes `Access.eraseExternalSubjects`, never held by an API client limited to a unit; a user needs a recent sign-in. Audited (`personal-data.subject-erased`), without the value.
+         */
+        post: operations["ExternalSubjectsController_erase_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/settings": {
         parameters: {
             query?: never;
@@ -3442,6 +3462,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/provider-credentials/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The providers a credential can be kept for, and what each asks */
+        get: operations["ProviderCredentialsController_providers_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/provider-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tenant's provider credentials (never their secrets)
+         * @description With where each is used, when it last was, and why its last use failed.
+         */
+        get: operations["ProviderCredentialsController_list_v1"];
+        put?: never;
+        /**
+         * Save a credential, once its provider accepts it
+         * @description It is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.
+         */
+        post: operations["ProviderCredentialsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/provider-credentials/defaults/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Which credential a kind goes through, in the tenant or a unit
+         * @description Counts from the next message. With `credentialId: null` the next in line is used: the tenant's for a unit, the platform's for a tenant.
+         */
+        put: operations["ProviderCredentialsController_setDefault_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/provider-credentials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a credential nothing uses
+         * @description A default, or one a record chose, is refused (409): choose another there first. Revoke the key at the provider too.
+         */
+        delete: operations["ProviderCredentialsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a credential, or replace its fields
+         * @description New fields are checked with the provider and count from the next message.
+         */
+        patch: operations["ProviderCredentialsController_update_v1"];
+        trace?: never;
+    };
     "/v1/messaging/devices": {
         parameters: {
             query?: never;
@@ -3533,7 +3638,7 @@ export interface paths {
         put?: never;
         /**
          * The SMS provider reports a message sent to the number
-         * @description `twilio`: a form-encoded inbound message, signed with `X-Twilio-Signature` (verified with TWILIO_AUTH_TOKEN and the webhook URL). STOP opts the sender out; START opts them back in.
+         * @description `twilio`: a form-encoded inbound message, signed with `X-Twilio-Signature` (verified with TWILIO_AUTH_TOKEN, or the auth token of one of the platform's own credentials, and the webhook URL). STOP opts the sender out; START opts them back in.
          */
         post: operations["SmsInboundController_receive_v1"];
         delete?: never;
@@ -7132,6 +7237,76 @@ export interface components {
             data: {
                 [key: string]: unknown;
             };
+        };
+        CredentialProviderList: {
+            items: components["schemas"]["CredentialProvider"][];
+            /** @description This is the operators' tenant: its credentials serve every tenant that has none of its own, and the platform's account mail. */
+            platform: boolean;
+        };
+        CredentialProvider: {
+            /**
+             * @description What it is for.
+             * @example sms
+             */
+            kind: string;
+            /** @example Text messages (SMS) */
+            kindLabel: string;
+            /** @example twilio */
+            key: string;
+            /** @example Twilio */
+            label: string;
+            /** @description Whether the provider is asked before the credential is saved. */
+            checked: boolean;
+            fields: {
+                name: string;
+                title: string;
+                description: string | null;
+                required: boolean;
+                /** @description Never answered once saved. */
+                secret: boolean;
+                /** @description The values it may take; null: any text. */
+                options: string[] | null;
+            }[];
+        };
+        ProviderCredentialList: {
+            items: components["schemas"]["ProviderCredential"][];
+        };
+        ProviderCredential: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description What it is for.
+             * @example sms
+             */
+            kind: string;
+            /** @example twilio */
+            provider: string;
+            name: string;
+            /** @description Its fields that are not secret. */
+            fields: {
+                [key: string]: string;
+            };
+            /** @description The last four characters of each secret, when it is long enough to show them. */
+            hints: {
+                [key: string]: string;
+            };
+            /** @description Used in the tenant where nothing chose another. */
+            isDefault: boolean;
+            /** @description The organizational units that use it instead of the default. */
+            unitIds: string[];
+            /**
+             * Format: date-time
+             * @description To the minute.
+             */
+            lastUsedAt: string | null;
+            /** @description Why its last use failed; null once one works. */
+            lastError: string | null;
+            /** Format: date-time */
+            lastErrorAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         Money: {
             /** @description The amount in major units, with exactly the currency’s decimals: "12.30", "1200" (JPY), "1.250" (KWD). */
@@ -18332,6 +18507,77 @@ export interface operations {
             };
         };
     };
+    ExternalSubjectsController_erase_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description What identifies the person: a kind this app erases.
+                     * @example phone
+                     */
+                    kind: string;
+                    /**
+                     * @description Their value, as you have it: normalised here, and looked for in both forms.
+                     * @example +49 30 123456
+                     */
+                    value: string;
+                    /** @description What the app lets you choose for this kind, by name. */
+                    options?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The person's opaque key: the audit entry's `targetId`. */
+                        subject: string;
+                        /** @description What each section removed or anonymised, as it counts it. */
+                        sections: {
+                            [key: string]: number;
+                        };
+                        /** @description The undelivered events about them that were deleted. */
+                        outbox: {
+                            messages: number;
+                            deadLetters: number;
+                        };
+                    };
+                };
+            };
+            /** @description `unknown_subject_kind`: this app erases no such kind here. Or `validation_failed`: not a value of the kind, or an option none of its sections takes. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     SettingsController_list_v1: {
         parameters: {
             query?: never;
@@ -18385,9 +18631,9 @@ export interface operations {
                             schema: {
                                 [key: string]: unknown;
                             };
-                            /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                            /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                             canEdit: boolean;
-                            /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                            /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                             canSetMine: boolean;
                             /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                             platform: {
@@ -18490,9 +18736,9 @@ export interface operations {
                         schema: {
                             [key: string]: unknown;
                         };
-                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                         canEdit: boolean;
-                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                         canSetMine: boolean;
                         /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                         platform: {
@@ -18764,9 +19010,9 @@ export interface operations {
                         schema: {
                             [key: string]: unknown;
                         };
-                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                         canEdit: boolean;
-                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                         canSetMine: boolean;
                         /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                         platform: {
@@ -18881,9 +19127,9 @@ export interface operations {
                         schema: {
                             [key: string]: unknown;
                         };
-                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                         canEdit: boolean;
-                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                         canSetMine: boolean;
                         /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                         platform: {
@@ -23328,6 +23574,338 @@ export interface operations {
             };
         };
     };
+    ProviderCredentialsController_providers_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialProviderList"];
+                };
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProviderCredentialsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCredentialList"];
+                };
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProviderCredentialsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description What it is for.
+                     * @example sms
+                     */
+                    kind: string;
+                    /** @example twilio */
+                    provider: string;
+                    /** @example Main Twilio */
+                    name: string;
+                    /** @description Every field of the provider, the secret ones too. */
+                    fields: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCredential"];
+                };
+            };
+            /** @description The fields do not fit the provider. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_name_taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_refused: the provider said no. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_check_failed: the provider could not be asked. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProviderCredentialsController_setDefault_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Null: none of its own; the next in line is used.
+                     */
+                    credentialId: string | null;
+                    /**
+                     * Format: uuid
+                     * @description For one organizational unit; left out: the whole tenant.
+                     */
+                    unitId?: string | null;
+                };
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unit_not_found, or credential_wrong_kind. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProviderCredentialsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_in_use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProviderCredentialsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example Main Twilio */
+                    name?: string;
+                    /** @description Replaces them all: the secrets are asked again, so a changed server never gets an old password. */
+                    fields?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCredential"];
+                };
+            };
+            /** @description The fields do not fit the provider. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_name_taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_refused: the provider said no. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_check_failed: the provider could not be asked. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     MessagingController_devices_v1: {
         parameters: {
             query?: never;
@@ -23696,7 +24274,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description That provider is not the configured one. */
+            /** @description The platform has no account at that provider. */
             404: {
                 headers: {
                     [name: string]: unknown;

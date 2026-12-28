@@ -33,6 +33,10 @@ export type WithheldColumnRule = {
 };
 
 const READER_ACROSS_TENANTS_SCHEMA = 'reader_across_tenants';
+/** Where a run makes the copies, before they are the readers'. */
+const NEXT_COPIES_SCHEMA = 'reader_across_tenants_next';
+/** Where the copies they replace go, until the queries that read them have ended. */
+const LAST_COPIES_SCHEMA = 'reader_across_tenants_last';
 const INSUFFICIENT_PRIVILEGE = '42501';
 const DUPLICATE_OBJECT = '42710';
 const INVALID_PASSWORD = '28P01';
@@ -44,16 +48,18 @@ const INVALID_AUTH_SPEC = '28000';
  * is no superuser, creates neither databases nor roles, is a member of no
  * role, owns nothing and may CREATE nowhere; it may read and write every
  * table and use every sequence of the app's schemas (`public` and the
- * owner's, not `drizzle`, the migrations' journal, nor
- * `reader_across_tenants`), today's and those the owner creates later
+ * owner's, not `drizzle`, the migrations' journal, nor the cross-tenant
+ * copies'), today's and those the owner creates later
  * (ALTER DEFAULT PRIVILEGES). The app's role never bypasses row-level
  * security; the maintenance role must. Columns declared with
  * `withholdColumns()` are withheld from the app role via column-level
  * grants. Then `secure` (the tenant wall, core/tenancy) runs in the same
  * transaction, and none of that transaction commits unless all of it holds.
  * Before it, the cross-tenant copies (and the maintenance role they need)
- * are made in transactions of their own, which stay committed if it fails;
- * after it, the passwords are checked and set.
+ * are made in transactions of their own, in a schema no reader is let in;
+ * that transaction puts them in the place of the last ones, so a reader has
+ * the last ones until it commits, and keeps them if it fails. After it, the
+ * passwords are checked and set.
  *
  * The declared readers (`readers`, readers.ts) are made the same way, as
  * neither superuser nor BYPASSRLS, with no TEMP privilege (PUBLIC's is
@@ -129,25 +135,18 @@ export async function ensureRoles(
   const crossTenantViews = collectCrossTenantViews(acrossTenantsReaders);
 
   try {
-    // When any reader asks for cross-tenant views (or the mirror schema still
-    // holds views from a previous run), sync the mirror views as maintenance.
-    const needsMirrorSync =
-      maintenance !== undefined &&
-      (acrossTenantsReaders.length > 0 ||
-        (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)));
-    if (needsMirrorSync && maintenance) {
-      const definitions =
-        acrossTenantsReaders.length > 0
-          ? await prepareCrossTenantStage(
-              client,
-              owner,
-              maintenance,
-              readers,
-              crossTenantViews,
-              created,
-              log,
-            )
-          : new Map<string, string>();
+    // What a run that failed or was stopped left.
+    await dropSchemas(client, NEXT_COPIES_SCHEMA, LAST_COPIES_SCHEMA);
+    if (maintenance && acrossTenantsReaders.length > 0) {
+      const definitions = await prepareCrossTenantStage(
+        client,
+        owner,
+        maintenance,
+        readers,
+        crossTenantViews,
+        created,
+        log,
+      );
       await ensurePassword(
         client,
         maintenance,
@@ -155,7 +154,7 @@ export async function ensureRoles(
         created.has(maintenance.role),
         { tolerateHba: false, log },
       );
-      await syncCrossTenantViews(
+      await makeCrossTenantViews(
         urls.maintenanceUrl!,
         definitions,
         acrossTenantsReaders,
@@ -194,6 +193,7 @@ export async function ensureRoles(
          grant truncate on all tables in schema ${MONTHS_SCHEMA} to ${m}`,
       );
     }
+    await swapCrossTenantViews(client);
     if (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)) {
       const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
       await client.query(`revoke all on schema ${s} from public`);
@@ -279,23 +279,73 @@ export async function ensureRoles(
         `Role "${role.role}" ${isNew ? 'created' : 'checked'}${set ? ', password set' : ''}.`,
       );
     }
+    // Waits for the queries that still read them; nobody waits behind it.
+    await dropSchemas(client, LAST_COPIES_SCHEMA);
   } finally {
     await client.end().catch(() => undefined);
   }
 }
 
-/**
- * Drops `reader_across_tenants`, with the copies and grants in it, as the
- * owner, before the migrations: a copy depends on the columns it reads, so
- * a migration dropping or altering one would fail. The owner owns the
- * schema, so it may drop the maintenance role's views in it. ensureRoles()
- * makes them again from the readers declared then; with none, or no
- * DATABASE_MAINTENANCE_URL any more, they stay gone.
- */
-export async function dropCrossTenantViews(client: ClientBase) {
+/** Drops schemas of the copies with what is in them: their owner may, though the views are the maintenance role's. */
+async function dropSchemas(client: ClientBase, ...names: string[]) {
   await client.query(
-    `drop schema if exists ${escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA)} cascade`,
+    `drop schema if exists ${names.map(escapeIdentifier).join(', ')} cascade`,
   );
+}
+
+/**
+ * Drops the cross-tenant readers' copies, as the owner, in the transaction
+ * of a migration that changes a column they read, which PostgreSQL refuses
+ * while they are there (migrations.ts). ensureRoles() makes them again.
+ */
+export const dropCrossTenantViews = (client: ClientBase) =>
+  dropSchemas(
+    client,
+    READER_ACROSS_TENANTS_SCHEMA,
+    NEXT_COPIES_SCHEMA,
+    LAST_COPIES_SCHEMA,
+  );
+
+/** How many copies the cross-tenant readers have. */
+export async function countCrossTenantViews(client: ClientBase) {
+  const { rows } = await client.query<{ n: number }>(
+    `select count(*)::int as n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = $1 and c.relkind = 'v'`,
+    [READER_ACROSS_TENANTS_SCHEMA],
+  );
+  return rows[0]!.n;
+}
+
+/**
+ * Puts the copies just made in the place of the last ones, in the caller's
+ * transaction; with none made (no reader asks any more), the last ones only
+ * go. By name: a rename waits for no query, and a query that began on the
+ * last ones ends on them. From the commit on nobody is let in to those, so
+ * a reader or a view no longer declared is out at once.
+ */
+async function swapCrossTenantViews(client: ClientBase) {
+  const current = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
+  if (await schemaExists(client, READER_ACROSS_TENANTS_SCHEMA)) {
+    const { rows } = await client.query<{ role: string }>(
+      `select distinct pg_get_userbyid(a.grantee) as role
+       from pg_namespace n cross join lateral aclexplode(n.nspacl) a
+       where n.nspname = $1 and a.grantee not in (0, n.nspowner)`,
+      [READER_ACROSS_TENANTS_SCHEMA],
+    );
+    for (const { role } of rows) {
+      await client.query(
+        `revoke all on schema ${current} from ${escapeIdentifier(role)}`,
+      );
+    }
+    await client.query(
+      `alter schema ${current} rename to ${escapeIdentifier(LAST_COPIES_SCHEMA)}`,
+    );
+  }
+  if (await schemaExists(client, NEXT_COPIES_SCHEMA)) {
+    await client.query(
+      `alter schema ${escapeIdentifier(NEXT_COPIES_SCHEMA)} rename to ${current}`,
+    );
+  }
 }
 
 type CrossTenantView = {
@@ -375,8 +425,8 @@ async function prepareCrossTenantStage(
         }
       }
     }
-    const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
-    await client.query(`create schema if not exists ${s}`);
+    const s = escapeIdentifier(NEXT_COPIES_SCHEMA);
+    await client.query(`create schema ${s}`);
     await client.query(`revoke all on schema ${s} from public`);
     await client.query(
       `grant usage, create on schema ${s} to ${escapeIdentifier(maintenance.role)}`,
@@ -389,8 +439,8 @@ async function prepareCrossTenantStage(
   }
 }
 
-/** The copies, made again from `definitions` (mirror name → SELECT) as the maintenance role, which owns them. */
-async function syncCrossTenantViews(
+/** The copies, made from `definitions` (mirror name → SELECT) as the maintenance role, which owns them. */
+async function makeCrossTenantViews(
   maintenanceUrl: string,
   definitions: ReadonlyMap<string, string>,
   readers: readonly ReaderRole[],
@@ -405,18 +455,7 @@ async function syncCrossTenantViews(
     await maintClient.query(
       `select pg_advisory_xact_lock(hashtext('nestjs-monorepo:roles'))`,
     );
-    const s = escapeIdentifier(READER_ACROSS_TENANTS_SCHEMA);
-    const { rows: existing } = await maintClient.query<{ relname: string }>(
-      `select c.relname
-       from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = $1 and c.relkind = 'v'`,
-      [READER_ACROSS_TENANTS_SCHEMA],
-    );
-    for (const { relname } of existing) {
-      await maintClient.query(
-        `drop view if exists ${s}.${escapeIdentifier(relname)} cascade`,
-      );
-    }
+    const s = escapeIdentifier(NEXT_COPIES_SCHEMA);
     for (const [name, def] of definitions) {
       const v = `${s}.${escapeIdentifier(name)}`;
       await maintClient.query(
@@ -551,18 +590,27 @@ async function ensureRole(
 
 /**
  * The schemas the app's roles use: `public` and the ones the owner made
- * (a store's), never `drizzle` (the migrations' journal),
- * `reader_across_tenants`, `partitions` (months.ts), the system's or another
- * role's (a managed PostgreSQL's own).
+ * (a store's), never `drizzle` (the migrations' journal), the cross-tenant
+ * copies', `partitions` (months.ts), the system's or another role's (a
+ * managed PostgreSQL's own).
  */
 async function applicationSchemas(client: ClientBase, owner: string) {
   const { rows } = await client.query<{ nspname: string }>(
     `select nspname from pg_namespace
      where (nspname = 'public' or nspowner = $1::regrole)
-       and nspname not in ('drizzle', 'information_schema', $2, $3)
+       and nspname not in ('drizzle', 'information_schema')
+       and nspname <> all($2::text[])
        and nspname not like 'pg\\_%'
      order by 1`,
-    [owner, READER_ACROSS_TENANTS_SCHEMA, MONTHS_SCHEMA],
+    [
+      owner,
+      [
+        READER_ACROSS_TENANTS_SCHEMA,
+        NEXT_COPIES_SCHEMA,
+        LAST_COPIES_SCHEMA,
+        MONTHS_SCHEMA,
+      ],
+    ],
   );
   return rows.map((row) => row.nspname);
 }
@@ -812,9 +860,16 @@ async function assertFit(
        join pg_namespace n on n.oid = c.relnamespace
        where c.relowner = $1::regrole
          and not (n.nspname = $2 and c.relkind = 'v' and c.relname = any($3::text[]))
+         and n.nspname <> $4
      union all select 'schema', count(*)::text from pg_namespace where nspowner = $1::regrole
      union all select 'database', count(*)::text from pg_database where datdba = $1::regrole`,
-    [role, READER_ACROSS_TENANTS_SCHEMA, [...allowedOwnedCrossTenantViews]],
+    [
+      role,
+      READER_ACROSS_TENANTS_SCHEMA,
+      [...allowedOwnedCrossTenantViews],
+      // Dropped once this commits.
+      LAST_COPIES_SCHEMA,
+    ],
   );
   for (const row of owned) {
     if (row.count !== '0') {

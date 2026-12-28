@@ -7,6 +7,7 @@ Distributed locks kept in PostgreSQL, and cron jobs that run on one instance, on
 - **Jobs:** every instance has the schedule, and only one runs each tick.
 - **Where jobs fire:** only in processes that run workers (`APP_ROLE` `worker` or `all`) with `SCHEDULER` on.
 - **Locks:** shared by all instances, with expiry on the database's clock and fencing tokens that only grow.
+- **Renewals:** a held lock is renewed on a connection of its own, so a busy pool never costs its holder the lock.
 
 ## Use it
 

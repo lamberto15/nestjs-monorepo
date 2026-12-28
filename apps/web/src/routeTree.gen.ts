@@ -33,6 +33,7 @@ import { Route as AppMailSuppressionsRouteImport } from './routes/_app/mail-supp
 import { Route as AppNamingSeriesRouteImport } from './routes/_app/naming-series'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppOnboardingRouteImport } from './routes/_app/onboarding'
+import { Route as AppProviderKeysRouteImport } from './routes/_app/provider-keys'
 import { Route as AppRetentionRouteImport } from './routes/_app/retention'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSignInsRouteImport } from './routes/_app/sign-ins'
@@ -191,6 +192,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppOnboardingRoute = AppOnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProviderKeysRoute = AppProviderKeysRouteImport.update({
+  id: '/provider-keys',
+  path: '/provider-keys',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRetentionRoute = AppRetentionRouteImport.update({
@@ -423,6 +429,7 @@ export interface FileRoutesByFullPath {
   '/naming-series': typeof AppNamingSeriesRoute
   '/notifications': typeof AppNotificationsRoute
   '/onboarding': typeof AppOnboardingRoute
+  '/provider-keys': typeof AppProviderKeysRoute
   '/retention': typeof AppRetentionRoute
   '/settings': typeof AppSettingsRoute
   '/sign-ins': typeof AppSignInsRoute
@@ -486,6 +493,7 @@ export interface FileRoutesByTo {
   '/naming-series': typeof AppNamingSeriesRoute
   '/notifications': typeof AppNotificationsRoute
   '/onboarding': typeof AppOnboardingRoute
+  '/provider-keys': typeof AppProviderKeysRoute
   '/retention': typeof AppRetentionRoute
   '/settings': typeof AppSettingsRoute
   '/sign-ins': typeof AppSignInsRoute
@@ -553,6 +561,7 @@ export interface FileRoutesById {
   '/_app/naming-series': typeof AppNamingSeriesRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/onboarding': typeof AppOnboardingRoute
+  '/_app/provider-keys': typeof AppProviderKeysRoute
   '/_app/retention': typeof AppRetentionRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/sign-ins': typeof AppSignInsRoute
@@ -621,6 +630,7 @@ export interface FileRouteTypes {
     | '/naming-series'
     | '/notifications'
     | '/onboarding'
+    | '/provider-keys'
     | '/retention'
     | '/settings'
     | '/sign-ins'
@@ -684,6 +694,7 @@ export interface FileRouteTypes {
     | '/naming-series'
     | '/notifications'
     | '/onboarding'
+    | '/provider-keys'
     | '/retention'
     | '/settings'
     | '/sign-ins'
@@ -750,6 +761,7 @@ export interface FileRouteTypes {
     | '/_app/naming-series'
     | '/_app/notifications'
     | '/_app/onboarding'
+    | '/_app/provider-keys'
     | '/_app/retention'
     | '/_app/settings'
     | '/_app/sign-ins'
@@ -975,6 +987,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof AppOnboardingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/provider-keys': {
+      id: '/_app/provider-keys'
+      path: '/provider-keys'
+      fullPath: '/provider-keys'
+      preLoaderRoute: typeof AppProviderKeysRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/retention': {
@@ -1297,6 +1316,7 @@ interface AppRouteChildren {
   AppNamingSeriesRoute: typeof AppNamingSeriesRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppOnboardingRoute: typeof AppOnboardingRoute
+  AppProviderKeysRoute: typeof AppProviderKeysRoute
   AppRetentionRoute: typeof AppRetentionRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSignInsRoute: typeof AppSignInsRoute
@@ -1346,6 +1366,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppNamingSeriesRoute: AppNamingSeriesRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppOnboardingRoute: AppOnboardingRoute,
+  AppProviderKeysRoute: AppProviderKeysRoute,
   AppRetentionRoute: AppRetentionRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSignInsRoute: AppSignInsRoute,

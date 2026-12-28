@@ -1,13 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { count, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -16,7 +7,11 @@ import pg from 'pg';
 import { inject } from 'vitest';
 import { bootModules } from '../../../test/boot.js';
 import { FIXTURE_MIGRATIONS } from '../../../test/fixtures/test-items.tables.js';
-import { createDatabase, databaseUrl } from '../../../test/postgres.js';
+import {
+  createDatabase,
+  databaseUrl,
+  migrationsFolder as folder,
+} from '../../../test/postgres.js';
 import { DatabaseModule } from './database.module.js';
 import type { Database } from './database.js';
 import {
@@ -88,16 +83,6 @@ describe('migrations (e2e)', () => {
       await database.drop();
     }
   });
-
-  /** A migrations folder of its own: `migration.sql` per name. */
-  function folder(migrations: Record<string, string>) {
-    const root = mkdtempSync(join(tmpdir(), 'migrations-'));
-    for (const [name, text] of Object.entries(migrations)) {
-      mkdirSync(join(root, name));
-      writeFileSync(join(root, name, 'migration.sql'), text);
-    }
-    return root;
-  }
 
   it("leaves an extension's tables to it, as a managed PostgreSQL's admin makes them", async () => {
     const database = await empty();

@@ -11,6 +11,7 @@ What moves, what doesn't, and how the archive is protected: [modules/tenant-move
 - **`TENANCY=single` on a fresh target.** With `multi`, the first start finds people already there, so it makes no operators' tenant.
 - **On a multi-tenant target,** the tenant's id and slug, and its people's addresses, must not be there yet.
 - **The target's own setup:** `DATA_ENCRYPTION_KEYS` and `BLIND_INDEX_KEYS` (new keys: `keys:generate`), its disk (local or S3) and its `.env`.
+- **`DATABASE_MAINTENANCE_URL`** where the commands run, if a table of yours withholds a column from the app (`withholdColumns()`).
 - **The tenant's quota plan** exists on the target ([below](#a-tenant-on-a-quota-plan)).
 - **Nothing left running** on the source: queued jobs, outbox messages and workflows do not move.
 

@@ -1,3 +1,5 @@
+import { credentialKind } from '../../provider-credentials/credential-provider.js';
+
 /**
  * An SMS provider behind one interface (modules/messaging/README.md): the
  * worker sends through it and the inbound webhook is verified and read by it,
@@ -49,5 +51,8 @@ export interface SmsProvider {
   }): InboundSms;
 }
 
-/** The DI token of the configured provider; null when SMS_PROVIDER is `off`. */
+/** The DI token of the environment's provider; null when SMS_PROVIDER is `off`. */
 export const SMS_PROVIDER = Symbol('messaging.sms-provider');
+
+/** The kind of SMS credentials kept in the database: a project's own SMS provider declares it too. */
+export const SMS = credentialKind<SmsProvider>('sms');

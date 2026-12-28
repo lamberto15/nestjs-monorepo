@@ -8,6 +8,7 @@ Run as many API and worker containers as you need, from the same image.
 
 - **Run them apart.** `APP_ROLE=api` for the API and `node dist/worker` for workers, so a heavy job never slows a request.
 - **Give a heavy queue its own worker:** `WORKER_QUEUES` names the queues a worker takes, `WORKER_QUEUES_EXCLUDE` those it leaves.
+- **When to add one:** a process uses one core, so it can be full while the host is not. At 80 % it logs `This process is almost full` ([`process_busy_ratio`](observability.md)).
 - **Scheduled jobs** run on one instance at a time, however many there are.
 
 ## What every instance shares
@@ -23,7 +24,7 @@ The balancer needs no sticky sessions. It must let WebSockets through.
 
 ## Connections
 
-Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), kept through 10 minutes of rest, and a worker 3 more for work across tenants (`DATABASE_MAINTENANCE_POOL_MAX`). The sum over all processes must stay under PostgreSQL's `max_connections`.
+Each process holds up to 10 database connections (`DATABASE_POOL_MAX`), kept through 10 minutes of rest, a worker 3 more for work across tenants (`DATABASE_MAINTENANCE_POOL_MAX`), and one more to renew the locks it holds. The sum over all processes must stay under PostgreSQL's `max_connections`.
 
 Past that, put a pooler in front, in transaction mode. For PgBouncer:
 

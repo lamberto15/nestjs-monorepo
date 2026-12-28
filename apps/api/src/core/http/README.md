@@ -56,6 +56,7 @@ const fetch = safeFetch({ timeoutMs: 10_000, maxBytes: 16 * 1024 });
 - It takes `https` only, with no credentials in the URL.
 - It refuses private, loopback, link-local and metadata addresses, and checks the address it connects to.
 - It follows no redirect.
+- `safeAddress(hostname)` gives a public address of a name, for a connection that is not HTTP (a mail server).
 - `destinationProblem(url)` applies the URL rules in a schema.
 
 **OpenAPI:** a route that needs a sign-in names its schemes: `@ApiCookieAuth('user-session')`, `@ApiBearerAuth('user-token' | 'api-key')`. An end-to-end test fails on a route that does not.

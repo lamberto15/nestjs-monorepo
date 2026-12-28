@@ -22,7 +22,7 @@ The copy is yours and starts clean: one commit per release of the template, then
 | What | Where | Change it? |
 | --- | --- | --- |
 | The name people see | `apps/web/src/locales/en/common.json` (`app.name`), `apps/web/index.html` (`<title>`), `apps/web/vite.config.ts` (the PWA manifest) | Yes |
-| The API's name | `API_TITLE` in `apps/api/src/core/http/openapi.ts`, then `pnpm client:generate` | Yes |
+| The API's name | `openApiAdditions.title = 'Acme API'` (and `.description`) in a file of your own that the app imports, such as a feature's module, then `pnpm client:generate` | Yes |
 | The sender and the service | `MAIL_FROM` and `SERVICE_NAME` in the environment. Authenticator apps and passkeys show `SERVICE_NAME`. | Yes |
 | The workspace scope | `@nestjs-monorepo/*`, in every package and import | Optional: the packages are never published |
 | The image | `publish.yml` publishes `ghcr.io/<owner>/<repo>` | Nothing to edit |

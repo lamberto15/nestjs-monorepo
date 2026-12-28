@@ -42,7 +42,7 @@ A record feature gets a stock quota on its live records from `quota: { label: 'I
 
 - Past the limit: 429 `quota_exceeded` with `quota.resetsAt` and `Retry-After`. Nothing is taken.
 - `tryConsume()` returns `{ allowed, used, limit, resetsAt }` instead of throwing.
-- It is counted in Redis, atomically across instances. With Redis down, the call is allowed and logged.
+- It is counted in Redis, atomically across instances. With Redis down or slower than 500 ms, the call is allowed and logged.
 
 `limitOf(quota, tenantId?)` and `used(quota, tenantId?)` serve views and your own budgets.
 

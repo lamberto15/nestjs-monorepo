@@ -52,7 +52,9 @@ await this.mailQueue.send(
 ```
 
 - **`jobId`:** give one when the call may repeat, so the mail goes once.
-- **`@EssentialMail()`** (`core/mail/mail.essential.js`) on the class: still sent with `MAIL_DELIVERY=essential`. Use it for sign-in links and notices people must get. `send()` also takes `{ essential: true }`.
+- **`account`:** `{ credentialId, unitId }`, the mail account a record or its unit chose. Without it, the tenant's default is used, then the platform's.
+- **`@EssentialMail()`** (`core/mail/mail.essential.js`) on the class: still sent with `MAIL_DELIVERY=essential`. Use it for sign-in links and notices people must get. `send()` also takes `{ essential: true }`. It always goes through the platform's mail account.
+- **`@PlatformMail()`** (`core/mail/mail-account.js`) on the class: always goes through the platform's mail account, but is not essential. Use it for a link that proves who someone is, such as an invitation.
 
 ## Templates
 
@@ -70,11 +72,13 @@ Mark a provider with one of these decorators, and mail asks it. The shipped modu
 | --- | --- | --- |
 | `@MailDeliveryPolicy()` | `mode()`, never looser than `MAIL_DELIVERY`, and `consume({ essential })`, the tenant's daily budget | [deliverability](../../modules/deliverability/README.md) |
 | `@MailSuppressionList()` | Which recipients the worker skips | [deliverability](../../modules/deliverability/README.md) |
+| `@MailAccounts()` | The mail account a tenant's mail goes through, in place of `MAIL_TRANSPORT` | [provider-credentials](../../modules/provider-credentials/README.md) |
 | `@MailBrand()` | The tenant's `{ name, color, logoUrl }`, available as `{{ brand.* }}` | [branding](../../modules/branding/README.md) |
 
 - A brand name also becomes the sender's name, unless `send()` is given a `from`.
 - If the policy cannot be read, `MAIL_DELIVERY` alone applies.
 - If the brand cannot be read, the mail goes unbranded.
+- If the account cannot be read or fails, the mail is retried through it, never through another.
 
 ## Settings
 

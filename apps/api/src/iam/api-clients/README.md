@@ -8,7 +8,7 @@ Systems that call the API with a key. Administrators create the tenant's clients
 - **A client may hold several keys.** A rotation makes a new one and stops the old ones after a grace period.
 - **A key may end** at a date, or be revoked alone.
 - **A client gets permissions from its roles**, which may end at a date. Every client also holds `ApiKey.read` of its own keys.
-- **A client may be limited to one organizational unit.** It then reaches only that unit's rows of subjects with units, Administrator role included, and creates there. Other subjects follow its roles.
+- **A client may be limited to one organizational unit.** It then reaches only that unit's rows of subjects with units, Administrator role included, and creates there. It never changes what is the whole tenant's (`tenantWide`, [access](../access/README.md)), business calendars among them. Other subjects follow its roles.
 - **A client may have an IP allowlist**, its own rate limit and a daily quota.
 - **Every change is audited:** `client.created`, `.revoked`, `.activated`, `.allowlist-changed`, `.rate-limit-changed`, `.roles-changed`, `.unit-changed`, `.key-rotated`, `.key-revoked`, `.deleted`.
 
@@ -41,7 +41,10 @@ Events:
 - `access.client-revoked { clientId, tenantId }`: a client was deleted or deactivated. Sent after the commit.
 - `access.keys-revoked { keyIds }`: keys were revoked, or rotated with no grace period. Sent after the commit.
 - `security.api-key-rotated { clientId, keyId, previousKeysEnd }`: a domain event, published in the rotation's transaction. modules/webhooks sends it to the rotated client's subscribed endpoints only.
+- `access.api-client-deactivated { clientId }`: a domain event, published in the revocation's transaction (`active: false`).
 - `access.api-client-deleted { clientId }`: a domain event, published in the delete's transaction.
+
+Work that must happen (ending the access a client handed out in another system) subscribes to the two domain events: they are retried. `access.client-revoked` is tried once.
 
 ## Routes
 

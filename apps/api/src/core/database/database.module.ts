@@ -13,6 +13,32 @@ import { isolation } from '../tenancy/tenant-isolation.js';
 import { withAfterCommit } from './after-commit.js';
 import { migrateAll } from './migrations.js';
 
+/** How much later than the server's own limit a statement's answer may arrive. */
+const ANSWER_MARGIN_MS = 5_000;
+
+/** What every connection of the app keeps to, whichever pool it is in. */
+export const poolLimits = (config: ConfigType<typeof databaseConfig>) => ({
+  // pg closes a connection after 10 s of rest, and a new one pays for
+  // the sign-in and ten times the first queries (5 ms, not 0.5): every
+  // page opened after a pause. Kept, and probed so that no firewall
+  // on the way forgets it.
+  idleTimeoutMillis: 600_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 60_000,
+  // Fail fast when the pool is exhausted, never hang.
+  connectionTimeoutMillis: config.poolTimeoutMs,
+  // Server-side limits, so a slow query or a forgotten transaction
+  // can't hold a connection for ever (0: none).
+  statement_timeout: config.statementTimeoutMs || undefined,
+  // The server's answer to a statement comes by then. A connection
+  // that died in silence (a failover, a firewall) gives none, and no
+  // error for a quarter of an hour: it is dropped.
+  query_timeout: config.statementTimeoutMs
+    ? config.statementTimeoutMs + ANSWER_MARGIN_MS
+    : undefined,
+  idle_in_transaction_session_timeout: config.idleTxTimeoutMs || undefined,
+});
+
 /**
  * PostgreSQL through Drizzle (DrizzleModule is global), and transactions
  * that follow the call through AsyncLocalStorage (nestjs-cls's
@@ -22,9 +48,6 @@ import { migrateAll } from './migrations.js';
  * query is bound to the tenant scope of its context, so no module, and no
  * query outside a transaction, can reach past the tenant wall.
  */
-/** How much later than the server's own limit a statement's answer may arrive. */
-const ANSWER_MARGIN_MS = 5_000;
-
 @Module({
   imports: [
     DrizzleModule.forRootAsync({
@@ -46,28 +69,7 @@ const ANSWER_MARGIN_MS = 5_000;
             maintenanceUrl: config.maintenanceUrl,
           });
         }
-        const limits = {
-          // pg closes a connection after 10 s of rest, and a new one pays for
-          // the sign-in and ten times the first queries (5 ms, not 0.5): every
-          // page opened after a pause. Kept, and probed so that no firewall
-          // on the way forgets it.
-          idleTimeoutMillis: 600_000,
-          keepAlive: true,
-          keepAliveInitialDelayMillis: 60_000,
-          // Fail fast when the pool is exhausted, never hang.
-          connectionTimeoutMillis: config.poolTimeoutMs,
-          // Server-side limits, so a slow query or a forgotten transaction
-          // can't hold a connection for ever (0: none).
-          statement_timeout: config.statementTimeoutMs || undefined,
-          // The server's answer to a statement comes by then. A connection
-          // that died in silence (a failover, a firewall) gives none, and no
-          // error for a quarter of an hour: it is dropped.
-          query_timeout: config.statementTimeoutMs
-            ? config.statementTimeoutMs + ANSWER_MARGIN_MS
-            : undefined,
-          idle_in_transaction_session_timeout:
-            config.idleTxTimeoutMs || undefined,
-        };
+        const limits = poolLimits(config);
         const pool = await isolation.connect({
           app: {
             ...limits,

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
-import { REDIS } from '../../core/redis/redis.js';
+import { REDIS, redisTimeout } from '../../core/redis/redis.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import {
   principalKey,
@@ -57,8 +57,8 @@ export class PresenceService {
     await this.records.assertReads(user, record);
     const key = this.key(record);
     const self = principalKey(user);
-    const before = await this.redis
-      .hget(key, self)
+    const before = await redisTimeout
+      .execute(() => this.redis.hget(key, self))
       .then((value) => this.parse(value))
       .catch(() => undefined);
     const entry: Entry = {
@@ -67,11 +67,13 @@ export class PresenceService {
       until: Date.now() + PRESENCE_TTL_SECONDS * 1000,
     };
     try {
-      await this.redis
-        .multi()
-        .hset(key, self, JSON.stringify(entry))
-        .expire(key, PRESENCE_TTL_SECONDS)
-        .exec();
+      await redisTimeout.execute(() =>
+        this.redis
+          .multi()
+          .hset(key, self, JSON.stringify(entry))
+          .expire(key, PRESENCE_TTL_SECONDS)
+          .exec(),
+      );
     } catch (error) {
       this.logger.warn(`Presence not kept: ${String(error)}`);
     }
@@ -87,7 +89,7 @@ export class PresenceService {
     await this.records.assertReads(user, record);
     const self = principalKey(user);
     try {
-      await this.redis.hdel(this.key(record), self);
+      await redisTimeout.execute(() => this.redis.hdel(this.key(record), self));
     } catch (error) {
       this.logger.warn(`Presence not removed: ${String(error)}`);
     }
@@ -111,7 +113,9 @@ export class PresenceService {
   private async entries(record: PresenceRecord) {
     const live = new Map<string, Entry>();
     try {
-      const all = await this.redis.hgetall(this.key(record));
+      const all = await redisTimeout.execute(() =>
+        this.redis.hgetall(this.key(record)),
+      );
       const expired: string[] = [];
       for (const [key, value] of Object.entries(all)) {
         const entry = this.parse(value);

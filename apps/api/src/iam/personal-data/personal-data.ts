@@ -1,4 +1,6 @@
 import { DiscoveryService } from '@nestjs/core';
+import type { z } from 'zod';
+import type { Normalizer } from '../../core/encryption/data-cipher.js';
 import { defineEvent } from '../../core/outbox/events.js';
 
 /** Whom a section is asked about, and where. */
@@ -65,6 +67,14 @@ export interface ExternalPersonalDataSubject {
   tenantId: string;
 }
 
+/** How a subject's erasure was asked for. */
+export interface ExternalErasureRequest {
+  /** The value as it was given: finds the rows stored in that form. */
+  raw: string;
+  /** The section's own `options`, as their schemas read them. */
+  options: Record<string, unknown>;
+}
+
 /**
  * What a module holds about a non-account subject (e.g. a phone number or
  * external customer): mark one provider `@ExternalPersonalData({ name, kinds? })`.
@@ -72,14 +82,28 @@ export interface ExternalPersonalDataSubject {
  */
 export interface ExternalPersonalDataSection {
   /** Remove or anonymise identifying data for `subject`; optionally returns the row count touched. */
-  erase(subject: ExternalPersonalDataSubject): Promise<number | void>;
+  erase(
+    subject: ExternalPersonalDataSubject,
+    request: ExternalErasureRequest,
+  ): Promise<number | void>;
 }
 
 export interface ExternalPersonalDataOptions {
   /** Unique section name (`calls`, `contacts`, …). */
   name: string;
-  /** Which subject kinds this section handles; omit to receive every kind. */
-  kinds?: readonly string[];
+  /**
+   * Which subject kinds this section handles; omit to receive every kind.
+   * With each kind's normalizer (`{ phone: normalizers.phone }`,
+   * core/encryption/data-cipher.ts) the route erases it too; a list leaves
+   * it to `eraseSubject()`, whose caller normalises.
+   */
+  kinds?: readonly string[] | Readonly<Record<string, Normalizer>>;
+  /**
+   * The options its erasure takes, by name with their schemas
+   * (`{ removeOptOut: z.boolean().default(false) }`). One no section of the
+   * kind declares is refused.
+   */
+  options?: z.ZodRawShape;
 }
 
 /** Marks a provider that implements `ExternalPersonalDataSection`. */

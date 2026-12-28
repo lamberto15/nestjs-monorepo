@@ -13,6 +13,7 @@ Metrics on the OpenTelemetry API, exported over OTLP. There is no scrape route.
 - **Database pool:** `db_pool_connections{state}`, `db_pool_max_connections`, `db_connection_acquire_duration_seconds`, `db_query_duration_seconds` by operation.
 - **Database trouble:** `db_failures`, `db_last_failure_timestamp_seconds` and `db_incidents`. The causes are `database_busy` (no connection in time), `database_timeout` (cancelled statement) and `slow_query` (over 1 s, incidents only).
 - **Health of telemetry:** `telemetry_rejected{target,status}` for refused uploads, `metric_read_failures{metric}` for failed gauge reads.
+- **A full process:** `process_busy_ratio`, the share of the last minute this process was busy, 0 to 1. Node runs on one core, so a process can be full while the host is not. At 0.8 it also logs `This process is almost full`, with metrics on or off: run another beside it.
 - **Heap limit:** `nodejs_heap_size_limit_bytes`.
 - **From Nestrix itself:** `http.server.request.duration` (by method, route and status), CPU, memory, heap and event-loop delay.
 

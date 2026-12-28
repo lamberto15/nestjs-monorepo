@@ -44,6 +44,14 @@ export interface SettingDeclaration<T = unknown> {
    * (`source`), not its value. Read it with `settings.get()`.
    */
   secret?: boolean;
+  /**
+   * A permission of the module's own, checked in place of `Setting.update`
+   * on every write of this setting (a person's own preference too), for
+   * users and API clients alike. Its action takes no conditions, and a
+   * unit-limited API client never writes it: a setting is the tenant's. The
+   * platform value keeps its own rule.
+   */
+  permission?: { subject: string; action: string };
 }
 
 export const setting = <const T>(declaration: SettingDeclaration<T>) =>

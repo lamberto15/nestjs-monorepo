@@ -19,6 +19,7 @@ import {
 import { cookieOf, createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
+import { Events, OnDomainEvent } from '../../core/outbox/events.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
@@ -39,6 +40,7 @@ import { invitations } from '../invitations/invitations.tables.js';
 import {
   TENANT_EVENTS,
   type TenantDeactivatedEvent,
+  tenantDeactivated,
 } from './tenants.events.js';
 import { TenantsModule } from './tenants.module.js';
 import { TenantsRepository } from './tenants.repository.js';
@@ -70,7 +72,29 @@ class Deactivations {
   }
 }
 
-@Module({ providers: [Deactivations] })
+/** A subscriber of the outbox event that fails the first delivery of each tenant in `failOnce`. */
+@Injectable()
+class DeactivationWork {
+  readonly failOnce = new Set<string>();
+  readonly attempts: { tenantId: string; scope: string | null }[] = [];
+
+  constructor(private readonly tenancy: Tenancy) {}
+
+  @OnDomainEvent(tenantDeactivated, { consumer: 'e2e-deactivation-work' })
+  onDeactivated({ tenantId }: { tenantId: string }) {
+    this.attempts.push({
+      tenantId,
+      scope: this.tenancy.current()?.tenantId ?? null,
+    });
+    if (this.failOnce.delete(tenantId)) throw new Error('not reachable yet');
+  }
+
+  of(tenantId: string) {
+    return this.attempts.filter((attempt) => attempt.tenantId === tenantId);
+  }
+}
+
+@Module({ providers: [Deactivations, DeactivationWork] })
 class DeactivationsModule {}
 
 /** Stands in for branding's lock (modules/branding): refuses while `locked`. */
@@ -303,6 +327,35 @@ describe('tenants (e2e)', () => {
     );
     expect(ops.statusCode).toBe(409);
     expect(ops.json().code).toBe('operator_tenant');
+  });
+
+  it('publishes a deactivation with its change, delivered in that tenant, again when the subscriber fails', async () => {
+    const tenantId: string = (await create()).json().id;
+    const work = app.get(DeactivationWork);
+    const close = () =>
+      call('PATCH', `/v1/tenants/${tenantId}`, operator, { active: false });
+
+    // The change fails after the event was written: neither stays.
+    const events = app.get(Events);
+    const publish = events.publish.bind(events);
+    const failing = vi
+      .spyOn(events, 'publish')
+      .mockImplementationOnce(async (...args) => {
+        await publish(...args);
+        throw new Error('rolled back');
+      });
+    expect((await close()).statusCode).toBe(500);
+    failing.mockRestore();
+    // Longer than the relay's poll: nothing comes.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(work.of(tenantId)).toEqual([]);
+
+    work.failOnce.add(tenantId);
+    expect((await close()).statusCode).toBe(200);
+    await vi.waitFor(() => expect(work.of(tenantId)).toHaveLength(2), {
+      timeout: 15_000,
+    });
+    expect(work.of(tenantId)[1]).toEqual({ tenantId, scope: tenantId });
   });
 
   it('closes a frozen tenant, and asked again ends the sessions a first try left', async () => {

@@ -113,6 +113,7 @@ Give the provider an `order`. It matters because user JWT sign-in ends the chain
 What the principal may do:
 
 - **It reaches only routes that name its type** (`@AllowDelegated()`). Anywhere else is 403 `delegated_principal_refused`, `@Can.Anyone()` routes included, before any policy runs.
+- **The OpenAPI document** gives those routes the scheme `<type>-token`, a bearer token. For another credential, set `components.securitySchemes['<type>-token']` through `openApiAdditions.document` (`core/http/openapi.ts`).
 - **`anyone: true`** in the declaration also opens `@Can.Anyone()` routes. It never opens another module's `@Can()` route.
 - **An undeclared type**, or an id that is not `<type>:<subject>`, is 401 `delegated_principal_undeclared`.
 - **It holds no role.** Every list filter matches nothing, settings' targeting rules match nobody, and it is never an operator.

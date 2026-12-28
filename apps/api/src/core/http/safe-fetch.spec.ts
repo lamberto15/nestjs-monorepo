@@ -1,4 +1,5 @@
 import {
+  safeAddress,
   addressAllowed,
   safeFetch,
   UnsafeDestinationError,
@@ -49,5 +50,14 @@ describe('safeFetch', () => {
     await expect(fetch('https://[::1]/')).rejects.toBeInstanceOf(
       UnsafeDestinationError,
     );
+  });
+});
+
+describe('safeAddress', () => {
+  it("answers a public address and refuses the deployment's own network", async () => {
+    expect(await safeAddress('8.8.8.8')).toBe('8.8.8.8');
+    for (const host of ['localhost', '10.0.0.5', '169.254.169.254']) {
+      await expect(safeAddress(host)).rejects.toThrow('Refused destination');
+    }
   });
 });

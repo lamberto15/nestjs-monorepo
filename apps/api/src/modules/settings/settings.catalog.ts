@@ -1,7 +1,12 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  type OnApplicationBootstrap,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { NotFoundException } from '@nestjs/common';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
+import { PermissionCatalog } from '../../iam/access/permission-catalog.js';
 import {
   type SettingValueSchema,
   settingValueSchema,
@@ -35,7 +40,7 @@ export class SettingsRegistration {
  * secret without encryption keys.
  */
 @Injectable()
-export class SettingsCatalog implements OnModuleInit {
+export class SettingsCatalog implements OnModuleInit, OnApplicationBootstrap {
   private readonly byKey = new Map<
     string,
     { declaration: SettingDeclaration<any>; valueSchema: SettingValueSchema }
@@ -44,6 +49,7 @@ export class SettingsCatalog implements OnModuleInit {
   constructor(
     private readonly discovery: DiscoveryService,
     private readonly encryption: EncryptionService,
+    private readonly permissions: PermissionCatalog,
   ) {}
 
   onModuleInit() {
@@ -74,6 +80,26 @@ export class SettingsCatalog implements OnModuleInit {
     }
   }
 
+  /** After every module's init, so every permission is registered. */
+  onApplicationBootstrap() {
+    for (const { key, permission } of this.declarations()) {
+      if (!permission) continue;
+      const { subject, action } = permission;
+      const conditions = this.permissions.subjects[subject]?.actions[action];
+      // With conditions, holding it on some record would count as holding it.
+      if (!conditions || conditions.length) {
+        throw new Error(
+          `Setting "${key}": its permission ${subject}.${action} ${conditions ? 'takes conditions: name an action without any' : 'is not declared'}.`,
+        );
+      }
+    }
+  }
+
+  /** A declared setting, if there is one. */
+  find(key: string) {
+    return this.byKey.get(key)?.declaration;
+  }
+
   /** The declared settings, in declaration order. */
   declarations() {
     return [...this.byKey.values()].map((entry) => entry.declaration);
@@ -81,11 +107,11 @@ export class SettingsCatalog implements OnModuleInit {
 
   /** A declared setting, or a 404. */
   declaration(key: string): SettingDeclaration<any> {
-    const entry = this.byKey.get(key);
-    if (!entry) {
+    const declaration = this.find(key);
+    if (!declaration) {
       throw new NotFoundException(`No setting "${key}".`);
     }
-    return entry.declaration;
+    return declaration;
   }
 
   valueSchema(key: string): SettingValueSchema {

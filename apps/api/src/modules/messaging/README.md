@@ -14,6 +14,8 @@ SMS and mobile push through providers (Twilio, APNs, FCM). Web push to browsers 
 
 Set `SMS_PROVIDER` or `PUSH_PROVIDER` and the provider's credentials. A provider with a missing credential stops the app at start. For SMS, also set `SMS_ALLOWED_PREFIXES`, or nothing is sent.
 
+A tenant, a unit or a record can have a Twilio account of its own, and the platform one that is not in the environment: [provider credentials](../provider-credentials/README.md). The nearest is used, and one that fails is not replaced by the next. Verification codes go through the platform's account; a tenant's own is used only where the platform has none.
+
 Point Twilio's inbound message webhook at `POST /v1/webhooks/sms/twilio`.
 
 Your app registers a device each time it opens:
@@ -39,7 +41,7 @@ await this.messaging.text({
 });
 ```
 
-`pushToDevices()` takes the same fields and a `link` (or `null`). Both only queue, so call them outside a transaction. `text()` returns `false` when SMS is off or the person has no verified number that can be texted.
+`text()` also takes `credentialId` and `unitId`, the account a record or its unit chose. `pushToDevices()` takes the same first fields and a `link` (or `null`). Both only queue, so call them outside a transaction. `text()` returns `false` when there is no SMS provider or the person has no verified number that can be texted.
 
 ## Routes
 
@@ -54,7 +56,7 @@ The device and phone routes are about the caller's own. They are for people: an 
 | `PUT /v1/messaging/phone` | signed in | Sets your number and texts a code. 400 `phone_invalid`, `phone_country_not_allowed`; 429 `sms_ip_limit`. 5 per 10 minutes. |
 | `POST /v1/messaging/phone/verify` | signed in | Confirms the code. 400 `code_invalid`, also with no number. 10 per 10 minutes. |
 | `DELETE /v1/messaging/phone` | signed in | Removes your number. |
-| `POST /v1/webhooks/sms/{provider}` | signed by the provider | Takes STOP and START. 401 `sms_signature_invalid`, 400 `sms_malformed`, 404 if that provider is not the configured one. 300 a minute. |
+| `POST /v1/webhooks/sms/{provider}` | signed by the provider | Takes STOP and START. 401 `sms_signature_invalid`, 400 `sms_malformed`, 404 if the platform has no account at that provider. 300 a minute. |
 
 The setting `messaging.sms` (on by default) is the kill switch. A tenant administrator can switch SMS off for their tenant; operators can force it off for all (`PUT /v1/settings/messaging.sms/platform`).
 
@@ -97,6 +99,8 @@ Registering a device and setting a number are not offered to agents.
 
 - The budget counts only priced SMS. With no price set, it never stops anything.
 - A refused SMS is dropped, not retried. It is logged as an error and counted in `sms_blocked{reason}`: alert on that rising.
+- The caps, the budget and the opt-outs count whichever account sends.
+- Replies to a tenant's own Twilio account are not taken. Twilio itself stops texting a number that answered STOP to it; the job then says `opted_out`.
 - Spend passing 80 % of the budget logs one error a month.
 - A code lasts 10 minutes and is void after five wrong guesses.
 - Days and months are UTC.
@@ -105,7 +109,7 @@ Registering a device and setting a number are not offered to agents.
 
 ## How it works
 
-Tokens and numbers are encrypted, with a blind index for lookup; one token is one row. The worker (`messaging` queue) checks the kill switch, then that the number is still verified and not opted out, then the caps. Twilio's error 21610 records an opt-out. STOP and START apply to every user with that number.
+Tokens and numbers are encrypted, with a blind index for lookup; one token is one row. The worker (`messaging` queue) checks the kill switch, then that the number is still verified and not opted out, then the caps. Twilio's error 21610 records an opt-out when the platform's account says it. The job's result has the `credentialId` it went through. STOP and START apply to every user with that number.
 
 Metrics: `sms_sent`, `sms_spend_minor`, `sms_blocked`. A nightly job (03:45 UTC) removes stale devices and old counters.
 

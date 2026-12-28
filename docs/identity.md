@@ -121,7 +121,7 @@ A tenant's tree of divisions, departments and teams, with dated memberships: [ia
 
 - **Unit conditions** (`inMyUnits`, `inMyUnitsAndBelow`, `inMyUnitsAndAbove`, `inUnitsILeadAndBelow`) limit a permission to records of your units.
 - **A record feature's records** carry their creator's unit. With `unit: 'fromRequest'` they carry the unit a create names, where you may create ([modules/records](../apps/api/src/modules/records/README.md)).
-- **An API client limited to a unit** reads and writes that unit's records only.
+- **An API client limited to a unit** reads and writes that unit's records only, and never changes what a subject declares `tenantWide`, such as business calendars.
 - **Units the identity provider manages** through SCIM can't be changed by hand.
 - **Pickers:** [modules/people](../apps/api/src/modules/people/README.md) lists people and units.
 
@@ -172,10 +172,11 @@ A hold keeps a record, or every record of a subject, from deletion, retention ru
 
 ## Personal data export and account deletion
 
-[iam/personal-data](../apps/api/src/iam/personal-data/README.md), `/v1/account`:
+[iam/personal-data](../apps/api/src/iam/personal-data/README.md), most of it under `/v1/account`:
 
 - **Deletion:** a person asks, and after a grace period a nightly job anonymises the account.
 - **Consents.**
+- **People without an account** (a phone number, an email address): erased with `POST /v1/personal-data/erasures`, for each kind a module declares with its normalizer (`@ExternalPersonalData()`).
 - **Copy of their data:** requested at `POST /v1/account/export` ([modules/data-transfer](../apps/api/src/modules/data-transfer/README.md)).
 
 A module that holds data about a person marks a provider `@PersonalData()`. Deletion and the copy both walk those sections. Erased data can linger in queues, dead letters and workflows: see [how long](../apps/api/src/iam/personal-data/README.md#how-long-erased-data-lingers).

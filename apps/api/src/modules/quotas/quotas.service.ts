@@ -14,7 +14,7 @@ import { DiscoveryService } from '@nestjs/core';
 import { t } from '@nestjs/i18n';
 import type { Redis } from 'ioredis';
 import type { DatabaseTransactions } from '../../core/database/database.js';
-import { REDIS } from '../../core/redis/redis.js';
+import { REDIS, redisTimeout } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { requireTenantId } from '../../core/tenancy/tenant-scope.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
@@ -339,14 +339,14 @@ export class QuotasService implements OnModuleInit {
     return `tenant:${tenantId}:quota:${quota.key}:${periodOf(quota.period).id}`;
   }
 
-  /** A Redis call that never fails the work: null when Redis can't answer (logged). */
+  /** A Redis call that never fails the work nor holds it up: null when Redis can't answer (logged). */
   private async redisCall<T>(call: () => Promise<T>): Promise<T | null> {
     if (this.redis.status !== 'ready') {
       this.logger.warn(`Quota not counted: Redis is ${this.redis.status}`);
       return null;
     }
     try {
-      return await call();
+      return await redisTimeout.execute(call);
     } catch (error) {
       this.logger.warn(`Quota not counted: ${(error as Error).message}`);
       return null;

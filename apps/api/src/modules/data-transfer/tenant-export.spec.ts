@@ -66,11 +66,19 @@ describe('a tenant export leaves secrets out', () => {
     for (const file of tableFiles(SRC)) await import(file);
     const unmarked = tenantTables().flatMap(({ name, table }) => {
       const secret = secretColumnsOf(table);
-      return Object.keys(getColumns(table))
-        .filter((property) => SUSPICIOUS.test(property))
-        .filter((property) => !secret.has(property))
-        .map((property) => `${name}.${property}`)
-        .filter((column) => !(column in NOT_SECRET));
+      return (
+        Object.entries(getColumns(table))
+          .filter(([property]) => SUSPICIOUS.test(property))
+          // A row's id (`credentialId`) names a secret's row, it holds none.
+          .filter(
+            ([property, column]) =>
+              !(property.endsWith('Id') && column.getSQLType() === 'uuid'),
+          )
+          .map(([property]) => property)
+          .filter((property) => !secret.has(property))
+          .map((property) => `${name}.${property}`)
+          .filter((column) => !(column in NOT_SECRET))
+      );
     });
     expect(unmarked).toEqual([]);
     // The list keeps up: each entry of a table that is here is a column that

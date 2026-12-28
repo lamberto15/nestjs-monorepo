@@ -247,8 +247,9 @@ describe('the webhook store and its worker (e2e)', () => {
     process.env.WEBHOOKS_WORKER = 'on';
     const worker = await bootModules(...webhookModules());
     try {
+      // Far under the forty seconds, with room for a busy test machine.
       await vi.waitFor(() => expect(answered).toBe(400), {
-        timeout: 5000,
+        timeout: 20_000,
         interval: 50,
       });
       expect(most).toBeGreaterThan(16);

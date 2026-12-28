@@ -25,11 +25,14 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { ProviderCredentials } from '../provider-credentials/provider-credentials.js';
 import { inboundKeyword } from './messaging.policy.js';
 import { MessagingService } from './messaging.service.js';
 import {
   InboundSignatureError,
   SMS_PROVIDER,
+  type InboundSms,
+  SMS,
   type SmsProvider,
 } from './providers/sms-provider.js';
 
@@ -67,6 +70,11 @@ async function rawBodyOf(
  * it on the bytes as received (Twilio: HMAC-SHA1 of the URL and fields with
  * the auth token), so nothing unsigned is acted on.
  *
+ * The secret is the environment's, or that of one of the platform's own
+ * credentials (modules/provider-credentials): each is tried. A tenant's are
+ * not: it holds its secret, so it could sign a STOP or a START for any
+ * number, and those count in every tenant.
+ *
  * STOP (and its synonyms) opts the number out of every SMS; START re-enables
  * a number that opted out, and only that. Anything else is ignored: replies
  * are not a channel. Answers 204 with no body (Twilio needs no TwiML). The
@@ -80,6 +88,7 @@ export class SmsInboundController {
   constructor(
     @Inject(SMS_PROVIDER) private readonly provider: SmsProvider | null,
     private readonly messaging: MessagingService,
+    private readonly credentials: ProviderCredentials,
   ) {}
 
   @Post(':provider')
@@ -88,7 +97,7 @@ export class SmsInboundController {
   @ApiOperation({
     summary: 'The SMS provider reports a message sent to the number',
     description:
-      '`twilio`: a form-encoded inbound message, signed with `X-Twilio-Signature` (verified with TWILIO_AUTH_TOKEN and the webhook URL). STOP opts the sender out; START opts them back in.',
+      "`twilio`: a form-encoded inbound message, signed with `X-Twilio-Signature` (verified with TWILIO_AUTH_TOKEN, or the auth token of one of the platform's own credentials, and the webhook URL). STOP opts the sender out; START opts them back in.",
   })
   @ApiBody({
     description: "The provider's form fields, as it sends them.",
@@ -100,18 +109,21 @@ export class SmsInboundController {
     description: 'The signature does not verify (sms_signature_invalid).',
   })
   @ApiNotFoundResponse({
-    description: 'That provider is not the configured one.',
+    description: 'The platform has no account at that provider.',
   })
   async receive(
     @Param('provider') name: string,
     @Req() request: RawBodyRequest<IncomingMessage>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    if (
-      !this.provider ||
-      this.provider.name === 'memory' ||
-      this.provider.name !== name
-    ) {
+    const accounts = await this.credentials.platformAccounts(SMS, name);
+    const providers = await Promise.all(
+      accounts.map((account) => account.client()),
+    );
+    if (this.provider?.name === name && name !== 'memory') {
+      providers.unshift(this.provider);
+    }
+    if (providers.length === 0) {
       throw new NotFoundException('No such SMS provider is configured.');
     }
     const rawBody = await rawBodyOf(request);
@@ -121,25 +133,30 @@ export class SmsInboundController {
         message: 'An empty body.',
       });
     }
-    let inbound;
-    try {
-      inbound = this.provider.parseInbound({
-        rawBody,
-        headers,
+    const inbound = verified(providers, { rawBody, headers });
+    if (!inbound) {
+      throw new UnauthorizedException({
+        code: 'sms_signature_invalid',
+        message: 'The signature does not verify.',
       });
-    } catch (error) {
-      if (error instanceof InboundSignatureError) {
-        throw new UnauthorizedException({
-          code: 'sms_signature_invalid',
-          message: 'The signature does not verify.',
-        });
-      }
-      throw error;
     }
     const keyword = inboundKeyword(inbound.body);
-    if (keyword === 'stop')
-      await this.messaging.optOut(inbound.from, this.provider.name);
-    if (keyword === 'start')
-      await this.messaging.optIn(inbound.from, this.provider.name);
+    if (keyword === 'stop') await this.messaging.optOut(inbound.from, name);
+    if (keyword === 'start') await this.messaging.optIn(inbound.from, name);
   }
+}
+
+/** The message as the account whose secret signed it reads it; undefined when none did. */
+function verified(
+  providers: readonly SmsProvider[],
+  request: Parameters<SmsProvider['parseInbound']>[0],
+): InboundSms | undefined {
+  for (const provider of providers) {
+    try {
+      return provider.parseInbound(request);
+    } catch (error) {
+      if (!(error instanceof InboundSignatureError)) throw error;
+    }
+  }
+  return undefined;
 }

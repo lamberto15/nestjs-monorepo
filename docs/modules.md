@@ -115,6 +115,7 @@ A feature takes one with a line in its module, or `--addons` of the generator: [
 
 - [inbox](../apps/api/src/modules/inbox/README.md): one list of what waits on the caller.
 - [messaging](../apps/api/src/modules/messaging/README.md): SMS and mobile push through providers.
+- [provider-credentials](../apps/api/src/modules/provider-credentials/README.md): keys of outside services, per tenant, unit or record.
 - [deliverability](../apps/api/src/modules/deliverability/README.md): bounces, complaints and the suppression list of mail.
 - [realtime](../apps/api/src/modules/realtime/README.md): live events to browsers and apps, on every instance.
 - [presence](../apps/api/src/modules/presence/README.md): who is viewing or editing a record now.
