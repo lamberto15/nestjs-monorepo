@@ -23,6 +23,16 @@ export const apiClientDeleted = defineEvent<{ clientId: string }>(
 );
 
 /**
+ * A client was revoked (`active: false`): a domain event (core/outbox),
+ * published in the change's transaction, for work that must happen (ending
+ * what the client handed out elsewhere). A deletion is
+ * `apiClientDeleted`.
+ */
+export const apiClientDeactivated = defineEvent<{ clientId: string }>(
+  'access.api-client-deactivated',
+);
+
+/**
  * What API clients tell the rest of the app (@nestjs/event-emitter,
  * `emitAsync()` after the change committed). The names are the contract with
  * modules/realtime, which ends the sockets they name.

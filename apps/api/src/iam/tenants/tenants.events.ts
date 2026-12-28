@@ -40,6 +40,12 @@ export const tenantCreated = defineEvent<{
   slug: string;
   via: 'operator' | 'sign-up';
 }>('tenant.created');
+/**
+ * A deactivation and a reactivation are published in the change's
+ * transaction, and delivered in that tenant, not the operator's. For work
+ * that must happen (ending what the tenant has running in another system),
+ * subscribe to these, not to `TENANT_EVENTS.deactivated`.
+ */
 export const tenantDeactivated = defineEvent<{ tenantId: string }>(
   'tenant.deactivated',
 );

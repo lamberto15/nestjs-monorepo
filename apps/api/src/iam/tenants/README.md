@@ -42,6 +42,7 @@ async erase({ tenantId }: TenantErasingEvent) {}
 - **`TENANT_EVENTS.erasing`** fires before the tenant's row is deleted, in the erase's transaction. Release what lives outside its tables here. With `suppressErrors: false`, your error rolls the erase back and the next night retries. It must be safe to run twice.
 - **`TENANT_EVENTS.deactivated`** fires after a deactivation commits.
 - **Domain events** (outbox): `tenant.created`, `tenant.deactivated`, `tenant.reactivated`, `tenant.purged` (with a `reason`: `deletion`, `sign-up-unverified` or `moved`).
+- **Work that must happen** on a deactivation (ending what the tenant has running in another system) subscribes to `tenant.deactivated`: it is published in the change's transaction, runs in that tenant and is retried. `TENANT_EVENTS.deactivated` is tried once.
 - **`@DomainChangeGuard()`** (`domain-change-guard.ts`; modules/branding uses it) may refuse adding or checking a domain with 409 `branding_locked`. Removing is always allowed.
 - **`GET /v1/auth/methods`** gains `signUp` and `tenantSignUp`.
 

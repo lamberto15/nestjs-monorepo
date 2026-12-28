@@ -6,6 +6,8 @@ import {
   migrateAll,
 } from '../src/core/database/migrations.js';
 import { FIXTURE_MIGRATIONS } from './fixtures/test-items.tables.js';
+// What it withholds from the app's role, the migration below applies.
+import './fixtures/tenant-keys.tables.js';
 import { devServices } from './dev-services.js';
 import { asRole, databaseUrl, onServer } from './postgres.js';
 

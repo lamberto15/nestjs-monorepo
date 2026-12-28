@@ -46,6 +46,7 @@ export class InvoicesService {
   - It withholds `SELECT` by default. `{ privileges: ['update'] }` leaves them readable but not writable; `['select', 'update']` does both.
   - With `SELECT` withheld, every app query that reads all columns fails with `42501`: a bare `select()`, a bare `.returning()`, and the records engine's `RecordStore`.
   - Name the columns instead: `select({ id: t.id })`, `.returning({ id: t.id })`. Such a table cannot be a record feature's table.
+  - Code that reads any table whole selects `readableColumns(table)`. A tenant's export leaves the withheld columns out; its [move](../../modules/tenant-move/README.md) takes them, as the maintenance role.
 - **Tenant data:** declare it with `tenantTable()` ([core/tenancy](../tenancy/README.md)).
 
 ### Errors
