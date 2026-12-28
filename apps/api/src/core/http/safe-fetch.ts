@@ -227,6 +227,7 @@ export function safeFetch(options: SafeFetchOptions): typeof fetch {
     );
     const response = await undiciFetch(url, {
       ...(init as object),
+      ...(init?.body instanceof FormData && (await encoded(init.body, init))),
       redirect: 'manual',
       signal,
       dispatcher,
@@ -242,6 +243,17 @@ export function safeFetch(options: SafeFetchOptions): typeof fetch {
       headers: response.headers as unknown as Headers,
     });
   }) as typeof fetch;
+}
+
+/** A form as bytes: this undici isn't the platform's, and sends the platform's FormData as the text "[object FormData]". */
+async function encoded(form: FormData, init: RequestInit) {
+  const body = new Response(form);
+  const headers = new Headers(init.headers);
+  headers.set('content-type', body.headers.get('content-type')!);
+  return {
+    headers: Object.fromEntries(headers),
+    body: new Uint8Array(await body.arrayBuffer()),
+  };
 }
 
 /** The body, or a ResponseTooLargeError past `limit` bytes (the rest is never read). */
