@@ -1,6 +1,9 @@
-import type { ExecutionContext } from '@nestjs/common';
+import { Controller, type ExecutionContext, Get } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Can } from '@nestjs/authorization';
+import { NodeAdapter } from '@nestjs/platform-node';
+import { Test } from '@nestjs/testing';
+import { buildOpenApiDocument } from '../../core/http/openapi.js';
 import {
   AllowDelegated,
   type DelegatedPrincipalDeclaration,
@@ -61,6 +64,33 @@ const route = (target: { prototype: object }, method: string) =>
     getHandler: () => (target.prototype as Record<string, unknown>)[method],
     getClass: () => target,
   }) as ExecutionContext;
+
+describe('AllowDelegated', () => {
+  it("documents the type's own credential on its routes, and only there", async () => {
+    @Controller()
+    class Menu {
+      @Get('menu')
+      @AllowDelegated('kiosk')
+      menu() {}
+
+      @Get('other')
+      other() {}
+    }
+    const module = await Test.createTestingModule({
+      controllers: [Menu],
+    }).compile();
+    const document = buildOpenApiDocument(
+      module.createNestApplication(new NodeAdapter()),
+    );
+    expect(document.components?.securitySchemes?.['kiosk-token']).toMatchObject(
+      { type: 'http', scheme: 'bearer' },
+    );
+    expect(document.paths['/menu']?.get?.security).toEqual([
+      { 'kiosk-token': [] },
+    ]);
+    expect(document.paths['/other']?.get?.security).toBeUndefined();
+  });
+});
 
 describe('DelegatedPrincipalTypes', () => {
   it('admits a delegated principal only where a route names its type', () => {

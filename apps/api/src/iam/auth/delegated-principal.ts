@@ -3,8 +3,11 @@ import {
   Injectable,
   type OnModuleInit,
   SetMetadata,
+  applyDecorators,
 } from '@nestjs/common';
 import { DiscoveryService, Reflector } from '@nestjs/core';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { openApiAdditions } from '../../core/http/openapi.js';
 import type { DelegatedPrincipal } from './principal.js';
 
 /**
@@ -65,9 +68,27 @@ const ALLOW_DELEGATED = Symbol('allow-delegated');
  * Lets the delegated principals of these types call the route (or every
  * route of the class); its `@Can()` still decides, with the module's own
  * policy. Any other route refuses them (403 `delegated_principal_refused`).
+ * The OpenAPI document names each type's credential, `<type>-token`, on these
+ * routes: a bearer token, unless the module describes another under that name
+ * (`openApiAdditions.document`).
  */
-export const AllowDelegated = (...types: [string, ...string[]]) =>
-  SetMetadata(ALLOW_DELEGATED, types);
+export const AllowDelegated = (...types: [string, ...string[]]) => {
+  for (const type of types) {
+    // Here, not where the type is declared: the document is also made with no provider instantiated (openapi-dump.ts).
+    openApiAdditions.document.set(`delegated:${type}`, (document) => {
+      const schemes = ((document.components ??= {}).securitySchemes ??= {});
+      schemes[`${type}-token`] ??= {
+        type: 'http',
+        scheme: 'bearer',
+        description: `The token of a \`${type}\`, a caller with no account.`,
+      };
+    });
+  }
+  return applyDecorators(
+    SetMetadata(ALLOW_DELEGATED, types),
+    ...types.map((type) => ApiBearerAuth(`${type}-token`)),
+  );
+};
 
 /**
  * The declared types (`@DelegatedPrincipals()`), and the rule of which

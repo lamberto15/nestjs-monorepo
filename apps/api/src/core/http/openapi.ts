@@ -16,9 +16,14 @@ import { httpConfig } from './http.config.js';
 /**
  * What a module adds to the published document and to Swagger UI, keyed by
  * the module's name so a second app in one process (tests) replaces its
- * entry: core/idempotency marks its header optional and fills it in.
+ * entry: core/idempotency marks its header optional and fills it in. The
+ * title and the description are the project's to set, in a file of its own.
  */
 export const openApiAdditions = {
+  /** Your API's name, in the document and Swagger UI's title. */
+  title: 'My API',
+  description:
+    'Name and describe your API with `openApiAdditions` (src/core/http/openapi.ts).',
   document: new Map<
     string,
     (document: OpenAPIObject, app: INestApplication) => void
@@ -59,9 +64,6 @@ export function publishSchemas(key: string, ...schemas: z.ZodType[]) {
   });
 }
 
-/** Your API's name, in the document and Swagger UI's title. */
-const API_TITLE = 'My API';
-
 /**
  * Serves the OpenAPI document at `/api-json` (and `/api-yaml`), with Swagger
  * UI at `/api`, unless OPENAPI=off. Request bodies, query parameters and
@@ -76,7 +78,7 @@ export function setupOpenApi(app: INestApplication) {
     return;
   }
   SwaggerModule.setup('api', app, () => buildOpenApiDocument(app), {
-    customSiteTitle: API_TITLE,
+    customSiteTitle: openApiAdditions.title,
     swaggerOptions: openApiAdditions.swaggerOptions,
   });
 }
@@ -88,10 +90,10 @@ export function setupOpenApi(app: INestApplication) {
  */
 export function buildOpenApiDocument(app: INestApplication) {
   const config = new DocumentBuilder()
-    .setTitle(API_TITLE)
+    .setTitle(openApiAdditions.title)
     .setDescription(
       [
-        'Rename and describe your API here (src/core/http/openapi.ts).',
+        openApiAdditions.description,
         '',
         "Outgoing webhooks are signed with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) using the endpoint's `whsec_…` secret, and carry `{ type, timestamp, data }`.",
       ].join('\n'),

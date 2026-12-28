@@ -67958,7 +67958,7 @@
   },
   "info": {
     "title": "My API",
-    "description": "Rename and describe your API here (src/core/http/openapi.ts).\n\nOutgoing webhooks are signed with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) using the endpoint's `whsec_…` secret, and carry `{ type, timestamp, data }`.",
+    "description": "Name and describe your API with `openApiAdditions` (src/core/http/openapi.ts).\n\nOutgoing webhooks are signed with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) using the endpoint's `whsec_…` secret, and carry `{ type, timestamp, data }`.",
     "version": "1.0",
     "contact": {}
   },
