@@ -2,6 +2,7 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -16,7 +17,11 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessService } from '../../iam/access/access.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import { OperatorGuard } from '../../iam/auth/operator-only.js';
-import { type Principal, principalKey } from '../../iam/auth/principal.js';
+import {
+  isSystemPrincipal,
+  type Principal,
+  principalKey,
+} from '../../iam/auth/principal.js';
 import { SettingsCache } from './settings.cache.js';
 import { SettingsCatalog } from './settings.catalog.js';
 import { SettingsPolicy } from './settings.policy.js';
@@ -165,6 +170,24 @@ export class SettingsService {
     for (const check of this.writeGuards.get(key) ?? []) {
       const refusal = await check({ actor, scope, scopeId, value });
       if (refusal) throw new ConflictException(refusal);
+    }
+  }
+
+  /**
+   * A 403 for a caller without the setting's own permission. Here, not only
+   * on the routes: an import writes through `set()` with no route's guard.
+   * The system's own work (the operators' CLI) is not asked.
+   */
+  private async assertPermitted(
+    actor: Principal,
+    declaration: SettingDeclaration<any>,
+  ) {
+    if (
+      declaration.permission &&
+      !isSystemPrincipal(actor) &&
+      !(await this.policy.write(actor, declaration.key))
+    ) {
+      throw new ForbiddenException(`You may not change "${declaration.key}".`);
     }
   }
 
@@ -341,13 +364,13 @@ export class SettingsService {
   /** Every setting the caller may see, with their value for them. */
   async effective(principal: Principal) {
     const canRead = await this.canRead(principal);
-    const canEdit = await this.canEdit(principal);
-    const canEditPlatform = await this.canEditPlatform(principal, canEdit);
+    const canUpdate = await this.canUpdate(principal);
+    const canEditPlatform = await this.canEditPlatform(principal, canUpdate);
     const views: SettingView[] = [];
     for (const declaration of this.catalog.declarations()) {
       if (declaration.public === false && !canRead) continue;
       views.push(
-        await this.view(declaration, principal, canEdit, canEditPlatform),
+        await this.view(declaration, principal, canUpdate, canEditPlatform),
       );
     }
     return views;
@@ -358,19 +381,15 @@ export class SettingsService {
     return this.policy.read(principal);
   }
 
-  /**
-   * Whether the principal may set and remove a setting's shared values
-   * (PUT and DELETE /settings/{key}): the very policy those routes check,
-   * the same at every scope, so one answer holds for all of them.
-   */
-  canEdit(principal: Principal) {
+  /** Setting.update: what writes every setting without a `permission` of its own. */
+  private canUpdate(principal: Principal) {
     return this.policy.update(principal);
   }
 
   /** Whether the principal may set the platform values: Setting.update, acting in the operators' tenant. */
-  async canEditPlatform(principal: Principal, canEdit?: boolean) {
+  async canEditPlatform(principal: Principal, canUpdate?: boolean) {
     return (
-      (canEdit ?? (await this.canEdit(principal))) &&
+      (canUpdate ?? (await this.canUpdate(principal))) &&
       (await this.operators.actsAsOperator(principal))
     );
   }
@@ -387,13 +406,17 @@ export class SettingsService {
   async view(
     declaration: SettingDeclaration<any>,
     principal: Principal,
-    canEdit?: boolean,
+    canUpdate?: boolean,
     canEditPlatform?: boolean,
   ): Promise<SettingView> {
     const { value, source } = await this.resolve(declaration, principal);
     const scopes = declaration.scopes ?? ['tenant'];
-    canEdit ??= await this.canEdit(principal);
-    canEditPlatform ??= await this.canEditPlatform(principal, canEdit);
+    canUpdate ??= await this.canUpdate(principal);
+    canEditPlatform ??= await this.canEditPlatform(principal, canUpdate);
+    // The very policy PUT and DELETE check, the same at every scope.
+    const canEdit = declaration.permission
+      ? await this.policy.write(principal, declaration.key)
+      : canUpdate;
     const platform = await this.platformValue(declaration.key);
     return {
       ...this.catalog.valueSchema(declaration.key),
@@ -408,8 +431,10 @@ export class SettingsService {
       source,
       default: declaration.default,
       canEdit,
-      // PUT /settings/{key}/mine takes anyone, for a setting set per user.
-      canSetMine: scopes.includes('user'),
+      // PUT /settings/{key}/mine takes anyone, for a setting set per user
+      // with no permission of its own.
+      canSetMine:
+        scopes.includes('user') && (!declaration.permission || canEdit),
       platform: platform
         ? {
             ...platform,
@@ -446,6 +471,7 @@ export class SettingsService {
    */
   async set(actor: Principal, key: string, dto: SetSettingDto, ip?: string) {
     const declaration = this.declaration(key);
+    await this.assertPermitted(actor, declaration);
     const scope = dto.scope;
     const scopeId = await this.scopeId(declaration, scope, dto.scopeId);
     const issues: { path: string; message: string }[] = [];
@@ -566,6 +592,7 @@ export class SettingsService {
     ip?: string,
   ) {
     const declaration = this.declaration(key);
+    await this.assertPermitted(actor, declaration);
     const id = await this.scopeId(declaration, scope, scopeId);
     // A removal is a write too (no value): a lock on the setting holds for it.
     await this.assertWriter(actor, key, scope, id, undefined);
@@ -699,6 +726,7 @@ export class SettingsService {
     ip?: string,
   ) {
     const declaration = this.declaration(key);
+    await this.assertPermitted(principal, declaration);
     if (!(declaration.scopes ?? []).includes('user')) {
       throw invalid(
         [{ path: 'key', message: 'Not set per user.' }],
@@ -717,6 +745,7 @@ export class SettingsService {
 
   async unsetMine(principal: Principal, key: string, ip?: string) {
     const declaration = this.declaration(key);
+    await this.assertPermitted(principal, declaration);
     const owner = principalKey(principal);
     // A removal is a write too, as unset() has it.
     await this.assertWriter(principal, key, 'user', owner, undefined);

@@ -33,6 +33,7 @@ The choices behind the template, each with its reason. They are the template own
 - **Those queries, and only those, are prepared** (2026-12-27). PostgreSQL spent two thirds of its time planning them anew for every request. The queries of a list stay as they are: a prepared one may get one plan for every tenant, and a big tenant needs its own.
 - **Without Redis, requests are refused unless the project says otherwise** (2026-12-28, `REDIS_AWAY`). Refusing keeps every limit. `serve` keeps the app up without the general limits, never without those against guessing. One setting decides it for the limits and for readiness: a process that is not ready gets no request to serve.
 - **An event calls the workers over Redis** (2026-12-27), and the look once a second stays for a lost call. Asking the database more often costs the same with nothing to deliver, and `LISTEN` holds a connection that a pooler in transaction mode can't give.
+- **A setting may name its own permission** (2026-12-28), in place of `Setting.update`. It covers every write, a person's own preference too, or a preference would step around it. Its action takes no conditions, and a unit-limited API client never holds it: a setting is the tenant's.
 
 ## Erasing someone who has no account
 
