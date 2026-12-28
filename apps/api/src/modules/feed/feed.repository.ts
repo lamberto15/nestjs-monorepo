@@ -13,24 +13,24 @@ export class FeedRepository {
   constructor(@InjectTransaction() private readonly db: Database) {}
 
   /**
-   * Takes the tenant's next position: its head row stays locked until the
-   * caller's transaction ends, so the next writer waits for this one's
-   * commit (or rollback, which gives the position back).
+   * Takes the tenant's next `count` positions and gives the first: its head
+   * row stays locked until the caller's transaction ends, so the next writer
+   * waits for this one's commit (or rollback, which gives them back).
    */
-  async nextPosition() {
+  async nextPositions(count: number) {
     const [row] = await this.db
       .insert(feedHeads)
-      .values({ position: 1 })
+      .values({ position: count })
       .onConflictDoUpdate({
         target: feedHeads.tenantId,
-        set: { position: sql`${feedHeads.position} + 1` },
+        set: { position: sql`${feedHeads.position} + ${count}` },
       })
       .returning({ position: feedHeads.position });
-    return row!.position;
+    return row!.position - count + 1;
   }
 
-  async insert(row: Omit<typeof feedEvents.$inferInsert, 'tenantId'>) {
-    await this.db.insert(feedEvents).values(row);
+  async insert(rows: Omit<typeof feedEvents.$inferInsert, 'tenantId'>[]) {
+    await this.db.insert(feedEvents).values(rows);
   }
 
   /** The last position taken; 0 before the first. */

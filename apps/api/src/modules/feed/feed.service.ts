@@ -18,6 +18,23 @@ import {
 import type { FeedQuery } from './feed.schemas.js';
 import { FeedRepository } from './feed.repository.js';
 
+interface FeedEvent {
+  id: string;
+  type: string;
+  data: Record<string, unknown>;
+  occurredAt: Date;
+}
+
+interface Delivery {
+  event: FeedEvent;
+  ctx: OutboxHandlerContext;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
+
+/** Events of one transaction at most: each is a query of the inbox before the head's lock. */
+const MAX_BATCH = 100;
+
 /**
  * The tenant's feed of public events (README.md): written in the worker
  * from the outbox, one position each, and read after a cursor, each event
@@ -25,6 +42,9 @@ import { FeedRepository } from './feed.repository.js';
  */
 @Injectable()
 export class FeedService {
+  /** By tenant, what waits for its next transaction; no entry when none is written. */
+  private readonly waiting = new Map<string, Delivery[]>();
+
   constructor(
     private readonly repository: FeedRepository,
     private readonly txHost: TransactionHost<DatabaseTransactions>,
@@ -43,7 +63,8 @@ export class FeedService {
     payload: unknown,
     ctx: OutboxHandlerContext,
   ) {
-    if (!currentTenantScope()?.tenantId) return;
+    const tenantId = currentTenantScope()?.tenantId;
+    if (!tenantId) return;
     const occurredAt = new Date(ctx.message.createdAt);
     const data = publicData(
       definition,
@@ -55,35 +76,75 @@ export class FeedService {
         `The payload of ${definition.event.type} doesn't match its data schema.`,
       );
     }
-    await this.txHost.withTransaction(() =>
-      Promise.resolve(
-        ctx.processInTransaction(this.txHost.tx, () =>
-          this.append({
-            id: ctx.message.id,
-            type: definition.event.type,
-            data,
-            occurredAt,
-          }),
-        ),
-      ),
+    const event = {
+      id: ctx.message.id,
+      type: definition.event.type,
+      data,
+      occurredAt,
+    };
+    await new Promise<void>((resolve, reject) => {
+      const delivery = { event, ctx, resolve, reject };
+      const waiting = this.waiting.get(tenantId);
+      if (waiting) waiting.push(delivery);
+      else {
+        const first = [delivery];
+        this.waiting.set(tenantId, first);
+        void this.drain(tenantId, first);
+      }
+    });
+  }
+
+  /**
+   * Appends events in the caller's transaction, at the next positions, in
+   * their order. The positions are locked until that transaction ends: a
+   * later writer takes the next one only after this commits, so no reader
+   * ever sees a position before the ones below it.
+   */
+  async append(events: FeedEvent[]) {
+    const first = await this.repository.nextPositions(events.length);
+    await this.repository.insert(
+      events.map((event, index) => ({ ...event, position: first + index })),
     );
   }
 
   /**
-   * Appends an event in the caller's transaction, at the next position.
-   * The position is locked until that transaction ends: a later writer
-   * takes the next one only after this commits, so no reader ever sees a
-   * position before the ones below it.
+   * A tenant's feed takes one transaction at a time, so what arrives while
+   * this process writes one waits, and goes together in the next: the more
+   * there is to write, the more each carries.
    */
-  async append(event: {
-    id: string;
-    type: string;
-    data: Record<string, unknown>;
-    occurredAt: Date;
-  }) {
-    const position = await this.repository.nextPosition();
-    await this.repository.insert({ ...event, position });
-    return position;
+  private async drain(tenantId: string, waiting: Delivery[]) {
+    while (waiting.length > 0) {
+      const batch = waiting.splice(0, MAX_BATCH);
+      try {
+        await this.commit(batch);
+        for (const { resolve } of batch) resolve();
+      } catch (error) {
+        if (batch.length === 1) batch[0]!.reject(error);
+        else {
+          // One of them failed them all: each alone, so only that one is tried again.
+          for (const delivery of batch) {
+            await this.commit([delivery]).then(
+              delivery.resolve,
+              delivery.reject,
+            );
+          }
+        }
+      }
+    }
+    this.waiting.delete(tenantId);
+  }
+
+  private commit(batch: Delivery[]) {
+    return this.txHost.withTransaction(async () => {
+      const fresh: FeedEvent[] = [];
+      for (const { event, ctx } of batch) {
+        await ctx.processInTransaction(this.txHost.tx, () => {
+          fresh.push(event);
+        });
+      }
+      // Last: it takes the head's lock.
+      if (fresh.length > 0) await this.append(fresh);
+    });
   }
 
   /**
