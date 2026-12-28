@@ -111,6 +111,13 @@ export interface SubjectDefinition {
    * ask for the recycle bin (`sqlFilter(…, { deleted: true })`).
    */
   deletedAt?: AnyPgColumn;
+  /**
+   * The actions that change what is the whole tenant's: an API client
+   * limited to a unit never holds them, whatever its roles (Administrator
+   * too). Leave reading out, so it still reads. Declarations of one subject
+   * add up, so a project may close an action of a shipped subject.
+   */
+  tenantWide?: readonly string[];
 }
 
 /** A permission as stored: an action on a subject, when every condition holds. */

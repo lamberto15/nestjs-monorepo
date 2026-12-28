@@ -30,6 +30,8 @@ The choices behind the template, each with its reason. They are the template own
 - **Those queries, and only those, are prepared** (2026-12-27). PostgreSQL spent two thirds of its time planning them anew for every request. The queries of a list stay as they are: a prepared one may get one plan for every tenant, and a big tenant needs its own.
 - **An event calls the workers over Redis** (2026-12-27), and the look once a second stays for a lost call. Asking the database more often costs the same with nothing to deliver, and `LISTEN` holds a connection that a pooler in transaction mode can't give.
 
+- **A unit-limited API client changes nothing that is the whole tenant's** (2026-12-28). A subject lists those actions (`tenantWide`), and business calendars are closed to such clients from now on: a client limited to one unit changing every unit's working hours was a hole. A declaration and not a condition of a policy, so it holds wherever the permission is asked.
+
 ## The web app
 
 - **The API serves it** (`@nestjs/serve-static`): one image and one origin, so the session cookie needs no cross-site rules. HTTPS and certificates are the host's.

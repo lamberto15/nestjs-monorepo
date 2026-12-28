@@ -207,6 +207,46 @@ describe('business calendars (e2e)', () => {
     ).toEqual([]);
   });
 
+  it('is read, never changed, by an API client limited to a unit, Administrator or not', async () => {
+    const unit = await call('POST', '/v1/access/organizational-units', admin, {
+      name: `Unit ${randomUUID().slice(0, 8)}`,
+    });
+    expect(unit.status).toBe(201);
+    const limited = await apiClient(app, tenantId, {
+      unitId: unit.body.id as string,
+    });
+    const [adminRoleId] = await roleIds(app, tenantId, 'administrator');
+    await app
+      .get(Tenancy)
+      .run(tenantId, () =>
+        app
+          .get<Database>(getDrizzleToken())
+          .insert(apiClientRoles)
+          .values({ clientId: limited.client.id, roleId: adminRoleId! }),
+      );
+    const existing = await call('POST', '/v1/calendars', admin, {
+      ...office,
+      name: 'Of every unit',
+    });
+    const url = `/v1/calendars/${existing.body.id as string}`;
+
+    expect(
+      (
+        await call('POST', '/v1/calendars', limited.headers, {
+          ...office,
+          name: 'Of one unit',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await call('PATCH', url, limited.headers, { name: 'Renamed' })).status,
+    ).toBe(403);
+    expect((await call('DELETE', url, limited.headers)).status).toBe(403);
+    const read = await call('GET', url, limited.headers);
+    expect(read.status).toBe(200);
+    expect(read.body).toMatchObject({ name: 'Of every unit', version: 1 });
+  });
+
   it('can be managed by an API client with Access.manageCalendars and looked up via BusinessCalendar list options', async () => {
     const restricted = await apiClient(app, tenantId);
     expect(

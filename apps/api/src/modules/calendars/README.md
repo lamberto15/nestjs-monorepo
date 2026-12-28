@@ -45,7 +45,7 @@ POST /v1/calendars/{id}/deadline
 | `DELETE /v1/calendars/{id}` | `Access.manageCalendars` | delete (409 while a record or recurring schedule refers to it) |
 | `POST /v1/calendars/{id}/deadline` | anyone signed in | the `due` time and `calendarVersion` |
 
-Writes accept users and API clients holding the permission, never an impersonating session. A deadline with `minutes: 0` is the first working moment at or after `from`. A calendar with no working time answers 400 `calendar_has_no_working_time`.
+Writes accept users and API clients holding the permission, never an impersonating session, and never an API client limited to a unit: a calendar is the whole tenant's. A deadline with `minutes: 0` is the first working moment at or after `from`. A calendar with no working time answers 400 `calendar_has_no_working_time`.
 
 ## Limits
 

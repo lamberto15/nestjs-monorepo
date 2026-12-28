@@ -47,6 +47,7 @@ export interface DeclaredSubject {
   conditions: Record<string, Condition<any>>;
   fields: Record<string, DeclaredField>;
   deletedAt?: AnyPgColumn;
+  tenantWide: string[];
 }
 
 /** One comparison of a permission's conditions: the record field, its column, the values it may hold. */
@@ -137,6 +138,15 @@ export class PermissionCatalog implements OnModuleInit {
           );
         }
       }
+      // A misspelled one would leave the action open.
+      const missing = subject.tenantWide.filter(
+        (action) => !Object.hasOwn(subject.actions, action),
+      );
+      if (missing.length) {
+        throw new Error(
+          `${name}: tenantWide names undeclared actions: ${missing.join(', ')}.`,
+        );
+      }
     }
     const declared = (permission: PermissionInput, where: string) => {
       const result = this.validate(permission);
@@ -195,7 +205,9 @@ export class PermissionCatalog implements OnModuleInit {
       actions: {},
       conditions: {},
       fields: {},
+      tenantWide: [],
     });
+    subject.tenantWide.push(...(declared.tenantWide ?? []));
     const add = <T>(
       into: Record<string, T>,
       from: Record<string, T> = {},
@@ -320,7 +332,8 @@ export class PermissionCatalog implements OnModuleInit {
    * every comparison must hold. `null` when a condition is no longer
    * declared (renamed, removed): the permission then grants nothing, rather
    * than failing every check of the role's members. A unit-limited API
-   * client's (`limitedToUnit`) also hold in its unit, on a subject with units.
+   * client's (`limitedToUnit`) also hold in its unit, on a subject with units,
+   * and it has no `tenantWide` action at all (`null`).
    */
   comparisons(
     principal: Principal,
@@ -328,6 +341,12 @@ export class PermissionCatalog implements OnModuleInit {
     context: AccessContext,
   ): FieldComparison[] | null {
     const subject = this.subjects[permission.subject];
+    if (
+      context.limitedToUnit &&
+      subject?.tenantWide.includes(permission.action)
+    ) {
+      return null;
+    }
     const out: FieldComparison[] = [];
     for (const condition of permission.conditions) {
       const template = subject?.conditions[condition.key];
