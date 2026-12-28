@@ -31,10 +31,12 @@ import {
   useSetRetention,
   type RetentionRule,
 } from './api';
+import { UnitRules } from './unit-rules';
 
 /**
  * The retention rules features declare and the tenant's choice for each
- * (apps/api/src/modules/retention/README.md): on or off, and the days. The
+ * (apps/api/src/modules/retention/README.md): on or off, and the days, and
+ * a unit's own where the rule supports it. The
  * purge runs nightly on the queue; records under a legal hold are always kept.
  */
 export function RetentionPage() {
@@ -124,7 +126,7 @@ function RuleCard({ rule }: { rule: RetentionRule }) {
           {t(`actionHelp.${rule.action}`, { subject: rule.subject })}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-4">
         <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
           <Field orientation="horizontal">
             <Switch
@@ -180,6 +182,7 @@ function RuleCard({ rule }: { rule: RetentionRule }) {
             </Button>
           </div>
         </form>
+        {rule.supportsUnits && <UnitRules rule={rule} />}
       </CardContent>
     </Card>
   );
