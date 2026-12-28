@@ -30,6 +30,7 @@ import {
 import { ClientQuota } from './client-quota.js';
 import {
   API_CLIENT_EVENTS,
+  apiClientDeactivated,
   apiClientDeleted,
   apiKeyRotated,
   type ClientRevokedEvent,
@@ -187,6 +188,13 @@ export class ApiClientsService implements OnModuleInit {
           details: { name: before.name },
           ip,
         });
+        if (!changes.active) {
+          await this.domainEvents?.publish(
+            apiClientDeactivated,
+            { clientId: id },
+            { key: id },
+          );
+        }
       }
       if (allowedCidrs && allowedCidrs.join() !== before.allowedCidrs.join()) {
         await this.repository.update(id, { allowedCidrs });
