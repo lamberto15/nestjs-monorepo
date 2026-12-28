@@ -1,10 +1,24 @@
 import { setTimeout } from 'node:timers/promises';
 import type { ConfigType } from '@nestjs/config';
+import { TimeoutPolicy } from '@nestjs/resilience';
 import type { Redis, RedisOptions } from 'ioredis';
 import type { redisConfig } from './redis.config.js';
 
 /** The app's Redis connection (ioredis). Keys are prefixed with `REDIS_PREFIX:`. */
 export const REDIS = Symbol('REDIS');
+
+/** How long a request waits for Redis before it goes on without it. */
+export const REDIS_TIMEOUT_MS = 500;
+
+/**
+ * Bounds a call on a request's path that can do without Redis. The shared
+ * connection waits for a server that stopped answering (still `ready` for
+ * 15 s) and then for its return, and the request with it.
+ */
+export const redisTimeout = new TimeoutPolicy({
+  timeout: REDIS_TIMEOUT_MS,
+  name: 'redis',
+});
 
 export type RedisSettings = ConfigType<typeof redisConfig>;
 

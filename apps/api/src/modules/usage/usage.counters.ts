@@ -1,20 +1,17 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ResilienceTimeoutError, TimeoutPolicy } from '@nestjs/resilience';
+import { ResilienceTimeoutError } from '@nestjs/resilience';
 import type { Redis } from 'ioredis';
-import { REDIS } from '../../core/redis/redis.js';
+import {
+  REDIS,
+  REDIS_TIMEOUT_MS,
+  redisTimeout,
+} from '../../core/redis/redis.js';
 import {
   LIVE_TTL_SECONDS,
   TOTAL_FIELD,
   usageKey,
   utcDay,
 } from './usage.keys.js';
-
-/** How long a request waits for Redis before going on without its counters. */
-const REDIS_TIMEOUT_MS = 500;
-const redisTimeout = new TimeoutPolicy({
-  timeout: REDIS_TIMEOUT_MS,
-  name: 'usage-counters',
-});
 
 /**
  * The live counters: one Redis hash per client and UTC day, a field per

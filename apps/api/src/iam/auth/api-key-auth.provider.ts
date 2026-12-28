@@ -12,7 +12,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { t } from '@nestjs/i18n';
 import type { NodeRequest as Request } from '@nestjs/platform-node';
 import type { Redis } from 'ioredis';
-import { REDIS } from '../../core/redis/redis.js';
+import { REDIS, redisTimeout } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { clientNetwork } from '../../core/throttling/client-network.js';
 import { API_KEY_PREFIX } from './api-keys.js';
@@ -162,12 +162,8 @@ export class ApiKeyAuth extends ApiKeyProvider<RequestPrincipal> {
       const key = `client-ip-denied:${client.id}:${createHash('sha256')
         .update(clientNetwork(ip))
         .digest('hex')}`;
-      const first = await this.redis.set(
-        key,
-        '1',
-        'EX',
-        DENIED_EVERY_SECONDS,
-        'NX',
+      const first = await redisTimeout.execute(() =>
+        this.redis.set(key, '1', 'EX', DENIED_EVERY_SECONDS, 'NX'),
       );
       if (first === 'OK') {
         await this.events.emitAsync(AUTH_EVENTS.clientIpDenied, {

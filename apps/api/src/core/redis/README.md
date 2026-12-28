@@ -21,6 +21,7 @@ import { REDIS } from '../../core/redis/redis.js';
 constructor(@Inject(REDIS) private readonly redis: Redis) {}
 ```
 
+- `redisTimeout.execute(() => …)` (`redis.ts`) bounds a call on a request's path that can do without Redis, to 500 ms. A Redis that stops answering stays `ready` for 15 seconds, and a call waits for its return.
 - `RedisService.ping()` is `true` while Redis answers a `PING` within 2 seconds. It never throws.
 - BullMQ and others build their own connections from `redisOptions()` or `producerRedisOptions()` (`redis.ts`). A producer fails fast while Redis is away; a worker waits for it.
 

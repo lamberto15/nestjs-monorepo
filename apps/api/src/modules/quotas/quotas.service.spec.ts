@@ -6,10 +6,11 @@ import {
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { DiscoveryService } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { REDIS, REDIS_TIMEOUT_MS } from '../../core/redis/redis.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../../iam/audit/audit.service.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
-import { QuotaRegistration, type StockQuota } from './quota.js';
+import { QuotaRegistration, type RateQuota, type StockQuota } from './quota.js';
 import { QuotasRepository } from './quotas.repository.js';
 import { DEFAULT_PLAN, QuotasService } from './quotas.service.js';
 
@@ -42,6 +43,19 @@ describe('QuotasService', () => {
   const discovery = {
     getProviders: () => [{ instance: new QuotaRegistration([notes]) }],
   };
+  /** Connected, and answering nothing: a network partition. */
+  const silentRedis = {
+    status: 'ready',
+    multi: () => ({
+      incrby() {
+        return this;
+      },
+      expire() {
+        return this;
+      },
+      exec: () => new Promise(() => {}),
+    }),
+  };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const tenantId = '0190f0a0-0000-7000-8000-000000000001';
   let service: QuotasService;
@@ -55,13 +69,13 @@ describe('QuotasService', () => {
         { provide: Tenancy, useValue: tenancy },
         { provide: AuditService, useValue: audit },
         { provide: DiscoveryService, useValue: discovery },
+        { provide: REDIS, useValue: silentRedis },
         {
           provide: TransactionHost,
           useValue: { withTransaction: (work: () => unknown) => work() },
         },
       ],
     })
-      // Redis: unused by these rules.
       .useMocker(() => ({}))
       .compile();
     service = moduleRef.get(QuotasService);
@@ -99,6 +113,21 @@ describe('QuotasService', () => {
       UnprocessableEntityException,
     );
     expect(repository.lock).toHaveBeenCalledWith('notes');
+  });
+
+  it('allows a call, uncounted, when Redis stops answering', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    repository.tenantLimits.mockResolvedValue({ limits: { calls: 5 } });
+    const calls: RateQuota = {
+      key: 'calls',
+      label: 'Calls',
+      kind: 'rate',
+      period: 'day',
+    };
+    const outcome = service.tryConsume(calls, 1, tenantId);
+    await vi.advanceTimersByTimeAsync(REDIS_TIMEOUT_MS);
+    await expect(outcome).resolves.toMatchObject({ allowed: true, used: 0 });
   });
 
   it('refuses an unknown quota key or plan: 400', async () => {
