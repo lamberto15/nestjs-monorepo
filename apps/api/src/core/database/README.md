@@ -153,7 +153,7 @@ GRANT TEMP ON DATABASE <db> TO <owner role>;
 | `DATABASE_URL` | required | The database, as the app's role. A secret. |
 | `DATABASE_OWNER_URL` | outside production, `app:app` | The owner, for migrations. A secret. |
 | `DATABASE_MAINTENANCE_URL` | outside production, `app_maintenance` | The maintenance role; unset in production, cross-tenant work is refused. A secret. |
-| `DATABASE_POOL_MAX` | `10` | Connections per process; replicas times this must stay under `max_connections`. |
+| `DATABASE_POOL_MAX` | `10` | Connections per process, plus one to renew the locks it holds; replicas times this must stay under `max_connections`. |
 | `DATABASE_MAINTENANCE_POOL_MAX` | `3` | Maintenance connections per process, on top of the pool. |
 | `DATABASE_POOL_TIMEOUT_MS` | `5000` | How long a query waits for a free connection. |
 | `DATABASE_STATEMENT_TIMEOUT_MS` | `30000` | PostgreSQL cancels a longer statement (`0`: never); migrations have no limit. |

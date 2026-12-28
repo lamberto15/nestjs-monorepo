@@ -9,6 +9,9 @@ import { and, eq, gt, sql } from 'drizzle-orm';
 import type { Database } from '../database/database.js';
 import { locks } from './locks.tables.js';
 
+/** The connection locks are renewed on (locks.module.ts). */
+export const RENEWALS = 'lock-renewals';
+
 /** `ttl` from now, on the database's clock. */
 const expiresIn = (ttl: number) =>
   sql`clock_timestamp() + ${ttl} * interval '1 millisecond'`;
@@ -24,12 +27,15 @@ const heldBy = (key: string, owner: string) =>
 /**
  * @nestjs/locks on PostgreSQL (the `locks` table), as the locks chapter of
  * the NestJS docs writes it: every instance shares the locks, each decision is
- * one conditional statement, and expiry is on the database's clock.
+ * one conditional statement, and expiry is on the database's clock. A lock is
+ * renewed on a connection of its own: behind a busy pool, one wait for the
+ * app's could outlast a short ttl and lose a lock whose holder is alive.
  */
 @Injectable()
 export class DrizzleLockStore implements LockStore {
   constructor(
     @InjectDrizzle() private readonly db: Database,
+    @InjectDrizzle(RENEWALS) private readonly renewals: Database,
     storage: LocksStorage,
   ) {
     storage.registerSource(this);
@@ -67,7 +73,7 @@ export class DrizzleLockStore implements LockStore {
   }
 
   async renew(key: string, owner: string, ttl: number): Promise<boolean> {
-    const rows = await this.db
+    const rows = await this.renewals
       .update(locks)
       .set({ expiresAt: expiresIn(ttl) })
       .where(heldBy(key, owner))

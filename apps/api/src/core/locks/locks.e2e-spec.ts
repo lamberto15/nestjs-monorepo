@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
 import { Injectable } from '@nestjs/common';
 import { Cron, SchedulerRegistry } from '@nestjs/schedule';
 import { Locks, OnOneInstance } from '@nestjs/locks';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
+import { getDrizzleToken } from '@nestjs/drizzle';
+import type { Database } from '../database/database.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { SharedLocksModule } from './locks.module.js';
 
@@ -85,6 +89,24 @@ describe('locks and scheduled jobs', () => {
     expect(second).not.toBeNull();
     expect(second!.fencingToken).toBeGreaterThan(first!.fencingToken);
     await second!.release();
+  });
+
+  it('keeps a lock past its ttl while every connection of the app is busy', async () => {
+    const [a, b] = [await start(), await start()];
+    const name = `${key}:busy`;
+    const lock = await a.get(Locks).acquire(name, { ttl: '1s' });
+    const db = a.get<Database & { $client: { options: { max: number } } }>(
+      getDrizzleToken(),
+    );
+    const { max } = db.$client.options;
+    const busy = Array.from({ length: max }, () =>
+      db.execute(sql`select pg_sleep(3)`),
+    );
+    await setTimeout(2000);
+    expect(lock!.signal.aborted).toBe(false);
+    expect(await b.get(Locks).acquire(name)).toBeNull();
+    await Promise.all(busy);
+    await lock!.release();
   });
 
   it('registers cron jobs where workers run, and none in an api process', async () => {
