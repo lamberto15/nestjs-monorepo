@@ -1,6 +1,6 @@
 {
   "permissions": {
-    "providerCredential": {
+    "provider-credential": {
       "label": "Provider keys",
       "actions": {
         "read": "See which outside providers (SMS, email) have keys of this tenant, their names and last errors, never the keys",

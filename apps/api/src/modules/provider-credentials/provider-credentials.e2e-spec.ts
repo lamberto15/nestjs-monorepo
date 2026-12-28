@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { TransactionHost } from '@nestjs-cls/transactional';
 import { Injectable, Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import {
@@ -16,6 +15,7 @@ import {
   accessModules,
   actingAs,
   member,
+  operatorsWithAdmin,
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
@@ -26,7 +26,6 @@ import { EssentialMail } from '../../core/mail/mail.essential.js';
 import { MAIL_QUEUE, MailQueue } from '../../core/mail/mail.queue.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
-import { RolesService } from '../../iam/access/roles.service.js';
 import { AccountModule } from '../../iam/account/account.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { ImpersonationModule } from '../../iam/impersonation/impersonation.module.js';
@@ -48,7 +47,7 @@ vi.hoisted(() => {
     MAIL_FROM: 'Platform <no-reply@platform.example>',
     PASSWORD_BREACH_CHECK: 'off',
     IMPERSONATION: 'on',
-    OPERATOR_TENANT: 'credential-operators',
+    OPERATOR_TENANT: `ops-${process.pid}-${Date.now()}`,
     // The whole file calls from one address.
     RATE_LIMIT_MULTIPLIER: '20',
     REDIS_PREFIX: `test-provider-credentials-${process.pid}-${Date.now()}`,
@@ -237,17 +236,7 @@ describe('provider credentials (e2e)', () => {
       ImpersonationModule,
       ParrotModule,
     );
-    const tenancy = app.get(Tenancy);
-    const { id: tenantId } = await tenancy.create({
-      slug: 'credential-operators',
-      name: 'Operators',
-    });
-    await tenancy.run(tenantId, () =>
-      app
-        .get(TransactionHost)
-        .withTransaction(() => app.get(RolesService).seedTenantRoles()),
-    );
-    ops = { tenantId, admin: await member(app, tenantId, ['administrator']) };
+    ops = await operatorsWithAdmin(app);
   });
   afterAll(async () => {
     await app

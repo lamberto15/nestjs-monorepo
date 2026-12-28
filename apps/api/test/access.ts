@@ -5,6 +5,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq, inArray } from 'drizzle-orm';
 import type { Database } from '../src/core/database/database.js';
 import { Tenancy } from '../src/core/tenancy/tenancy.service.js';
+import { tenants } from '../src/core/tenancy/tenancy.tables.js';
 import { AccessModule } from '../src/iam/access/access.module.js';
 import { roles, userRoles } from '../src/iam/access/access.tables.js';
 import { RolesService } from '../src/iam/access/roles.service.js';
@@ -89,12 +90,12 @@ export async function member(
  * A new tenant with its roles seeded (as whoever makes a tenant seeds
  * them) and an administrator.
  */
-export async function tenantWithAdmin(app: NestNodeApplication) {
+export async function tenantWithAdmin(
+  app: NestNodeApplication,
+  slug = `t-${randomUUID().slice(0, 8)}`,
+) {
   const tenancy = app.get(Tenancy);
-  const tenant = await tenancy.create({
-    slug: `t-${randomUUID().slice(0, 8)}`,
-    name: 'Test tenant',
-  });
+  const tenant = await tenancy.create({ slug, name: 'Test tenant' });
   await tenancy.run(tenant.id, () =>
     app
       .get(TransactionHost)
@@ -104,6 +105,24 @@ export async function tenantWithAdmin(app: NestNodeApplication) {
     tenantId: tenant.id,
     admin: await member(app, tenant.id, ['administrator']),
   };
+}
+
+/**
+ * The operators' tenant (OPERATOR_TENANT, set in the test) and an
+ * administrator of it. The boot makes the tenant only while no account exists.
+ */
+export async function operatorsWithAdmin(app: NestNodeApplication) {
+  const slug = process.env.OPERATOR_TENANT!;
+  const [made] = await database(app)
+    .select({ id: tenants.id })
+    .from(tenants)
+    .where(eq(tenants.slug, slug));
+  return made
+    ? {
+        tenantId: made.id,
+        admin: await member(app, made.id, ['administrator']),
+      }
+    : tenantWithAdmin(app, slug);
 }
 
 /**

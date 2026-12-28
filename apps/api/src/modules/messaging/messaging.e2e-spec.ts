@@ -10,6 +10,7 @@ import {
   accessModules,
   tenantWithAdmin,
   member,
+  operatorsWithAdmin,
 } from '../../../test/access.js';
 import { signedInUser } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
@@ -25,7 +26,6 @@ import {
   type SecurityAlerted,
   securityAlerted,
 } from '../../iam/account/account.events.js';
-import { RolesService } from '../../iam/access/roles.service.js';
 import { AccountModule } from '../../iam/account/account.module.js';
 import { MessagingLimits } from './messaging-limits.service.js';
 import { MessagingRetentionJob } from './messaging.retention.job.js';
@@ -94,7 +94,7 @@ const twilio = await vi.hoisted(async () => {
     SMS_ALLOWED_PREFIXES: '+49,+44',
     SMS_DAILY_LIMIT_PER_USER: '3',
     SMS_MAX_LENGTH: '60',
-    OPERATOR_TENANT: 'messaging-operators',
+    OPERATOR_TENANT: `ops-${process.pid}-${Date.now()}`,
     APP_ROLE: 'all',
     SCHEDULER: 'off',
     MAIL_TRANSPORT: 'memory',
@@ -792,17 +792,7 @@ describe('push and SMS (e2e)', () => {
     });
 
     it("takes a STOP signed with one of the platform's own tokens, not with a tenant's", async () => {
-      const tenancy = app.get(Tenancy);
-      const operators = await tenancy.create({
-        slug: 'messaging-operators',
-        name: 'Operators',
-      });
-      await tenancy.run(operators.id, () =>
-        app
-          .get(TransactionHost)
-          .withTransaction(() => app.get(RolesService).seedTenantRoles()),
-      );
-      const operator = await member(app, operators.id, ['administrator']);
+      const { admin: operator } = await operatorsWithAdmin(app);
       await save(operator.headers, '2');
       const tenant = await tenantWithAdmin(app);
       await save(tenant.admin.headers, '3');
