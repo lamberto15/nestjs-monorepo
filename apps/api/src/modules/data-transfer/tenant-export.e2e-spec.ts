@@ -11,6 +11,7 @@ import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
 import { testItemsModule } from '../../../test/fixtures/test-items/test-items.module.js';
+import { tenantKeys } from '../../../test/fixtures/tenant-keys.tables.js';
 import {
   createTestItem,
   recordsTenant,
@@ -80,6 +81,9 @@ describe("a tenant's export by the operators (e2e)", () => {
     await createTestItem(app, team.editor.headers, { title: 'Exported item' });
     await createTestItem(app, other.editor.headers, { title: 'Foreign item' });
     keyHash = (await apiClient(app, team.tenantId)).key;
+    await tenancy.run(team.tenantId, () =>
+      db.insert(tenantKeys).values({ name: 'signing', privateKey: 'withheld' }),
+    );
   });
   afterAll(async () => {
     await app
@@ -159,6 +163,9 @@ describe("a tenant's export by the operators (e2e)", () => {
     expect(file).not.toContain('keyHash');
     expect(file).not.toContain('passwordHash');
     expect(file).not.toContain(keyHash);
+    // A table with a column withheld from the app's role: the rest of it.
+    expect(file).toMatch(/^test_tenant_keys,.*signing/m);
+    expect(file).not.toContain('privateKey');
 
     // Audited in the exported tenant's own log too.
     const entries = await app.get(Tenancy).run(team.tenantId, async () =>

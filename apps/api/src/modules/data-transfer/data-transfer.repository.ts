@@ -18,6 +18,7 @@ import {
   type PgTable,
 } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
+import { readableColumns } from '../../core/database/withheld-columns.js';
 import { afterKey, pagingKey } from '../../core/tenancy/table-paging.js';
 import { apiClients, memberships, users } from '../../iam/auth/auth.tables.js';
 import { organizationalUnits } from '../../iam/organization/organization.tables.js';
@@ -192,7 +193,7 @@ export class DataTransferRepository {
     return pagingKey(getTableConfig(table));
   }
 
-  /** A page of the tenant's rows of a table, in key order, after `after` (the last page's key). */
+  /** A page of the tenant's rows of a table (the columns the app may read), in key order, after `after` (the last page's key). */
   async tablePage(
     table: PgTable,
     keys: PgColumn[],
@@ -202,7 +203,7 @@ export class DataTransferRepository {
   ) {
     const tenantColumn = getColumns(table).tenantId as PgColumn;
     return (await this.db
-      .select()
+      .select(readableColumns(table))
       .from(table)
       .where(
         and(

@@ -1,0 +1,348 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "659d708e-8cc3-4aff-b6c3-08fb3d919fac",
+  "prevIds": [
+    "fb599a15-499d-4b23-b3fd-716e3a710043"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_keys"
+      ],
+      "writes": [
+        "s|tbl|public.test_tenant_keys",
+        "n|tbl|public.test_tenant_keys",
+        "e|tbl|public.test_tenant_keys",
+        "n|rel|public.test_tenant_keys",
+        "n|type|public.test_tenant_keys",
+        "n|rel|public.test_tenant_keys_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "test_tenant_keys",
+        "test_tenant_keys_name_idx"
+      ],
+      "writes": [
+        "s|idx|public.test_tenant_keys_name_idx",
+        "n|idx|public.test_tenant_keys_name_idx",
+        "e|idx|public.test_tenant_keys_name_idx",
+        "n|rel|public.test_tenant_keys_name_idx"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_keys",
+        "n|sch|public",
+        "n|col|public.test_tenant_keys.tenant_id",
+        "n|col|public.test_tenant_keys.name"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_keys"
+      ],
+      "writes": [
+        "s|fk|public.test_tenant_keys.test_tenant_keys_tenant_id_tenants_id_fkey",
+        "n|fk|public.test_tenant_keys.test_tenant_keys_tenant_id_tenants_id_fkey",
+        "e|fk|public.test_tenant_keys.test_tenant_keys_tenant_id_tenants_id_fkey",
+        "n|con|public.test_tenant_keys.test_tenant_keys_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_keys",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.test_tenant_keys.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_keys"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_keys.test_tenant_keys_tenant_select",
+        "n|pol|public.test_tenant_keys.test_tenant_keys_tenant_select",
+        "e|pol|public.test_tenant_keys.test_tenant_keys_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_keys",
+        "n|sch|public",
+        "e|rls|public.test_tenant_keys"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_keys"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_keys.test_tenant_keys_tenant_insert",
+        "n|pol|public.test_tenant_keys.test_tenant_keys_tenant_insert",
+        "e|pol|public.test_tenant_keys.test_tenant_keys_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_keys",
+        "n|sch|public",
+        "e|rls|public.test_tenant_keys"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_keys"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_keys.test_tenant_keys_tenant_update",
+        "n|pol|public.test_tenant_keys.test_tenant_keys_tenant_update",
+        "e|pol|public.test_tenant_keys.test_tenant_keys_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_keys",
+        "n|sch|public",
+        "e|rls|public.test_tenant_keys"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "test_tenant_keys"
+      ],
+      "writes": [
+        "s|pol|public.test_tenant_keys.test_tenant_keys_tenant_delete",
+        "n|pol|public.test_tenant_keys.test_tenant_keys_tenant_delete",
+        "e|pol|public.test_tenant_keys.test_tenant_keys_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.test_tenant_keys",
+        "n|sch|public",
+        "e|rls|public.test_tenant_keys"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "test_tenant_keys",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "private_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_name_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"test_tenant_keys\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"test_tenant_keys\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"test_tenant_keys\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"test_tenant_keys\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "test_tenant_keys",
+        "name": "test_tenant_keys_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"test_tenant_keys\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

@@ -20,6 +20,14 @@ type Entry = {
 
 const declared = new Map<string, Entry>();
 
+const keyOf = ({
+  schema = 'public',
+  name,
+}: {
+  schema?: string;
+  name: string;
+}) => `${schema}.${name}`;
+
 /**
  * Withholds `columns` of `table` from the runtime app role (`DATABASE_URL`).
  * Declare next to the table in `*.tables.ts`, like `secretColumns()`:
@@ -32,7 +40,8 @@ const declared = new Map<string, Entry>();
  * `UPDATE` when listed in `privileges`) on `table` and receives column-level
  * grants on every other column instead. The maintenance role keeps full
  * access. A runtime query reading a withheld column fails with `42501`, and
- * so does any that reads every column: name the columns (README.md).
+ * so does any that reads every column: name the columns, or select
+ * `readableColumns()` (README.md).
  *
  * @public
  */
@@ -52,7 +61,7 @@ export function withholdColumns(
   }
   const config = getTableConfig(table);
   const schema = config.schema ?? 'public';
-  const key = `${schema}.${config.name}`;
+  const key = keyOf(config);
   const entry = declared.get(key) ?? {
     schema,
     table: config.name,
@@ -66,6 +75,21 @@ export function withholdColumns(
     entry.privileges.add(privilege);
   }
   declared.set(key, entry);
+}
+
+/**
+ * The columns of `table` the app role may read, by property: all of them but
+ * those `withholdColumns()` keeps from its `SELECT`. For code that reads or
+ * returns the rows of any table whole.
+ */
+export function readableColumns(table: PgTable): Record<string, PgColumn> {
+  const entry = declared.get(keyOf(getTableConfig(table)));
+  const columns = Object.entries(getColumns(table));
+  return Object.fromEntries(
+    entry?.privileges.has('select')
+      ? columns.filter(([, column]) => !entry.columns.has(column.name))
+      : columns,
+  );
 }
 
 /** Converts declared `withholdColumns()` rules into the shape `ensureRoles()` applies. */
