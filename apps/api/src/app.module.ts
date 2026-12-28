@@ -78,6 +78,7 @@ import { ModeModule } from './modules/mode/mode.module.js';
 import { MoneyModule } from './modules/money/money.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PresenceModule } from './modules/presence/presence.module.js';
+import { ProviderCredentialsModule } from './modules/provider-credentials/provider-credentials.module.js';
 import { QuotasModule } from './modules/quotas/quotas.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { RecurrenceModule } from './modules/recurrence/recurrence.module.js';
@@ -177,6 +178,7 @@ import { FeedModule } from './modules/feed/feed.module.js';
     WebhooksModule,
     FeedModule,
     DeliverabilityModule,
+    ProviderCredentialsModule,
     MessagingModule,
     MoneyModule,
     SequencesModule,

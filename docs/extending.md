@@ -8,6 +8,7 @@ How to add behaviour to `core`, `iam` or a shipped module from your own code. Ev
 | --- | --- |
 | Change a value the template chose | an environment variable ([settings](../apps/api/env.example)) |
 | Let each tenant choose a value | a setting of your own: `SettingsModule.forFeature()` |
+| Let a tenant use its own account at an outside service | a [`@CredentialProvider()`](../apps/api/src/modules/provider-credentials/README.md#add-a-provider) |
 | Refuse or complete a record's write | a `@RecordExtension()` hook |
 | React after something happened | `@OnDomainEvent()` |
 | Add your part to a list a module shows | its decorator (the tables below) |
@@ -102,6 +103,7 @@ Mark a provider with one of these, and the module that defined it finds the prov
 | `@MaintenanceSource()` | `core/http/maintenance.ts` | Whether the deployment is in maintenance. |
 | `@EncryptedColumns(columns)` | `core/encryption/encrypted-columns.ts` | The encrypted columns it owns. |
 | `@SealedStore(where)` | `core/encryption/sealed-stores.ts` | What a package stores under the data keys. |
+| `@MailAccounts()` | `core/mail/mail-account.ts` | The mail account a tenant's mail goes through. |
 | `@MailBrand()` | `core/mail/mail-brand.ts` | The tenant's mail brand. |
 | `@MailDeliveryPolicy()` | `core/mail/mail-delivery.ts` | Mail delivery mode and daily budget. |
 | `@MailSuppressionList()` | `core/mail/mail-suppression.ts` | Which addresses mail must skip. |
@@ -146,6 +148,7 @@ Mark a provider with one of these, and the module that defined it finds the prov
 | `@RealtimeRoom(kind)` | `modules/realtime/realtime-room.ts` | Who may join a kind of realtime room. |
 | `@ChoiceSource()` | `modules/choices/choices.registry.ts` | A provider of dropdown choices. |
 | `@SearchSource(subject)` | `modules/search/search.source.ts` | A source of `GET /v1/search`. |
+| `@CredentialProvider(declaration)` | `modules/provider-credentials/credential-provider.ts` | An outside service whose keys a tenant can keep. |
 | `@InboxSourceOf(name)` | `modules/inbox/inbox.source.ts` | A source of the inbox. |
 | `@Diagnostic(options)` | `modules/ops/ops.diagnostics.ts` | An integration operators can look at and test. |
 | `@AutomationAction(name)` | `modules/automations/automation-actions.ts` | An action of automation rules. |

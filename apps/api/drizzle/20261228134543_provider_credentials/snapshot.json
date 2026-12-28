@@ -1,0 +1,1061 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "8e6edbe4-faf4-4652-b226-bbf9743491f7",
+  "prevIds": [
+    "52b716be-acdf-4c01-806d-88f9bf2a4e74"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|tbl|public.provider_credential_defaults",
+        "n|tbl|public.provider_credential_defaults",
+        "e|tbl|public.provider_credential_defaults",
+        "n|rel|public.provider_credential_defaults",
+        "n|type|public.provider_credential_defaults",
+        "n|rel|public.provider_credential_defaults_pkey",
+        "n|rel|public.provider_credential_defaults_scope_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credentials"
+      ],
+      "writes": [
+        "s|tbl|public.provider_credentials",
+        "n|tbl|public.provider_credentials",
+        "e|tbl|public.provider_credentials",
+        "n|rel|public.provider_credentials",
+        "n|type|public.provider_credentials",
+        "n|rel|public.provider_credentials_pkey",
+        "n|rel|public.provider_credentials_tenant_id_id_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_credential_defaults",
+        "provider_credential_defaults_credential_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_credential_defaults_credential_idx",
+        "n|idx|public.provider_credential_defaults_credential_idx",
+        "e|idx|public.provider_credential_defaults_credential_idx",
+        "n|rel|public.provider_credential_defaults_credential_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "n|col|public.provider_credential_defaults.tenant_id",
+        "n|col|public.provider_credential_defaults.credential_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_credential_defaults",
+        "provider_credential_defaults_unit_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_credential_defaults_unit_idx",
+        "n|idx|public.provider_credential_defaults_unit_idx",
+        "e|idx|public.provider_credential_defaults_unit_idx",
+        "n|rel|public.provider_credential_defaults_unit_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "n|col|public.provider_credential_defaults.tenant_id",
+        "n|col|public.provider_credential_defaults.unit_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "provider_credentials",
+        "provider_credentials_name_idx"
+      ],
+      "writes": [
+        "s|idx|public.provider_credentials_name_idx",
+        "n|idx|public.provider_credentials_name_idx",
+        "e|idx|public.provider_credentials_name_idx",
+        "n|rel|public.provider_credentials_name_idx"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "n|col|public.provider_credentials.tenant_id",
+        "n|col|public.provider_credentials.kind",
+        "n|col|public.provider_credentials.name"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|fk|public.provider_credential_defaults.provider_credential_defaults_tenant_id_tenants_id_fkey",
+        "n|fk|public.provider_credential_defaults.provider_credential_defaults_tenant_id_tenants_id_fkey",
+        "e|fk|public.provider_credential_defaults.provider_credential_defaults_tenant_id_tenants_id_fkey",
+        "n|con|public.provider_credential_defaults.provider_credential_defaults_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.provider_credential_defaults.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|fk|public.provider_credential_defaults.provider_credential_defaults_unit_fk",
+        "n|fk|public.provider_credential_defaults.provider_credential_defaults_unit_fk",
+        "e|fk|public.provider_credential_defaults.provider_credential_defaults_unit_fk",
+        "n|con|public.provider_credential_defaults.provider_credential_defaults_unit_fk"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "n|tbl|public.organizational_units",
+        "n|sch|public",
+        "n|col|public.provider_credential_defaults.tenant_id",
+        "n|col|public.provider_credential_defaults.unit_id",
+        "n|col|public.organizational_units.tenant_id",
+        "n|col|public.organizational_units.id",
+        "e|uniqueness|public.organizational_units.id.tenant_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|fk|public.provider_credential_defaults.provider_credential_defaults_credential_fk",
+        "n|fk|public.provider_credential_defaults.provider_credential_defaults_credential_fk",
+        "e|fk|public.provider_credential_defaults.provider_credential_defaults_credential_fk",
+        "n|con|public.provider_credential_defaults.provider_credential_defaults_credential_fk"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "n|col|public.provider_credential_defaults.tenant_id",
+        "n|col|public.provider_credential_defaults.credential_id",
+        "n|col|public.provider_credentials.tenant_id",
+        "n|col|public.provider_credentials.id",
+        "e|uniqueness|public.provider_credentials.id.tenant_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credentials"
+      ],
+      "writes": [
+        "s|fk|public.provider_credentials.provider_credentials_tenant_id_tenants_id_fkey",
+        "n|fk|public.provider_credentials.provider_credentials_tenant_id_tenants_id_fkey",
+        "e|fk|public.provider_credentials.provider_credentials_tenant_id_tenants_id_fkey",
+        "n|con|public.provider_credentials.provider_credentials_tenant_id_tenants_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "n|tbl|public.tenants",
+        "n|sch|public",
+        "n|col|public.provider_credentials.tenant_id",
+        "n|col|public.tenants.id",
+        "e|uniqueness|public.tenants.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_select",
+        "n|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_select",
+        "e|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "e|rls|public.provider_credential_defaults"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_insert",
+        "n|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_insert",
+        "e|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "e|rls|public.provider_credential_defaults"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_update",
+        "n|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_update",
+        "e|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "e|rls|public.provider_credential_defaults"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credential_defaults"
+      ],
+      "writes": [
+        "s|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_delete",
+        "n|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_delete",
+        "e|pol|public.provider_credential_defaults.provider_credential_defaults_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credential_defaults",
+        "n|sch|public",
+        "e|rls|public.provider_credential_defaults"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credentials"
+      ],
+      "writes": [
+        "s|pol|public.provider_credentials.provider_credentials_tenant_select",
+        "n|pol|public.provider_credentials.provider_credentials_tenant_select",
+        "e|pol|public.provider_credentials.provider_credentials_tenant_select"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "e|rls|public.provider_credentials"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credentials"
+      ],
+      "writes": [
+        "s|pol|public.provider_credentials.provider_credentials_tenant_insert",
+        "n|pol|public.provider_credentials.provider_credentials_tenant_insert",
+        "e|pol|public.provider_credentials.provider_credentials_tenant_insert"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "e|rls|public.provider_credentials"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credentials"
+      ],
+      "writes": [
+        "s|pol|public.provider_credentials.provider_credentials_tenant_update",
+        "n|pol|public.provider_credentials.provider_credentials_tenant_update",
+        "e|pol|public.provider_credentials.provider_credentials_tenant_update"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "e|rls|public.provider_credentials"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": [
+        "table",
+        "public",
+        "provider_credentials"
+      ],
+      "writes": [
+        "s|pol|public.provider_credentials.provider_credentials_tenant_delete",
+        "n|pol|public.provider_credentials.provider_credentials_tenant_delete",
+        "e|pol|public.provider_credentials.provider_credentials_tenant_delete"
+      ],
+      "reads": [
+        "n|tbl|public.provider_credentials",
+        "n|sch|public",
+        "e|rls|public.provider_credentials"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "provider_credential_defaults",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "provider_credentials",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "unit_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "credential_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "created_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "fields",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "sealed_fields",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "hints",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "last_used_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "last_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "last_error_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "created_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "tenant_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_credential_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "credential_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_unit_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "unit_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_name_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_unit_fk",
+        "nameExplicit": true,
+        "columns": [
+          "tenant_id",
+          "unit_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "organizational_units",
+        "columnsTo": [
+          "tenant_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_credential_fk",
+        "nameExplicit": true,
+        "columns": [
+          "tenant_id",
+          "credential_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "provider_credentials",
+        "columnsTo": [
+          "tenant_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_tenant_id_tenants_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "tenant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "tenants",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_scope_key",
+        "nameExplicit": true,
+        "columns": [
+          "tenant_id",
+          "kind",
+          "unit_id"
+        ],
+        "nullsNotDistinct": true,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_tenant_id_id_key",
+        "nameExplicit": true,
+        "columns": [
+          "tenant_id",
+          "id"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"provider_credential_defaults\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"provider_credential_defaults\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"provider_credential_defaults\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"provider_credential_defaults\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credential_defaults",
+        "name": "provider_credential_defaults_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"provider_credential_defaults\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_tenant_select",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"provider_credentials\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_tenant_insert",
+        "as": "PERMISSIVE",
+        "for": "INSERT",
+        "roles": [
+          "public"
+        ],
+        "using": null,
+        "withCheck": "(\"provider_credentials\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_tenant_update",
+        "as": "PERMISSIVE",
+        "for": "UPDATE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"provider_credentials\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": "(\"provider_credentials\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_credentials",
+        "name": "provider_credentials_tenant_delete",
+        "as": "PERMISSIVE",
+        "for": "DELETE",
+        "roles": [
+          "public"
+        ],
+        "using": "(\"provider_credentials\".\"tenant_id\" = (nullif(current_setting('app.tenant_id', true), '')::uuid))",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

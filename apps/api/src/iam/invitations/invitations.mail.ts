@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { I18nService } from '@nestjs/i18n';
 import type { Mailable, MailRenderContext } from '@nestjs/mail';
+import { PlatformMail } from '../../core/mail/mail-account.js';
 import { oneLine } from '../../core/mail/mail.queue.js';
 import { invitationsConfig } from './invitations.config.js';
 
@@ -15,8 +16,11 @@ export interface TenantInvitation {
 
 /**
  * The link that lets an address join a tenant. The same mail whether or not
- * the address has an account: it says nothing of either.
+ * the address has an account: it says nothing of either. Always the
+ * platform's own mail: opening the link proves the address, so a tenant that
+ * could read it at its own provider could take an account of anyone's.
  */
+@PlatformMail()
 @Injectable()
 export class TenantInvitationMail implements Mailable<TenantInvitation> {
   constructor(

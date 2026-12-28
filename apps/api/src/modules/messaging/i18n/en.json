@@ -14,5 +14,8 @@
         "description": "Removes devices not seen for MESSAGING_DEVICE_RETENTION_DAYS and the toll-fraud counters of past days, every night."
       }
     }
+  },
+  "credentialKinds": {
+    "sms": "Text messages (SMS)"
   }
 }

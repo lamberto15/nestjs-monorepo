@@ -89,6 +89,8 @@ repository.
 - [x] forms
 - [x] mcp: tools for AI agents at `POST /v1/mcp` (new: the earlier template
       had none)
+- [x] provider-credentials: keys of outside services per tenant, unit or
+      record (new: the earlier template had none)
 - [x] tenant-move: a tenant from a shared server to its own
       (`tenant:export`, `tenant:import`, `tenant:moved`;
       [docs/moving-a-tenant.md](docs/moving-a-tenant.md))

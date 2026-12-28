@@ -6,6 +6,7 @@ import { SharedHttpClientModule } from '../../core/http-client/http-client.modul
 import { DEFAULT_JOB_OPTIONS } from '../../core/queues/queues.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { AuditModule } from '../../iam/audit/audit.module.js';
+import { ProviderCredentialsModule } from '../provider-credentials/provider-credentials.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { MessagingLimits } from './messaging-limits.service.js';
 import { messagingConfig } from './messaging.config.js';
@@ -23,6 +24,7 @@ import { MessagingSender } from './messaging.sender.js';
 import { MessagingRepository } from './messaging.repository.js';
 import { MessagingService } from './messaging.service.js';
 import { MESSAGING_SETTINGS } from './messaging.settings.js';
+import { TwilioCredentials } from './providers/twilio-sms.credentials.js';
 import { SmsInboundController } from './sms-inbound.controller.js';
 import { MessagingPersonalData } from './messaging.personal-data.js';
 
@@ -40,6 +42,7 @@ import { MessagingPersonalData } from './messaging.personal-data.js';
     AccessModule.forFeature(MESSAGING_PERMISSIONS),
     AuditModule,
     SettingsModule.forFeature(MESSAGING_SETTINGS),
+    ProviderCredentialsModule,
     SharedHttpClientModule,
     BullModule.registerQueue({
       name: MESSAGING,
@@ -51,6 +54,7 @@ import { MessagingPersonalData } from './messaging.personal-data.js';
   providers: [
     smsProvider,
     pushProvider,
+    TwilioCredentials,
     MessagingService,
     MessagingRepository,
     MessagingLimits,

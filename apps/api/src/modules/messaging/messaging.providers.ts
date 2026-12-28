@@ -72,6 +72,12 @@ export const messagingClients = () => {
   ];
 };
 
+/** The URL Twilio posts inbound messages to, whichever account: it is part of what it signs. */
+export const twilioWebhookUrl = (
+  config: Config,
+  http: ConfigType<typeof httpConfig>,
+) => config.sms.twilio.webhookUrl ?? `${http.appUrl}/v1/webhooks/sms/twilio`;
+
 const missing = (provider: string, names: string[]) =>
   new Error(`${provider} needs ${names.join(', ')}.`);
 
@@ -96,7 +102,7 @@ export const smsProvider: Provider = {
       case 'memory':
         return new MemorySmsProvider();
       case 'twilio': {
-        const { accountSid, authToken, from, webhookUrl } = config.sms.twilio;
+        const { accountSid, authToken, from } = config.sms.twilio;
         if (!accountSid || !authToken || !from) {
           throw missing('SMS_PROVIDER=twilio', [
             'TWILIO_ACCOUNT_SID',
@@ -109,7 +115,7 @@ export const smsProvider: Provider = {
             accountSid,
             authToken,
             from,
-            webhookUrl: webhookUrl ?? `${http.appUrl}/v1/webhooks/sms/twilio`,
+            webhookUrl: twilioWebhookUrl(config, http),
           },
           client,
         );
