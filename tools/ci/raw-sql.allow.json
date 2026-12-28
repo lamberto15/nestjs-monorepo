@@ -16,7 +16,7 @@
     "why": "keep: the months of a table split by month, made as the owner at migrate (partitions, their catalog and locks: no Drizzle API), and the TRUNCATE that empties one"
   },
   "apps/api/src/core/database/roles.ts": {
-    "count": 61,
+    "count": 66,
     "why": "keep: runtime and outside readers' roles, cross-tenant views, column withholding, grants and ownership checks (catalogs, CREATE/ALTER ROLE, GRANT/REVOKE, VIEW: drizzle-kit cannot emit them)"
   },
   "apps/api/src/core/tenancy/row-level-security.ts": {
