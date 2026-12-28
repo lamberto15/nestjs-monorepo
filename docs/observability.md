@@ -46,6 +46,7 @@ The ones to alert on:
 | `outbox_lag_seconds` | Background work is behind. The first sign of a stuck worker. |
 | `db_failures` | Queries that found no connection, or took too long |
 | `http.server.request.duration` | Slow or failing routes |
+| `process_busy_ratio` | A process is almost full at 0.8: run another beside it |
 | `telemetry_rejected` | The backend refuses what the app sends |
 
 All of them, and how to add yours: [core/metrics](../apps/api/src/core/metrics/README.md).
