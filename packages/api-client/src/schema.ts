@@ -2305,6 +2305,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/personal-data/erasures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase what is held about someone who has no account
+         * @description By a phone number, an email address… in this tenant, at once and for good. What a legal hold keeps stays: ask again after its release. A repeat is safe: it erases what is left, and counts that. Takes `Access.eraseExternalSubjects`, never held by an API client limited to a unit; a user needs a recent sign-in. Audited (`personal-data.subject-erased`), without the value.
+         */
+        post: operations["ExternalSubjectsController_erase_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/settings": {
         parameters: {
             query?: never;
@@ -18329,6 +18349,77 @@ export interface operations {
                         }[];
                     };
                 };
+            };
+        };
+    };
+    ExternalSubjectsController_erase_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description What identifies the person: a kind this app erases.
+                     * @example phone
+                     */
+                    kind: string;
+                    /**
+                     * @description Their value, as you have it: normalised here, and looked for in both forms.
+                     * @example +49 30 123456
+                     */
+                    value: string;
+                    /** @description What the app lets you choose for this kind, by name. */
+                    options?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The person's opaque key: the audit entry's `targetId`. */
+                        subject: string;
+                        /** @description What each section removed or anonymised, as it counts it. */
+                        sections: {
+                            [key: string]: number;
+                        };
+                        /** @description The undelivered events about them that were deleted. */
+                        outbox: {
+                            messages: number;
+                            deadLetters: number;
+                        };
+                    };
+                };
+            };
+            /** @description `unknown_subject_kind`: this app erases no such kind here. Or `validation_failed`: not a value of the kind, or an option none of its sections takes. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid API key or session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

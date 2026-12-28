@@ -11,6 +11,9 @@
     "consentOtherVersion": "The current version is {version}.",
     "consentNotGiven": "This consent isn't given.",
     "consentRequired": "This one is needed to use the service: delete your account instead.",
+    "unknownSubjectKind": "This kind can't be erased here. The kinds that can: {kinds}.",
+    "invalidSubjectValue": "Not a value of this kind (a phone number needs its country code).",
+    "unknownErasureOption": "No section takes this option for this kind.",
     "consentKinds": {
       "terms": {
         "label": "Terms of service",
@@ -43,6 +46,11 @@
     }
   },
   "permissions": {
+    "access": {
+      "actions": {
+        "eraseExternalSubjects": "Erase for good what is held about people who have no account (by phone number, email address)"
+      }
+    },
     "systemJobs": {
       "account-deletion": {
         "label": "Account deletion",

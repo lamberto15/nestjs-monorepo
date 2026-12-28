@@ -7,7 +7,7 @@ What the app holds about a person, and their rights over it: a copy of their dat
 - **A person asks to delete their account.** It happens after a grace period, and they can cancel until then, signed in or from a mailed link.
 - **Every module that holds something about them** takes part in the export and the erasure.
 - **Consents** (terms, privacy, marketing) are recorded at a version, and every acceptance is kept.
-- **External subjects** (a phone number, a customer's email) can be erased in a tenant.
+- **External subjects** (a phone number, a customer's email) can be erased in a tenant, by a route or a call.
 - **Audited, in no tenant:** `account.deletion-requested`, `account.deletion-refused` (wrong password), `account.deletion-cancelled`, `account.deleted`, `account.consented`, `account.consent-withdrawn`. An external erasure is audited `personal-data.subject-erased` in its tenant.
 
 ## Use it
@@ -49,20 +49,45 @@ Shipped sections include `account` (profile, memberships, sessions), `consents`,
 For people who are not accounts of the app:
 
 ```ts
-@ExternalPersonalData({ name: 'calls', kinds: ['phone'] })
+import { normalizers } from '../../core/encryption/data-cipher.js';
+
+@ExternalPersonalData({
+  name: 'calls',
+  kinds: { phone: normalizers.phone },
+  options: { removeOptOut: z.boolean().default(false) },
+})
 @Injectable()
 export class CallsPersonalData implements ExternalPersonalDataSection {
-  async erase({ key, value }: ExternalPersonalDataSubject) {
+  async erase(
+    { key, value }: ExternalPersonalDataSubject,
+    { raw, options }: ExternalErasureRequest,
+  ) {
     // remove or anonymise; may return the row count
   }
 }
 ```
 
-Call `PersonalDataService.eraseSubject(actor, { kind: 'phone', value })` inside the tenant's scope (`imports: [PersonalDataModule]`). In one transaction it:
+- **`kinds`:** each with its normalizer, one per kind in the whole app, or the app does not start. A plain list (`['phone']`) works too, but does not open the route. Without `kinds` the section runs for every kind.
+- **`value`** is the normalised value, **`raw`** the one given: look for both when rows may hold what someone typed.
+- **`options`** are what the caller may choose, each with its Zod schema. A section gets its own only. One that no section of the kind declares is a 400, and nothing is erased.
+- **Legal holds are the section's to respect:** `notHeld()` in its SQL, as above.
+
+There are two ways to ask:
+
+- **The route,** for the kinds declared with a normalizer:
+
+  ```http
+  POST /v1/personal-data/erasures
+  { "kind": "phone", "value": "+49 30 123456", "options": { "removeOptOut": true } }
+  ```
+
+- **The call,** inside the tenant's scope (`imports: [PersonalDataModule]`): `PersonalDataService.eraseSubject(actor, { kind: 'phone', value, raw, options })`. You normalise `value`; `raw` and `options` may be left out.
+
+In one transaction it:
 
 - runs every section for that kind (all sections with no `kinds`);
 - deletes the pending outbox messages (ones no relay holds) and dead letters tagged with the subject;
-- audits and publishes `personal-data.subject-erased`, with the subject's key, never its value.
+- audits and publishes `personal-data.subject-erased`, with the subject's key, never its value. The entry also has the options' names and each section's count.
 
 The key is `subjectKey(kind, value)`, an HMAC under a secret of this server, so it cannot be reversed by trying every value. Tag events with it (`Events.publish(event, payload, { subject })`) to have them deleted. Publisher and erasure must normalise the value the same way. Only tagged events are reached: webhook messages and feed entries age out by their own settings below.
 
@@ -80,6 +105,14 @@ The routes under `/v1/account` are for users only, never while impersonating (40
 | `POST /v1/account/consents` | the user | accept a kind at its current version (400 otherwise) |
 | `DELETE /v1/account/consents/{kind}` | the user | withdraw (404 not given; 409 `consent_required`) |
 | `GET /v1/account/consent-kinds` | public | the kinds and their versions |
+| `POST /v1/personal-data/erasures` | `Access.eraseExternalSubjects`, recent sign-in | erase someone who has no account, at once |
+
+About the erasure of someone who has no account:
+
+- **No seed role has the permission.** Administrator does, as every other. An API client may hold it, except one limited to a unit: the sections erase in the whole tenant. Never while impersonating, and never the AI assistant.
+- **400 `unknown_subject_kind`:** no section declares the kind with a normalizer. With no such section the route erases nothing at all.
+- **400 `validation_failed`:** not a value of the kind (`value`), or an option (`options.<name>`).
+- **It takes no `Idempotency-Key`.** A repeat erases what is left and answers that count.
 
 About the deletion request:
 
@@ -132,6 +165,7 @@ Other pages link here. An erase (a tenant's, `TenantsService.purge()`; an accoun
 ## Limits
 
 - The export is a service call. This module has no route that returns a file.
+- What a legal hold kept of someone who has no account is not erased at its release: ask again.
 - An administrator step-down during a running job is not seen.
 
 ## Remove it

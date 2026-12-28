@@ -1,20 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Module } from '@nestjs/common';
-import { TransactionHost } from '@nestjs-cls/transactional';
+import { InjectTransaction, TransactionHost } from '@nestjs-cls/transactional';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { InMemoryMailTransport, MailTransport } from '@nestjs/mail';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import type { Queue } from 'bullmq';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   accessModules,
   member,
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { browser, CheapPasswordsModule } from '../../../test/account.js';
-import { createUser, TEST_PASSWORD } from '../../../test/auth.js';
+import { apiClient, createUser, TEST_PASSWORD } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
+import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
 import type { Database } from '../../core/database/database.js';
+import { normalizers } from '../../core/encryption/data-cipher.js';
 import { MAIL_QUEUE, MailQueue } from '../../core/mail/mail.queue.js';
 import {
   defineEvent,
@@ -26,7 +29,7 @@ import { outboxMessages } from '../../core/outbox/outbox-store.view.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
-import { userRoles } from '../access/access.tables.js';
+import { apiClientRoles, userRoles } from '../access/access.tables.js';
 import { AccountModule } from '../account/account.module.js';
 import { userIdentities } from '../account/account.tables.js';
 import { auditLog } from '../audit/audit.tables.js';
@@ -34,9 +37,10 @@ import { memberships, sessions, users } from '../auth/auth.tables.js';
 import { systemPrincipal } from '../auth/principal.js';
 import { HoldsModule } from '../holds/holds.module.js';
 import { LegalHoldsService } from '../holds/holds.service.js';
-import { legalHolds } from '../holds/holds.tables.js';
+import { legalHolds, notHeld } from '../holds/holds.tables.js';
 import { AccountDeletionJob } from './account-deletion.job.js';
 import {
+  type ExternalErasureRequest,
   ExternalPersonalData,
   type ExternalPersonalDataSection,
   type ExternalPersonalDataSubject,
@@ -69,6 +73,34 @@ class TestContactsErasure implements ExternalPersonalDataSection {
   }
 }
 
+/** Real rows, named by a number in the form each was typed in, or `opt-out:<number>`. */
+@ExternalPersonalData({
+  name: 'test-callers',
+  kinds: { mobile: normalizers.phone },
+  options: { removeOptOut: z.boolean().default(false) },
+})
+@Injectable()
+class TestCallersErasure implements ExternalPersonalDataSection {
+  constructor(@InjectTransaction() private readonly db: Database) {}
+
+  async erase(
+    { value }: ExternalPersonalDataSubject,
+    { raw, options }: ExternalErasureRequest,
+  ) {
+    const names = [value, raw];
+    if (options.removeOptOut) names.push(`opt-out:${value}`);
+    const { rowCount } = await this.db
+      .delete(tenantItems)
+      .where(
+        and(
+          inArray(tenantItems.name, names),
+          notHeld('TenantItem', tenantItems.id),
+        ),
+      );
+    return rowCount ?? 0;
+  }
+}
+
 @PersonalData({ name: 'test-notes', scopes: ['tenant'] })
 @Injectable()
 class TestNotesErasure implements PersonalDataSection {
@@ -83,7 +115,7 @@ class TestNotesErasure implements PersonalDataSection {
 }
 
 @Module({
-  providers: [TestContactsErasure, TestNotesErasure],
+  providers: [TestContactsErasure, TestCallersErasure, TestNotesErasure],
 })
 class TestPersonalDataModule {}
 
@@ -658,5 +690,210 @@ describe('personal data: consents, deletion, export (e2e)', () => {
     );
     expect(entries).toHaveLength(1);
     expect(JSON.stringify(entries[0])).not.toContain(phone);
+  });
+
+  describe('POST /v1/personal-data/erasures', () => {
+    const RAW = '+49 (30) 555-0100';
+    const NUMBER = '+49305550100';
+    type Headers = Record<string, string>;
+
+    const erase = (headers: Headers, payload: object = {}) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/personal-data/erasures',
+        headers,
+        payload: { kind: 'mobile', value: RAW, ...payload },
+      });
+    const inTenant = <T>(tenantId: string, work: () => Promise<T>) =>
+      app.get(Tenancy).run(tenantId, work);
+    const names = (tenantId: string) =>
+      inTenant(tenantId, async () =>
+        (await db.select().from(tenantItems)).map(({ name }) => name).sort(),
+      );
+    const created = async (url: string, headers: Headers, payload: object) => {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        headers,
+        payload,
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return response.json<{ id: string }>().id;
+    };
+
+    /** A tenant with an administrator and the caller's rows. */
+    async function tenantWithRows() {
+      const tenant = await tenantWithAdmin(app);
+      const rows = await inTenant(tenant.tenantId, () =>
+        db
+          .insert(tenantItems)
+          .values(
+            [NUMBER, RAW, `opt-out:${NUMBER}`, 'someone else'].map((name) => ({
+              name,
+            })),
+          )
+          .returning(),
+      );
+      return { ...tenant, rows };
+    }
+
+    it('erases both forms of the value in this tenant only, audited without it, and may be repeated', async () => {
+      const { tenantId, admin } = await tenantWithRows();
+      const other = await tenantWithRows();
+      const theirs = await names(other.tenantId);
+      const subject = app.get(PersonalDataService).subjectKey('mobile', NUMBER);
+
+      const erased = await erase(admin.headers);
+      expect(erased.statusCode, erased.body).toBe(200);
+      expect(erased.json()).toEqual({
+        subject,
+        sections: { 'test-callers': 2 },
+        outbox: { messages: 0, deadLetters: 0 },
+      });
+      expect(await names(tenantId)).toEqual([
+        `opt-out:${NUMBER}`,
+        'someone else',
+      ]);
+      expect(await names(other.tenantId)).toEqual(theirs);
+
+      const again = await erase(admin.headers, {
+        options: { removeOptOut: true },
+      });
+      expect(again.json().sections).toEqual({ 'test-callers': 1 });
+      expect(await names(tenantId)).toEqual(['someone else']);
+
+      const entries = await inTenant(tenantId, () =>
+        db
+          .select()
+          .from(auditLog)
+          .where(eq(auditLog.action, 'personal-data.subject-erased'))
+          .orderBy(auditLog.id),
+      );
+      expect(entries).toMatchObject([
+        {
+          actor: `user:${admin.id}`,
+          targetId: subject,
+          details: { options: [], sections: { 'test-callers': 2 } },
+        },
+        {
+          targetId: subject,
+          details: {
+            options: ['removeOptOut'],
+            sections: { 'test-callers': 1 },
+          },
+        },
+      ]);
+      expect(JSON.stringify(entries)).not.toMatch(/555-?0100/);
+    });
+
+    it('leaves a record under a legal hold, and erases it when asked again after its release', async () => {
+      const { tenantId, admin, rows } = await tenantWithRows();
+      const [hold] = await inTenant(tenantId, () =>
+        db
+          .insert(legalHolds)
+          .values({
+            subject: 'TenantItem',
+            recordId: rows.find(({ name }) => name === RAW)!.id,
+            reason: 'Case 12',
+            placedBy: `user:${admin.id}`,
+          })
+          .returning(),
+      );
+      const held = await erase(admin.headers);
+      expect(held.json().sections).toEqual({ 'test-callers': 1 });
+      expect(await names(tenantId)).toContain(RAW);
+
+      await inTenant(tenantId, () =>
+        app
+          .get(LegalHoldsService)
+          .release(
+            systemPrincipal({ key: 'test', label: 'Test' }),
+            hold!.id,
+            {},
+          ),
+      );
+      const released = await erase(admin.headers);
+      expect(released.json().sections).toEqual({ 'test-callers': 1 });
+      expect(await names(tenantId)).not.toContain(RAW);
+    });
+
+    it('takes the permission, from a user or an API client of the whole tenant', async () => {
+      const { tenantId, admin } = await tenantWithRows();
+      const before = await names(tenantId);
+      const roleId = await created('/v1/access/roles', admin.headers, {
+        name: 'Privacy desk',
+        permissions: [
+          {
+            subject: 'Access',
+            action: 'eraseExternalSubjects',
+            conditions: [],
+          },
+        ],
+      });
+      const unitId = await created(
+        '/v1/access/organizational-units',
+        admin.headers,
+        { type: 'team', name: 'North' },
+      );
+      const client = async (unit: string | null, ...roles: string[]) => {
+        const made = await apiClient(app, tenantId, { unitId: unit });
+        await inTenant(tenantId, async () => {
+          for (const role of roles) {
+            await db
+              .insert(apiClientRoles)
+              .values({ clientId: made.client.id, roleId: role });
+          }
+        });
+        return made.headers;
+      };
+      const seeded = await member(app, tenantId, [
+        'editor',
+        'unit-lead',
+        'viewer',
+      ]);
+
+      expect((await erase({})).statusCode).toBe(401);
+      for (const headers of [
+        seeded.headers,
+        await client(null),
+        await client(unitId, roleId),
+      ]) {
+        expect((await erase(headers)).statusCode).toBe(403);
+      }
+      expect(await names(tenantId)).toEqual(before);
+
+      const desk = await member(app, tenantId, [roleId]);
+      expect((await erase(desk.headers)).json().sections).toEqual({
+        'test-callers': 2,
+      });
+      expect((await erase(await client(null, roleId))).statusCode).toBe(200);
+    });
+
+    it('refuses an unknown kind, an unknown option and a value of another kind, erasing nothing', async () => {
+      const { tenantId, admin } = await tenantWithRows();
+      const before = await names(tenantId);
+      // `phone` has a section that takes the normalised value only: not the route's to erase.
+      for (const kind of ['passport', 'phone', 'constructor']) {
+        const refused = await erase(admin.headers, { kind });
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json()).toMatchObject({
+          code: 'unknown_subject_kind',
+          detail: expect.stringContaining('mobile'),
+        });
+      }
+      for (const [payload, path] of [
+        [{ options: { removeOptout: true } }, 'options.removeOptout'],
+        [{ options: { removeOptOut: 'yes' } }, 'options.removeOptOut'],
+        [{ value: '030 5550100' }, 'value'],
+      ] as const) {
+        const refused = await erase(admin.headers, payload);
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json()).toMatchObject({
+          code: 'validation_failed',
+          errors: [{ path, message: expect.not.stringContaining('.unknown') }],
+        });
+      }
+      expect(await names(tenantId)).toEqual(before);
+    });
   });
 });
