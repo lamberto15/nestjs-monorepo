@@ -20,7 +20,8 @@ export const redisTimeout = new TimeoutPolicy({
   name: 'redis',
 });
 
-export type RedisSettings = ConfigType<typeof redisConfig>;
+/** What a connection is made from. */
+export type RedisSettings = Omit<ConfigType<typeof redisConfig>, 'away'>;
 
 /**
  * REDIS_URL (or REDIS_SENTINELS) as ioredis connection options, shared by

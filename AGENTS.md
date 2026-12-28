@@ -146,9 +146,8 @@ README before you use or change a module.
   code or a test doesn't show.
 - **Gaps in `turbosheet` and Nestrix** (nestrix-js/nestrix), the owner's
   libraries, are fixed there with a pull request, not worked around here.
-- **Git:** commits on `main`, pushed to `origin`; no pull request until the
-  owner asks. A required `ci` check stops pull requests; the owner's pushes
-  bypass it. A release:
+- **Git:** each problem or change has an issue, and a pull request that closes
+  it (`Closes #n`), merged once the required `ci` check is green. A release:
   [docs/upgrading.md](docs/upgrading.md#for-the-templates-maintainer-a-release).
 - **A new project gets none of this section.** What only the template uses is
   listed in `tools/starter/starter.mjs`, or marked `template-only` where it is a

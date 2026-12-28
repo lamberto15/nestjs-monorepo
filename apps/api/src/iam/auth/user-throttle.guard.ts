@@ -99,6 +99,15 @@ export class UserThrottlerGuard extends ScaledThrottlerGuard {
     }
   }
 
+  protected override hasOwnLimit(context: ExecutionContext) {
+    return (
+      this.reflector.getAllAndOverride<UserThrottleOptions | undefined>(
+        USER_THROTTLE,
+        [context.getHandler(), context.getClass()],
+      ) !== undefined
+    );
+  }
+
   override async canActivate(context: ExecutionContext) {
     if (await this.shouldSkip(context)) return true;
     const targets = [context.getHandler(), context.getClass()];

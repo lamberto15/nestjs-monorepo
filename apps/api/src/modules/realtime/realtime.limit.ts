@@ -27,21 +27,22 @@ export class MessageLimit extends UserThrottlerGuard {
     }
     try {
       const caller = client.data.principal as RequestPrincipal;
-      const { isBlocked, timeToBlockExpire } =
-        await this.storageService.increment(
+      const counted = await this.countOrServe(() =>
+        this.storageService.increment(
           `realtime:${message}:${principalKey(caller)}`,
           minutes(1),
           this.scaled(this.defaultLimitOf(caller)),
           minutes(1),
           'user',
-        );
-      return isBlocked
+        ),
+      );
+      return counted?.isBlocked
         ? {
             status: 'error',
             statusCode: HttpStatus.TOO_MANY_REQUESTS,
             errorCode: 'rate_limited',
             message: TOO_MANY_REQUESTS,
-            retryAfter: timeToBlockExpire,
+            retryAfter: counted.timeToBlockExpire,
           }
         : undefined;
     } catch (error) {
