@@ -31,6 +31,7 @@ import type {
 } from '../../core/database/database.js';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
 import { schemaVersion } from '../../core/database/migrations.js';
+import { readableColumns } from '../../core/database/withheld-columns.js';
 import type { EncryptedColumn } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { Events } from '../../core/outbox/events.js';
@@ -149,6 +150,25 @@ export class TenantMoveService {
     return tenant;
   }
 
+  /**
+   * Reads a table in a tenant's scope (null: in none) as the app's role, or,
+   * when a column of it is withheld from that role (withholdColumns()), as
+   * the maintenance role. That one passes the tenant wall, so `read` names
+   * the rows it wants itself, whichever role runs it.
+   */
+  private reading<T>(
+    tenantId: string | null,
+    table: PgTable,
+    read: () => Promise<T>,
+  ) {
+    const withheld =
+      Object.keys(readableColumns(table)).length <
+      Object.keys(getColumns(table)).length;
+    return withheld
+      ? this.tenancy.acrossTenants('tenant-move', read)
+      : this.tenancy.run(tenantId, read);
+  }
+
   /** Freezes the tenant for its move, or thaws it (TenantsService.setFrozen()). */
   freeze(
     actor: Principal,
@@ -178,7 +198,7 @@ export class TenantMoveService {
         const reference = key.reference();
         if (reference.foreignTable !== users) continue;
         const column = columnOf(table, reference.columns[0]!);
-        const rows = (await this.tenancy.run(tenantId, () =>
+        const rows = (await this.reading(tenantId, table, () =>
           this.db
             .selectDistinct({ id: column })
             .from(table)
@@ -873,6 +893,9 @@ export class TenantMoveService {
       }
       return;
     }
+    // Said even of a table with no rows: contentDifferences() then reads none
+    // back, which a withheld column would refuse in this transaction.
+    stored.set(entry.name, 0n);
     const self = selfReference(entry.table);
     if (self) {
       await this.insertTree(dir, key, entry, self, stored);
@@ -933,10 +956,14 @@ export class TenantMoveService {
       const written = (await this.db
         .insert(entry.table)
         .values(values)
-        .returning()) as Record<string, unknown>[];
+        .returning(readableColumns(entry.table))) as Record<string, unknown>[];
       let sum = stored.get(entry.name) ?? 0n;
-      for (const row of written) {
-        sum += this.hashOf(entry.table, encrypted, row);
+      for (const [index, row] of written.entries()) {
+        // A withheld column does not come back: it counts as it was sent.
+        sum += this.hashOf(entry.table, encrypted, {
+          ...values[index],
+          ...row,
+        });
       }
       stored.set(entry.name, sum);
     };
@@ -1191,16 +1218,17 @@ export class TenantMoveService {
     const table = getColumnTable<PgTable>(column);
     const keys = pagingKey(getTableConfig(table));
     for (const part of chunks(values)) {
-      const read = async () =>
-        (await this.db
-          .select()
-          .from(table)
-          .where(inArray(column, part))
-          .orderBy(...keys.map((k) => asc(k)))) as Record<string, unknown>[];
       // The import's check reads inside its own transaction, in the tenant's scope.
-      yield await (this.tenancy.current()?.tenantId
-        ? read()
-        : this.global(read));
+      yield await this.reading(
+        this.tenancy.current()?.tenantId ?? null,
+        table,
+        async () =>
+          (await this.db
+            .select()
+            .from(table)
+            .where(inArray(column, part))
+            .orderBy(...keys.map((k) => asc(k)))) as Record<string, unknown>[],
+      );
     }
   }
 
@@ -1222,7 +1250,7 @@ export class TenantMoveService {
     const tenantColumn = getColumns(table).tenantId as PgColumn;
     let after: unknown[] | undefined;
     for (;;) {
-      const rows = (await this.tenancy.run(tenantId, () =>
+      const rows = (await this.reading(tenantId, table, () =>
         this.db
           .select()
           .from(table)
