@@ -367,7 +367,10 @@ describe('provider credentials (e2e)', () => {
     expect(refused.json().detail).toContain('unknown key');
     expect(refused.body).not.toContain('wrong-key');
 
-    const down = await attempt({ region: 'eu', apiKey: 'down-key-0123456789' });
+    const down = await attempt({
+      region: 'eu',
+      apiKey: 'down-key-01234567890',
+    });
     expect([down.statusCode, down.json().code]).toEqual([
       502,
       'credential_check_failed',
