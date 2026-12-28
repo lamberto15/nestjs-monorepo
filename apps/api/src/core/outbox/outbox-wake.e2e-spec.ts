@@ -1,6 +1,7 @@
 import { setTimeout } from 'node:timers/promises';
 import { Transactional } from '@nestjs-cls/transactional';
 import { Injectable, Module } from '@nestjs/common';
+import { OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { bootModules } from '../../../test/boot.js';
 import { DatabaseModule } from '../database/database.module.js';
@@ -99,5 +100,25 @@ describe('an event stored by another process (e2e)', () => {
     }
     // Some 200 ms for the one before it; by the look every second, more in half of them.
     expect(waits.sort((a, b) => a - b)[4]).toBeLessThan(400);
+  });
+
+  // Last: closing the second worker ends the pool that @Transactional() uses here.
+  it('is claimed by one worker, not by each', async () => {
+    const second = await boot('on');
+    try {
+      await setTimeout(500);
+      const claims = [worker, second].map((app) =>
+        vi.spyOn(app.get(OutboxRelay), 'runOnce'),
+      );
+      waits.length = 0;
+      await api.get(Bell).ring();
+      await vi.waitFor(() => expect(waits).toHaveLength(1));
+      await setTimeout(200);
+      // The event's, and the one after it for what waited behind it.
+      expect(claims.flatMap((claim) => claim.mock.calls)).toHaveLength(2);
+      vi.restoreAllMocks();
+    } finally {
+      await second.close();
+    }
   });
 });
