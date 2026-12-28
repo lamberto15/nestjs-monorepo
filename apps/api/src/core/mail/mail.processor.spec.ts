@@ -9,6 +9,7 @@ import {
   normalizeAddress,
   type SuppressionVerdict,
 } from './mail-suppression.js';
+import { MailAccounts, type MailAccountSource } from './mail-account.js';
 import { MailProcessor, type QueuedMail } from './mail.queue.js';
 
 const address = (value: string) => ({ address: value });
@@ -46,13 +47,18 @@ const list: MailSuppression = {
   },
 };
 
-function processor(suppression: MailSuppression | null = list) {
+function processor(
+  suppression: MailSuppression | null = list,
+  accounts?: MailAccountSource,
+) {
   const send = vi.fn(async () => ({ messageId: 'm1' }));
   const discovery = {
     getProviders: ({ metadataKey }: { metadataKey: string }) =>
       suppression && metadataKey === MailSuppressionList.KEY
         ? [{ instance: suppression }]
-        : [],
+        : accounts && metadataKey === MailAccounts.KEY
+          ? [{ instance: accounts }]
+          : [],
   } as unknown as DiscoveryService;
   return {
     worker: new MailProcessor(
@@ -138,5 +144,42 @@ describe('MailProcessor suppression', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ to: job().data.to }),
     );
+  });
+});
+
+describe('MailProcessor accounts', () => {
+  const choice = { tenantId: 't1', unitId: 'u1' };
+
+  it("sends through the account its choice gives, and through the environment's when there is none", async () => {
+    const send = vi.fn(async () => ({ messageId: 'm2' }) as never);
+    const accountFor = vi.fn(async (asked: object | null) =>
+      asked ? { id: 'c1', send } : null,
+    );
+    const { worker, send: environment } = processor(list, { accountFor });
+    expect(await worker.process(job({ account: choice }))).toMatchObject({
+      messageId: 'm2',
+    });
+    expect(accountFor).toHaveBeenCalledWith(choice);
+    expect(environment).not.toHaveBeenCalled();
+    // What the transport gets is the mail, not whose account it is.
+    expect(send).toHaveBeenCalledWith(
+      expect.not.objectContaining({ account: choice }),
+    );
+    await worker.process(job());
+    expect(accountFor).toHaveBeenLastCalledWith(null);
+    expect(environment).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends through the environment's what the account failed to", async () => {
+    const { worker, send } = processor(list, {
+      accountFor: async () => ({
+        id: 'c1',
+        send: () => Promise.reject(new Error('401')),
+      }),
+    });
+    await expect(worker.process(job({ account: choice }))).rejects.toThrow(
+      '401',
+    );
+    expect(send).not.toHaveBeenCalled();
   });
 });

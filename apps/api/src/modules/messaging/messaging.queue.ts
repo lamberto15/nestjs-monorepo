@@ -10,6 +10,9 @@ export interface SmsJob extends TenantEnvelope {
   notificationId: string;
   /** Rendered in the recipient's language when the notification was delivered. */
   text: string;
+  /** The SMS credential its record chose, or the unit it is sent for (modules/provider-credentials). */
+  credentialId?: string | null;
+  unitId?: string | null;
 }
 
 /** The verification code of a number just set: made by the worker, so none rides in the queue. */

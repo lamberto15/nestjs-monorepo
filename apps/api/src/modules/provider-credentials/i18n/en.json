@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "providerCredential": {
+      "label": "Provider keys",
+      "actions": {
+        "read": "See which outside providers (SMS, email) have keys of this tenant, their names and last errors, never the keys",
+        "update": "Add, change, remove and assign provider keys. Messages go through the provider they choose, which can read them"
+      }
+    }
+  },
+  "providerCredentials": {
+    "administratorRequired": "Ask an administrator. These keys carry the whole platform's messages, sign-in links included, so only someone who holds every permission may change them.",
+    "nameTaken": "Another key of this kind has this name.",
+    "inUse": "It is in use: choose another where it is used first.",
+    "refused": "{provider} did not accept it: {reason}",
+    "checkFailed": "{provider} could not be asked whether it accepts it, so it was not saved. Try again in a moment.",
+    "wrongKind": "It is not for this kind of message."
+  },
+  "credentialKinds": {
+    "mail": "Email"
+  }
+}

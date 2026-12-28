@@ -166,6 +166,18 @@ function guardedLookup(allowPrivateNetworks = false): LookupFunction {
   };
 }
 
+/**
+ * An address of `hostname` that may be connected to, for a client that takes
+ * no lookup of its own (SMTP): connect to the address, and name the host for
+ * its certificate, or a second lookup could answer another one.
+ */
+export const safeAddress = (hostname: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    guardedLookup()(hostname, {}, (error, address) =>
+      error ? reject(error) : resolve(address as string),
+    );
+  });
+
 /** The URL's host as a socket would use it: without IPv6 brackets. */
 export const socketHost = (url: URL) =>
   url.hostname.replace(/^\[(.*)\]$/, '$1');

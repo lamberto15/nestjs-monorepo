@@ -5,6 +5,8 @@ import { MetricsService } from '../metrics/metrics.service.js';
 import { onceJob } from '../queues/queues.js';
 import { MailBrand } from './mail-brand.js';
 import { MailDeliveryPolicy, type MailDelivery } from './mail-delivery.js';
+import { inTenantOf } from '../tenancy/tenant-job.js';
+import { PlatformMail } from './mail-account.js';
 import { EssentialMail } from './mail.essential.js';
 import { MAIL_JOB_OPTIONS, MailQueue, oneLine } from './mail.queue.js';
 
@@ -16,6 +18,11 @@ class Hello {
 
 @EssentialMail()
 class Essential extends Hello {}
+
+const TENANT = '0193a1b2-0000-7000-8000-000000000001';
+
+@PlatformMail()
+class Platform extends Hello {}
 
 describe('MailQueue', () => {
   const rendered = {
@@ -157,6 +164,28 @@ describe('MailQueue', () => {
     });
     await failing.queue.send(Hello, { to: 'a@example.com' } as never);
     expect(failing.add).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the tenant's mail account in the job, and none for a mail that is the platform's", async () => {
+    const { queue, add } = queueWith();
+    const account = { credentialId: 'c1', unitId: 'u1' };
+    for (const [mail, options, tenantId, expected] of [
+      [Hello, {}, TENANT, { tenantId: TENANT }],
+      [Hello, { account }, TENANT, { tenantId: TENANT, ...account }],
+      [Hello, { account, essential: true }, TENANT, null],
+      [Essential, { account }, TENANT, null],
+      [Platform, { account }, TENANT, null],
+      [Hello, {}, null, null],
+    ] as const) {
+      await inTenantOf({ tenantId }, () =>
+        queue.send(mail, { to: 'a@example.com' } as never, options),
+      );
+      expect(add).toHaveBeenLastCalledWith(
+        mail.name,
+        expect.objectContaining({ account: expected }),
+        expect.anything(),
+      );
+    }
   });
 
   it('refuses a mail with attachments: a job carries none', async () => {

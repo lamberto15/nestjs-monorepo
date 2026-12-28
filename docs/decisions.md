@@ -35,6 +35,18 @@ The choices behind the template, each with its reason. They are the template own
 - **An event calls the workers over Redis** (2026-12-27), and the look once a second stays for a lost call. Asking the database more often costs the same with nothing to deliver, and `LISTEN` holds a connection that a pooler in transaction mode can't give.
 - **A setting may name its own permission** (2026-12-28), in place of `Setting.update`. It covers every write, a person's own preference too, or a preference would step around it. Its action takes no conditions, and a unit-limited API client never holds it: a setting is the tenant's.
 
+## Provider credentials
+
+All of 2026-12-28, for [modules/provider-credentials](../apps/api/src/modules/provider-credentials/README.md).
+
+- **A module with a table, not a setting.** A setting is one value for a key and a scope. It can't hold several named accounts, be referenced by a record, or say when it last failed.
+- **A failing credential is not replaced** by the platform's: the wrong party would pay, and nobody would see it. [Novu](https://docs.novu.co/platform/integrations) has the same rule.
+- **The nearest choice wins,** as GitHub does with [secrets of one name](https://docs.github.com/en/actions/reference/security/secrets). A unit's sub-units don't inherit its choice: whoever pays is named, not derived.
+- **The platform's own are the operators' tenant's,** not a level of their own with a second set of routes. Only someone who holds every permission changes them there.
+- **Account mail and invitations go through the platform's mail.** A tenant reads what its own provider sends, and an invitation's link proves an address that may have an account elsewhere.
+- **A tenant's inbound messages are not taken.** A STOP counts in every tenant, and a tenant could sign one for any number with its own secret.
+- **No cache.** One indexed read for each message is cheaper than a change that some process has not heard of.
+
 ## Erasing someone who has no account
 
 All of 2026-12-28, for `POST /v1/personal-data/erasures` ([iam/personal-data](../apps/api/src/iam/personal-data/README.md#non-account-subjects-externalpersonaldata)).

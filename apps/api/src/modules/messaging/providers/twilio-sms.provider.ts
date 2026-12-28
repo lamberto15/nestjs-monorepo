@@ -22,6 +22,10 @@ export interface TwilioOptions {
   webhookUrl: string;
 }
 
+/** How Twilio is told whose account a request is for. */
+export const twilioAuthorization = (accountSid: string, authToken: string) =>
+  `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
+
 /**
  * Twilio SMS. Sending is one REST call (`Messages.json`) and the inbound
  * signature is an HMAC-SHA1 of the URL and the sorted form fields, both
@@ -52,7 +56,7 @@ export class TwilioSmsProvider implements SmsProvider {
         `/2010-04-01/Accounts/${accountSid}/Messages.json`,
         {
           headers: {
-            authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
+            authorization: twilioAuthorization(accountSid, authToken),
             'content-type': 'application/x-www-form-urlencoded',
             'i-twilio-idempotency-token': message.idempotencyKey,
           },

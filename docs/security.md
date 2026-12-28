@@ -11,7 +11,7 @@ What the template protects by default, what you turn on, and what stays yours. T
 - **Requests** are limited per address and per caller, protected against CSRF, and limited in size.
 - **Responses** hold only the fields their schema declares. Errors reveal no internals.
 - **Browsers** get a Content-Security-Policy and the usual security headers.
-- **Secrets** (webhook keys, sign-on credentials) are encrypted in the database, and masked in logs.
+- **Secrets** (webhook keys, sign-on and provider credentials) are encrypted in the database, and masked in logs.
 - **Outgoing calls** to addresses that users enter can't reach your private network.
 - **Changes** are written to the audit log. A record's change and its entry are saved together, or not at all.
 

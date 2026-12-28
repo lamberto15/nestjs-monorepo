@@ -100,6 +100,7 @@ describe(
         'documents',
         'inbox',
         'messaging',
+        'provider-credentials',
         'reports',
         'usage',
         'views',

@@ -30851,6 +30851,371 @@
         ]
       }
     },
+    "/v1/provider-credentials/providers": {
+      "get": {
+        "operationId": "ProviderCredentialsController_providers_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialProviderList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "Not allowed by your permissions."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "The providers a credential can be kept for, and what each asks",
+        "tags": [
+          "provider credentials"
+        ]
+      }
+    },
+    "/v1/provider-credentials": {
+      "get": {
+        "description": "With where each is used, when it last was, and why its last use failed.",
+        "operationId": "ProviderCredentialsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCredentialList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "Not allowed by your permissions."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "The tenant's provider credentials (never their secrets)",
+        "tags": [
+          "provider credentials"
+        ]
+      },
+      "post": {
+        "description": "It is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.",
+        "operationId": "ProviderCredentialsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "example": "sms",
+                    "description": "What it is for."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "example": "twilio"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "example": "Main Twilio"
+                  },
+                  "fields": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "description": "Every field of the provider, the secret ones too."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "provider",
+                  "name",
+                  "fields"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCredential"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The fields do not fit the provider."
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "409": {
+            "description": "credential_name_taken"
+          },
+          "422": {
+            "description": "credential_refused: the provider said no."
+          },
+          "502": {
+            "description": "credential_check_failed: the provider could not be asked."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Save a credential, once its provider accepts it",
+        "tags": [
+          "provider credentials"
+        ]
+      }
+    },
+    "/v1/provider-credentials/defaults/{kind}": {
+      "put": {
+        "description": "Counts from the next message. With `credentialId: null` the next in line is used: the tenant's for a unit, the platform's for a tenant.",
+        "operationId": "ProviderCredentialsController_setDefault_v1",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "credentialId": {
+                    "nullable": true,
+                    "description": "Null: none of its own; the next in line is used.",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "unitId": {
+                    "description": "For one organizational unit; left out: the whole tenant.",
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "credentialId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "404": {
+            "description": ""
+          },
+          "422": {
+            "description": "unit_not_found, or credential_wrong_kind."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Which credential a kind goes through, in the tenant or a unit",
+        "tags": [
+          "provider credentials"
+        ]
+      }
+    },
+    "/v1/provider-credentials/{id}": {
+      "patch": {
+        "description": "New fields are checked with the provider and count from the next message.",
+        "operationId": "ProviderCredentialsController_update_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "example": "Main Twilio"
+                  },
+                  "fields": {
+                    "description": "Replaces them all: the secrets are asked again, so a changed server never gets an old password.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 10000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCredential"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The fields do not fit the provider."
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "404": {
+            "description": ""
+          },
+          "409": {
+            "description": "credential_name_taken"
+          },
+          "422": {
+            "description": "credential_refused: the provider said no."
+          },
+          "502": {
+            "description": "credential_check_failed: the provider could not be asked."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Rename a credential, or replace its fields",
+        "tags": [
+          "provider credentials"
+        ]
+      },
+      "delete": {
+        "description": "A default, or one a record chose, is refused (409): choose another there first. Revoke the key at the provider too.",
+        "operationId": "ProviderCredentialsController_remove_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          },
+          "404": {
+            "description": ""
+          },
+          "409": {
+            "description": "credential_in_use"
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Delete a credential nothing uses",
+        "tags": [
+          "provider credentials"
+        ]
+      }
+    },
     "/v1/messaging/devices": {
       "put": {
         "description": "Call it whenever the app opens: the same token again updates the name and the last-seen time. A token another person registered moves to you. A device not seen for MESSAGING_DEVICE_RETENTION_DAYS is removed. The token is stored encrypted and never returned.",
@@ -31334,7 +31699,7 @@
     },
     "/v1/webhooks/sms/{provider}": {
       "post": {
-        "description": "`twilio`: a form-encoded inbound message, signed with `X-Twilio-Signature` (verified with TWILIO_AUTH_TOKEN and the webhook URL). STOP opts the sender out; START opts them back in.",
+        "description": "`twilio`: a form-encoded inbound message, signed with `X-Twilio-Signature` (verified with TWILIO_AUTH_TOKEN, or the auth token of one of the platform's own credentials, and the webhook URL). STOP opts the sender out; START opts them back in.",
         "operationId": "SmsInboundController_receive_v1",
         "parameters": [
           {
@@ -31368,7 +31733,7 @@
             "description": "The signature does not verify (sms_signature_invalid)."
           },
           "404": {
-            "description": "That provider is not the configured one."
+            "description": "The platform has no account at that provider."
           }
         },
         "summary": "The SMS provider reports a message sent to the number",
@@ -68756,6 +69121,211 @@
           "subject",
           "occurredAt",
           "data"
+        ],
+        "additionalProperties": false
+      },
+      "CredentialProviderList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CredentialProvider"
+            }
+          },
+          "platform": {
+            "type": "boolean",
+            "description": "This is the operators' tenant: its credentials serve every tenant that has none of its own, and the platform's account mail."
+          }
+        },
+        "required": [
+          "items",
+          "platform"
+        ],
+        "additionalProperties": false
+      },
+      "CredentialProvider": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "sms",
+            "description": "What it is for."
+          },
+          "kindLabel": {
+            "type": "string",
+            "example": "Text messages (SMS)"
+          },
+          "key": {
+            "type": "string",
+            "example": "twilio"
+          },
+          "label": {
+            "type": "string",
+            "example": "Twilio"
+          },
+          "checked": {
+            "type": "boolean",
+            "description": "Whether the provider is asked before the credential is saved."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "secret": {
+                  "type": "boolean",
+                  "description": "Never answered once saved."
+                },
+                "options": {
+                  "nullable": true,
+                  "description": "The values it may take; null: any text.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "title",
+                "description",
+                "required",
+                "secret",
+                "options"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "kindLabel",
+          "key",
+          "label",
+          "checked",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "ProviderCredentialList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderCredential"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ProviderCredential": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "example": "sms",
+            "description": "What it is for."
+          },
+          "provider": {
+            "type": "string",
+            "example": "twilio"
+          },
+          "name": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its fields that are not secret."
+          },
+          "hints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The last four characters of each secret, when it is long enough to show them."
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "Used in the tenant where nothing chose another."
+          },
+          "unitIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "The organizational units that use it instead of the default."
+          },
+          "lastUsedAt": {
+            "nullable": true,
+            "description": "To the minute.",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "lastError": {
+            "nullable": true,
+            "description": "Why its last use failed; null once one works.",
+            "type": "string"
+          },
+          "lastErrorAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "provider",
+          "name",
+          "fields",
+          "hints",
+          "isDefault",
+          "unitIds",
+          "lastUsedAt",
+          "lastError",
+          "lastErrorAt",
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },

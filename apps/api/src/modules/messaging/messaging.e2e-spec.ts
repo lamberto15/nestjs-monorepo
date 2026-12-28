@@ -25,6 +25,7 @@ import {
   type SecurityAlerted,
   securityAlerted,
 } from '../../iam/account/account.events.js';
+import { RolesService } from '../../iam/access/roles.service.js';
 import { AccountModule } from '../../iam/account/account.module.js';
 import { MessagingLimits } from './messaging-limits.service.js';
 import { MessagingRetentionJob } from './messaging.retention.job.js';
@@ -49,11 +50,20 @@ const twilio = await vi.hoisted(async () => {
   const state = {
     next: [] as number[],
     bodies: [] as Record<string, string>[],
+    /** The account each message of `bodies` was sent from. */
+    accounts: [] as string[],
   };
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.method === 'GET') {
+        res
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ status: 'active' }));
+        return;
+      }
+      state.accounts.push(req.url!.split('/')[3]!);
       state.bodies.push(
         Object.fromEntries(
           new URLSearchParams(Buffer.concat(chunks).toString()),
@@ -84,6 +94,7 @@ const twilio = await vi.hoisted(async () => {
     SMS_ALLOWED_PREFIXES: '+49,+44',
     SMS_DAILY_LIMIT_PER_USER: '3',
     SMS_MAX_LENGTH: '60',
+    OPERATOR_TENANT: 'messaging-operators',
     APP_ROLE: 'all',
     SCHEDULER: 'off',
     MAIL_TRANSPORT: 'memory',
@@ -130,6 +141,7 @@ describe('push and SMS (e2e)', () => {
   });
   beforeEach(() => {
     twilio.state.bodies.length = 0;
+    twilio.state.accounts.length = 0;
     twilio.state.next.length = 0;
   });
 
@@ -704,6 +716,116 @@ describe('push and SMS (e2e)', () => {
         }),
       ).toBe(true);
       await idle();
+    });
+  });
+
+  describe('accounts kept as provider credentials', () => {
+    const account = (digit: string) => ({
+      accountSid: `AC${digit.repeat(32)}`,
+      authToken: digit.repeat(32),
+      from: '+15005550001',
+    });
+    const save = async (headers: Record<string, string>, digit: string) => {
+      const saved = await call('POST', '/v1/provider-credentials', headers, {
+        kind: 'sms',
+        provider: 'twilio',
+        name: `Twilio ${digit}`,
+        fields: account(digit),
+      });
+      expect(saved.statusCode).toBe(201);
+      const set = await call(
+        'PUT',
+        '/v1/provider-credentials/defaults/sms',
+        headers,
+        { credentialId: saved.json().id },
+      );
+      expect(set.statusCode).toBe(204);
+      return saved.json().id as string;
+    };
+
+    it("texts through the tenant's own account, which its failure and its opt-outs stay with", async () => {
+      const { tenantId: own, admin } = await tenantWithAdmin(app);
+      const id = await save(admin.headers, '1');
+      const user = await member(app, own, ['editor']);
+      await call('PUT', '/v1/messaging/phone', user.headers, {
+        phone: '+4915111110001',
+      });
+      await idle();
+      // The code is the platform's to send.
+      expect(twilio.state.accounts).toEqual(['ACtest']);
+      await call('POST', '/v1/messaging/phone/verify', user.headers, {
+        code: code(),
+      });
+      const text = async (messageId: string) => {
+        const sent = await app.get(MessagingSender).text({
+          tenantId: own,
+          userId: user.id,
+          messageId,
+          title: 'T',
+          body: 'B',
+        });
+        await idle();
+        return sent;
+      };
+      const { accountSid, from } = account('1');
+      expect(await text('own-1')).toBe(true);
+      expect(twilio.state.accounts.at(-1)).toBe(accountSid);
+      expect(twilio.state.bodies.at(-1)!.From).toBe(from);
+      expect((await queue().getJob('sms-own-1'))!.returnvalue).toMatchObject({
+        status: 'sent',
+        credentialId: id,
+      });
+
+      // Its account says the number opted out: that is not every tenant's word.
+      twilio.state.next.push(400);
+      await text('own-2');
+      expect((await queue().getJob('sms-own-2'))!.returnvalue).toMatchObject({
+        status: 'skipped',
+        reason: 'opted_out',
+      });
+      expect(
+        (await call('GET', '/v1/messaging/phone', user.headers)).json()
+          .optedOut,
+      ).toBe(false);
+      // Every message of the test went where it should: nothing to the platform's but the code.
+      expect(twilio.state.accounts).toEqual(['ACtest', accountSid, accountSid]);
+    });
+
+    it("takes a STOP signed with one of the platform's own tokens, not with a tenant's", async () => {
+      const tenancy = app.get(Tenancy);
+      const operators = await tenancy.create({
+        slug: 'messaging-operators',
+        name: 'Operators',
+      });
+      await tenancy.run(operators.id, () =>
+        app
+          .get(TransactionHost)
+          .withTransaction(() => app.get(RolesService).seedTenantRoles()),
+      );
+      const operator = await member(app, operators.id, ['administrator']);
+      await save(operator.headers, '2');
+      const tenant = await tenantWithAdmin(app);
+      await save(tenant.admin.headers, '3');
+      const stop = (authToken: string) => {
+        const fields = { Body: 'STOP', From: '+4915111110009' };
+        const signature = createHmac('sha1', authToken)
+          .update(
+            `http://127.0.0.1/v1/webhooks/sms/twilioBody${fields.Body}From${fields.From}`,
+          )
+          .digest('base64');
+        return app.inject({
+          method: 'POST',
+          url: '/v1/webhooks/sms/twilio',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            'x-twilio-signature': signature,
+          },
+          payload: new URLSearchParams(fields).toString(),
+        });
+      };
+      expect((await stop(account('2').authToken)).statusCode).toBe(204);
+      expect((await stop('twilio-test-token')).statusCode).toBe(204);
+      expect((await stop(account('3').authToken)).statusCode).toBe(401);
     });
   });
 
