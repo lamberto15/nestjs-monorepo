@@ -46,7 +46,7 @@ How it works: [notifications](../apps/api/src/modules/notifications/README.md).
 
 ## Settings
 
-**Configuration › General** has the settings of every module. A setting has a default, and a tenant or a person may have their own value.
+**Settings › General** has the settings of every module. A setting has a default, and a tenant or a person may have their own value.
 
 ![The settings](images/settings-light.webp)
 

@@ -1,11 +1,11 @@
-import { KeyRoundIcon } from 'lucide-react';
+import { PlugIcon } from 'lucide-react';
 import type { NavContribution } from '@/nav';
 
 export default {
   group: 'configuration',
-  order: 80,
-  to: '/provider-keys',
+  order: 15,
+  to: '/integrations',
   label: 'provider-credentials:nav',
-  icon: KeyRoundIcon,
+  icon: PlugIcon,
   permission: 'ProviderCredential.read',
 } satisfies NavContribution;

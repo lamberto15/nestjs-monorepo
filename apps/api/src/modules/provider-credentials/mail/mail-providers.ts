@@ -1,6 +1,10 @@
 import { isIP } from 'node:net';
 import { Inject, Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import {
+  Mailer,
+  MailEvents,
+  MailProviderError,
   PostmarkTransport,
   ResendTransport,
   SendGridTransport,
@@ -225,7 +229,6 @@ const ses = z.object({
   from,
 });
 
-/** Not checked before it is saved: asking AWS takes a signed request, which nothing here makes but the transport. */
 @CredentialProvider({
   kind: MAIL,
   key: 'ses',
@@ -240,6 +243,7 @@ export class SesCredentials implements CredentialAdapter<
 > {
   constructor(
     @Inject(MAIL_PROVIDER_FETCH) private readonly fetcher: typeof fetch,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   connect({ region, accessKeyId, secretAccessKey, from }: z.infer<typeof ses>) {
@@ -251,5 +255,36 @@ export class SesCredentials implements CredentialAdapter<
       }),
       from,
     };
+  }
+
+  /**
+   * One mail to AWS's own mailbox simulator, which takes it from an account in
+   * the sandbox too: a key that may only send can do nothing else, and AWS
+   * answers for the From address as well.
+   * https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html
+   */
+  async check(values: z.infer<typeof ses>) {
+    const { transport, from } = this.connect(values);
+    // Events of its own: the operations stream is for the app's mails.
+    const mailer = new Mailer(
+      { transport },
+      transport,
+      new MailEvents(),
+      this.moduleRef,
+    );
+    try {
+      await mailer.send({
+        from,
+        to: 'success@simulator.amazonses.com',
+        subject: 'Connection test',
+        text: 'Sent to check these credentials.',
+        retry: false,
+      });
+    } catch (error) {
+      if (error instanceof MailProviderError && error.permanent) {
+        throw new CredentialRefusedError(error.message);
+      }
+      throw error;
+    }
   }
 }

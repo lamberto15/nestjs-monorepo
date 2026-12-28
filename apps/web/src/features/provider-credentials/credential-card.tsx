@@ -7,6 +7,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@nestjs-monorepo/ui/components/card';
+import { Spinner } from '@nestjs-monorepo/ui/components/spinner';
+import { cn } from '@nestjs-monorepo/ui/lib/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -18,10 +20,17 @@ import { useUnitNames } from '@/lib/people';
 import {
   useRemoveCredential,
   useSetDefault,
+  useTestCredential,
   type Credential,
   type Provider,
 } from './queries';
 import { UnitDialog } from './unit-dialog';
+
+const DOT = {
+  connected: 'bg-green-500',
+  failing: 'bg-destructive',
+  untried: 'bg-muted-foreground',
+};
 
 /** One credential: what it is, where it is used, whether it works. */
 export function CredentialCard(props: {
@@ -41,7 +50,15 @@ export function CredentialCard(props: {
   const units = useUnitNames(credential.unitIds);
   const setDefault = useSetDefault();
   const remove = useRemoveCredential();
+  const test = useTestCredential();
   const [choosing, setChoosing] = useState(false);
+  // One that is asked is only saved once it was accepted.
+  const status =
+    !provider || credential.lastError
+      ? 'failing'
+      : provider.checked || credential.lastUsedAt
+        ? 'connected'
+        : 'untried';
   const fields = (provider?.fields ?? []).flatMap((field) => {
     const hint = credential.hints[field.name];
     const value = field.secret
@@ -59,6 +76,13 @@ export function CredentialCard(props: {
             {provider?.label ?? credential.provider}
           </Badge>
           {credential.isDefault && <Badge>{t('default')}</Badge>}
+          <Badge variant="outline" className="ml-auto gap-1.5">
+            <span
+              aria-hidden
+              className={cn('size-2 rounded-full', DOT[status])}
+            />
+            {t(`status.${status}`)}
+          </Badge>
         </CardTitle>
         <CardDescription>
           {credential.lastUsedAt
@@ -122,6 +146,28 @@ export function CredentialCard(props: {
         )}
         {mayChange && (
           <div className="flex flex-wrap gap-2">
+            {provider?.checked && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={paused || test.isPending}
+                aria-label={t('testOf', { name })}
+                onClick={() =>
+                  // A service that can't be asked is the global handler's to tell.
+                  test.mutate(id, {
+                    onSuccess: ({ lastError }) =>
+                      lastError
+                        ? toast.error(
+                            t('testFailed', { name, error: lastError }),
+                          )
+                        : toast.success(t('testPassed', { name })),
+                  })
+                }
+              >
+                {test.isPending && <Spinner />}
+                {t('test')}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"

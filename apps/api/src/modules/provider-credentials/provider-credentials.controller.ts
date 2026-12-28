@@ -96,7 +96,7 @@ export class ProviderCredentialsController {
   @ApiOperation({
     summary: 'Save a credential, once its provider accepts it',
     description:
-      'It is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.',
+      "The first of its kind becomes the tenant's default, used from the next message. Another is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.",
   })
   @ApiCreatedResponse({ standardSchema: providerCredentialSchema })
   @ApiBadRequestResponse({ description: 'The fields do not fit the provider.' })
@@ -114,6 +114,28 @@ export class ProviderCredentialsController {
     @Ip() ip: string,
   ) {
     return this.credentials.create(user, body, ip);
+  }
+
+  @Post(':id/test')
+  @HttpCode(200)
+  @CheckedWrite()
+  @Can(ProviderCredentialPolicy, 'update')
+  @ApiOperation({
+    summary: 'Ask the provider whether it still accepts a credential',
+    description:
+      'The answer is kept on the credential: `lastError` says why it was refused, and is null when it was accepted.',
+  })
+  @ApiOkResponse({ standardSchema: providerCredentialSchema })
+  @ApiNotFoundResponse()
+  @ApiUnprocessableEntityResponse({
+    description: 'credential_not_checkable: the provider has no way to ask.',
+  })
+  @ApiBadGatewayResponse({
+    description:
+      'credential_check_failed: the provider could not be asked. Nothing is kept.',
+  })
+  test(@Param('id', ParseUUIDPipe) id: string) {
+    return this.credentials.test(id);
   }
 
   @Put('defaults/:kind')

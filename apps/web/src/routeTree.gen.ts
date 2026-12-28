@@ -28,12 +28,12 @@ import { Route as AppBrandingRouteImport } from './routes/_app/branding'
 import { Route as AppCustomFieldsRouteImport } from './routes/_app/custom-fields'
 import { Route as AppDataQualityRouteImport } from './routes/_app/data-quality'
 import { Route as AppExchangeRatesRouteImport } from './routes/_app/exchange-rates'
+import { Route as AppIntegrationsRouteImport } from './routes/_app/integrations'
 import { Route as AppLegalHoldsRouteImport } from './routes/_app/legal-holds'
 import { Route as AppMailSuppressionsRouteImport } from './routes/_app/mail-suppressions'
 import { Route as AppNamingSeriesRouteImport } from './routes/_app/naming-series'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppOnboardingRouteImport } from './routes/_app/onboarding'
-import { Route as AppProviderKeysRouteImport } from './routes/_app/provider-keys'
 import { Route as AppRetentionRouteImport } from './routes/_app/retention'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSignInsRouteImport } from './routes/_app/sign-ins'
@@ -169,6 +169,11 @@ const AppExchangeRatesRoute = AppExchangeRatesRouteImport.update({
   path: '/exchange-rates',
   getParentRoute: () => AppRoute,
 } as any)
+const AppIntegrationsRoute = AppIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppLegalHoldsRoute = AppLegalHoldsRouteImport.update({
   id: '/legal-holds',
   path: '/legal-holds',
@@ -192,11 +197,6 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppOnboardingRoute = AppOnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppProviderKeysRoute = AppProviderKeysRouteImport.update({
-  id: '/provider-keys',
-  path: '/provider-keys',
   getParentRoute: () => AppRoute,
 } as any)
 const AppRetentionRoute = AppRetentionRouteImport.update({
@@ -424,12 +424,12 @@ export interface FileRoutesByFullPath {
   '/custom-fields': typeof AppCustomFieldsRoute
   '/data-quality': typeof AppDataQualityRoute
   '/exchange-rates': typeof AppExchangeRatesRoute
+  '/integrations': typeof AppIntegrationsRoute
   '/legal-holds': typeof AppLegalHoldsRoute
   '/mail-suppressions': typeof AppMailSuppressionsRoute
   '/naming-series': typeof AppNamingSeriesRoute
   '/notifications': typeof AppNotificationsRoute
   '/onboarding': typeof AppOnboardingRoute
-  '/provider-keys': typeof AppProviderKeysRoute
   '/retention': typeof AppRetentionRoute
   '/settings': typeof AppSettingsRoute
   '/sign-ins': typeof AppSignInsRoute
@@ -488,12 +488,12 @@ export interface FileRoutesByTo {
   '/custom-fields': typeof AppCustomFieldsRoute
   '/data-quality': typeof AppDataQualityRoute
   '/exchange-rates': typeof AppExchangeRatesRoute
+  '/integrations': typeof AppIntegrationsRoute
   '/legal-holds': typeof AppLegalHoldsRoute
   '/mail-suppressions': typeof AppMailSuppressionsRoute
   '/naming-series': typeof AppNamingSeriesRoute
   '/notifications': typeof AppNotificationsRoute
   '/onboarding': typeof AppOnboardingRoute
-  '/provider-keys': typeof AppProviderKeysRoute
   '/retention': typeof AppRetentionRoute
   '/settings': typeof AppSettingsRoute
   '/sign-ins': typeof AppSignInsRoute
@@ -556,12 +556,12 @@ export interface FileRoutesById {
   '/_app/custom-fields': typeof AppCustomFieldsRoute
   '/_app/data-quality': typeof AppDataQualityRoute
   '/_app/exchange-rates': typeof AppExchangeRatesRoute
+  '/_app/integrations': typeof AppIntegrationsRoute
   '/_app/legal-holds': typeof AppLegalHoldsRoute
   '/_app/mail-suppressions': typeof AppMailSuppressionsRoute
   '/_app/naming-series': typeof AppNamingSeriesRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/onboarding': typeof AppOnboardingRoute
-  '/_app/provider-keys': typeof AppProviderKeysRoute
   '/_app/retention': typeof AppRetentionRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/sign-ins': typeof AppSignInsRoute
@@ -625,12 +625,12 @@ export interface FileRouteTypes {
     | '/custom-fields'
     | '/data-quality'
     | '/exchange-rates'
+    | '/integrations'
     | '/legal-holds'
     | '/mail-suppressions'
     | '/naming-series'
     | '/notifications'
     | '/onboarding'
-    | '/provider-keys'
     | '/retention'
     | '/settings'
     | '/sign-ins'
@@ -689,12 +689,12 @@ export interface FileRouteTypes {
     | '/custom-fields'
     | '/data-quality'
     | '/exchange-rates'
+    | '/integrations'
     | '/legal-holds'
     | '/mail-suppressions'
     | '/naming-series'
     | '/notifications'
     | '/onboarding'
-    | '/provider-keys'
     | '/retention'
     | '/settings'
     | '/sign-ins'
@@ -756,12 +756,12 @@ export interface FileRouteTypes {
     | '/_app/custom-fields'
     | '/_app/data-quality'
     | '/_app/exchange-rates'
+    | '/_app/integrations'
     | '/_app/legal-holds'
     | '/_app/mail-suppressions'
     | '/_app/naming-series'
     | '/_app/notifications'
     | '/_app/onboarding'
-    | '/_app/provider-keys'
     | '/_app/retention'
     | '/_app/settings'
     | '/_app/sign-ins'
@@ -954,6 +954,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppExchangeRatesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/integrations': {
+      id: '/_app/integrations'
+      path: '/integrations'
+      fullPath: '/integrations'
+      preLoaderRoute: typeof AppIntegrationsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/legal-holds': {
       id: '/_app/legal-holds'
       path: '/legal-holds'
@@ -987,13 +994,6 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof AppOnboardingRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/provider-keys': {
-      id: '/_app/provider-keys'
-      path: '/provider-keys'
-      fullPath: '/provider-keys'
-      preLoaderRoute: typeof AppProviderKeysRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/retention': {
@@ -1311,12 +1311,12 @@ interface AppRouteChildren {
   AppCustomFieldsRoute: typeof AppCustomFieldsRoute
   AppDataQualityRoute: typeof AppDataQualityRoute
   AppExchangeRatesRoute: typeof AppExchangeRatesRoute
+  AppIntegrationsRoute: typeof AppIntegrationsRoute
   AppLegalHoldsRoute: typeof AppLegalHoldsRoute
   AppMailSuppressionsRoute: typeof AppMailSuppressionsRoute
   AppNamingSeriesRoute: typeof AppNamingSeriesRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppOnboardingRoute: typeof AppOnboardingRoute
-  AppProviderKeysRoute: typeof AppProviderKeysRoute
   AppRetentionRoute: typeof AppRetentionRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSignInsRoute: typeof AppSignInsRoute
@@ -1361,12 +1361,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppCustomFieldsRoute: AppCustomFieldsRoute,
   AppDataQualityRoute: AppDataQualityRoute,
   AppExchangeRatesRoute: AppExchangeRatesRoute,
+  AppIntegrationsRoute: AppIntegrationsRoute,
   AppLegalHoldsRoute: AppLegalHoldsRoute,
   AppMailSuppressionsRoute: AppMailSuppressionsRoute,
   AppNamingSeriesRoute: AppNamingSeriesRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppOnboardingRoute: AppOnboardingRoute,
-  AppProviderKeysRoute: AppProviderKeysRoute,
   AppRetentionRoute: AppRetentionRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSignInsRoute: AppSignInsRoute,

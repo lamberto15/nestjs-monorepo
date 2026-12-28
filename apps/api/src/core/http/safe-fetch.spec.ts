@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   safeAddress,
   addressAllowed,
@@ -50,6 +52,55 @@ describe('safeFetch', () => {
     await expect(fetch('https://[::1]/')).rejects.toBeInstanceOf(
       UnsafeDestinationError,
     );
+  });
+
+  it('sends a form with its fields, its file and the headers beside it', async () => {
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        void new Response(Buffer.concat(chunks), {
+          headers: { 'content-type': request.headers['content-type']! },
+        })
+          .formData()
+          .then(async (form) => {
+            const file = form.get('file') as File;
+            response.end(
+              JSON.stringify({
+                key: request.headers['x-key'],
+                model: form.get('model'),
+                file: [file.name, await file.text()],
+              }),
+            );
+          })
+          .catch((error: Error) => response.end(JSON.stringify(error.message)));
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const form = new FormData();
+      form.set('model', 'small');
+      form.set('file', new Blob(['words']), 'a.txt');
+      const fetch = safeFetch({
+        allowHttp: true,
+        allowPrivateNetworks: true,
+        timeoutMs: 5000,
+        maxBytes: 1024,
+      });
+      const response = await fetch(`http://127.0.0.1:${port}/`, {
+        method: 'POST',
+        headers: { 'x-key': 'k' },
+        body: form,
+      });
+      expect(await response.json()).toEqual({
+        key: 'k',
+        model: 'small',
+        file: ['a.txt', 'words'],
+      });
+    } finally {
+      server.close();
+    }
   });
 });
 
