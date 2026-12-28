@@ -79,7 +79,17 @@ await this.system.run(REMINDERS_JOB, async (system) => { /* … */ }, { tenantId
 
 - **Delegated principals** (a caller with no account, iam/auth) hold no permission here. `can()` is false and `sqlFilter()` matches nothing. Their module's own policies decide.
 - **Break-glass** (an operator reading another tenant, [iam/break-glass](../break-glass/README.md)) holds every action of the catalog, unconditional, whatever their roles. This holds only in the grant's tenant and its read-only scope (GET, HEAD, OPTIONS; `READ ONLY` transactions), so nothing is written.
-- **A unit-limited API client** ([iam/api-clients](../api-clients/README.md)) reads and writes its unit's rows only, on subjects that declare `inMyUnits`. That includes a client with the Administrator role. Other subjects follow its roles.
+- **A unit-limited API client** ([iam/api-clients](../api-clients/README.md)) reads and writes its unit's rows only, on subjects that declare `inMyUnits`. That includes a client with the Administrator role. It never holds an action a subject lists as `tenantWide` (below). Other subjects follow its roles.
+
+```ts
+// What is the whole tenant's: such a client reads it, and never changes it.
+Product: {
+  actions: { read: [], create: [], update: [], delete: [] },
+  tenantWide: ['create', 'update', 'delete'],
+},
+```
+
+Calendars list `Access.manageCalendars`. A declaration of your own may add `tenantWide` to a shipped subject. The app refuses to start on an action nothing declares.
 
 ## Seed roles in existing tenants
 

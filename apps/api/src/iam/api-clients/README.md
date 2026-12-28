@@ -8,7 +8,7 @@ Systems that call the API with a key. Administrators create the tenant's clients
 - **A client may hold several keys.** A rotation makes a new one and stops the old ones after a grace period.
 - **A key may end** at a date, or be revoked alone.
 - **A client gets permissions from its roles**, which may end at a date. Every client also holds `ApiKey.read` of its own keys.
-- **A client may be limited to one organizational unit.** It then reaches only that unit's rows of subjects with units, Administrator role included, and creates there. Other subjects follow its roles.
+- **A client may be limited to one organizational unit.** It then reaches only that unit's rows of subjects with units, Administrator role included, and creates there. It never changes what is the whole tenant's (`tenantWide`, [access](../access/README.md)), business calendars among them. Other subjects follow its roles.
 - **A client may have an IP allowlist**, its own rate limit and a daily quota.
 - **Every change is audited:** `client.created`, `.revoked`, `.activated`, `.allowlist-changed`, `.rate-limit-changed`, `.roles-changed`, `.unit-changed`, `.key-rotated`, `.key-revoked`, `.deleted`.
 
