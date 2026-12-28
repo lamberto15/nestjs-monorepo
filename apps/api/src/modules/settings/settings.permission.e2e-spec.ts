@@ -217,8 +217,10 @@ describe('a setting with a permission of its own (e2e)', () => {
       ).statusCode,
     ).toBe(403);
     const unit = await call('POST', '/v1/access/organizational-units', admin, {
+      type: 'team',
       name: `Unit ${randomUUID().slice(0, 8)}`,
     });
+    expect(unit.statusCode).toBe(201);
     const limited = await client(limitRole, unit.json().id as string);
     expect(await writes(limited.headers, LIMIT.key, scopeId)).toEqual(
       Array(6).fill(403),
