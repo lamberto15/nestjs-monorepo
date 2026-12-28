@@ -55,6 +55,22 @@ The options of a declaration:
 | `scopes` | Where it may be set: `['tenant']` by default. Add `unit` or `user` (a preference). `[]`: only operators set it. `flag()` has all three. |
 | `public: false` | Hides it from callers who may not read settings. |
 | `secret: true` | A string kept encrypted. Needs `DATA_ENCRYPTION_KEYS`, or the app refuses to start. |
+| `permission` | `{ subject, action }` of your own, checked in place of `Setting.update`. |
+
+### A permission of its own
+
+```ts
+export const INVOICE_LIMIT = setting({ key: 'invoices.limit', label: 'Limit', schema: z.int(), default: 100, permission: { subject: 'Invoice', action: 'setLimit' } });
+// in definePermissions(): Invoice: { actions: { setLimit: [] } }
+```
+
+Who holds it writes the setting, users (never while impersonating) and API clients alike; `Setting.update` alone does not.
+
+- It covers every write: `PUT` and `DELETE` at every scope, a person's own preference (`/mine`, so a preference can't step around it) and `set()` called by another module, such as a configuration bundle.
+- A unit-limited API client never writes it: a setting is the tenant's.
+- The action takes no conditions. The app refuses to start on one that does, or that nothing declares.
+- Reading does not change: `Setting.read` still shows non-public settings and the stored values, and the web's settings page asks for it.
+- The platform value keeps its own rule, and the operators' CLI is not asked.
 
 A secret is never returned by the API (`value: null`; `source` says whether one is set) and never audited. `settings.get()` returns it. A key rotation re-encrypts it.
 
@@ -108,10 +124,10 @@ The web app groups settings by the key's prefix. Name your group with `settingsG
 | --- | --- | --- |
 | `GET /v1/settings` | Anyone signed in | Every setting with your value, its `source`, its type and limits, and what you may do. |
 | `GET /v1/settings/{key}` | Anyone signed in | One setting. |
-| `PUT /v1/settings/{key}/mine` | Anyone signed in | Sets your preference (`user` scope). |
-| `DELETE /v1/settings/{key}/mine` | Anyone signed in | Drops it. |
-| `PUT /v1/settings/{key}` | `Setting.update` | Sets the value of the tenant, a unit or a principal; a flag may take `rollout` and `rules` at tenant scope. |
-| `DELETE /v1/settings/{key}` | `Setting.update` | Removes a scope's value (`?scope=&scopeId=`). |
+| `PUT /v1/settings/{key}/mine` | Anyone signed in (with a `permission`: its holders) | Sets your preference (`user` scope). |
+| `DELETE /v1/settings/{key}/mine` | Anyone signed in (the same) | Drops it. |
+| `PUT /v1/settings/{key}` | `Setting.update`, or the setting's `permission` | Sets the value of the tenant, a unit or a principal; a flag may take `rollout` and `rules` at tenant scope. |
+| `DELETE /v1/settings/{key}` | `Setting.update`, or the setting's `permission` | Removes a scope's value (`?scope=&scopeId=`). |
 | `GET /v1/settings/{key}/overrides` | `Setting.read` | The stored values of every scope. |
 | `PUT /v1/settings/{key}/platform` | Operators | `{ value?, enforced?, rollout?, rules? }` for every tenant. `enforced` is a kill switch. |
 | `DELETE /v1/settings/{key}/platform` | Operators | Removes it. |

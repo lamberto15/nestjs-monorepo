@@ -18385,9 +18385,9 @@ export interface operations {
                             schema: {
                                 [key: string]: unknown;
                             };
-                            /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                            /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                             canEdit: boolean;
-                            /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                            /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                             canSetMine: boolean;
                             /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                             platform: {
@@ -18490,9 +18490,9 @@ export interface operations {
                         schema: {
                             [key: string]: unknown;
                         };
-                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                         canEdit: boolean;
-                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                         canSetMine: boolean;
                         /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                         platform: {
@@ -18764,9 +18764,9 @@ export interface operations {
                         schema: {
                             [key: string]: unknown;
                         };
-                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                         canEdit: boolean;
-                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                         canSetMine: boolean;
                         /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                         platform: {
@@ -18881,9 +18881,9 @@ export interface operations {
                         schema: {
                             [key: string]: unknown;
                         };
-                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating. */
+                        /** @description You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating. */
                         canEdit: boolean;
-                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`. */
+                        /** @description You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one. */
                         canSetMine: boolean;
                         /** @description What the deployment's operators set for every tenant: below each tenant's own values, or above them all when enforced. Null: nothing set. */
                         platform: {
