@@ -3494,9 +3494,29 @@ export interface paths {
         put?: never;
         /**
          * Save a credential, once its provider accepts it
-         * @description It is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.
+         * @description The first of its kind becomes the tenant's default, used from the next message. Another is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.
          */
         post: operations["ProviderCredentialsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/provider-credentials/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the provider whether it still accepts a credential
+         * @description The answer is kept on the credential: `lastError` says why it was refused, and is null when it was accepted.
+         */
+        post: operations["ProviderCredentialsController_test_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7255,7 +7275,7 @@ export interface components {
             key: string;
             /** @example Twilio */
             label: string;
-            /** @description Whether the provider is asked before the credential is saved. */
+            /** @description Whether the provider is asked before the credential is saved, and can be asked again. */
             checked: boolean;
             fields: {
                 name: string;
@@ -7299,7 +7319,7 @@ export interface components {
              * @description To the minute.
              */
             lastUsedAt: string | null;
-            /** @description Why its last use failed; null once one works. */
+            /** @description Why its last use or test failed; null once one works. */
             lastError: string | null;
             /** Format: date-time */
             lastErrorAt: string | null;
@@ -23711,6 +23731,61 @@ export interface operations {
                 content?: never;
             };
             /** @description credential_check_failed: the provider could not be asked. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProviderCredentialsController_test_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderCredential"];
+                };
+            };
+            /** @description No session. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not allowed by your permissions. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_not_checkable: the provider has no way to ask. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description credential_check_failed: the provider could not be asked. Nothing is kept. */
             502: {
                 headers: {
                     [name: string]: unknown;

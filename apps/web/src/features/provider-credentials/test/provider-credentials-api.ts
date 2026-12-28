@@ -84,6 +84,8 @@ export function useProviderCredentialsApi(options: {
   platform?: boolean;
   /** What a save is refused with. */
   refusal?: { status: number; code: string; extra?: object };
+  /** What a test is refused with; left out: accepted. */
+  tested?: string;
 }) {
   let items = options.items ?? [credential()];
   const calls = {
@@ -91,6 +93,7 @@ export function useProviderCredentialsApi(options: {
     saved: [] as unknown[],
     defaults: [] as { kind: string; body: unknown }[],
     removed: [] as string[],
+    tested: [] as string[],
   };
   const refused = () => {
     const { status, code, extra } = options.refusal!;
@@ -116,8 +119,28 @@ export function useProviderCredentialsApi(options: {
     http.post('/v1/provider-credentials', async ({ request }) => {
       calls.saved.push(await request.json());
       if (options.refusal) return refused();
-      items = [...items, credential({ id: SALES, name: 'New one' })];
+      items = [
+        ...items,
+        credential({
+          id: SALES,
+          name: 'New one',
+          isDefault: items.length === 0,
+        }),
+      ];
       return HttpResponse.json(items.at(-1), { status: 201 });
+    }),
+    http.post('/v1/provider-credentials/:id/test', ({ params }) => {
+      calls.tested.push(params.id as string);
+      items = items.map((item) =>
+        item.id === params.id
+          ? {
+              ...item,
+              lastError: options.tested ?? null,
+              lastErrorAt: options.tested ? '2026-12-02T09:00:00.000Z' : null,
+            }
+          : item,
+      );
+      return HttpResponse.json(items.find((item) => item.id === params.id));
     }),
     http.patch('/v1/provider-credentials/:id', async ({ request }) => {
       calls.saved.push(await request.json());

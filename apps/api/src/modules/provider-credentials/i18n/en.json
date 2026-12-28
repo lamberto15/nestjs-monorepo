@@ -1,10 +1,10 @@
 {
   "permissions": {
     "provider-credential": {
-      "label": "Provider keys",
+      "label": "Integrations",
       "actions": {
-        "read": "See which outside providers (SMS, email) have keys of this tenant, their names and last errors, never the keys",
-        "update": "Add, change, remove and assign provider keys. Messages go through the provider they choose, which can read them"
+        "read": "See which accounts at outside services (SMS, email) are connected, their names and last errors, never their keys",
+        "update": "Connect, change, test and remove accounts at outside services, and choose where each is used. Messages go through the service they choose, which can read them"
       }
     }
   },
@@ -13,7 +13,7 @@
     "nameTaken": "Another key of this kind has this name.",
     "inUse": "It is in use: choose another where it is used first.",
     "refused": "{provider} did not accept it: {reason}",
-    "checkFailed": "{provider} could not be asked whether it accepts it, so it was not saved. Try again in a moment.",
+    "checkFailed": "{provider} could not be asked whether it accepts it, so nothing was changed. Try again in a moment.",
     "wrongKind": "It is not for this kind of message."
   },
   "credentialKinds": {

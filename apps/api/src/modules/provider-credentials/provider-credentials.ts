@@ -211,7 +211,7 @@ export class ProviderCredentials {
   private async note(id: string, tenantId: string, error: string | null) {
     try {
       await this.tenancy.run(tenantId, () =>
-        this.repository.recordUse(id, error),
+        this.repository.recordResult(id, error, true),
       );
     } catch (failure) {
       // A frozen tenant's rows can't be written.

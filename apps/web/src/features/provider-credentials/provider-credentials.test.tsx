@@ -18,7 +18,7 @@ const dialog = async (role = 'dialog') => within(await screen.findByRole(role));
 describe('the page', () => {
   it('sends a user without the permission away, with no request', async () => {
     const { calls } = useProviderCredentialsApi({ can: ['TestItem.read'] });
-    const { router } = await renderApp('/provider-keys');
+    const { router } = await renderApp('/integrations');
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(calls.reads).toBe(0);
   });
@@ -36,7 +36,7 @@ describe('the page', () => {
         }),
       ],
     });
-    await renderApp('/provider-keys');
+    await renderApp('/integrations');
     const sms = within(
       await screen.findByRole('region', { name: 'Text messages (SMS)' }),
     );
@@ -46,33 +46,46 @@ describe('the page', () => {
     expect(sms.getByText('AC123')).toBeVisible();
     expect(sms.getByText('Ends in wxyz')).toBeVisible();
     expect(await sms.findByText('Used by Sales')).toBeVisible();
-    expect(sms.getByText(/status 401.*Nothing is sent through/)).toBeVisible();
+    expect(sms.getByText('Failing')).toBeVisible();
+    expect(sms.getByText(/Nothing goes through.*status 401/)).toBeVisible();
+    // One that is not connected is there too, with what it can be connected to.
+    const mail = within(screen.getByRole('region', { name: 'Email' }));
+    expect(
+      mail.getByText(/Not connected.*Works with Amazon SES/),
+    ).toBeVisible();
     // A reader changes nothing.
-    expect(screen.queryByRole('button', { name: 'Add a key' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^(Connect|Add|Test)/ }),
+    ).toBeNull();
     expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
   });
 
   it("says that the operators' keys are the platform's", async () => {
     useProviderCredentialsApi({ can: ADMIN, platform: true, items: [] });
-    await renderApp('/provider-keys');
-    expect(await screen.findByText('No keys yet')).toBeVisible();
+    await renderApp('/integrations');
+    expect(
+      await screen.findAllByText(/server’s own settings name/),
+    ).toHaveLength(2);
     expect(screen.getByText(/These are the platform’s own/)).toBeVisible();
   });
 });
 
-describe('saving a key', () => {
-  it('asks what the chosen provider needs, the secret one hidden, and sends it', async () => {
+describe('connecting an account', () => {
+  it('asks what the service needs, the secret one hidden, and says that the first is the default', async () => {
     const { calls } = useProviderCredentialsApi({ can: ADMIN, items: [] });
     const user = userEvent.setup();
-    await renderApp('/provider-keys');
-    await user.click(await screen.findByRole('button', { name: 'Add a key' }));
-    const form = await dialog();
-    await user.click(form.getByRole('combobox', { name: 'Provider' }));
+    await renderApp('/integrations');
     await user.click(
-      await screen.findByRole('option', {
-        name: 'Text messages (SMS): Twilio',
+      await screen.findByRole('button', {
+        name: 'Connect Text messages (SMS)',
       }),
     );
+    const form = await dialog();
+    // The only one of its kind is chosen already.
+    expect(form.getByRole('combobox', { name: 'Service' })).toHaveTextContent(
+      'Twilio',
+    );
+    expect(form.getByText(/so it becomes the default/)).toBeVisible();
     await user.type(form.getByLabelText('Name'), 'Main account');
     await user.type(form.getByLabelText('Account SID'), 'AC123');
     const token = form.getByLabelText('Auth token');
@@ -82,7 +95,7 @@ describe('saving a key', () => {
     expect(calls.saved).toEqual([]);
     await user.type(token, 'the-token');
     await user.click(form.getByRole('button', { name: 'Save' }));
-    await findToast('Main account saved. It is used once it is a default.');
+    await findToast('Main account is connected, and is the default.');
     expect(calls.saved).toEqual([
       {
         kind: 'sms',
@@ -105,7 +118,7 @@ describe('saving a key', () => {
       },
     });
     const user = userEvent.setup();
-    await renderApp('/provider-keys');
+    await renderApp('/integrations');
     await user.click(
       await screen.findByRole('button', { name: 'Edit Main account' }),
     );
@@ -120,7 +133,7 @@ describe('saving a key', () => {
   it('renames one without asking for its keys', async () => {
     const { calls } = useProviderCredentialsApi({ can: ADMIN });
     const user = userEvent.setup();
-    await renderApp('/provider-keys');
+    await renderApp('/integrations');
     await user.click(
       await screen.findByRole('button', { name: 'Edit Main account' }),
     );
@@ -145,7 +158,7 @@ describe('which one is used', () => {
       ],
     });
     const user = userEvent.setup();
-    await renderApp('/provider-keys');
+    await renderApp('/integrations');
     await user.click(
       await screen.findByRole('button', {
         name: 'Make Main account the default',
@@ -174,7 +187,7 @@ describe('which one is used', () => {
       items: [credential({ unitIds: [SALES] })],
     });
     const user = userEvent.setup();
-    await renderApp('/provider-keys');
+    await renderApp('/integrations');
     await user.click(
       await screen.findByRole('button', {
         name: 'Use Main account in a unit',
@@ -200,10 +213,24 @@ describe('which one is used', () => {
     ]);
   });
 
+  it('asks the service again, and tells what it said', async () => {
+    const { calls } = useProviderCredentialsApi({
+      can: ADMIN,
+      tested: 'status 401',
+    });
+    const user = userEvent.setup();
+    await renderApp('/integrations');
+    expect(await screen.findByText('Connected')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Test Main account' }));
+    await findToast('Main account was refused: status 401');
+    expect(await screen.findByText('Failing')).toBeVisible();
+    expect(calls.tested).toEqual([credential().id]);
+  });
+
   it('deletes one after asking', async () => {
     const { calls } = useProviderCredentialsApi({ can: ADMIN });
     const user = userEvent.setup();
-    await renderApp('/provider-keys');
+    await renderApp('/integrations');
     await user.click(
       await screen.findByRole('button', { name: 'Delete Main account' }),
     );

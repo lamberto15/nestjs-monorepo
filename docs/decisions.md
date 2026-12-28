@@ -38,7 +38,7 @@ The choices behind the template, each with its reason. They are the template own
 
 ## Provider credentials
 
-All of 2026-12-28, for [modules/provider-credentials](../apps/api/src/modules/provider-credentials/README.md).
+Of 2026-12-28 unless dated, for [modules/provider-credentials](../apps/api/src/modules/provider-credentials/README.md).
 
 - **A module with a table, not a setting.** A setting is one value for a key and a scope. It can't hold several named accounts, be referenced by a record, or say when it last failed.
 - **A failing credential is not replaced** by the platform's: the wrong party would pay, and nobody would see it. [Novu](https://docs.novu.co/platform/integrations) has the same rule.
@@ -47,6 +47,8 @@ All of 2026-12-28, for [modules/provider-credentials](../apps/api/src/modules/pr
 - **Account mail and invitations go through the platform's mail.** A tenant reads what its own provider sends, and an invitation's link proves an address that may have an account elsewhere.
 - **A tenant's inbound messages are not taken.** A STOP counts in every tenant, and a tenant could sign one for any number with its own secret.
 - **No cache.** One indexed read for each message is cheaper than a change that some process has not heard of.
+- **An Integrations page under Settings** (2026-12-29, the owner), as [Genesys Cloud](https://help.genesys.cloud/articles/configure-and-activate-the-transcription-connector-integration/), [Vapi](https://docs.vapi.ai/customization/custom-voices/elevenlabs) and [Dify](https://docs.dify.ai/en/cloud/use-dify/workspace/model-providers) have it. It was a page of keys at the end of the menu, where nobody looked for it. It shows what is not connected too, and whether each account works.
+- **The first account of a kind is the default** (2026-12-29). A key that is saved and does nothing looks like a fault.
 
 ## Erasing someone who has no account
 
