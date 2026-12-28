@@ -4,7 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { nav, visibleGroups } from '@/nav';
 import { renderApp } from '@/test/render-app';
 import { findToast } from '@/test/toast';
-import { rule, useRetentionApi } from './test/retention-api';
+import {
+  rule,
+  SALES,
+  SUPPORT,
+  unitRule,
+  useRetentionApi,
+} from './test/retention-api';
 
 const ADMIN = ['Access.manageRetention'];
 
@@ -123,5 +129,114 @@ describe('the rules', () => {
     for (const b of screen.getAllByRole('button', { name: 'Save' })) {
       expect(b).toBeDisabled();
     }
+  });
+});
+
+describe('the units', () => {
+  const rules = [rule({ enabled: true, supportsUnits: true })];
+
+  it('lists the units with their own rule, and how far the tenant’s reaches', async () => {
+    useRetentionApi({
+      can: ADMIN,
+      rules: [rule({ supportsUnits: true })],
+      units: [unitRule(), unitRule({ unitId: SUPPORT, enabled: false })],
+    });
+    await renderApp('/retention');
+    expect(await screen.findByText('Sales')).toBeVisible();
+    expect(screen.getByText(/Keeps records 90 days/)).toBeVisible();
+    expect(screen.getByText(/Keeps every record/)).toBeVisible();
+    expect(
+      screen.getByText(/does not cover the 2 units below.*does not stop/),
+    ).toBeVisible();
+  });
+
+  it('shows no units for a rule without them', async () => {
+    useRetentionApi({ can: ADMIN, rules: [rule()] });
+    await renderApp('/retention');
+    await screen.findByText('Notes');
+    expect(
+      screen.queryByRole('button', { name: 'Add a unit’s rule' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('adds one, showing what the next run would take before saving', async () => {
+    const { calls } = useRetentionApi({
+      can: ADMIN,
+      rules,
+      units: [unitRule()],
+    });
+    const user = userEvent.setup();
+    await renderApp('/retention');
+    const add = await screen.findByRole('button', {
+      name: 'Add a unit’s rule',
+    });
+    await waitFor(() => expect(add).toBeEnabled());
+    await user.click(add);
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('combobox', { name: 'Unit' }));
+    // A unit with a rule already is not offered again.
+    expect(
+      await screen.findByRole('option', { name: 'Support' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Sales' })).toBeNull();
+    await user.click(screen.getByRole('option', { name: 'Support' }));
+    const days = dialog.getByLabelText('Days to keep this unit’s records');
+    await user.clear(days);
+    await user.type(days, '60');
+    expect(
+      await dialog.findByText('The next run would delete 4 records.'),
+    ).toBeVisible();
+    expect(
+      dialog.getByText('1 old record is kept by a legal hold.'),
+    ).toBeVisible();
+    expect(calls.previews.at(-1)).toContain('days=60');
+    expect(calls.unitPut).toEqual([]);
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(calls.unitPut).toEqual([
+        { unitId: SUPPORT, body: { enabled: true, days: 60 } },
+      ]),
+    );
+    await findToast('Rule “Notes” saved.');
+    expect(await screen.findByText('Support')).toBeVisible();
+  });
+
+  it('changes one', async () => {
+    const { calls } = useRetentionApi({
+      can: ADMIN,
+      rules,
+      units: [unitRule()],
+    });
+    const user = userEvent.setup();
+    await renderApp('/retention');
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit the rule of Sales' }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('switch'));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(calls.unitPut).toEqual([
+        { unitId: SALES, body: { enabled: false, days: 90 } },
+      ]),
+    );
+  });
+
+  it('removes one after asking', async () => {
+    const { calls } = useRetentionApi({
+      can: ADMIN,
+      rules,
+      units: [unitRule()],
+    });
+    const user = userEvent.setup();
+    await renderApp('/retention');
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove the rule of Sales' }),
+    );
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(calls.unitDelete).toEqual([]);
+    await user.click(dialog.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(calls.unitDelete).toEqual([SALES]));
+    await findToast('Rule of Sales removed.');
   });
 });
