@@ -91,6 +91,7 @@ export class OutboxWake implements OnApplicationBootstrap, OnModuleDestroy {
   private async answer(redis: Redis, call: string) {
     if (this.batches === BATCHES) return;
     if (!(await redis.set(`outbox:call:${call}`, '', 'PX', 1000, 'NX'))) return;
+    this.batches++; // from here: another call may come before the timer
     setTimeout(() => {
       this.deliver().catch((error: unknown) =>
         this.logger.error(`Outbox batch failed: ${String(error)}`),
@@ -100,7 +101,6 @@ export class OutboxWake implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** One batch, and another call if it delivered: the next event of a key waited for it, and nobody calls for it again. */
   private async deliver() {
-    this.batches++;
     try {
       const { published } = await this.relay.runOnce();
       if (published > 0 && this.relay.running) this.announce();
