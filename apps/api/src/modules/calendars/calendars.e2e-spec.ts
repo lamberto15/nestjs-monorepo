@@ -209,6 +209,7 @@ describe('business calendars (e2e)', () => {
 
   it('is read, never changed, by an API client limited to a unit, Administrator or not', async () => {
     const unit = await call('POST', '/v1/access/organizational-units', admin, {
+      type: 'team',
       name: `Unit ${randomUUID().slice(0, 8)}`,
     });
     expect(unit.status).toBe(201);
