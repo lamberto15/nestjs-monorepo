@@ -1,8 +1,9 @@
-import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
+import { Controller, Get, Injectable, VERSION_NEUTRAL } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import { OutboxRelay } from '@nestjs/outbox';
 import { eq } from 'drizzle-orm';
 import { member, roleIds, tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
@@ -12,12 +13,16 @@ import {
   webhookReceiver,
 } from '../../../test/webhooks.js';
 import type { Database } from '../../core/database/database.js';
+import { Events, OnDomainEvent } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { auditLog } from '../audit/audit.tables.js';
 import { apiKeys } from '../auth/auth.tables.js';
 import { ClientOnly } from '../auth/client-only.decorator.js';
 import type { Principal } from '../auth/principal.js';
-import { API_CLIENT_EVENTS } from './api-clients.events.js';
+import {
+  API_CLIENT_EVENTS,
+  apiClientDeactivated,
+} from './api-clients.events.js';
 import { ApiClientsModule } from './api-clients.module.js';
 
 vi.hoisted(() => {
@@ -37,6 +42,28 @@ class ProbeController {
   @ClientOnly()
   client(@CurrentUser() client: Principal) {
     return { id: client.kind === 'client' ? client.id : null };
+  }
+}
+
+/** A subscriber that fails the first delivery of each client. */
+@Injectable()
+class Revocations {
+  readonly attempts: { clientId: string; tenantId: string | null }[] = [];
+
+  constructor(private readonly tenancy: Tenancy) {}
+
+  @OnDomainEvent(apiClientDeactivated, { consumer: 'e2e-revocations' })
+  onDeactivated({ clientId }: { clientId: string }) {
+    const first = !this.of(clientId).length;
+    this.attempts.push({
+      clientId,
+      tenantId: this.tenancy.current()?.tenantId ?? null,
+    });
+    if (first) throw new Error('not reachable yet');
+  }
+
+  of(clientId: string) {
+    return this.attempts.filter((attempt) => attempt.clientId === clientId);
   }
 }
 
@@ -70,6 +97,7 @@ describe('API clients (e2e)', () => {
     app = await bootModules(...webhookModules(), ApiClientsModule, {
       module: class ProbeModule {},
       controllers: [ProbeController],
+      providers: [Revocations],
     } as never);
     const events = app.get(EventEmitter2);
     for (const name of Object.values(API_CLIENT_EVENTS)) {
@@ -96,6 +124,39 @@ describe('API clients (e2e)', () => {
     const { key, id } = created.json();
     return { tenantId, admin, id: id as string, key: key as string };
   }
+
+  it('publishes a revocation with its change, and delivers it again when the subscriber fails', async () => {
+    const { tenantId, admin, id } = await made();
+    const relay = app.get(OutboxRelay);
+    const revoke = () =>
+      call('PATCH', `${URL}/${id}`, admin.headers, { active: false });
+
+    // The change fails after the event was written: neither stays.
+    const events = app.get(Events);
+    const publish = events.publish.bind(events);
+    const failing = vi
+      .spyOn(events, 'publish')
+      .mockImplementationOnce(async (...args) => {
+        await publish(...args);
+        throw new Error('rolled back');
+      });
+    expect((await revoke()).statusCode).toBe(500);
+    failing.mockRestore();
+    await relay.runOnce();
+    expect(app.get(Revocations).of(id)).toEqual([]);
+    const read = await call('GET', `${URL}/${id}`, admin.headers);
+    expect(read.json().active).toBe(true);
+
+    expect((await revoke()).statusCode).toBe(200);
+    await vi.waitFor(
+      async () => {
+        await relay.runOnce();
+        expect(app.get(Revocations).of(id)).toHaveLength(2);
+      },
+      { timeout: 15_000, interval: 250 },
+    );
+    expect(app.get(Revocations).of(id)[1]).toEqual({ clientId: id, tenantId });
+  });
 
   it('creates a client whose key is shown once, never again, and works', async () => {
     const { tenantId, admin, id, key } = await made();
