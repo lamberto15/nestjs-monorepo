@@ -23,6 +23,7 @@ import {
   readerRoles,
 } from './readers.js';
 import {
+  countCrossTenantViews,
   type DatabaseUrls,
   dropCrossTenantViews,
   ensureRoles,
@@ -76,6 +77,16 @@ const LOCK_TIMEOUT = '500ms';
 const LOCK_TIMEOUT_PAST_VACUUM = '1500ms';
 const LOCK_ATTEMPTS = 30;
 const LOCK_PAUSE_MS = 1_000;
+
+/**
+ * What PostgreSQL refuses a change of a column with while a view reads it:
+ * dropped (2BP01), or of another type (0A000). Drizzle wraps its error.
+ */
+const READ_BY_A_VIEW = new Set(['2BP01', '0A000']);
+const readByAView = (error: unknown) =>
+  READ_BY_A_VIEW.has(
+    String((error as { cause?: { code?: unknown } } | null)?.cause?.code),
+  );
 
 /** Runs a transaction, which sets the lock timeout it is given, again until it has its locks. */
 async function untilLocked<T>(run: (lockTimeout: string) => Promise<T>) {
@@ -136,7 +147,10 @@ const migrationsTable = (config: MigrationConfig) =>
  * table), started again when it can't have a lock (LOCK_TIMEOUT), except one
  * that says CONCURRENTLY (an index built
  * without blocking writes): PostgreSQL refuses it in a transaction, so it
- * runs on its own, between the others, and holds that one statement. Used
+ * runs on its own, between the others, and holds that one statement. When
+ * one changes a column the cross-tenant readers' copies read, the
+ * transaction starts again with the copies dropped first (roles.ts): they
+ * are back if it fails. Used
  * by migrate.ts, by MIGRATE_ON_START and by the e2e tests' template
  * database.
  */
@@ -154,14 +168,26 @@ export async function migrateDatabase(
   });
   await client.connect();
   const db = drizzle({ client });
-  const inTransaction = (migrations: MigrationMeta[]) =>
-    untilLocked((lockTimeout) =>
-      db.transaction(async (tx) => {
-        await tx.execute(sql.raw(lockTimeout));
-        // In the transaction: the migrator's own transaction becomes a savepoint.
-        await migrate(migrations, tx as unknown as NodePgDatabase, config);
-      }),
-    );
+  const inTransaction = async (migrations: MigrationMeta[]) => {
+    const apply = (dropCopies: boolean) =>
+      untilLocked((lockTimeout) =>
+        db.transaction(async (tx) => {
+          await tx.execute(sql.raw(lockTimeout));
+          // `client` is the transaction's own connection.
+          if (dropCopies) await dropCrossTenantViews(client);
+          // In the transaction: the migrator's own transaction becomes a savepoint.
+          await migrate(migrations, tx as unknown as NodePgDatabase, config);
+        }),
+      );
+    try {
+      await apply(false);
+    } catch (error) {
+      if (!readByAView(error) || !(await countCrossTenantViews(client))) {
+        throw error;
+      }
+      await apply(true);
+    }
+  };
   try {
     // Session-wide: a CONCURRENTLY migration runs outside a transaction.
     await waitForSessionLock(client, String(MIGRATION_LOCK));
@@ -217,10 +243,10 @@ async function applyOutsideTransaction(
 
 /**
  * Brings the database up to this version, as its owner, one run at a time:
- * drops the cross-tenant readers' copies (made again after), applies every
- * migration folder (drizzle/ by default), then the months of the tables split
- * by month (months.ts), the app's roles, the declared
- * readers' (readers.ts: every `*.readers.ts` by default) and the tenant
+ * applies every migration folder (drizzle/ by default), then the months of
+ * the tables split by month (months.ts), the app's roles, the declared
+ * readers' (readers.ts: every `*.readers.ts` by default) with the
+ * cross-tenant readers' copies, and the tenant
  * wall (roles.ts), which stop it when they don't hold. What `node
  * dist/migrate` and MIGRATE_ON_START run, and the e2e tests' template.
  */
@@ -249,15 +275,25 @@ export async function migrateAll(
     application_name: 'migrate',
   });
   await client.connect();
+  let copies = 0;
+  const lostCopies = async () => (await countCrossTenantViews(client)) < copies;
   try {
-    // One run at a time, from the drop to the roles: another instance's drop
+    // One run at a time, from the migrations to the roles: another instance's
     // must not fall between this run's copies and their check. A session
     // lock, as the steps commit on connections of their own; it goes with
     // the session.
     await waitForSessionLock(client, `hashtext('nestjs-monorepo:migrate')`);
-    await dropCrossTenantViews(client);
+    copies = await countCrossTenantViews(client);
     for (const config of migrations) {
       await migrateDatabase(ownerUrl, config);
+    }
+    if (await lostCopies()) {
+      log(
+        'A migration changed what the cross-tenant readers read: their queries are refused until this run ends.',
+      );
+    } else {
+      // From here on the copies are only replaced.
+      copies = 0;
     }
     await ensureMonths(client, log);
     const roles = readerRoles(readers ?? (await findDatabaseReaders()), log);
@@ -275,6 +311,14 @@ export async function migrateAll(
         columns,
       ),
     );
+  } catch (error) {
+    if (copies > 0 && (await lostCopies().catch(() => false))) {
+      throw new Error(
+        `A migration of this run changed what the cross-tenant readers read, and the run then failed: their queries are refused until a migrate finishes. ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+    throw error;
   } finally {
     await client.end();
   }

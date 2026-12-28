@@ -17,6 +17,7 @@ The choices behind the template, each with its reason. They are the template own
 - **A dedicated customer runs the same app** with `TENANCY=single`. Its tenant moves with [three commands](moving-a-tenant.md). The copies of its accounts are independent from then on.
 - **PostgreSQL's statistics are kept fresh on every tenant table** (2026-12-27). In a load test, a new tenant imported 60,000 rows into a table of 1.3 million, and each read of one row by its id read all 60,000. The planner knows each tenant on purpose (hiding it makes every tenant an average one), so the migration has PostgreSQL look again sooner.
 - **The wall stays in PostgreSQL** (2026-11-25). A tenant filter in every query was weighed and not taken: one forgotten filter is a leak.
+- **Readers across tenants keep reading through a migrate** (2026-12-28). Their copies used to be dropped first, so an outside service failed for as long as the migrations took. New copies now take the place of the last ones at the end. They are dropped early only for a migration that changes a column they read, which PostgreSQL allows no other way. The price: a reader's long query can now hold up a migration of its table.
 
 ## The API
 
