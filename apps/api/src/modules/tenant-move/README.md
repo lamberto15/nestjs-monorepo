@@ -74,6 +74,8 @@ The import refuses, before writing:
 ## How it works
 
 - **Import order:** rows in one transaction, parents first; then the modules' rows outside tables; then the files, each read back; then the counts. A difference in the rows writes nothing. A difference in the outside rows fails the import, though the table rows are in by then.
+- **A table with a column withheld from the app** (`withholdColumns()` with `SELECT`, [core/database](../../core/database/README.md#tables)) is read as the maintenance role, filtered on the tenant. The command then needs `DATABASE_MAINTENANCE_URL`: every export, and an import that is run again.
+  - A first import can't read the column back before it commits, so it compares that column as it was sent. Running the import again compares it as stored.
 - **Running it again** inserts nothing. It checks the tenant against the archive and copies missing files. A tenant that changed since is refused.
 - **`tenant:moved`** works only on a frozen tenant. It purges it with reason `moved` and returns the members left in no tenant. Accounts stay unless `--erase-accounts`; those are deleted as a person's own deletion is. An account in another tenant is never deleted.
 - With `TENANCY=single`, the moved tenant becomes the one. The import creates no first tenant or administrator (`FIRST_START_SEED=off`), and the first app start makes none once a tenant exists.

@@ -1,8 +1,16 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
+import { t } from '@nestjs/i18n';
+import { z } from 'zod';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import type { Normalizer } from '../../core/encryption/data-cipher.js';
+import { validationException } from '../../core/http/problem-details.filter.js';
 import { Events } from '../../core/outbox/events.js';
 import { OutboxRedaction } from '../../core/outbox/outbox-redaction.service.js';
 import { Secrets } from '../../core/secrets/secrets.service.js';
@@ -54,6 +62,8 @@ export interface PersonalDataBatch {
 export class PersonalDataService implements OnModuleInit {
   private sections: Found[] = [];
   private externalSections: FoundExternal[] = [];
+  /** The kinds the route erases, each with its one normalizer. */
+  private readonly normalizers = new Map<string, Normalizer>();
 
   constructor(
     private readonly discovery: DiscoveryService,
@@ -132,6 +142,7 @@ export class PersonalDataService implements OnModuleInit {
         );
       }
       externalNames.add(options.name);
+      this.addNormalizers(options);
       this.externalSections.push({ options, section });
     }
   }
@@ -207,16 +218,77 @@ export class PersonalDataService implements OnModuleInit {
     }
   }
 
+  /** Two normalizers of one kind would be two keys for one person: refused at start. */
+  private addNormalizers({ name, kinds = [] }: ExternalPersonalDataOptions) {
+    if (isList(kinds)) return;
+    for (const [kind, normalize] of Object.entries(kinds)) {
+      if ((this.normalizers.get(kind) ?? normalize) !== normalize) {
+        throw new Error(
+          `The external personal data section "${name}" normalises "${kind}" with another function than an earlier one: share it.`,
+        );
+      }
+      this.normalizers.set(kind, normalize);
+    }
+  }
+
+  /**
+   * eraseSubject() for a value as someone typed it (the route's): of a kind
+   * a section declares with its normalizer, else a 400
+   * `unknown_subject_kind`. A kind without one is refused rather than
+   * searched as given: it would answer that all is erased, having found
+   * nothing.
+   */
+  async eraseAsGiven(
+    actor: Principal,
+    input: { kind: string; value: string; options?: Record<string, unknown> },
+    meta?: { ip?: string },
+  ) {
+    const normalize = this.normalizers.get(input.kind);
+    if (!normalize) {
+      throw new BadRequestException({
+        code: 'unknown_subject_kind',
+        message: t('personalData.unknownSubjectKind', {
+          args: { kinds: [...this.normalizers.keys()].join(', ') || '-' },
+        }),
+      });
+    }
+    let value = '';
+    try {
+      value = normalize(input.value);
+    } catch {
+      // Refused below, without its message: it may quote the value.
+    }
+    // An empty value would match every row that has none.
+    if (!value) {
+      throw validationException([
+        { path: ['value'], message: t('personalData.invalidSubjectValue') },
+      ]);
+    }
+    return this.eraseSubject(
+      actor,
+      { ...input, value, raw: input.value },
+      meta,
+    );
+  }
+
   /**
    * Erases a non-account subject (e.g. `{ kind: 'phone', value: '+15551234' }`)
    * in the current tenant: runs every matching `@ExternalPersonalData()`
    * section, deletes the outbox messages and dead letters tagged with it, records an
-   * audit entry with the opaque `subject` key (never the raw value), and
-   * publishes `personal-data.subject-erased` — all inside one transaction.
+   * audit entry with the opaque `subject` key and the options' names (never
+   * the value, in either form), and publishes `personal-data.subject-erased`
+   * — all inside one transaction. `value` is normalised by the caller,
+   * `raw` what it was before; an option no section of the kind takes is a
+   * 400, before anything is erased.
    */
   async eraseSubject(
     actor: Principal,
-    input: { kind: string; value: string },
+    input: {
+      kind: string;
+      value: string;
+      raw?: string;
+      options?: Record<string, unknown>;
+    },
     { ip }: { ip?: string } = {},
   ): Promise<{
     subject: string;
@@ -236,11 +308,16 @@ export class PersonalDataService implements OnModuleInit {
       key,
       tenantId,
     };
+    const { raw = input.value, options: given = {} } = input;
+    const matching = this.externalSections.filter(({ options }) =>
+      handles(options, input.kind),
+    );
+    const taken = readOptions(matching, given);
     return this.txHost.withTransaction(async () => {
       const sections: Record<string, number> = {};
-      for (const { options, section } of this.externalSections) {
-        if (options.kinds && !options.kinds.includes(input.kind)) continue;
-        const count = await section.erase(subject);
+      for (const [i, { options, section }] of matching.entries()) {
+        const request = { raw, options: taken[i]! };
+        const count = await section.erase(subject, request);
         sections[options.name] = typeof count === 'number' ? count : 0;
       }
       const outbox = await this.outboxRedaction.deleteSubject(tenantId, key);
@@ -248,7 +325,12 @@ export class PersonalDataService implements OnModuleInit {
         action: 'personal-data.subject-erased',
         targetType: 'external_subject',
         targetId: key,
-        details: { kind: input.kind, sections, outbox },
+        details: {
+          kind: input.kind,
+          options: Object.keys(given),
+          sections,
+          outbox,
+        },
         ip,
       });
       await this.events.publish(
@@ -267,6 +349,46 @@ export class PersonalDataService implements OnModuleInit {
       options.scopes.includes(scope),
     );
   }
+}
+
+const isList = (
+  kinds: NonNullable<ExternalPersonalDataOptions['kinds']>,
+): kinds is readonly string[] => Array.isArray(kinds);
+
+const handles = ({ kinds }: ExternalPersonalDataOptions, kind: string) =>
+  !kinds || (isList(kinds) ? kinds : Object.keys(kinds)).includes(kind);
+
+/**
+ * Each section's own of the `given` options, in the sections' order. A 400
+ * for one none of them declares (a typo would leave something behind,
+ * silently) and for a value its schema refuses.
+ */
+function readOptions(
+  sections: FoundExternal[],
+  given: Record<string, unknown>,
+): Record<string, unknown>[] {
+  const shapes = sections.map(({ options }) => options.options ?? {});
+  const known = new Set(shapes.flatMap(Object.keys));
+  const issues: { path: PropertyKey[]; message: string }[] = Object.keys(given)
+    .filter((name) => !known.has(name))
+    .map((name) => ({
+      path: [name],
+      message: t('personalData.unknownErasureOption'),
+    }));
+  const read = shapes.map((shape) => {
+    const { data, error } = z.object(shape).safeParse(given);
+    issues.push(...(error?.issues ?? []));
+    return data ?? {};
+  });
+  if (issues.length > 0) {
+    throw validationException(
+      issues.map(({ path, message }) => ({
+        path: ['options', ...path],
+        message,
+      })),
+    );
+  }
+  return read;
 }
 
 const subjectOf = (

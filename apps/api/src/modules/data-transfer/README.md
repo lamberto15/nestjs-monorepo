@@ -132,7 +132,7 @@ A link works for 30 minutes and never past `expiresAt`. Without the right, the t
 - **Who:** an operator with `Access.exportTenants` and a recent sign-in. Never an agent, never while impersonating.
 - **Follow it** at `GET /v1/data/transfers/{id}` in your own tenant. The link needs `Access.exportTenants` still.
 - **One row per record:** `kind` (its table; `tenant`; `member` for member accounts), `id`, `data` (JSON).
-- **Left out:** secrets (hashes, keys), encrypted columns and blind indexes. Stored files appear as their rows only.
+- **Left out:** secrets (hashes, keys), encrypted columns and blind indexes, and columns withheld from the app (`withholdColumns()`). Stored files appear as their rows only.
 - **Audited:** `data.export-started` and `data.exported` in your tenant, `tenant.export-requested` in both.
 - It is not an export name: `POST /v1/data/exports` answers 404 for it.
 

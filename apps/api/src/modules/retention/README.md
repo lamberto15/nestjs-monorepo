@@ -9,7 +9,7 @@ Stops personal data being kept forever. A module declares how its records age, a
 - **A legal hold** ([holds](../../iam/holds/README.md)) keeps its records.
 - **A record another one requires** stays until that one is gone. The others go.
 - **A tenant can preview** a run before turning a rule on.
-- **A unit can override** the rule, on rules that support it.
+- **A unit can override** the rule, on rules that support it. The web app's Data retention page adds, changes and removes overrides.
 - **Every batch is audited** in the tenant's log: `retention.purged` or `retention.anonymised`, with the rule, ids and days.
 
 ## Use it
