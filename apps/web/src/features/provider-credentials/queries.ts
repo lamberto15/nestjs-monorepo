@@ -68,6 +68,20 @@ export function useSaveCredential() {
   });
 }
 
+/** Asks the provider again; the answer is on the credential. */
+export function useTestCredential() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        api.POST('/v1/provider-credentials/{id}/test', {
+          params: { path: { id } },
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
 export function useRemoveCredential() {
   const refresh = useRefresh();
   return useMutation({

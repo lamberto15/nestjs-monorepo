@@ -39,6 +39,15 @@ export class ProviderCredentialsRepository {
     return row;
   }
 
+  async hasKind(kind: string) {
+    const [row] = await this.db
+      .select({ id: credentials.id })
+      .from(credentials)
+      .where(eq(credentials.kind, kind))
+      .limit(1);
+    return row !== undefined;
+  }
+
   /** The credentials of one provider, their secrets included. */
   ofProvider(kind: string, provider: string): Promise<CredentialRow[]> {
     return this.db
@@ -112,13 +121,13 @@ export class ProviderCredentialsRepository {
     return row;
   }
 
-  /** How the last use went: `error` null when it worked. The row's own dates stay. */
-  async recordUse(id: string, error: string | null) {
+  /** How its last use went, or a test of it, which is no use: `error` null when it worked. The row's own dates stay. */
+  async recordResult(id: string, error: string | null, used: boolean) {
     const now = new Date();
     await this.db
       .update(credentials)
       .set({
-        lastUsedAt: now,
+        ...(used && { lastUsedAt: now }),
         lastError: error,
         lastErrorAt: error === null ? null : now,
         updatedAt: credentials.updatedAt,

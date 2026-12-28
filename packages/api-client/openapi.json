@@ -30924,7 +30924,7 @@
         ]
       },
       "post": {
-        "description": "It is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.",
+        "description": "The first of its kind becomes the tenant's default, used from the next message. Another is used once it is a default (`PUT /v1/provider-credentials/defaults/{kind}`) or a record chooses it. Audited without its values.",
         "operationId": "ProviderCredentialsController_create_v1",
         "parameters": [],
         "requestBody": {
@@ -31007,6 +31007,61 @@
           }
         ],
         "summary": "Save a credential, once its provider accepts it",
+        "tags": [
+          "provider credentials"
+        ]
+      }
+    },
+    "/v1/provider-credentials/{id}/test": {
+      "post": {
+        "description": "The answer is kept on the credential: `lastError` says why it was refused, and is null when it was accepted.",
+        "operationId": "ProviderCredentialsController_test_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCredential"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session."
+          },
+          "403": {
+            "description": "Not allowed by your permissions."
+          },
+          "404": {
+            "description": ""
+          },
+          "422": {
+            "description": "credential_not_checkable: the provider has no way to ask."
+          },
+          "502": {
+            "description": "credential_check_failed: the provider could not be asked. Nothing is kept."
+          }
+        },
+        "security": [
+          {
+            "user-token": []
+          },
+          {
+            "user-session": []
+          }
+        ],
+        "summary": "Ask the provider whether it still accepts a credential",
         "tags": [
           "provider credentials"
         ]
@@ -69166,7 +69221,7 @@
           },
           "checked": {
             "type": "boolean",
-            "description": "Whether the provider is asked before the credential is saved."
+            "description": "Whether the provider is asked before the credential is saved, and can be asked again."
           },
           "fields": {
             "type": "array",
@@ -69292,7 +69347,7 @@
           },
           "lastError": {
             "nullable": true,
-            "description": "Why its last use failed; null once one works.",
+            "description": "Why its last use or test failed; null once one works.",
             "type": "string"
           },
           "lastErrorAt": {

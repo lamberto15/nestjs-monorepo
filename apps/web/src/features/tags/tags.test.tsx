@@ -37,7 +37,7 @@ describe('gating', () => {
     await renderApp('/');
     // Its group (Configuration) starts folded away from its pages.
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Configuration' }),
+      await screen.findByRole('button', { name: 'Settings' }),
     );
     expect(await screen.findByRole('link', { name: 'Tags' })).toHaveAttribute(
       'href',

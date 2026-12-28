@@ -37,14 +37,14 @@ function resolver(
   } = {},
 ) {
   let tenant = 'tenant';
-  const recordUse = vi.fn(async () => undefined);
+  const recordResult = vi.fn(async () => undefined);
   const repository = {
     findById: async (id: string) => byId[id],
     defaultFor: async (_kind: string, unitId: string | null) =>
       (unitId ? defaults[`${tenant}/${unitId}`] : undefined) ??
       defaults[`${tenant}/-`],
     tenantIdBySlug: async () => 'operators',
-    recordUse,
+    recordResult,
   };
   const tenancy = {
     tenantId: () => tenant,
@@ -79,7 +79,7 @@ function resolver(
     { mode: 'multi' },
     { operatorTenant: 'operators' },
   );
-  return { credentials, recordUse };
+  return { credentials, recordResult };
 }
 
 describe('ProviderCredentials.resolve', () => {
@@ -130,54 +130,55 @@ describe('a credential in use', () => {
     work: (speech: Speech) => Promise<unknown>,
     options: { inTransaction?: boolean } = {},
   ) => {
-    const { credentials, recordUse } = resolver(
+    const { credentials, recordResult } = resolver(
       { 'tenant/-': current, 'operators/-': row('platform') },
       options,
     );
     const account = (await credentials.resolve(SPEECH))!;
-    return { recordUse, result: account.run(work) };
+    return { recordResult, result: account.run(work) };
   };
 
   it('opens for the work, and is written as used once a minute', async () => {
     const first = await use(row('a'), async ({ key }) => key);
     expect(await first.result).toBe(SECRET);
-    expect(first.recordUse).toHaveBeenCalledWith('a', null);
+    expect(first.recordResult).toHaveBeenCalledWith('a', null, true);
     const again = await use(
       row('a', { lastUsedAt: new Date() }),
       async () => 1,
     );
     await again.result;
-    expect(again.recordUse).not.toHaveBeenCalled();
+    expect(again.recordResult).not.toHaveBeenCalled();
   });
 
   it('keeps why it failed, without its secret, and throws the error itself: nothing else is tried', async () => {
     const work = vi.fn(async ({ key }: Speech) => {
       throw new Error(`401 for ${key}`);
     });
-    const { result, recordUse } = await use(row('a'), work);
+    const { result, recordResult } = await use(row('a'), work);
     await expect(result).rejects.toThrow('401');
     expect(work).toHaveBeenCalledTimes(1);
-    expect(recordUse).toHaveBeenCalledExactlyOnceWith(
+    expect(recordResult).toHaveBeenCalledExactlyOnceWith(
       'a',
       '401 for [REDACTED]',
+      true,
     );
   });
 
   it('forgets the failure once it works', async () => {
-    const { result, recordUse } = await use(
+    const { result, recordResult } = await use(
       row('a', { lastUsedAt: new Date(), lastError: '401' }),
       async () => 1,
     );
     await result;
-    expect(recordUse).toHaveBeenCalledWith('a', null);
+    expect(recordResult).toHaveBeenCalledWith('a', null, true);
   });
 
   it('is not used inside a transaction', async () => {
-    const { result, recordUse } = await use(row('a'), async () => 1, {
+    const { result, recordResult } = await use(row('a'), async () => 1, {
       inTransaction: true,
     });
     await expect(result).rejects.toThrow('outside a transaction');
-    expect(recordUse).not.toHaveBeenCalled();
+    expect(recordResult).not.toHaveBeenCalled();
   });
 
   it('fails when its secrets are another row’s, or its provider is gone', async () => {

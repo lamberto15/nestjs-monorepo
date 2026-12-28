@@ -280,7 +280,7 @@ describe('provider credentials (e2e)', () => {
       ['postmark', true],
       ['resend', true],
       ['sendgrid', true],
-      ['ses', false],
+      ['ses', true],
       ['smtp', true],
     ]);
   });
@@ -299,7 +299,8 @@ describe('provider credentials (e2e)', () => {
       name: 'Main Parrot',
       fields: { region: 'eu' },
       hints: { apiKey: 'wxyz' },
-      isDefault: false,
+      // The first of its kind is used at once.
+      isDefault: true,
       unitIds: [],
       lastUsedAt: null,
       lastError: null,
@@ -321,6 +322,10 @@ describe('provider credentials (e2e)', () => {
       {
         action: 'provider-credential.created',
         details: { kind: 'speech', provider: 'parrot', name: 'Main Parrot' },
+      },
+      {
+        action: 'provider-credential.default-set',
+        details: { kind: 'speech', unitId: null },
       },
     ]);
     const list = await call('GET', '', admin.headers);
@@ -437,6 +442,79 @@ describe('provider credentials (e2e)', () => {
     expect(await speak(tenantId)).toContain('platform-key');
   });
 
+  it('makes the first of a kind the default, and no later one', async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const first = await speech(admin.headers);
+    const second = await speech(admin.headers);
+    expect(await found(admin.headers, first)).toMatchObject({
+      isDefault: true,
+    });
+    expect(await found(admin.headers, second)).toMatchObject({
+      isDefault: false,
+    });
+    // Taken away on purpose: another account does not bring it back.
+    await useFor(admin.headers, 'speech', null);
+    const third = await speech(admin.headers);
+    expect(await found(admin.headers, third)).toMatchObject({
+      isDefault: false,
+    });
+  });
+
+  it('asks the provider about a saved one again, and keeps what it says', async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const id = await speech(admin.headers);
+    const test = () => call('POST', `/${id}/test`, admin.headers);
+    const check = vi.spyOn(Parrot.prototype, 'check');
+    try {
+      check.mockRejectedValueOnce(new CredentialRefusedError(`${KEY} revoked`));
+      const refused = await test();
+      expect([refused.statusCode, refused.json()]).toMatchObject([
+        200,
+        {
+          lastError: '[REDACTED] revoked',
+          lastErrorAt: expect.any(String),
+          // Asking is no use.
+          lastUsedAt: null,
+        },
+      ]);
+      expect(check).toHaveBeenLastCalledWith({ region: 'eu', apiKey: KEY });
+      // One that can't be asked says nothing about the credential.
+      check.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      const down = await test();
+      expect([down.statusCode, down.json().code]).toEqual([
+        502,
+        'credential_check_failed',
+      ]);
+      expect((await found(admin.headers, id)).lastError).toContain('revoked');
+      expect((await test()).json()).toMatchObject({
+        lastError: null,
+        lastErrorAt: null,
+      });
+    } finally {
+      check.mockRestore();
+    }
+
+    const other = await tenantWithAdmin(app);
+    expect(
+      (await call('POST', `/${id}/test`, other.admin.headers)).statusCode,
+    ).toBe(404);
+    const post = await call('POST', '', admin.headers, {
+      kind: 'mail',
+      provider: 'post',
+      name: 'Post',
+      fields: { user: 'u', password: 'p', from: 'u@example.com' },
+    });
+    const unasked = await call(
+      'POST',
+      `/${post.json().id}/test`,
+      admin.headers,
+    );
+    expect([unasked.statusCode, unasked.json().code]).toEqual([
+      422,
+      'credential_not_checkable',
+    ]);
+  });
+
   it("shows a tenant's credential failing, and never uses the platform's in its place", async () => {
     const { tenantId, admin } = await tenantWithAdmin(app);
     const id = await speech(admin.headers, 'expired-key-0123456789');
@@ -502,17 +580,18 @@ describe('provider credentials (e2e)', () => {
     const statuses = async (headers: Headers) => [
       (await call('GET', '', headers)).statusCode,
       (await call('PATCH', `/${id}`, headers, { name: 'New' })).statusCode,
+      (await call('POST', `/${id}/test`, headers)).statusCode,
     ];
     const editor = await member(app, tenant.tenantId, ['editor']);
-    expect(await statuses(editor.headers)).toEqual([403, 403]);
+    expect(await statuses(editor.headers)).toEqual([403, 403, 403]);
     const reader = await holding(tenant, 'read');
-    expect(await statuses(reader.headers)).toEqual([200, 403]);
+    expect(await statuses(reader.headers)).toEqual([200, 403, 403]);
     const holder = await holding(tenant, 'read', 'update');
-    expect(await statuses(holder.headers)).toEqual([200, 200]);
+    expect(await statuses(holder.headers)).toEqual([200, 200, 200]);
     const acting = await actingAs(app, tenant.admin, holder.id);
-    expect(await statuses(acting)).toEqual([403, 403]);
+    expect(await statuses(acting)).toEqual([403, 403, 403]);
     const client = await apiClient(app, tenant.tenantId);
-    expect(await statuses(client.headers)).toEqual([401, 401]);
+    expect(await statuses(client.headers)).toEqual([401, 401, 401]);
   });
 
   it("lets only a full administrator change the platform's", async () => {

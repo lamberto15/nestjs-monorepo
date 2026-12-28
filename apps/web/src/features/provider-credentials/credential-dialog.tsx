@@ -33,20 +33,23 @@ const inForm = (field: string) => `field_${field}`;
 export function CredentialDialog(props: {
   /** The one to change; none: a new one. */
   credential?: Credential;
+  /** Those of the kind it is for. */
   providers: Provider[];
+  /** None of the kind is saved yet: this one becomes the default. */
+  first: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation('provider-credentials');
   const { credential, providers } = props;
   const selectId = useId();
-  const idOf = (one: { kind: string; key: string }) => `${one.kind}/${one.key}`;
   const [chosen, setChosen] = useState(
-    credential && idOf({ kind: credential.kind, key: credential.provider }),
+    credential?.provider ??
+      (providers.length === 1 ? providers[0]!.key : undefined),
   );
-  const provider = providers.find((one) => idOf(one) === chosen);
+  const provider = providers.find((one) => one.key === chosen);
   const options = providers.map((one) => ({
-    value: idOf(one),
-    label: `${one.kindLabel}: ${one.label}`,
+    value: one.key,
+    label: one.label,
   }));
 
   return (
@@ -87,6 +90,7 @@ export function CredentialDialog(props: {
             key={chosen}
             credential={credential}
             provider={provider}
+            first={props.first}
             onClose={props.onClose}
           />
         )}
@@ -99,6 +103,7 @@ function CredentialForm(props: {
   credential?: Credential;
   /** None: no module declares it any more, so only the name can change. */
   provider?: Provider;
+  first: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation('provider-credentials');
@@ -127,7 +132,7 @@ function CredentialForm(props: {
         }),
       );
       try {
-        await save.mutateAsync(
+        const saved = await save.mutateAsync(
           credential
             ? {
                 id: credential.id,
@@ -142,7 +147,8 @@ function CredentialForm(props: {
                 },
               },
         );
-        toast.success(t(credential ? 'form.updated' : 'form.saved', { name }));
+        const said = saved.isDefault ? 'form.savedDefault' : 'form.saved';
+        toast.success(t(credential ? 'form.updated' : said, { name }));
         props.onClose();
       } catch (caught) {
         const aliases = Object.fromEntries(
@@ -224,6 +230,7 @@ function CredentialForm(props: {
             {provider.checked
               ? t('form.checked', { provider: provider.label })
               : t('form.unchecked', { provider: provider.label })}
+            {props.first && ` ${t('form.first')}`}
           </p>
         )}
       </FieldGroup>

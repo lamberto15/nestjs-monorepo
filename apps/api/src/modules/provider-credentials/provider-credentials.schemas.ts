@@ -18,7 +18,7 @@ const credentialProviderSchema = z
     checked: z
       .boolean()
       .describe(
-        'Whether the provider is asked before the credential is saved.',
+        'Whether the provider is asked before the credential is saved, and can be asked again.',
       ),
     fields: z.array(
       z.object({
@@ -70,7 +70,7 @@ export const providerCredentialSchema = z
     lastError: z
       .string()
       .nullable()
-      .describe('Why its last use failed; null once one works.'),
+      .describe('Why its last use or test failed; null once one works.'),
     lastErrorAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

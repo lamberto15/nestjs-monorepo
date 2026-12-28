@@ -33,7 +33,12 @@ import type {
   UpdateProviderCredential,
 } from './provider-credentials.schemas.js';
 import { providerCredentials } from './provider-credentials.tables.js';
-import { failureText, hintsOf, sealedText } from './sealed-fields.js';
+import {
+  failureText,
+  hintsOf,
+  openSealed,
+  sealedText,
+} from './sealed-fields.js';
 
 /** The longest a provider may take to say whether it accepts a credential. */
 const CHECK_TIMEOUT_MS = 15_000;
@@ -101,6 +106,7 @@ export class ProviderCredentialsService {
     const id = randomUUIDv7();
     const values = await this.checked(declared, id, fields);
     await this.write(async () => {
+      const first = !(await this.repository.hasKind(kind));
       await this.repository.insert({ id, kind, provider, name, ...values });
       await this.audit.record(user, {
         action: 'provider-credential.created',
@@ -109,7 +115,36 @@ export class ProviderCredentialsService {
         details: { kind, provider, name },
         ip,
       });
+      // Who connects the first account means to use it.
+      if (first) await this.setDefault(user, kind, { credentialId: id }, ip);
     });
+    return this.get(id);
+  }
+
+  /** Asks the provider about a saved credential again, and keeps the answer on it. */
+  async test(id: string) {
+    const row = await this.repository.findById(id);
+    if (!row) throw notFound();
+    const declared = this.providers.find(row.kind, row.provider);
+    if (!declared?.adapter.check) {
+      throw new UnprocessableEntityException({
+        code: 'credential_not_checkable',
+        message: `${declared?.label ?? row.provider} can't be asked about a credential.`,
+      });
+    }
+    const secrets = openSealed(
+      id,
+      this.encryption.decrypt(
+        providerCredentials.sealedFields,
+        row.sealedFields,
+      ),
+    );
+    const refusal = await this.ask(
+      declared,
+      { ...row.fields, ...secrets },
+      secrets,
+    );
+    await this.repository.recordResult(id, refusal, false);
     return this.get(id);
   }
 
@@ -274,7 +309,19 @@ export class ProviderCredentialsService {
     const secret = ([field]: [string, string]) =>
       declared.secrets.includes(field);
     const secrets = Object.fromEntries(values.filter(secret));
-    await this.ask(declared, Object.fromEntries(values), secrets);
+    const reason = await this.ask(
+      declared,
+      Object.fromEntries(values),
+      secrets,
+    );
+    if (reason !== null) {
+      throw new UnprocessableEntityException({
+        code: 'credential_refused',
+        message: t('providerCredentials.refused', {
+          args: { provider: declared.label, reason },
+        }),
+      });
+    }
     return {
       fields: Object.fromEntries(values.filter((entry) => !secret(entry))),
       sealedFields: this.encryption.encrypt(
@@ -285,29 +332,23 @@ export class ProviderCredentialsService {
     };
   }
 
-  /** Asks the provider, outside any transaction: 422 when it says no, 502 when it can't be asked. */
+  /** Asks the provider, outside any transaction: why it says no, null when it takes them. 502 when it can't be asked. */
   private async ask(
     declared: DeclaredCredentialProvider,
     values: Record<string, string>,
     secrets: Record<string, string>,
-  ) {
-    if (!declared.adapter.check) return;
+  ): Promise<string | null> {
+    if (!declared.adapter.check) return null;
     try {
       await abortable(
         AbortSignal.timeout(CHECK_TIMEOUT_MS),
         declared.adapter.check(values),
       );
+      return null;
     } catch (error) {
       const reason = failureText(error, secrets);
+      if (error instanceof CredentialRefusedError) return reason;
       const provider = declared.label;
-      if (error instanceof CredentialRefusedError) {
-        throw new UnprocessableEntityException({
-          code: 'credential_refused',
-          message: t('providerCredentials.refused', {
-            args: { provider, reason },
-          }),
-        });
-      }
       this.logger.warn(`${provider} could not be asked: ${reason}`);
       throw new BadGatewayException({
         code: 'credential_check_failed',

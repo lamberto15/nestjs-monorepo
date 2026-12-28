@@ -1,8 +1,10 @@
+import type { ModuleRef } from '@nestjs/core';
 import { CredentialRefusedError } from '../credential-provider.js';
 import {
   PostmarkCredentials,
   ResendCredentials,
   SendGridCredentials,
+  SesCredentials,
   SmtpCredentials,
 } from './mail-providers.js';
 
@@ -53,6 +55,29 @@ describe('the mail providers’ checks', () => {
     await expect(check(401, only)).resolves.toBeUndefined();
     await expect(check(403, only)).rejects.toThrow(CredentialRefusedError);
     await expect(check(401, {})).rejects.toThrow(CredentialRefusedError);
+  });
+
+  it('send SES one mail to its simulator, and take its no for the key or the From address', async () => {
+    const check = async (status: number, body: object) => {
+      const fetcher = answering(status, body);
+      await new SesCredentials(fetcher as Fetcher, {} as ModuleRef).check({
+        region: 'eu-west-1',
+        accessKeyId: apiKey,
+        secretAccessKey: apiKey,
+        from,
+      });
+      return JSON.parse(fetcher.mock.calls[0]![1]!.body as string);
+    };
+    await expect(check(200, { MessageId: '1' })).resolves.toMatchObject({
+      FromEmailAddress: from,
+      Destination: { ToAddresses: ['success@simulator.amazonses.com'] },
+    });
+    const unverified = check(400, {
+      message: 'Email address is not verified.',
+    });
+    await expect(unverified).rejects.toThrow(CredentialRefusedError);
+    await expect(unverified).rejects.toThrow('not verified');
+    await expect(check(503, {})).rejects.not.toThrow(CredentialRefusedError);
   });
 
   it('tell a refusal from a provider that is down', async () => {

@@ -7,7 +7,8 @@ The credentials of outside services (SMS, mail, whatever a project adds), kept i
 - **Named credentials.** A tenant keeps several of one kind: "Main Twilio", "Client A's Twilio".
 - **The nearest one is used:** the record's own choice, its unit's, the tenant's default, the platform's default, then the environment variables. With none saved, nothing changes.
 - **A failing one is never replaced by the next.** That would bill someone else without a word. The work fails, and the credential shows why.
-- **Asked before it is saved:** the provider is asked whether it accepts the credential, when it has a cheap way to say so.
+- **The first of a kind becomes the default,** used from the next message. A later one is used where someone chooses it.
+- **Asked before it is saved:** the provider is asked whether it accepts the credential, when it has a cheap way to say so. **Test** asks again later.
 - **Never shown again.** The secrets are encrypted, and only the last four characters of a long one are shown.
 - **At once, everywhere.** A credential is read at each use, so a change needs no restart.
 - **Account mail stays the platform's:** sign-in, password and invitation mail, whatever a tenant set.
@@ -16,7 +17,7 @@ SMS ([messaging](../messaging/README.md)) and mail ([core/mail](../../core/mail/
 
 ## Use it
 
-Administrators do it on the page **Provider keys**: add a key, then make it the default, or use it in a unit.
+Administrators do it under **Settings › Integrations**. The page has a section for each kind, connected or not, and says of each account whether it is connected, failing or not tried yet. **Connect** saves an account; from its card it is tested, made the default or used in a unit.
 
 **The platform's own** are the credentials of the operators' tenant (`OPERATOR_TENANT`, or the only tenant with `TENANCY=single`). Its defaults serve every tenant that has none, account mail included, in place of the environment's.
 
@@ -74,7 +75,7 @@ const audio = await account.run((speech) => speech.speak(text));
 
 - **`resolve()`** answers in the current tenant. Null means that none is set: use your environment variables.
 - **`run()`** keeps the last use, and the last error, on the credential. Call it outside a transaction; it refuses otherwise.
-- **`check()`** throws `CredentialRefusedError` for a no. Any other error means that the provider could not be asked. Neither saves anything.
+- **`check()`** throws `CredentialRefusedError` for a no. Any other error means that the provider could not be asked. Neither saves anything. The page has a **Test** button for a provider with this method.
 - **An address a tenant types** goes through `safeFetch()` or `safeAddress()` ([core/http](../../core/http/README.md)).
 - **The kind's name on the page** is `credentialKinds.speech` in your module's `i18n/en.json`.
 
@@ -99,20 +100,21 @@ Pass its value as `credentialId`: to `resolve()`, to `MessagingSender.text()`, o
 
 ## Routes
 
-For people only: an API client or an agent has no access, nor does an administrator acting as someone. Every write needs a recent sign-in.
+For people only: an API client or an agent has no access, nor does an administrator acting as someone. Every write but the test needs a recent sign-in.
 
 | Route | Permission | Does |
 | --- | --- | --- |
 | `GET /v1/provider-credentials/providers` | `ProviderCredential.read` | The declared providers and their fields. |
 | `GET /v1/provider-credentials` | `ProviderCredential.read` | The tenant's credentials: where each is used, its last use and last error. |
 | `POST /v1/provider-credentials` | `ProviderCredential.update` | Saves one. 422 `credential_refused`, 502 `credential_check_failed`, 409 `credential_name_taken`. 10 a minute. |
+| `POST /v1/provider-credentials/{id}/test` | `ProviderCredential.update` | Asks the provider again and keeps its answer in `lastError`. 422 `credential_not_checkable`, 502 `credential_check_failed`. 10 a minute. |
 | `PATCH /v1/provider-credentials/{id}` | `ProviderCredential.update` | Renames it, or replaces its fields. All of them are asked again, so a changed server never gets an old password. 10 a minute. |
 | `DELETE /v1/provider-credentials/{id}` | `ProviderCredential.update` | Deletes one that nothing uses. 409 `credential_in_use`. |
 | `PUT /v1/provider-credentials/defaults/{kind}` | `ProviderCredential.update` | Sets the tenant's default, or a unit's with `unitId`. `credentialId: null` removes it. |
 
-In the operators' tenant, a write also needs every permission (403 `administrator_required`): the platform's mail carries everyone's sign-in links.
+In the operators' tenant, a write other than the test also needs every permission (403 `administrator_required`): the platform's mail carries everyone's sign-in links.
 
-Each write is in the audit log, with the names of the fields and never their values.
+Each write but the test is in the audit log, with the names of the fields and never their values.
 
 ## Limits
 
@@ -120,7 +122,8 @@ Each write is in the audit log, with the names of the fields and never their val
 - **The provider can read what goes through it.** Whoever holds `ProviderCredential.update` chooses where the tenant's messages go.
 - **A unit's choice covers that unit,** not its sub-units.
 - **SMTP** goes to a public server, on port 25, 465, 587 or 2525, and always encrypted. A relay on your own network stays in `SMTP_URL`.
-- **SES is not asked beforehand.** A wrong key shows at the first mail.
+- **SES is asked with a real mail,** at each save and each test: one to AWS's [mailbox simulator](https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html), billed like any other. It answers for the From address too.
+- **A test asks about the key only.** With the other providers, a From address they do not allow shows at the first mail.
 - **Replies and bounces** count from the platform's accounts only. A tenant holds its own secret, so it could sign a STOP for any number, and that counts in every tenant.
 - **Digests** go through the platform's mail: one job writes them for every tenant.
 - **Caps and suppression lists apply** whichever credential is used.
