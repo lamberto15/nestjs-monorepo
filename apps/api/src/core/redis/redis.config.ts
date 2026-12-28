@@ -1,7 +1,13 @@
 import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import { readEnv } from '../config/env.js';
-import { list, optional, secret, withDefault } from '../config/env.helpers.js';
+import {
+  choice,
+  list,
+  optional,
+  secret,
+  withDefault,
+} from '../config/env.helpers.js';
 
 export const schema = z.object({
   /** Redis 7 or later. `rediss://` turns TLS on; the path is the database number. */
@@ -17,6 +23,13 @@ export const schema = z.object({
   REDIS_SENTINEL_NAME: withDefault('mymaster'),
   /** Prefix of every key and queue this app writes, so apps can share a Redis. */
   REDIS_PREFIX: withDefault('app'),
+  /**
+   * What requests get while Redis is unreachable. `refuse`: 503, and the
+   * process is not ready. `serve`: they go on, uncounted by the limits every
+   * route has, and the process stays ready; a route with a limit of its own
+   * (sign-in, sign-up, captcha) still answers 503.
+   */
+  REDIS_AWAY: choice(['refuse', 'serve'], 'refuse'),
 });
 
 export const redisConfig = registerAs('redis', () => {
@@ -27,5 +40,6 @@ export const redisConfig = registerAs('redis', () => {
     sentinels: env.REDIS_SENTINELS,
     sentinelName: env.REDIS_SENTINEL_NAME,
     prefix: env.REDIS_PREFIX,
+    away: env.REDIS_AWAY,
   };
 });

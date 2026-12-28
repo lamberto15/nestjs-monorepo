@@ -34,7 +34,9 @@ constructor(@Inject(REDIS) private readonly redis: Redis) {}
 | `REDIS_SENTINELS` | none | `host:port` of each sentinel, comma separated; `REDIS_URL` then gives only the user, password, database and TLS. |
 | `REDIS_SENTINEL_NAME` | `mymaster` | The monitored master's name. |
 | `REDIS_PREFIX` | `app` | Prefix of every key and queue. |
+| `REDIS_AWAY` | `refuse` | What requests get while Redis is unreachable. `refuse`: 503, and the process is not ready. `serve`: they go on uncounted ([rate limiting](../throttling/README.md)), and the process stays ready. |
 
 ## Limits
 
+- **With `REDIS_AWAY=serve`, `/health` says nothing of Redis.** A warning in the log does, once for each outage. Jobs wait for Redis either way, and what needs it still fails.
 - **Run Redis with `maxmemory-policy noeviction`.** Otherwise queued jobs and rate limits can be evicted with no error.

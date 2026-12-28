@@ -33,15 +33,17 @@ import {
 import { minutes } from '@nestjs/throttler';
 import type { z } from 'zod';
 import { listSchema } from '../../core/http/pagination.js';
+import { AgentExclude } from '../../core/http/agent-exclude.decorator.js';
 import { AddressThrottle } from '../auth/address-throttle.guard.js';
 import { notWhileImpersonating } from '../auth/impersonation.js';
-import type { UserPrincipal } from '../auth/principal.js';
+import type { RequestPrincipal, UserPrincipal } from '../auth/principal.js';
 import { RecentAuthentication } from '../auth/recent-authentication.js';
 import { UserOnly } from '../auth/user-only.decorator.js';
 import { UserThrottle } from '../auth/user-throttle.guard.js';
 import { AccountDeletionService, view } from './account-deletion.service.js';
 import { ConsentKinds } from './consent-kinds.js';
 import { ConsentsService } from './consents.service.js';
+import { PersonalDataPolicy } from './personal-data.policy.js';
 import {
   acceptConsentSchema,
   accountStateSchema,
@@ -49,8 +51,12 @@ import {
   consentKindSchema,
   consentSchema,
   deletionSchema,
+  type EraseSubjectDto,
+  eraseSubjectSchema,
   requestDeletionSchema,
+  subjectErasureSchema,
 } from './personal-data.schemas.js';
+import { PersonalDataService } from './personal-data.service.js';
 
 /**
  * A person's rights over their own account: its deletion, and a record of
@@ -231,5 +237,44 @@ export class AccountDeletionLinkController {
     @Ip() ip: string,
   ) {
     await this.deletions.cancelByLink(body.token, ip);
+  }
+}
+
+/**
+ * The erasure of someone who has no account (`@ExternalPersonalData()`
+ * sections). A POST with the value in its body: a URL is logged.
+ */
+@ApiTags('personal-data')
+@ApiBearerAuth('api-key')
+@ApiBearerAuth('user-token')
+@ApiCookieAuth('user-session')
+@ApiUnauthorizedResponse({ description: 'No valid API key or session.' })
+@Controller('personal-data/erasures')
+export class ExternalSubjectsController {
+  constructor(private readonly personalData: PersonalDataService) {}
+
+  // No Idempotency-Key: its record would keep a plain digest of the value for
+  // a day, and a retry only erases what is left.
+  @Post()
+  @AgentExclude() // Erases for good: a person asks for it, never an agent's proposal.
+  @Can(PersonalDataPolicy, 'eraseExternalSubjects')
+  @RecentAuthentication()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Erase what is held about someone who has no account',
+    description:
+      'By a phone number, an email address… in this tenant, at once and for good. What a legal hold keeps stays: ask again after its release. A repeat is safe: it erases what is left, and counts that. Takes `Access.eraseExternalSubjects`, never held by an API client limited to a unit; a user needs a recent sign-in. Audited (`personal-data.subject-erased`), without the value.',
+  })
+  @ApiOkResponse({ standardSchema: subjectErasureSchema })
+  @ApiBadRequestResponse({
+    description:
+      '`unknown_subject_kind`: this app erases no such kind here. Or `validation_failed`: not a value of the kind, or an option none of its sections takes.',
+  })
+  erase(
+    @CurrentUser() user: RequestPrincipal,
+    @Body({ schema: eraseSubjectSchema }) body: EraseSubjectDto,
+    @Ip() ip: string,
+  ) {
+    return this.personalData.eraseAsGiven(user, body, { ip });
   }
 }

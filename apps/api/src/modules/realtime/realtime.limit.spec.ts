@@ -10,7 +10,13 @@ describe('MessageLimit', () => {
     { throttlers: [] },
     { increment },
     {} as Reflector,
-    { store: 'redis', multiplier: 1, perIp: 1200, perCaller: 600 },
+    {
+      store: 'redis',
+      multiplier: 1,
+      perIp: 1200,
+      perCaller: 600,
+      serveWithoutRedis: false,
+    },
     { rateLimitOf: () => null } as unknown as ApiKeyAuth,
   );
   /** A socket whose messages `join` and `leave` have a handler. */

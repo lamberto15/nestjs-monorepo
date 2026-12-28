@@ -2,6 +2,7 @@ import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import { readEnv } from '../config/env.js';
 import { choice, integer, optional } from '../config/env.helpers.js';
+import { redisConfig } from '../redis/redis.config.js';
 
 export const schema = z.object({
   /** `redis` counts rate limits in Redis, shared by every instance; `memory` per instance (one instance, or tests). */
@@ -46,5 +47,6 @@ export const throttlingConfig = registerAs('throttling', () => {
     multiplier: env.RATE_LIMIT_MULTIPLIER,
     perIp: env.RATE_LIMIT_PER_IP,
     perCaller: env.RATE_LIMIT_PER_CALLER,
+    serveWithoutRedis: redisConfig().away === 'serve',
   };
 });

@@ -74,7 +74,9 @@ export class Events {
    * time, in the order they were published (a record's id keeps its events in order).
    * `subject` (an opaque key, never raw personal data:
    * `PersonalDataService.subjectKey()`) lets the subject's erasure delete the
-   * message while it is pending or a dead letter.
+   * message while it is pending or a dead letter. `tenantId` names the
+   * tenant the event is about when the change is made from outside it (an
+   * operator's): subscribers run there, not in the current one.
    *
    * Returns `{ id, occurredAt }` when the event was queued, or `undefined`
    * when no consumer subscribes to it.
@@ -82,7 +84,11 @@ export class Events {
   async publish<P>(
     event: DomainEvent<P>,
     payload: P,
-    { key, subject }: { key?: string; subject?: string } = {},
+    {
+      key,
+      subject,
+      tenantId = currentTenantScope()?.tenantId ?? undefined,
+    }: { key?: string; subject?: string; tenantId?: string } = {},
   ): Promise<PublishedEvent | undefined> {
     // The outbox refuses the database itself (its write would commit alone),
     // but only with its own message: say what to do.
@@ -94,7 +100,6 @@ export class Events {
     if (!subscribed.has(event.type)) {
       return undefined;
     }
-    const tenantId = currentTenantScope()?.tenantId;
     const headers: Record<string, string> = {};
     if (tenantId) headers[TENANT_HEADER] = tenantId;
     if (subject) headers[SUBJECT_HEADER] = subject;

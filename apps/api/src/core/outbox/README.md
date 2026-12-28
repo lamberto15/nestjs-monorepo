@@ -4,7 +4,7 @@ Events that are delivered if, and only if, the change that caused them commits. 
 
 ## What it does
 
-- **Publish:** the event is stored in the same transaction as your change, with its tenant.
+- **Publish:** the event is stored in the same transaction as your change, with its tenant: the current one, or `publish()`'s `tenantId` when the change is made from outside it.
 - **Delivery:** a worker delivers it at once after the commit, in that tenant. Without Redis, within about a second.
 - **Once per consumer:** an event delivered twice runs each consumer once.
 - **Failures:** an event is tried 20 times, from about a second to at most 5 minutes apart, then dead-lettered. `NonRetryableMessageError` dead-letters at once.

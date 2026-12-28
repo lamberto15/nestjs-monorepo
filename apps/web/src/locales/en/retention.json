@@ -20,5 +20,37 @@
   "referenced_one": "{{count}} old record is kept: another record needs it.",
   "referenced_other": "{{count}} old records are kept: other records need them.",
   "save": "Save",
+  "units": {
+    "title": "Units with their own rule for {{name}}",
+    "none": "No unit has its own rule: the one above covers every record.",
+    "reach_one": "The rule above does not cover the unit below, which follows its own. That is the unit itself, not its sub-units.",
+    "reach_other": "The rule above does not cover the {{count}} units below, which follow their own. That is each unit itself, not its sub-units.",
+    "stillRuns": "Turning the rule above off does not stop a unit whose own rule is on.",
+    "keeps_one": "Keeps records {{count}} day.",
+    "keeps_other": "Keeps records {{count}} days.",
+    "spared": "Keeps every record.",
+    "add": "Add a unit’s rule",
+    "edit": "Edit",
+    "editOf": "Edit the rule of {{unit}}",
+    "remove": "Remove",
+    "removeOf": "Remove the rule of {{unit}}",
+    "removeHelp": "The unit goes back to the tenant’s rule at the next nightly run.",
+    "removed": "Rule of {{unit}} removed.",
+    "help": "Covers this unit’s own records, not its sub-units’. Applied at the next nightly run.",
+    "unit": "Unit",
+    "pick": "Choose a unit",
+    "on": "Old records are purged or anonymised",
+    "off": "Keep every record of this unit",
+    "days": "Days to keep this unit’s records",
+    "counting": "Counting what the next run would take…",
+    "due": {
+      "purge_one": "The next run would delete {{count}} record.",
+      "purge_other": "The next run would delete {{count}} records.",
+      "anonymise_one": "The next run would anonymise {{count}} record.",
+      "anonymise_other": "The next run would anonymise {{count}} records."
+    },
+    "held_one": "{{count}} old record is kept by a legal hold.",
+    "held_other": "{{count}} old records are kept by a legal hold."
+  },
   "saved": "Rule “{{name}}” saved."
 }

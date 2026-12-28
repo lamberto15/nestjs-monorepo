@@ -20150,6 +20150,127 @@
         ]
       }
     },
+    "/v1/personal-data/erasures": {
+      "post": {
+        "description": "By a phone number, an email address… in this tenant, at once and for good. What a legal hold keeps stays: ask again after its release. A repeat is safe: it erases what is left, and counts that. Takes `Access.eraseExternalSubjects`, never held by an API client limited to a unit; a user needs a recent sign-in. Audited (`personal-data.subject-erased`), without the value.",
+        "operationId": "ExternalSubjectsController_erase_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50,
+                    "description": "What identifies the person: a kind this app erases.",
+                    "example": "phone"
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Their value, as you have it: normalised here, and looked for in both forms.",
+                    "example": "+49 30 123456"
+                  },
+                  "options": {
+                    "description": "What the app lets you choose for this kind, by name.",
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "description": "The person's opaque key: the audit entry's `targetId`."
+                    },
+                    "sections": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "description": "What each section removed or anonymised, as it counts it."
+                    },
+                    "outbox": {
+                      "type": "object",
+                      "properties": {
+                        "messages": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "deadLetters": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "messages",
+                        "deadLetters"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The undelivered events about them that were deleted."
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "sections",
+                    "outbox"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`unknown_subject_kind`: this app erases no such kind here. Or `validation_failed`: not a value of the kind, or an option none of its sections takes."
+          },
+          "401": {
+            "description": "No valid API key or session."
+          },
+          "403": {
+            "description": "`reauthentication_required`: no sign-in in the last REAUTHENTICATION_MAX_AGE_MINUTES: sign in again (the problem lists `methods`) and retry. Or not allowed: your permissions, or acting as another user (`not_while_impersonating`)."
+          }
+        },
+        "security": [
+          {
+            "user-session": []
+          },
+          {
+            "user-token": []
+          },
+          {
+            "api-key": []
+          }
+        ],
+        "summary": "Erase what is held about someone who has no account",
+        "tags": [
+          "personal-data"
+        ]
+      }
+    },
     "/v1/settings": {
       "get": {
         "description": "Your value: the operators' enforced value, else your own, else your unit's, else your tenant's (or a rollout), else the operators' value for every tenant, else the default. Settings not marked public show only to those who may read settings (Setting.read).",
@@ -20269,11 +20390,11 @@
                           },
                           "canEdit": {
                             "type": "boolean",
-                            "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating."
+                            "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating."
                           },
                           "canSetMine": {
                             "type": "boolean",
-                            "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`."
+                            "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one."
                           },
                           "platform": {
                             "nullable": true,
@@ -20560,11 +20681,11 @@
                     },
                     "canEdit": {
                       "type": "boolean",
-                      "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating."
+                      "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating."
                     },
                     "canSetMine": {
                       "type": "boolean",
-                      "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`."
+                      "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one."
                     },
                     "platform": {
                       "nullable": true,
@@ -21221,11 +21342,11 @@
                     },
                     "canEdit": {
                       "type": "boolean",
-                      "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating."
+                      "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating."
                     },
                     "canSetMine": {
                       "type": "boolean",
-                      "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`."
+                      "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one."
                     },
                     "platform": {
                       "nullable": true,
@@ -21509,11 +21630,11 @@
                     },
                     "canEdit": {
                       "type": "boolean",
-                      "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, not while impersonating."
+                      "description": "You may set and remove its value for the tenant, a unit or a principal (PUT and DELETE /v1/settings/{key}, every scope it takes): Setting.update, or the permission the setting declares instead; not while impersonating."
                     },
                     "canSetMine": {
                       "type": "boolean",
-                      "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`."
+                      "description": "You may set your own value (PUT and DELETE /v1/settings/{key}/mine): its scopes include `user`, and you hold its permission if it declares one."
                     },
                     "platform": {
                       "nullable": true,

@@ -18,6 +18,7 @@ import { apiClient, createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { encryptedNotes } from '../../../test/fixtures/encrypted-notes.tables.js';
 import { tenantItems } from '../../../test/fixtures/tenant-items.tables.js';
+import { tenantKeys } from '../../../test/fixtures/tenant-keys.tables.js';
 import { createDatabase, databaseUrl } from '../../../test/postgres.js';
 import { databaseErrorKind } from '../../core/database/database-errors.js';
 import type { Database } from '../../core/database/database.js';
@@ -69,8 +70,8 @@ vi.hoisted(() => {
   });
 });
 
-/** The fixture's encrypted column, declared as a module declares its own. */
-@EncryptedColumns([encryptedNotes.body])
+/** The fixtures' encrypted columns, declared as a module declares its own. */
+@EncryptedColumns([encryptedNotes.body, tenantKeys.privateKey])
 @Injectable()
 class EncryptedNotesColumns {}
 
@@ -837,5 +838,83 @@ describe('tenant move (e2e)', () => {
     expect(await disk.exists(lonelyFile)).toBe(false);
     expect(await accountOf(shared.id)).toMatchObject({ email: shared.email });
     expect(await tenantsOf(shared.id)).toEqual([{ tenantId: other.tenantId }]);
+  });
+
+  it("moves a table with a column withheld from the app's role: that tenant's rows alone, compared in every column", async () => {
+    app = await boot(source);
+    const { tenantId: moving } = await tenantWithAdmin(app);
+    const staying = await tenantWithAdmin(app);
+    const sealed = (value: string, tenant: string) =>
+      app!
+        .get(EncryptionService)
+        .seal(tenantKeys.privateKey, value, tenant) as { privateKey: string };
+    await inTenant(moving, () =>
+      db()
+        .insert(tenantKeys)
+        .values([
+          { name: 'mail', ...sealed('mail key', moving) },
+          { name: 'signing', ...sealed('signing key', moving) },
+        ]),
+    );
+    await inTenant(staying.tenantId, () =>
+      db()
+        .insert(tenantKeys)
+        .values({ name: 'theirs', ...sealed('theirs', staying.tenantId) }),
+    );
+    // Withheld here as in a deployment: the app can't read the column.
+    await expect(
+      inTenant(moving, () => db().select().from(tenantKeys)),
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
+
+    await moves().freeze(actor(), moving, true);
+    const dir = join(archive, '..', 'withheld');
+    const { key, manifest } = await moves().export(actor(), moving, dir);
+    const entry = manifest.tables.find((t) => t.name === 'test_tenant_keys')!;
+    const rows: Record<string, unknown>[] = [];
+    for await (const row of readRows(dir, entry.path, archiveKey(key))) {
+      rows.push(row);
+    }
+    expect(rows).toEqual(
+      ['mail', 'signing'].map((name) => ({
+        id: expect.any(String),
+        name,
+        privateKey: `${name} key`,
+        tenantId: moving,
+      })),
+    );
+    await app.close();
+
+    app = await boot(multi);
+    for (const alreadyHere of [false, true]) {
+      expect(await moves().import(actor(), dir, key)).toMatchObject({
+        alreadyHere,
+      });
+    }
+    const here = await app
+      .get(Tenancy)
+      .acrossTenants('test', () =>
+        db()
+          .select()
+          .from(tenantKeys)
+          .where(eq(tenantKeys.tenantId, moving))
+          .orderBy(asc(tenantKeys.name)),
+      );
+    expect(
+      here.map(({ privateKey }) =>
+        app!
+          .get(EncryptionService)
+          .decrypt(tenantKeys.privateKey, privateKey, moving),
+      ),
+    ).toEqual(['mail key', 'signing key']);
+    // The withheld column alone changed: seen, though the app can't read it.
+    await inTenant(moving, () =>
+      db()
+        .update(tenantKeys)
+        .set(sealed('another key', moving))
+        .where(eq(tenantKeys.name, 'mail')),
+    );
+    await expect(moves().import(actor(), dir, key)).rejects.toThrow(
+      'test_tenant_keys: the content here differs',
+    );
   });
 });

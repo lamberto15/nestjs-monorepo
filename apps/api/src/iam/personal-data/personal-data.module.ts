@@ -18,12 +18,14 @@ import {
   AccountController,
   AccountDeletionLinkController,
   ConsentKindsController,
+  ExternalSubjectsController,
 } from './personal-data.controller.js';
 import {
   AccountDeletionKeptMail,
   AccountDeletionMail,
 } from './personal-data.mails.js';
 import { PERSONAL_DATA_PERMISSIONS } from './personal-data.permissions.js';
+import { PersonalDataPolicy } from './personal-data.policy.js';
 import {
   AccountSection,
   AuditSection,
@@ -37,8 +39,8 @@ import { PersonalDataService } from './personal-data.service.js';
  * A person's own data (README.md): the `@PersonalData()` sections every
  * module adds, their export (PersonalDataService, for the module that
  * writes the file) and their erasure when the account is deleted; the
- * deletion itself (request, grace period, cancel, the nightly job) and
- * consents. Needs AuthModule (global), the queues (mail) and the database.
+ * deletion itself (request, grace period, cancel, the nightly job),
+ * consents, and the erasure of someone who has no account. Needs AuthModule (global), the queues (mail) and the database.
  */
 @Module({
   imports: [
@@ -55,9 +57,11 @@ import { PersonalDataService } from './personal-data.service.js';
     AccountController,
     AccountDeletionLinkController,
     ConsentKindsController,
+    ExternalSubjectsController,
   ],
   providers: [
     PersonalDataService,
+    PersonalDataPolicy,
     PersonalDataRepository,
     AccountDeletionService,
     AccountDeletionRepository,

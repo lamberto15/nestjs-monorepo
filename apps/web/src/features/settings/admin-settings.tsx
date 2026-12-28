@@ -67,8 +67,11 @@ export function AdminSettings() {
     const group = groupOf(setting.key);
     groups.set(group, [...(groups.get(group) ?? []), setting]);
   }
+  // An operator may set the platform value of a setting that is not theirs to set.
+  const editable = (setting: Setting) =>
+    setting.canEdit || setting.canEditPlatform;
   const current = data?.find(
-    (setting) => setting.key === editing && setting.canEdit,
+    (setting) => setting.key === editing && editable(setting),
   );
   return (
     <div className="flex flex-col gap-6">
@@ -156,7 +159,7 @@ export function AdminSettings() {
                     <TableCell>
                       {/* The API says who may set it (`canEdit`): never
                           guessed from `public` or the key. */}
-                      {setting.canEdit ? (
+                      {editable(setting) ? (
                         <Button
                           variant="outline"
                           size="sm"

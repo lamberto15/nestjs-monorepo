@@ -65,6 +65,42 @@ export const cancelDeletionByLinkSchema = z
   })
   .strict();
 
+export const eraseSubjectSchema = z
+  .object({
+    kind: z
+      .string()
+      .min(1)
+      .max(50)
+      .describe('What identifies the person: a kind this app erases.')
+      .meta({ example: 'phone' }),
+    value: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe(
+        'Their value, as you have it: normalised here, and looked for in both forms.',
+      )
+      .meta({ example: '+49 30 123456' }),
+    options: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe('What the app lets you choose for this kind, by name.'),
+  })
+  .strict();
+export type EraseSubjectDto = z.infer<typeof eraseSubjectSchema>;
+
+export const subjectErasureSchema = z.object({
+  subject: z
+    .string()
+    .describe("The person's opaque key: the audit entry's `targetId`."),
+  sections: z
+    .record(z.string(), z.int())
+    .describe('What each section removed or anonymised, as it counts it.'),
+  outbox: z
+    .object({ messages: z.int(), deadLetters: z.int() })
+    .describe('The undelivered events about them that were deleted.'),
+});
+
 export const acceptConsentSchema = z
   .object({
     kind: z

@@ -41,7 +41,10 @@ Events:
 - `access.client-revoked { clientId, tenantId }`: a client was deleted or deactivated. Sent after the commit.
 - `access.keys-revoked { keyIds }`: keys were revoked, or rotated with no grace period. Sent after the commit.
 - `security.api-key-rotated { clientId, keyId, previousKeysEnd }`: a domain event, published in the rotation's transaction. modules/webhooks sends it to the rotated client's subscribed endpoints only.
+- `access.api-client-deactivated { clientId }`: a domain event, published in the revocation's transaction (`active: false`).
 - `access.api-client-deleted { clientId }`: a domain event, published in the delete's transaction.
+
+Work that must happen (ending the access a client handed out in another system) subscribes to the two domain events: they are retried. `access.client-revoked` is tried once.
 
 ## Routes
 

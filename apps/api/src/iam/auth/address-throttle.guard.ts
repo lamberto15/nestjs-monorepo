@@ -78,6 +78,11 @@ export const PasswordSignInThrottle = () =>
 
 @Injectable()
 export class AddressThrottlerGuard extends ScaledThrottlerGuard {
+  /** Against guessing, always: never uncounted. */
+  protected override hasOwnLimit() {
+    return true;
+  }
+
   override async canActivate(context: ExecutionContext) {
     const options = this.reflector.getAllAndOverride<
       AddressThrottleOptions | undefined

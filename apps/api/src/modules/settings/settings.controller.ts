@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  type ExecutionContext,
   Get,
   HttpCode,
   HttpStatus,
@@ -44,6 +45,12 @@ import {
 import { SettingsPolicy } from './settings.policy.js';
 import { SettingsService } from './settings.service.js';
 
+/** The route's `:key`, for the policy that checks the setting's own permission. */
+const keyOf = (context: ExecutionContext) =>
+  [
+    context.switchToHttp().getRequest<{ params: { key: string } }>().params.key,
+  ] as const;
+
 const CONFLICT_GUARD =
   'A write a module refused because it would lock the caller out (409, the module names the `code`).';
 
@@ -51,7 +58,8 @@ const CONFLICT_GUARD =
  * Settings and feature flags: what the modules declared, with the value
  * each caller gets. Reading is for anyone; setting a value for everyone, a
  * unit or a principal takes `Setting.update`; a user sets their own
- * preferences (settings scoped `user`) themselves.
+ * preferences (settings scoped `user`) themselves. A setting with a
+ * `permission` of its own takes that instead, for both.
  */
 @ApiTags('settings')
 @ApiBearerAuth('api-key')
@@ -173,7 +181,7 @@ export class SettingsController {
   }
 
   @Put(':key')
-  @Can(SettingsPolicy, 'update')
+  @Can(SettingsPolicy, 'write', keyOf)
   @ApiOperation({
     summary: 'Set a setting for everyone, a unit, or one principal',
     description:
@@ -199,7 +207,7 @@ export class SettingsController {
 
   @Delete(':key')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Can(SettingsPolicy, 'update')
+  @Can(SettingsPolicy, 'write', keyOf)
   @ApiOperation({
     summary: "Remove a scope's value: back to the next scope's, or the default",
   })

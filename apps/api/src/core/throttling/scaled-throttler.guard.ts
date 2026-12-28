@@ -17,7 +17,10 @@ import {
   type ThrottlerRequest,
   type ThrottlerStorage,
 } from '@nestjs/throttler';
+import { ReplyError } from 'ioredis';
 import { throttlingConfig } from './throttling.config.js';
+
+const log = new Logger('Throttler');
 
 /** What a caller over a limit is told, and one that can't be counted: a request, and a socket's message (modules/realtime). */
 export const TOO_MANY_REQUESTS = 'Too many requests: try again later.';
@@ -26,6 +29,15 @@ export const RATE_LIMIT_UNAVAILABLE = {
   message: 'The service is busy: try again shortly.',
   retryAfter: 2,
 };
+
+/** What `@Throttle()` sets for the limit per address (@nestjs/throttler's THROTTLER_LIMIT + name). */
+const ROUTE_LIMIT = 'THROTTLER:LIMITdefault';
+
+/** After a count that failed, how long the next is not asked for: a Redis that hangs would hold each request for a second. */
+const RETRY_MS = 1000;
+
+/** When REDIS_AWAY=serve asks Redis again, for every guard of the process; 0 while it answers. */
+let retryAt = 0;
 
 /**
  * ThrottlerGuard with every limit multiplied by RATE_LIMIT_MULTIPLIER (1
@@ -39,6 +51,7 @@ export const RATE_LIMIT_UNAVAILABLE = {
 @Injectable()
 export class ScaledThrottlerGuard extends ThrottlerGuard {
   protected readonly multiplier: number;
+  private readonly serveWithoutRedis: boolean;
 
   constructor(
     @InjectThrottlerOptions() options: ThrottlerModuleOptions,
@@ -49,8 +62,9 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
   ) {
     super(options, storageService, reflector);
     this.multiplier = config.multiplier;
+    this.serveWithoutRedis = config.serveWithoutRedis;
     if (this.multiplier !== 1) {
-      new Logger('Throttler').warn(
+      log.warn(
         `RATE_LIMIT_MULTIPLIER=${this.multiplier}: every rate limit is ${this.multiplier} times higher (load tests only).`,
       );
     }
@@ -90,22 +104,73 @@ export class ScaledThrottlerGuard extends ThrottlerGuard {
   /**
    * The storage unreachable (Redis down: its connection fails fast,
    * ThrottlingModule) is a 503 `rate_limit_unavailable` with Retry-After,
-   * logged as an overload. Fail closed: readiness already answers 503
-   * without Redis (core/health), and the sign-in limits must not lapse.
+   * logged as an overload. Fail closed: readiness answers 503 without Redis
+   * too (core/health). With REDIS_AWAY=serve the request goes on uncounted,
+   * unless its route has a limit of its own: the sign-in limits must not lapse.
    */
   protected override async handleRequest(
     requestProps: ThrottlerRequest,
   ): Promise<boolean> {
-    try {
-      return await super.handleRequest({
+    const count = () =>
+      super.handleRequest({
         ...requestProps,
         limit: this.scaled(requestProps.limit),
       });
+    try {
+      return this.hasOwnLimit(requestProps.context)
+        ? await count()
+        : ((await this.countOrServe(count)) ?? true);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new ServiceUnavailableException(RATE_LIMIT_UNAVAILABLE, {
         cause: error,
       });
     }
+  }
+
+  /** Whether the route sets a limit in place of the one every route has. */
+  protected hasOwnLimit(context: ExecutionContext) {
+    return (
+      this.reflector.getAllAndOverride<number | undefined>(ROUTE_LIMIT, [
+        context.getHandler(),
+        context.getClass(),
+      ]) !== undefined
+    );
+  }
+
+  /**
+   * What `count` gives; with REDIS_AWAY=serve, undefined while Redis can't be
+   * reached (no connection, no answer in time). One count a second then asks
+   * whether it is back. What Redis answers with an error (READONLY, OOM) is
+   * a failure whatever the setting says.
+   */
+  protected async countOrServe<T>(count: () => Promise<T>) {
+    if (!this.serveWithoutRedis) return count();
+    const now = Date.now();
+    if (now < retryAt) return undefined;
+    if (retryAt) retryAt = now + RETRY_MS;
+    try {
+      const counted = await count();
+      this.reached();
+      return counted;
+    } catch (error) {
+      if (error instanceof HttpException) {
+        this.reached(); // counted, and over the limit
+        throw error;
+      }
+      if (error instanceof ReplyError) throw error;
+      if (!retryAt) {
+        log.warn(
+          `Redis can't be reached (${(error as Error).message}): requests go on uncounted (REDIS_AWAY=serve).`,
+        );
+      }
+      retryAt = Date.now() + RETRY_MS;
+      return undefined;
+    }
+  }
+
+  private reached() {
+    if (retryAt) log.log('Redis answers again: requests are counted.');
+    retryAt = 0;
   }
 }

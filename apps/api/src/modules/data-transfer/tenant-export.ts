@@ -38,8 +38,9 @@ const PAGE = 1000;
  * names the tenant (`tenantTables()`, a module's own included), keyset-paged
  * by its primary key. One row per record: `kind` (its table), `id`, `data`
  * (all of it, as JSON). Left out: the columns its table declares secret
- * (secretColumns(): credentials' hashes, secrets), and every encrypted
- * column (and blind index); stored files are not in it, their
+ * (secretColumns(): credentials' hashes, secrets), every encrypted
+ * column (and blind index), and what is withheld from the app
+ * (withholdColumns()); stored files are not in it, their
  * rows are (names, sizes, keys).
  *
  * Each page is read in that tenant's scope (as any request of it) and

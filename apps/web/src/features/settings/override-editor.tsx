@@ -249,7 +249,7 @@ export function OverrideEditor({ setting }: { setting: Setting }) {
   return (
     <div className="flex flex-col gap-6">
       <PlatformEditor setting={setting} />
-      {setting.flag && overrides.data && (
+      {setting.canEdit && setting.flag && overrides.data && (
         <section aria-label={t('rules.title')} className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">{t('rules.title')}</h3>
           <p className="text-xs text-muted-foreground">
@@ -265,218 +265,226 @@ export function OverrideEditor({ setting }: { setting: Setting }) {
           />
         </section>
       )}
-      <section aria-label={t('overrides')} className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">{t('overrides')}</h3>
-        {overrides.data?.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t('noOverrides')}</p>
-        )}
-        <ul className="flex flex-col gap-2">
-          {overrides.data?.map((override) => (
-            <li
-              key={`${override.scope}:${override.scopeId}`}
-              className="flex items-center gap-2 text-sm"
-            >
-              <span className="flex-1">
-                {labelOf(override)}:{' '}
-                <strong>
-                  {override.rollout != null
-                    ? t('rolloutOf', { percent: override.rollout })
-                    : override.value === null && override.rules.length
-                      ? t('rules.only')
-                      : setting.secret
-                        ? t('secretSet')
-                        : displayValue(setting.key, override.value, t)}
-                </strong>
-                {override.rules.length > 0 &&
-                  ` (${t('rules.count', { count: override.rules.length })})`}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => pick(override.scope, override.scopeId)}
-              >
-                {t('edit')}
-              </Button>
-              <ConfirmButton
-                variant="ghost"
-                size="sm"
-                title={t('clearTitle')}
-                description={t('clearDescription', {
-                  label: labelOf(override),
-                })}
-                confirm={t('clear')}
-                onConfirm={() => clear.mutateAsync(override)}
-              >
-                {t('clear')}
-              </ConfirmButton>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <form
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          void form.handleSubmit();
-        }}
-      >
-        <FieldGroup>
-          <FormAlert message={error} />
-          <form.AppField name="scope">
-            {(field) => (
-              <field.SelectField
-                label={t('scopeLabel')}
-                options={scopeOptions}
-              />
+      {setting.canEdit && (
+        <>
+          <section aria-label={t('overrides')} className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">{t('overrides')}</h3>
+            {overrides.data?.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                {t('noOverrides')}
+              </p>
             )}
-          </form.AppField>
-          <form.Subscribe selector={(state) => state.values.scope}>
-            {(scope) => {
-              if (scope === 'tenant') {
-                return null;
-              }
-              // The picker is rebuilt with the scope: a unit's id is not a user's.
-              return scope === 'unit' ? (
-                <form.AppField name="scopeId" key={scope}>
-                  {(field) => (
-                    <field.SelectField
-                      label={t('scopeId.unit')}
-                      options={unitOptions}
-                    />
-                  )}
-                </form.AppField>
-              ) : (
-                <form.Field name="scopeId" key={scope}>
-                  {(field) => (
-                    <Field>
-                      <FieldLabel htmlFor={scopeInput.controlId}>
-                        {t('scopeId.user')}
-                      </FieldLabel>
-                      {mayReadPrincipals ? (
-                        <PrincipalPicker
-                          id={scopeInput.controlId}
-                          label={t('scopeId.user')}
-                          describedBy={scopeInput.describedBy}
-                          value={field.state.value}
-                          initialLabel={
-                            field.state.value
-                              ? nameOf('user', field.state.value)
-                              : undefined
-                          }
-                          onChange={(value) => field.handleChange(value)}
-                        />
-                      ) : (
-                        <PersonPicker
-                          id={scopeInput.controlId}
-                          label={t('scopeId.user')}
-                          describedBy={scopeInput.describedBy}
-                          value={field.state.value}
-                          initialLabel={
-                            field.state.value
-                              ? nameOf('user', field.state.value)
-                              : undefined
-                          }
-                          onChange={(value) => field.handleChange(value)}
-                        />
-                      )}
-                      <FieldDescription id={scopeInput.descriptionId}>
-                        {t('scopeIdHint')}
-                      </FieldDescription>
-                    </Field>
-                  )}
-                </form.Field>
-              );
+            <ul className="flex flex-col gap-2">
+              {overrides.data?.map((override) => (
+                <li
+                  key={`${override.scope}:${override.scopeId}`}
+                  className="flex items-center gap-2 text-sm"
+                >
+                  <span className="flex-1">
+                    {labelOf(override)}:{' '}
+                    <strong>
+                      {override.rollout != null
+                        ? t('rolloutOf', { percent: override.rollout })
+                        : override.value === null && override.rules.length
+                          ? t('rules.only')
+                          : setting.secret
+                            ? t('secretSet')
+                            : displayValue(setting.key, override.value, t)}
+                    </strong>
+                    {override.rules.length > 0 &&
+                      ` (${t('rules.count', { count: override.rules.length })})`}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => pick(override.scope, override.scopeId)}
+                  >
+                    {t('edit')}
+                  </Button>
+                  <ConfirmButton
+                    variant="ghost"
+                    size="sm"
+                    title={t('clearTitle')}
+                    description={t('clearDescription', {
+                      label: labelOf(override),
+                    })}
+                    confirm={t('clear')}
+                    onConfirm={() => clear.mutateAsync(override)}
+                  >
+                    {t('clear')}
+                  </ConfirmButton>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void form.handleSubmit();
             }}
-          </form.Subscribe>
-          <form.Subscribe selector={(state) => state.values}>
-            {(values) => {
-              const canRoll = setting.flag && values.scope === 'tenant';
-              return (
-                <>
-                  {canRoll && (
-                    <form.AppField name="mode">
+          >
+            <FieldGroup>
+              <FormAlert message={error} />
+              <form.AppField name="scope">
+                {(field) => (
+                  <field.SelectField
+                    label={t('scopeLabel')}
+                    options={scopeOptions}
+                  />
+                )}
+              </form.AppField>
+              <form.Subscribe selector={(state) => state.values.scope}>
+                {(scope) => {
+                  if (scope === 'tenant') {
+                    return null;
+                  }
+                  // The picker is rebuilt with the scope: a unit's id is not a user's.
+                  return scope === 'unit' ? (
+                    <form.AppField name="scopeId" key={scope}>
                       {(field) => (
                         <field.SelectField
-                          label={t('mode.label')}
-                          options={[
-                            { value: 'value', label: t('mode.value') },
-                            { value: 'rollout', label: t('mode.rollout') },
-                          ]}
+                          label={t('scopeId.unit')}
+                          options={unitOptions}
                         />
                       )}
                     </form.AppField>
-                  )}
-                  {canRoll && values.mode === 'rollout' ? (
-                    <form.Field name="rollout">
+                  ) : (
+                    <form.Field name="scopeId" key={scope}>
                       {(field) => (
                         <Field>
-                          <FieldLabel htmlFor="field-rollout">
-                            {t('rollout.label')}
+                          <FieldLabel htmlFor={scopeInput.controlId}>
+                            {t('scopeId.user')}
                           </FieldLabel>
-                          <Slider
-                            aria-label={t('rollout.label')}
-                            min={0}
-                            max={100}
-                            value={[Number(field.state.value) || 0]}
-                            onValueChange={(next) =>
-                              field.handleChange(
-                                String(Array.isArray(next) ? next[0] : next),
-                              )
-                            }
-                          />
-                          <Input
-                            id="field-rollout"
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={field.state.value}
-                            onChange={(event) =>
-                              field.handleChange(event.target.value)
-                            }
-                          />
-                          <FieldDescription>
-                            {t('rollout.description')}
+                          {mayReadPrincipals ? (
+                            <PrincipalPicker
+                              id={scopeInput.controlId}
+                              label={t('scopeId.user')}
+                              describedBy={scopeInput.describedBy}
+                              value={field.state.value}
+                              initialLabel={
+                                field.state.value
+                                  ? nameOf('user', field.state.value)
+                                  : undefined
+                              }
+                              onChange={(value) => field.handleChange(value)}
+                            />
+                          ) : (
+                            <PersonPicker
+                              id={scopeInput.controlId}
+                              label={t('scopeId.user')}
+                              describedBy={scopeInput.describedBy}
+                              value={field.state.value}
+                              initialLabel={
+                                field.state.value
+                                  ? nameOf('user', field.state.value)
+                                  : undefined
+                              }
+                              onChange={(value) => field.handleChange(value)}
+                            />
+                          )}
+                          <FieldDescription id={scopeInput.descriptionId}>
+                            {t('scopeIdHint')}
                           </FieldDescription>
                         </Field>
                       )}
                     </form.Field>
-                  ) : (
-                    <form.Field name="draft">
-                      {(field) => (
-                        <Field>
-                          <FieldLabel htmlFor={valueInput.controlId}>
-                            {t('valueLabel')}
-                          </FieldLabel>
-                          <ValueInput
-                            id={valueInput.controlId}
-                            label={t('valueLabel')}
-                            spec={setting}
-                            value={field.state.value}
-                            onChange={field.handleChange}
-                            describedBy={valueInput.describedBy}
-                          />
-                          {hint && (
-                            <FieldDescription id={valueInput.descriptionId}>
-                              {hint}
-                            </FieldDescription>
+                  );
+                }}
+              </form.Subscribe>
+              <form.Subscribe selector={(state) => state.values}>
+                {(values) => {
+                  const canRoll = setting.flag && values.scope === 'tenant';
+                  return (
+                    <>
+                      {canRoll && (
+                        <form.AppField name="mode">
+                          {(field) => (
+                            <field.SelectField
+                              label={t('mode.label')}
+                              options={[
+                                { value: 'value', label: t('mode.value') },
+                                { value: 'rollout', label: t('mode.rollout') },
+                              ]}
+                            />
                           )}
-                        </Field>
+                        </form.AppField>
                       )}
-                    </form.Field>
-                  )}
-                </>
-              );
-            }}
-          </form.Subscribe>
-          <form.AppForm>
-            <form.SubmitButton className="self-start">
-              {t('save')}
-            </form.SubmitButton>
-          </form.AppForm>
-        </FieldGroup>
-      </form>
+                      {canRoll && values.mode === 'rollout' ? (
+                        <form.Field name="rollout">
+                          {(field) => (
+                            <Field>
+                              <FieldLabel htmlFor="field-rollout">
+                                {t('rollout.label')}
+                              </FieldLabel>
+                              <Slider
+                                aria-label={t('rollout.label')}
+                                min={0}
+                                max={100}
+                                value={[Number(field.state.value) || 0]}
+                                onValueChange={(next) =>
+                                  field.handleChange(
+                                    String(
+                                      Array.isArray(next) ? next[0] : next,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Input
+                                id="field-rollout"
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={field.state.value}
+                                onChange={(event) =>
+                                  field.handleChange(event.target.value)
+                                }
+                              />
+                              <FieldDescription>
+                                {t('rollout.description')}
+                              </FieldDescription>
+                            </Field>
+                          )}
+                        </form.Field>
+                      ) : (
+                        <form.Field name="draft">
+                          {(field) => (
+                            <Field>
+                              <FieldLabel htmlFor={valueInput.controlId}>
+                                {t('valueLabel')}
+                              </FieldLabel>
+                              <ValueInput
+                                id={valueInput.controlId}
+                                label={t('valueLabel')}
+                                spec={setting}
+                                value={field.state.value}
+                                onChange={field.handleChange}
+                                describedBy={valueInput.describedBy}
+                              />
+                              {hint && (
+                                <FieldDescription id={valueInput.descriptionId}>
+                                  {hint}
+                                </FieldDescription>
+                              )}
+                            </Field>
+                          )}
+                        </form.Field>
+                      )}
+                    </>
+                  );
+                }}
+              </form.Subscribe>
+              <form.AppForm>
+                <form.SubmitButton className="self-start">
+                  {t('save')}
+                </form.SubmitButton>
+              </form.AppForm>
+            </FieldGroup>
+          </form>
+        </>
+      )}
     </div>
   );
 }

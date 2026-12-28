@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from 'pg';
 
 /*
@@ -22,6 +25,16 @@ export async function onServer(serverUrl: string, statement: string) {
   } finally {
     await client.end();
   }
+}
+
+/** A migrations folder of its own: `migration.sql` per name. The caller removes it. */
+export function migrationsFolder(migrations: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'migrations-'));
+  for (const [name, text] of Object.entries(migrations)) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, 'migration.sql'), text);
+  }
+  return root;
 }
 
 /** `serverUrl`, connecting as `role` with `password`. */

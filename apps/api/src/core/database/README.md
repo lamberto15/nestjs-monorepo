@@ -46,6 +46,7 @@ export class InvoicesService {
   - It withholds `SELECT` by default. `{ privileges: ['update'] }` leaves them readable but not writable; `['select', 'update']` does both.
   - With `SELECT` withheld, every app query that reads all columns fails with `42501`: a bare `select()`, a bare `.returning()`, and the records engine's `RecordStore`.
   - Name the columns instead: `select({ id: t.id })`, `.returning({ id: t.id })`. Such a table cannot be a record feature's table.
+  - Code that reads any table whole selects `readableColumns(table)`. A tenant's export leaves the withheld columns out; its [move](../../modules/tenant-move/README.md) takes them, as the maintenance role.
 - **Tenant data:** declare it with `tenantTable()` ([core/tenancy](../tenancy/README.md)).
 
 ### Errors
@@ -137,7 +138,11 @@ export const REPORTING_READER = databaseReader({
 
 - The views are copied into `reader_across_tenants`, owned by the maintenance role (`BYPASSRLS`, `security_barrier = true`), hidden from the app role.
 - The reader's `search_path` points there.
-- Every migrate drops that schema first and makes the copies again, so they stay gone once no reader asks.
+- **The reader reads all along.** Every migrate makes the copies anew in a schema no reader is let in to, then puts them in the place of the last ones, in the transaction that checks the roles. If that fails, the reader keeps the last ones. Once no reader asks, they go.
+- **Except through a migration that drops a column they read, or changes its type.** PostgreSQL refuses it while the copies are there, so it runs again with them dropped in its transaction. The reader's queries wait for it, then are refused until the migrate ends, which logs it.
+  - If that migration fails, the copies are back. If a later step fails, the error says that the reader has none until a migrate finishes.
+  - The pending migrations then run again from the first one. Put a long backfill, or an index built `CONCURRENTLY`, in another release.
+- **A reader's long query** holds up a migration that alters its table, as any query does ([Migrations](#migrations)). The migrate also ends only once the queries on the last copies have.
 
 **Revoking `TEMP`.** Once a reader is declared, `PUBLIC`'s `TEMP` privilege is revoked, which only the database's owner may do. If your owner role does not own the database (a managed PostgreSQL's admin made it), run this as the database's owner. The owner role keeps `TEMP`, which the tenant wall's check needs.
 

@@ -179,7 +179,7 @@ export class TenantsService {
         await this.events.publish(
           after.active ? tenantReactivated : tenantDeactivated,
           { tenantId: id },
-          { key: id },
+          { key: id, tenantId: id },
         );
       }
       return { before, after };
@@ -234,7 +234,7 @@ export class TenantsService {
         await this.events.publish(
           tenantDeactivated,
           { tenantId: id },
-          { key: id },
+          { key: id, tenantId: id },
         );
       }
       return { before, after, requested: true };
