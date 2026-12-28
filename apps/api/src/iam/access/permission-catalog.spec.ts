@@ -212,6 +212,32 @@ describe('PermissionCatalog', () => {
     ).toBeNull();
   });
 
+  it("grants a unit-limited client none of a subject's tenant-wide actions", () => {
+    const catalog = PermissionCatalog.of(
+      NOTES,
+      // Another declaration may add the restriction, as any project does.
+      definePermissions({ subjects: { Note: { tenantWide: ['update'] } } }),
+    );
+    const limited = { ...NO_UNITS, limitedToUnit: true };
+    const of = (action: string) => ({
+      subject: 'Note',
+      action,
+      conditions: [],
+    });
+    expect(catalog.comparisons(user, of('update'), limited)).toBeNull();
+    expect(catalog.comparisons(user, of('update'), NO_UNITS)).toEqual([]);
+    expect(catalog.comparisons(user, of('read'), limited)).toEqual([]);
+  });
+
+  it('stops the start on a tenant-wide action nothing declares', () => {
+    expect(() =>
+      PermissionCatalog.of(
+        NOTES,
+        definePermissions({ subjects: { Note: { tenantWide: ['updte'] } } }),
+      ),
+    ).toThrow('Note: tenantWide names undeclared actions: updte.');
+  });
+
   it('names the texts of a subject in kebab case, and shows keys without i18n', () => {
     expect(subjectTextKey('MailSuppression')).toBe('mail-suppression');
     const view = PermissionCatalog.of(NOTES).view();
