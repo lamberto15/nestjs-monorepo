@@ -113,12 +113,18 @@ describe('an event stored by another process (e2e)', () => {
       const claims = [worker, second].map((app) =>
         vi.spyOn(app.get(OutboxRelay), 'runOnce'),
       );
-      waits.length = 0;
-      await api.get(Bell).ring();
-      await vi.waitFor(() => expect(waits).toHaveLength(1));
-      await setTimeout(200);
-      // The event's, and the one after it for what waited behind it.
-      expect(claims.flatMap((claim) => claim.mock.calls)).toHaveLength(2);
+      const counts: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        waits.length = 0;
+        for (const claim of claims) claim.mockClear();
+        await api.get(Bell).ring();
+        await vi.waitFor(() => expect(waits).toHaveLength(1));
+        await setTimeout(200);
+        counts.push(claims.flatMap((claim) => claim.mock.calls).length);
+      }
+      // The event's, and the one after it for what waited behind it. A
+      // worker's look every second falls in some of the five, never in all.
+      expect(Math.min(...counts)).toBe(2);
       vi.restoreAllMocks();
     } finally {
       await second.close();
