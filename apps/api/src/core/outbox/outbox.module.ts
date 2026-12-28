@@ -11,6 +11,7 @@ import { OutboxRedaction } from './outbox-redaction.service.js';
 import { outboxConfig, relaysOutbox } from './outbox.config.js';
 import { OutboxMetrics } from './outbox.metrics.js';
 import { OutboxRetentionJob } from './outbox-retention.job.js';
+import { OneClaimStore } from './outbox.store.js';
 import { OutboxWake } from './outbox-wake.js';
 
 /**
@@ -53,7 +54,7 @@ import { OutboxWake } from './outbox-wake.js';
       provide: PostgresOutboxStore,
       inject: [getDrizzleToken(), OutboxStorage],
       useFactory: (db: Database, storage: OutboxStorage) =>
-        new PostgresOutboxStore(
+        new OneClaimStore(
           { executor: fromDrizzle(db), migrate: false },
           storage,
         ),

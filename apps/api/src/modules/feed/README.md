@@ -68,6 +68,7 @@ On 410, reload what you show from the lists, then read without a cursor.
 - The tenant tables are `feed_events` and `feed_heads`. A tenant moved to its own server takes them along.
 - The worker appends each event once, in the tenant, taking the next position from the tenant's `feed_heads` row.
 - That row stays locked until the commit, so positions become visible in order. They are 1, 2, 3 with no gap.
+- A tenant's feed therefore takes one transaction at a time. What arrives while a worker writes one goes together in its next, up to 100 events; if one of them fails, each is written alone and only that one is tried again.
 - A reader checks that the first event after cursor N is N + 1. If it was deleted, the answer is 410, never a silent skip.
 - Numbering in the change's own transaction was not done: it would serialize every record write of a tenant.
 

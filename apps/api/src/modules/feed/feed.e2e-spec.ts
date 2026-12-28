@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Module } from '@nestjs/common';
 import { TransactionHost } from '@nestjs-cls/transactional';
-import { OutboxRelay } from '@nestjs/outbox';
+import { OutboxInbox, OutboxRelay } from '@nestjs/outbox';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { z } from 'zod';
 import { bootModules } from '../../../test/boot.js';
@@ -18,9 +18,11 @@ import { defineEvent, Events } from '../../core/outbox/events.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AccessModule } from '../../iam/access/access.module.js';
 import { definePermissions } from '../../iam/access/permissions.js';
+import { WebhookCatalog } from '../webhooks/webhook-catalog.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 import { FeedRetentionJob } from './feed-retention.job.js';
 import { FeedModule } from './feed.module.js';
+import { FeedRepository } from './feed.repository.js';
 import { FeedService } from './feed.service.js';
 
 const customBuilt = defineEvent<{ code: string }>('custom.built');
@@ -117,12 +119,14 @@ describe('the event feed (e2e)', () => {
     app.get(Tenancy).run(tenantId, () =>
       app.get(TransactionHost).withTransaction(async () => {
         await work();
-        await app.get(FeedService).append({
-          id: randomUUID(),
-          type: 'testItem.created',
-          data: { id: randomUUID(), title: 'Appended' },
-          occurredAt,
-        });
+        await app.get(FeedService).append([
+          {
+            id: randomUUID(),
+            type: 'testItem.created',
+            data: { id: randomUUID(), title: 'Appended' },
+            occurredAt,
+          },
+        ]);
         await work();
       }),
     );
@@ -324,6 +328,47 @@ describe('the event feed (e2e)', () => {
       hasMore: false,
     });
     expect((await page(viewer, '?cursor=5')).items).toEqual([]);
+  });
+
+  it('writes what waits together, each once, and fails only the one that fails', async () => {
+    const { tenantId, viewer } = await recordsTenant(app);
+    const inbox = app.get(OutboxInbox);
+    const taken = vi.spyOn(app.get(FeedRepository), 'nextPositions');
+    const definition = app.get(WebhookCatalog).find('custom.built')!;
+    const record = (id: string) =>
+      app.get(Tenancy).run(tenantId, () =>
+        app.get(FeedService).record(definition, { code: 'A1' }, {
+          message: { id, createdAt: Date.now() },
+          processInTransaction: (tx: never, work: () => unknown) =>
+            inbox.processInTransaction(tx, 'spec', id, work),
+        } as never),
+      );
+    const positions = async () =>
+      (await page(viewer, '?limit=100')).items.map((i) => [i.id, i.cursor]);
+
+    // The first goes alone, the others while it is written: one transaction more, in their order.
+    const ids = Array.from({ length: 20 }, () => randomUUID());
+    await Promise.all(ids.map(record));
+    expect(taken.mock.calls).toEqual([[1], [19]]);
+    const numbered = ids.map((id, i) => [id, String(i + 1)]);
+    expect(await positions()).toEqual(numbered);
+
+    // New, written before (a redelivery), one PostgreSQL refuses, new: the third alone fails, and no position is lost.
+    const more = [randomUUID(), randomUUID()];
+    const results = await Promise.allSettled(
+      [more[0]!, ids[3]!, 'not-a-uuid', more[1]!].map(record),
+    );
+    expect(results.map((r) => r.status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+    ]);
+    expect(await positions()).toEqual([
+      ...numbered,
+      ...more.map((id, i) => [id, String(21 + i)]),
+    ]);
+    taken.mockRestore();
   });
 
   it('builds public data with the outbox id/time, omits feed:false events, and filters by types via FeedService.read()', async () => {

@@ -87,6 +87,7 @@ For erasure, publish with `{ subject }`: an opaque key from `PersonalDataService
 ## How it works
 
 - The tables are in the `nest_outbox` schema. The app's role may not create tables, so the `background-stores` migration creates them, run as the owner. The store only checks them at start.
-- A commit calls the workers over Redis (`outbox-wake.ts`), and each starts a batch beside the one it is at, four at most. The package wakes the relay of its own process only, and events come from the API. A lost call costs a second: the relay still looks once a second.
+- A commit calls the workers over Redis (`outbox-wake.ts`), at most once in 15 ms for all processes together. The first worker to take the call starts a batch beside the one it is at, four at most; the others stay at their work, since only one claim runs at a time. The package wakes the relay of its own process only, and events come from the API. A lost call costs a second: the relay still looks once a second.
+- A process waits for its turn to claim with one database connection (`outbox.store.ts`), whatever number of batches it has open. With more, a long queue leaves too few connections to finish what is claimed: it comes back, and the queue grows while every worker is idle.
 - After upgrading `@nestjs/outbox`, run `pnpm exec nest-outbox sql --from <n> --statement-breakpoints` into a `drizzle-kit generate --custom` migration.
 - Unsubscribed events are skipped because the outbox would retry them and hold back later events of the same key.
