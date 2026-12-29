@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { type Context, context, ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import { monotonicClock } from './locks.module.js';
 
 describe('monotonicClock', () => {
@@ -28,5 +30,46 @@ describe('monotonicClock', () => {
     expect(refHandle.hasRef()).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(fired).toBe(true);
+  });
+
+  it('fires outside the trace of whoever took the lock', async () => {
+    const storage = new AsyncLocalStorage<Context>();
+    context.setGlobalContextManager({
+      active: () => storage.getStore() ?? ROOT_CONTEXT,
+      with: (ctx, fn, self, ...args) =>
+        storage.run(ctx, () => fn.apply(self as never, args)),
+      bind: (ctx, target) =>
+        ((...args: unknown[]) =>
+          storage.run(ctx, () =>
+            (target as (...args: unknown[]) => unknown)(...args),
+          )) as typeof target,
+      enable() {
+        return this;
+      },
+      disable() {
+        return this;
+      },
+    });
+    try {
+      const run = trace.wrapSpanContext({
+        traceId: '0af7651916cd43dd8448eb211c80319c',
+        spanId: 'b7ad6b7169203331',
+        traceFlags: 1,
+      });
+      const spans = await context.with(
+        trace.setSpan(ROOT_CONTEXT, run),
+        async () => {
+          const inTimer = await new Promise((resolve) =>
+            monotonicClock.setTimeout(() => resolve(trace.getActiveSpan()), 1, {
+              ref: true,
+            }),
+          );
+          return { inTimer, after: trace.getActiveSpan() };
+        },
+      );
+      expect(spans).toEqual({ inTimer: undefined, after: run });
+    } finally {
+      context.disable();
+    }
   });
 });
