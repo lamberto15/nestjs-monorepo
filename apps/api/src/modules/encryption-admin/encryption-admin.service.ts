@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { I18nService } from '@nestjs/i18n';
 import type { Queue } from 'bullmq';
 import type { Database } from '../../core/database/database.js';
+import type { EncryptedColumn } from '../../core/encryption/encrypted-columns.js';
 import { EncryptionService } from '../../core/encryption/encryption.service.js';
 import { ReencryptionService } from '../../core/encryption/reencryption.service.js';
 import type { SealedStoreRows } from '../../core/encryption/sealed-stores.js';
@@ -21,7 +22,9 @@ interface Place {
   /** Whether its rows are only seen in their tenant's scope. */
   inTenants: boolean;
   blindIndex: boolean;
-  rows: SealedStoreRows;
+  /** Set for a column: it is counted with its scope's others (`counts()`), a store by its own `rows.count()`. */
+  column?: EncryptedColumn;
+  rows: Partial<SealedStoreRows>;
 }
 
 /**
@@ -51,13 +54,8 @@ export class EncryptionAdminService {
         name: entry.name,
         inTenants: entry.tenantColumn !== undefined,
         blindIndex: entry.blindIndex !== undefined,
-        rows: {
-          count: async () => ({
-            stale: await this.reencryption.stale(this.db, entry),
-            clear: await this.reencryption.clear(this.db, entry),
-          }),
-          reseal: () => this.reencryption.run(this.db, [entry]),
-        },
+        column: entry,
+        rows: { reseal: () => this.reencryption.run(this.db, [entry]) },
       })),
       ...this.encryption
         .stores()
@@ -74,6 +72,18 @@ export class EncryptionAdminService {
     return this.places().filter(
       (place) => place.inTenants === (tenantId !== null),
     );
+  }
+
+  /** The rows each of `places` (of the current scope) has to move, by its name: one statement for the columns, then each store's. */
+  private async counts(places: Place[]) {
+    const counts = await this.reencryption.count(
+      this.db,
+      places.flatMap(({ column }) => column ?? []),
+    );
+    for (const { name, rows } of places) {
+      if (rows.count) counts[name] = await rows.count();
+    }
+    return counts;
   }
 
   /**
@@ -94,16 +104,11 @@ export class EncryptionAdminService {
 
   /** The current keys and, wherever values are under them, the rows still on an older one in every tenant. */
   async status() {
-    const scopes = await this.eachScope(async (tenantId) => {
-      const counts: { name: string; stale: number; clear: number }[] = [];
-      for (const { name, rows } of this.placesOf(tenantId)) {
-        counts.push({ name, ...(await rows.count()) });
-      }
-      return counts;
-    });
-    const counted = scopes.flat();
+    const scopes = await this.eachScope((tenantId) =>
+      this.counts(this.placesOf(tenantId)),
+    );
     const columns = this.places().map(({ name, blindIndex, rows }) => {
-      const counts = counted.filter((entry) => entry.name === name);
+      const counts = scopes.flatMap((scope) => scope[name] ?? []);
       return {
         column: name,
         blindIndex,
@@ -148,12 +153,10 @@ export class EncryptionAdminService {
   }
 
   private async anyToMove(tenantId: string | null) {
-    for (const { rows } of this.placesOf(tenantId)) {
-      if (!rows.reseal) continue;
-      const { stale, clear } = await rows.count();
-      if (stale + clear > 0) return true;
-    }
-    return false;
+    const counts = await this.counts(
+      this.placesOf(tenantId).filter(({ rows }) => rows.reseal),
+    );
+    return Object.values(counts).some(({ stale, clear }) => stale + clear > 0);
   }
 
   /** One pass in the current scope (`tenantId`'s, null outside every one): what a job does. */

@@ -108,8 +108,9 @@ describe('encryption', () => {
     const after = await boot([key(), oldData], [key(), oldIndex]);
     const rotated = after.get(EncryptionService);
     const reencryption = after.get(ReencryptionService);
-    const entry = rotated.columns()[0];
-    expect(await reencryption.stale(db, entry)).toBe(1);
+    expect(await reencryption.count(db)).toEqual({
+      'e2e_encryption_people.national_id': { stale: 1, clear: 0 },
+    });
     // Old rows are still found, and still open.
     expect(
       await db
@@ -120,6 +121,9 @@ describe('encryption', () => {
 
     expect(await reencryption.run(db)).toEqual({ rewritten: 1, failed: 0 });
     expect(await reencryption.run(db)).toEqual({ rewritten: 0, failed: 0 });
+    expect(await reencryption.count(db)).toEqual({
+      'e2e_encryption_people.national_id': { stale: 0, clear: 0 },
+    });
     const [moved] = await db
       .select()
       .from(people)
