@@ -84,6 +84,7 @@ A package that stores values under the data keys in tables of its own (webhook e
 - [modules/encryption-admin](../../modules/encryption-admin/README.md) moves every column and store to the new key.
 - **Remove an old key only once it says nothing is stale.**
 - Re-encryption (`ReencryptionService.run(db)`) works 500 rows at a time and is safe to run again. A value that does not open is reported, never changed.
+- `ReencryptionService.count(db)` says, by column, how many rows are on an old key (`stale`) and in the clear (`clear`), in one statement for all of them. Like `run()`, it sees the current tenant's rows only.
 
 ## How it works
 
