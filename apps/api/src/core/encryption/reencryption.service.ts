@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   and,
   asc,
-  count,
   eq,
   gt,
   isNotNull,
@@ -10,6 +9,7 @@ import {
   not,
   notLike,
   or,
+  sql,
 } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
@@ -48,28 +48,28 @@ export class ReencryptionService {
     return result;
   }
 
-  /** How many rows of `entry` are still on an old key or format. */
-  stale(db: Database, entry: EncryptedColumn) {
-    return this.count(db, entry, this.staleWhere(entry));
-  }
-
-  /** How many rows of `entry` are in the clear, from before there were keys: they need none. */
-  clear(db: Database, entry: EncryptedColumn) {
-    return this.count(db, entry, this.clearWhere(entry));
-  }
-
-  private async count(
-    db: Database,
-    entry: EncryptedColumn,
-    where: SQL | undefined,
-  ) {
-    if (!where) return 0;
-    // Counted by the database: the hourly schedule asks it of every column in every tenant.
-    const [row] = await db
-      .select({ n: count() })
-      .from(entry.table)
-      .where(where);
-    return row?.n ?? 0;
+  /**
+   * By column name, how many of its rows are still on an old key or format
+   * (`stale`), and how many are in the clear, from before there were keys
+   * (`clear`: they need none). One statement for all the columns, as it is
+   * asked again in every tenant.
+   */
+  async count(db: Database, columns = this.encryption.columns()) {
+    if (columns.length === 0) return {};
+    const rows = (entry: EncryptedColumn, where: SQL | undefined) =>
+      where ? db.$count(entry.table, where) : sql<number>`0`;
+    const counts = Object.fromEntries(
+      columns.map((entry) => [
+        entry.name,
+        {
+          stale: rows(entry, this.staleWhere(entry)),
+          clear: rows(entry, this.clearWhere(entry)),
+        },
+      ]),
+    );
+    // Each count reads its own table: the builder still asks for a FROM.
+    const [counted] = await db.select(counts).from(sql`(select 1)`);
+    return counted!;
   }
 
   private async column(db: Database, entry: EncryptedColumn) {

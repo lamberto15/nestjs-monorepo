@@ -28,7 +28,7 @@ To change a key, follow [changing the encryption keys](../../../../../docs/encry
 | `GET /v1/encryption/status` | Operators, `Access.manageEncryption` | Current key ids; per column or store, rows on an older key (`staleRows`, with `waitsFor`) and rows in the clear (`clearRows`). |
 | `POST /v1/encryption/reencryption` | Operators, `Access.manageEncryption` | Queues the jobs now (`{ queued }`). Audited. |
 
-`status` reads each tenant in turn. Do not poll it.
+`status` reads each tenant in turn, one statement for all its encrypted columns: a request runs as the app's role, which sees one tenant at a time. So it takes longer with more tenants. Do not poll it.
 
 ## Limits
 

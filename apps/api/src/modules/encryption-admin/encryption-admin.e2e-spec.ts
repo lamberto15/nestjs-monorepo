@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { seededAdmin, tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
 import { encryptedNotes } from '../../../test/fixtures/encrypted-notes.tables.js';
+import { captured } from '../../../test/query-plans.js';
 import { webhookModules } from '../../../test/webhooks.js';
 import type { Database } from '../../core/database/database.js';
 import { EncryptedColumns } from '../../core/encryption/encrypted-columns.js';
@@ -21,6 +22,7 @@ import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Secrets } from '../../core/secrets/secrets.service.js';
 import { appSecrets } from '../../core/secrets/secrets.tables.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
+import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { SharedWorkflowsModule } from '../../core/workflows/workflows.module.js';
 import { auditLog } from '../../iam/audit/audit.tables.js';
 import { SettingsModule } from '../settings/settings.module.js';
@@ -116,6 +118,21 @@ describe('encryption admin (e2e)', () => {
   let hook: { id: string; secret: string };
   const db = () => app.get<Database>(getDrizzleToken());
 
+  /** Senders of `tenantId`, each with a secret under the app's current key. */
+  const addSenders = (tenantId: string, ...names: string[]) =>
+    app.get(Tenancy).run(tenantId, () =>
+      db()
+        .insert(incomingWebhookSenders)
+        .values(
+          names.map((name) => ({
+            name,
+            secret: app
+              .get(EncryptionService)
+              .encrypt(incomingWebhookSenders.secret, name, tenantId),
+          })),
+        ),
+    );
+
   beforeAll(async () => {
     app = await boot(keys.old);
     operator = (await seededAdmin(app)).headers;
@@ -147,8 +164,14 @@ describe('encryption admin (e2e)', () => {
             "the sender's",
             tenantA,
           ),
+          previousSecret: encryption.encrypt(
+            incomingWebhookSenders.previousSecret,
+            'the one before',
+            tenantA,
+          ),
         }),
     );
+    await addSenders(tenantB, 'erp', 'crm');
     await app.get(Tenancy).run(tenantA, () =>
       db()
         .insert(settingOverrides)
@@ -235,7 +258,8 @@ describe('encryption admin (e2e)', () => {
     expect(JSON.stringify(before)).not.toContain(keys.fresh.data);
     expect(stale(before)).toEqual([
       ['app_secrets.value', expect.any(Number)],
-      ['incoming_webhook_senders.secret', 1],
+      ['incoming_webhook_senders.previous_secret', 1],
+      ['incoming_webhook_senders.secret', 3],
       ['nest_webhooks.endpoints.secrets', 1],
       ['nest_workflows', expect.any(Number)],
       ['platform_setting_values.secret', 1],
@@ -247,6 +271,33 @@ describe('encryption admin (e2e)', () => {
       before.columns.find((entry) => entry.column === 'app_secrets.value'),
     ).toMatchObject({ clearRows: 1 });
     expect(await printed()).toMatch(/\nNot up to date: run keys:reencrypt.*$/);
+  });
+
+  it('asks each tenant once, for all its encrypted columns together', async () => {
+    // Under the current key already: not one of the counted.
+    await addSenders(tenantB, 'current');
+    let answer!: Status;
+    const statements = await captured(async () => {
+      answer = await status();
+    });
+    expect(stale(answer)).toEqual(
+      expect.arrayContaining([
+        ['incoming_webhook_senders.previous_secret', 1],
+        ['incoming_webhook_senders.secret', 3],
+        ['setting_overrides.secret', 1],
+        ['test_encrypted_notes.body', 2],
+      ]),
+    );
+
+    const counts = statements.filter(
+      ({ text }) => text.includes('count(*)') && !text.includes('nest_'),
+    );
+    const everyTenant = await db().select({ id: tenants.id }).from(tenants);
+    expect(everyTenant.length).toBeGreaterThan(2);
+    // One more outside every tenant, for the columns of none.
+    expect(counts.map(({ tenantId }) => tenantId).sort()).toEqual(
+      ['', ...everyTenant.map(({ id }) => id)].sort(),
+    );
   });
 
   it('moves every value it can to the current key, and says not yet while a workflow holds the old one', async () => {
