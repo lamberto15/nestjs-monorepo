@@ -15,7 +15,7 @@ How a tenant is made, run and deleted: sign-up, switching tenant, the operators'
 - **Deactivation** ends the tenant's sessions and refresh tokens, and closes its realtime sockets. Its API keys and jobs stop. Nothing is deleted, and reactivating revives no old session.
 - **Deletion** waits `TENANT_DELETION_GRACE_DAYS`, then a nightly job (04:30 UTC) erases it. The accounts stay.
 - **Unverified sign-ups' tenants** are erased after 7 days (nightly, 04:15 UTC).
-- **Custom domains** need two DNS records, both on the Branding page: a CNAME that leads the hostname to the app (the host of `APP_URL`), and a TXT record `_app-verification.<hostname>` that proves it. A verified host routes to its tenant.
+- **Custom domains** need two DNS records, both on the Branding page: a CNAME that leads the hostname to the app (the host of `APP_URL`), and a TXT record `_app-verification.<hostname>` that proves it. A verified host routes to its tenant. A session there acts in that tenant only: a member of several switches on the app's own host, and somebody who is no member acts in none (the web app says so).
 - **Verified is not yet reachable.** A verified hostname without an address says so in `lastError`. Where the address leads is not checked: behind a proxy it is another's.
 - **Domains are checked again every night** (02:15 UTC). A record that is gone ends the routing; a failed lookup changes nothing.
 
@@ -61,7 +61,7 @@ For moving a tenant to its own server (modules/tenant-move):
 | Route | Who | Does |
 |---|---|---|
 | `POST /v1/auth/sign-up` | public | Makes an account. Always 202. 403 `sign_up_closed`, 400 `password_breached` or `password_too_short`. |
-| `GET /v1/auth/tenants` | users | Your tenants, last chosen first. While impersonating, only that one. |
+| `GET /v1/auth/tenants` | users | Your tenants, last chosen first. While impersonating, or on a tenant's own domain, only the current one. |
 | `POST /v1/auth/tenant` | browser session | Switches tenant. 404 `tenant_not_found`, 403 `not_while_impersonating`. |
 | `GET /v1/tenants` | operators, `Access.manageTenants` | All tenants, newest first, with filters and paging. |
 | `GET /v1/tenants/{id}` | the same | One tenant, with an `ETag`. |

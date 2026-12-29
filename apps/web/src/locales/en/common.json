@@ -160,7 +160,8 @@
     },
     "tenants": {
       "title": "Organizations",
-      "switch": "Switch organization"
+      "switch": "Switch organization",
+      "outside": "You are not in an organization here, so there is nothing to show. Ask an administrator for an invitation, or sign out and use another account."
     },
     "impersonation": {
       "banner": "You are acting as {{user}} (signed in as {{administrator}}).",

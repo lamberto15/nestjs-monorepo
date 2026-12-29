@@ -13,10 +13,12 @@ import { tenancyConfig } from '../../core/tenancy/tenancy.config.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { authConfig } from '../auth/auth.config.js';
+import { requestHostname } from '../auth/host-tenant.js';
 import { notWhileImpersonating } from '../auth/impersonation.js';
 import { isOperatorSlug } from '../auth/operator-only.js';
 import type { UserPrincipal } from '../auth/principal.js';
 import { UsersRepository } from '../auth/users.repository.js';
+import { TenantDomainsService } from './tenant-domains.service.js';
 import { TenantsRepository } from './tenants.repository.js';
 
 /**
@@ -33,6 +35,7 @@ export class TenantSwitchService {
     private readonly sessions: SessionService,
     private readonly tenancy: Tenancy,
     private readonly audit: AuditService,
+    private readonly domains: TenantDomainsService,
     @Inject(authConfig.KEY)
     private readonly auth: ConfigType<typeof authConfig>,
     @Inject(tenancyConfig.KEY)
@@ -43,16 +46,20 @@ export class TenantSwitchService {
    * The user's tenants (active memberships of active tenants, the last
    * chosen first), `current` the one they act in. While impersonating,
    * only that one: the person's other tenants are not the administrator's
-   * to see.
+   * to see. On a tenant's own domain too: a session there acts in no other.
    */
-  async tenantsOf(user: UserPrincipal) {
+  async tenantsOf(user: UserPrincipal, host?: string) {
+    const hostname = requestHostname(host);
+    const currentOnly =
+      !!user.impersonator ||
+      (!!hostname && (await this.domains.tenantOfHost(hostname)) !== null);
     const rows = await this.users.memberships(user.id);
     const single =
       this.tenancyMode.mode === 'single'
         ? (await this.tenancy.soleTenant()).id
         : undefined;
     return rows
-      .filter((row) => !user.impersonator || row.id === user.tenantId)
+      .filter((row) => !currentOnly || row.id === user.tenantId)
       .map((row) => ({
         id: row.id,
         slug: row.slug,
