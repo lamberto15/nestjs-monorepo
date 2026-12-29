@@ -17419,7 +17419,32 @@
                           },
                           "lastError": {
                             "nullable": true,
+                            "description": "What the last check found wrong; a verified domain too.",
                             "type": "string"
+                          },
+                          "address": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "CNAME"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "name",
+                              "value"
+                            ],
+                            "additionalProperties": false,
+                            "description": "The DNS record that leads the hostname to the app."
                           },
                           "record": {
                             "type": "object",
@@ -17443,7 +17468,7 @@
                               "value"
                             ],
                             "additionalProperties": false,
-                            "description": "The DNS record to publish, then ask for the check."
+                            "description": "The DNS record that proves the hostname; then ask for the check."
                           },
                           "createdAt": {
                             "type": "string",
@@ -17458,6 +17483,7 @@
                           "verifiedAt",
                           "lastCheckedAt",
                           "lastError",
+                          "address",
                           "record",
                           "createdAt"
                         ],
@@ -17486,7 +17512,7 @@
         ]
       },
       "post": {
-        "description": "Answers the TXT record to publish; then POST /branding/domains/{id}/verify. Never an IP, a port, a reserved name or the app’s own domain.",
+        "description": "Answers the two DNS records to publish; then POST /branding/domains/{id}/verify. Never an IP, a port, a reserved name or the app’s own domain.",
         "operationId": "TenantDomainsController_create_v1",
         "parameters": [],
         "requestBody": {
@@ -17543,7 +17569,32 @@
                     },
                     "lastError": {
                       "nullable": true,
+                      "description": "What the last check found wrong; a verified domain too.",
                       "type": "string"
+                    },
+                    "address": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "CNAME"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "name",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The DNS record that leads the hostname to the app."
                     },
                     "record": {
                       "type": "object",
@@ -17567,7 +17618,7 @@
                         "value"
                       ],
                       "additionalProperties": false,
-                      "description": "The DNS record to publish, then ask for the check."
+                      "description": "The DNS record that proves the hostname; then ask for the check."
                     },
                     "createdAt": {
                       "type": "string",
@@ -17582,6 +17633,7 @@
                     "verifiedAt",
                     "lastCheckedAt",
                     "lastError",
+                    "address",
                     "record",
                     "createdAt"
                   ],

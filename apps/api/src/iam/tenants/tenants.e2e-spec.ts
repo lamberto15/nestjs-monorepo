@@ -19,6 +19,7 @@ import {
 import { cookieOf, createUser, signIn } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import type { Database } from '../../core/database/database.js';
+import { httpConfig } from '../../core/http/http.config.js';
 import { Events, OnDomainEvent } from '../../core/outbox/events.js';
 import { SharedOutboxModule } from '../../core/outbox/outbox.module.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
@@ -26,6 +27,7 @@ import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { tenants } from '../../core/tenancy/tenancy.tables.js';
 import { roles } from '../access/access.tables.js';
 import { RolesService } from '../access/roles.service.js';
+import { SystemContext } from '../access/system-context.js';
 import { BreachedPasswordsService } from '../account/breached-passwords.service.js';
 import { type AuthConfig, authConfig } from '../auth/auth.config.js';
 import { memberships, sessions, users } from '../auth/auth.tables.js';
@@ -43,9 +45,16 @@ import {
   tenantDeactivated,
 } from './tenants.events.js';
 import { TenantsModule } from './tenants.module.js';
+import { TENANT_DOMAINS_JOB } from './tenants.permissions.js';
 import { TenantsRepository } from './tenants.repository.js';
 import { TenantsService } from './tenants.service.js';
 import { tenantLifecycle } from './tenants.tables.js';
+
+const dns = vi.hoisted(() => ({ resolveTxt: vi.fn(), lookup: vi.fn() }));
+vi.mock('node:dns/promises', async (original) => ({
+  ...(await original<typeof import('node:dns/promises')>()),
+  ...dns,
+}));
 
 const OPS = await vi.hoisted(async () => {
   const slug = `ops-${process.pid}-${Date.now()}`;
@@ -707,6 +716,11 @@ describe('tenants (e2e)', () => {
     expect(added.json()).toMatchObject({
       hostname,
       verified: false,
+      address: {
+        type: 'CNAME',
+        name: hostname,
+        value: new URL(app.get(httpConfig.KEY).appUrl).hostname,
+      },
       record: { type: 'TXT', name: `_app-verification.${hostname}` },
     });
     const listed = await call('GET', '/v1/branding/domains', headers);
@@ -743,5 +757,50 @@ describe('tenants (e2e)', () => {
       headers,
     );
     expect(removed.statusCode).toBe(204);
+  });
+
+  it('routes a proved domain, says when it leads nowhere, and drops it once the proof is gone', async () => {
+    const { tenantId } = other;
+    const { headers } = other.admin;
+    const domains = app.get(TenantDomainsService);
+    const hostname = `own-${randomUUID().slice(0, 8)}.example.com`;
+    const added = await call('POST', '/v1/branding/domains', headers, {
+      hostname,
+    });
+    const { id, record } = added.json();
+    const check = async () => {
+      await app
+        .get(SystemContext)
+        .run(TENANT_DOMAINS_JOB, (system) => domains.verify(system, id), {
+          transaction: false,
+          tenantId,
+        });
+      const listed = await call('GET', '/v1/branding/domains', headers);
+      return listed.json().items.find((d: { id: string }) => d.id === id);
+    };
+    const gone = Object.assign(new Error('no'), { code: 'ENOTFOUND' });
+
+    dns.resolveTxt.mockResolvedValue([[record.value]]);
+    dns.lookup.mockRejectedValue(gone);
+    expect(await check()).toMatchObject({
+      verified: true,
+      lastError: 'The hostname has no address yet: publish its CNAME record.',
+    });
+    expect(await domains.tenantOfHost(hostname)).toBe(tenantId);
+
+    // An address, or a lookup that failed: nothing to say.
+    dns.lookup.mockRejectedValue(
+      Object.assign(new Error('later'), { code: 'EAI_AGAIN' }),
+    );
+    expect(await check()).toMatchObject({ verified: true, lastError: null });
+    dns.lookup.mockResolvedValue({ address: '192.0.2.1', family: 4 });
+    expect(await check()).toMatchObject({ verified: true, lastError: null });
+
+    dns.resolveTxt.mockRejectedValue(gone);
+    expect(await check()).toMatchObject({
+      verified: false,
+      lastError: 'DNS lookup failed: ENOTFOUND',
+    });
+    expect(await domains.tenantOfHost(hostname)).toBeNull();
   });
 });

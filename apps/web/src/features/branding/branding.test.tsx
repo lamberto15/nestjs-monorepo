@@ -300,6 +300,11 @@ describe('custom domains', () => {
     verifiedAt: null,
     lastCheckedAt: null,
     lastError: null,
+    address: {
+      type: 'CNAME' as const,
+      name: 'app.example.com',
+      value: 'api.example.org',
+    },
     record: {
       type: 'TXT' as const,
       name: '_app-verification.app.example.com',
@@ -341,7 +346,7 @@ describe('custom domains', () => {
     return calls;
   }
 
-  it('adds a hostname, shows the record to publish, checks it and removes it', async () => {
+  it('adds a hostname, shows both records to publish, checks them and removes it', async () => {
     const calls = useDomainsApi();
     const user = userEvent.setup();
     await renderApp('/branding');
@@ -355,10 +360,12 @@ describe('custom domains', () => {
       await screen.findByText('_app-verification.app.example.com'),
     ).toBeInTheDocument();
     expect(screen.getByText('app-verification=token')).toBeInTheDocument();
+    expect(screen.getByText('CNAME record name')).toBeInTheDocument();
+    expect(screen.getByText('api.example.org')).toBeInTheDocument();
     expect(screen.getByText('Not verified')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Check the record' }));
+    await user.click(screen.getByRole('button', { name: 'Check the records' }));
     await findToast(
-      'Looking the record up. Reload in a moment to see the result.',
+      'Looking the records up. Reload in a moment to see the result.',
     );
     expect(calls.verified).toEqual([domain.id]);
     await user.click(

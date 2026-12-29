@@ -1901,7 +1901,7 @@ export interface paths {
         put?: never;
         /**
          * Add a domain to prove
-         * @description Answers the TXT record to publish; then POST /branding/domains/{id}/verify. Never an IP, a port, a reserved name or the app’s own domain.
+         * @description Answers the two DNS records to publish; then POST /branding/domains/{id}/verify. Never an IP, a port, a reserved name or the app’s own domain.
          */
         post: operations["TenantDomainsController_create_v1"];
         delete?: never;
@@ -17045,8 +17045,16 @@ export interface operations {
                             verifiedAt: string | null;
                             /** Format: date-time */
                             lastCheckedAt: string | null;
+                            /** @description What the last check found wrong; a verified domain too. */
                             lastError: string | null;
-                            /** @description The DNS record to publish, then ask for the check. */
+                            /** @description The DNS record that leads the hostname to the app. */
+                            address: {
+                                /** @enum {string} */
+                                type: "CNAME";
+                                name: string;
+                                value: string;
+                            };
+                            /** @description The DNS record that proves the hostname; then ask for the check. */
                             record: {
                                 /** @enum {string} */
                                 type: "TXT";
@@ -17091,8 +17099,16 @@ export interface operations {
                         verifiedAt: string | null;
                         /** Format: date-time */
                         lastCheckedAt: string | null;
+                        /** @description What the last check found wrong; a verified domain too. */
                         lastError: string | null;
-                        /** @description The DNS record to publish, then ask for the check. */
+                        /** @description The DNS record that leads the hostname to the app. */
+                        address: {
+                            /** @enum {string} */
+                            type: "CNAME";
+                            name: string;
+                            value: string;
+                        };
+                        /** @description The DNS record that proves the hostname; then ask for the check. */
                         record: {
                             /** @enum {string} */
                             type: "TXT";

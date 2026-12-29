@@ -15,7 +15,8 @@ How a tenant is made, run and deleted: sign-up, switching tenant, the operators'
 - **Deactivation** ends the tenant's sessions and refresh tokens, and closes its realtime sockets. Its API keys and jobs stop. Nothing is deleted, and reactivating revives no old session.
 - **Deletion** waits `TENANT_DELETION_GRACE_DAYS`, then a nightly job (04:30 UTC) erases it. The accounts stay.
 - **Unverified sign-ups' tenants** are erased after 7 days (nightly, 04:15 UTC).
-- **Custom domains** are proved by a TXT record `_app-verification.<hostname>`. A verified host routes to its tenant.
+- **Custom domains** need two DNS records, both on the Branding page: a CNAME that leads the hostname to the app (the host of `APP_URL`), and a TXT record `_app-verification.<hostname>` that proves it. A verified host routes to its tenant.
+- **Verified is not yet reachable.** A verified hostname without an address says so in `lastError`. Where the address leads is not checked: behind a proxy it is another's.
 - **Domains are checked again every night** (02:15 UTC). A record that is gone ends the routing; a failed lookup changes nothing.
 
 ## Use it
@@ -69,7 +70,7 @@ For moving a tenant to its own server (modules/tenant-move):
 | `POST /v1/tenants/{id}/deletion` | the same, recent sign-in | Send the `slug` to confirm (400 otherwise). Deactivates now, erases later. 409 `operator_tenant`. |
 | `DELETE /v1/tenants/{id}/deletion` | the same | Cancels; the tenant stays deactivated. 404 none pending, 409 `tenant_deletion_started`. |
 | `GET /v1/branding/domains` | `Access.manageDomains` | The tenant's domains. |
-| `POST /v1/branding/domains` | the same, recent sign-in | Adds a hostname and gives the TXT record. 400 `invalid_hostname`, 409 `domain_exists` or `branding_locked`, 404 `feature_off`. |
+| `POST /v1/branding/domains` | the same, recent sign-in | Adds a hostname and gives its two DNS records (`address`, `record`). 400 `invalid_hostname`, 409 `domain_exists` or `branding_locked`, 404 `feature_off`. |
 | `POST /v1/branding/domains/{id}/verify` | the same, recent sign-in | Queues the check. 409 `branding_locked`, 404 (also `feature_off`). |
 | `DELETE /v1/branding/domains/{id}` | the same, recent sign-in | Removes it; the host names no tenant. |
 
@@ -90,6 +91,8 @@ A non-operator gets 403 `operator_required` on `/v1/tenants`, whatever their rol
 - **Sign-up limits:** 5 per address and email, and 5 per email from anywhere, in 15 minutes; 10 a minute per address. A bot check applies when on.
 - **Never `administrator`** in `SIGN_UP_ROLES`.
 - **A domain** is never an IP, a port, a reserved name or the host of `APP_URL` or one under it.
+- **The edge is yours to set up.** Whatever stands in front of the API must answer on each hostname, with a certificate for it, and pass the `Host` header on.
+- **The top of a domain** (`example.com`) takes no CNAME: use the DNS provider's ALIAS or flattening there, or a hostname under it.
 - **One domain, one tenant:** a second tenant proving it gets an error on the check.
 
 ## Remove it
