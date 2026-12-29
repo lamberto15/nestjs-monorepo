@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, Ip, Post, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Ip,
+  Post,
+  Res,
+} from '@nestjs/common';
 import {
   CurrentSession,
   CurrentUser,
@@ -46,11 +55,14 @@ export class TenantSwitchController {
   @ApiOperation({
     summary: 'The tenants you belong to',
     description:
-      'The active memberships of active tenants, the last chosen first. `current` is the one this session acts in. While impersonating, only that one.',
+      'The active memberships of active tenants, the last chosen first. `current` is the one this session acts in. While impersonating, or on a tenant’s own domain, only that one.',
   })
   @ApiOkResponse({ standardSchema: listSchema(myTenantSchema) })
-  async tenants(@CurrentUser() user: UserPrincipal) {
-    return { items: await this.switcher.tenantsOf(user) };
+  async tenants(
+    @CurrentUser() user: UserPrincipal,
+    @Headers('host') host: string | undefined,
+  ) {
+    return { items: await this.switcher.tenantsOf(user, host) };
   }
 
   @SessionOnly()

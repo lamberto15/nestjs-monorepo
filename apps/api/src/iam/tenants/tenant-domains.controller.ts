@@ -61,7 +61,7 @@ export class TenantDomainsController {
   @ApiOperation({
     summary: 'Add a domain to prove',
     description:
-      'Answers the TXT record to publish; then POST /branding/domains/{id}/verify. Never an IP, a port, a reserved name or the app’s own domain.',
+      'Answers the two DNS records to publish; then POST /branding/domains/{id}/verify. Never an IP, a port, a reserved name or the app’s own domain.',
   })
   @ApiCreatedResponse({ standardSchema: domainSchema })
   @ApiBadRequestResponse({ description: '`invalid_hostname` on `hostname`.' })

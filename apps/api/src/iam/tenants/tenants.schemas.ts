@@ -102,14 +102,26 @@ export const domainSchema = z.object({
   verified: z.boolean(),
   verifiedAt: z.iso.datetime().nullable(),
   lastCheckedAt: z.iso.datetime().nullable(),
-  lastError: z.string().nullable(),
+  lastError: z
+    .string()
+    .nullable()
+    .describe('What the last check found wrong; a verified domain too.'),
+  address: z
+    .object({
+      type: z.literal('CNAME'),
+      name: z.string(),
+      value: z.string(),
+    })
+    .describe('The DNS record that leads the hostname to the app.'),
   record: z
     .object({
       type: z.literal('TXT'),
       name: z.string(),
       value: z.string(),
     })
-    .describe('The DNS record to publish, then ask for the check.'),
+    .describe(
+      'The DNS record that proves the hostname; then ask for the check.',
+    ),
   createdAt: z.iso.datetime(),
 });
 
