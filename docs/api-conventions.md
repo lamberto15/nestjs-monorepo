@@ -213,6 +213,7 @@ See [core/throttling](../apps/api/src/core/throttling/README.md).
 - A write from any other website's page is a 403, on all routes (CSRF protection).
 - Requests with no `Origin` or `Sec-Fetch-Site` (curl, other servers, webhooks) are not affected.
 - A route another site must post to (a SAML sign-in) is added to `csrfExclusions` by its module, and authenticates the post itself.
+- Routes that any website's page may call, with a token and never the cookie, are named in `crossOriginRoutes` by their module ([core/http](../apps/api/src/core/http/README.md#use-it)).
 
 ## Security headers
 

@@ -14,7 +14,7 @@ The conventions every route shares: errors, validation, responses, lists, securi
 - **Responses are checked** against the schema the route documents. Undeclared keys are dropped. A response off its schema is a 500, with the route and keys in the log. `?fields=` and `?include=` responses are not checked.
 - **Every request has an `X-Request-Id`**: the caller's if safe (8 to 128 characters of letters, digits, `.`, `_`, `:`, `-`), else a new UUID.
 - **Security:** security headers (HSTS for two years, subdomains included), CORS, CSRF protection and proxy trust.
-  - A write from another website's page is a 403, except from `CORS_ORIGINS`. Callers that send no `Origin` or `Sec-Fetch-Site` are unaffected.
+  - A write from another website's page is a 403, except from `CORS_ORIGINS` and on `crossOriginRoutes`. Callers that send no `Origin` or `Sec-Fetch-Site` are unaffected.
 - **Routes are versioned in the URL** (`/v1`). Version-neutral ones use `VERSION_NEUTRAL`.
 - **Responses are gzipped**, except server-sent events.
 
@@ -46,6 +46,17 @@ create(@Body({ schema: createInvoiceSchema }) dto: CreateInvoiceDto) {
 | Add a key to `GET /v1/features` | `@Feature({ name: schema })` on a `FeatureSwitch` provider, or `switchFeature()` ([modules/features](../../modules/features/README.md)) |
 | Hide a route from MCP and the AI assistant | `@AgentExclude()`: use it on streaming, binary or sensitive routes |
 | Let another site post to a route | `csrfExclusions` (the route must authenticate the post itself) |
+| Let any website's page call your routes with a token | `crossOriginRoutes` (below) |
+
+Some routes are for pages you don't know in advance: a widget on a customer's website, which calls the API with a token its server asked for. Name them when your module's file loads:
+
+```ts
+crossOriginRoutes.set('widgets', { path: 'widgets', version: '1' }); // /v1/widgets and all below it
+```
+
+- Every origin may call them, and the browser sends no cookie with such a call. An origin in `CORS_ORIGINS` keeps its cookie there.
+- They are outside the CSRF protection, so each must refuse the session cookie: take a delegated principal ([iam/auth](../../iam/auth/README.md)) or check a token yourself.
+- To let in only the websites a tenant names, compare `Origin` with your own setting where you check the token.
 
 For a URL a tenant gives you, fetch with `safeFetch()` (`safe-fetch.ts`), which guards against server-side request forgery:
 
