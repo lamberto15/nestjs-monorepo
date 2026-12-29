@@ -3,6 +3,7 @@ import { ConfigModule, type ConfigType } from '@nestjs/config';
 import { DrizzleModule } from '@nestjs/drizzle';
 import { type LockClock, LocksModule } from '@nestjs/locks';
 import { ScheduleModule } from '@nestjs/schedule';
+import { context, ROOT_CONTEXT } from '@opentelemetry/api';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { databaseConfig } from '../database/database.config.js';
@@ -18,12 +19,16 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
  * wall-clock `Date.now()`, so an NTP or VM clock step can prematurely abort
  * a lease or extend one past PostgreSQL's expiry. `performance.now()` is
  * monotonic and matches every relative deadline calculation in the package.
+ *
+ * Its timers fire outside any trace: `@OnOneInstance()` renews its lease for as
+ * long as the process is up, and every renewal would be a part of the trace of
+ * the run that took it.
  */
 export const monotonicClock: LockClock = {
   now: () => performance.now(),
   setTimeout(callback, ms, options) {
     const delay = Math.min(Math.max(0, ms), MAX_TIMEOUT_MS);
-    const timer = setTimeout(callback, delay);
+    const timer = setTimeout(context.bind(ROOT_CONTEXT, callback), delay);
     if (!options?.ref) {
       timer.unref();
     }
