@@ -21,7 +21,7 @@ HTTPS and certificates are the host's job. In development, `pnpm dev` runs Vite,
 
 Build the web app and point `WEB_ROOT` at it. The Docker image already does.
 
-If you add a route with no version prefix, add its path to `API_PATHS` in `web.config.ts`. Otherwise its GET answers the web app's page.
+If you add a route with no version prefix, add its path to `API_PATHS` in `web.config.ts`. Otherwise its GET answers the web app's page, and its requests are in no trace.
 
 ## Routes
 

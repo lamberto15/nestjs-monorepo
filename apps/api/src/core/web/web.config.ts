@@ -85,7 +85,8 @@ export const webConfig = registerAs('web', () => {
  * The paths the API owns, which never fall back to the web app's page:
  * the versioned routes and the unversioned ones (`VERSION_NEUTRAL`
  * controllers, Swagger UI, the sockets). A new unversioned route is added
- * here, or its GET answers the web app's page.
+ * here, or its GET answers the web app's page and Nestrix leaves its requests
+ * out (core/observability).
  */
 export const API_PATHS =
   /^\/(?:v\d+|health|api|api-json|api-yaml|files|socket\.io|\.well-known|assets)(?:\/|$)/;

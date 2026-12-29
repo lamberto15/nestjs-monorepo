@@ -15,7 +15,7 @@ import { APP_GUARD, NestFactory } from '@nestjs/core';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { createHttpAdapter } from '../http/http-setup.js';
 import { MetricsService } from '../metrics/metrics.service.js';
-import { nestrixInstrument, nestrixModule } from './nestrix.js';
+import { isUntraced, nestrixInstrument, nestrixModule } from './nestrix.js';
 import { traceContext, traceUser } from './trace-user.js';
 import { nestrixEnabled, observeConfigured } from './observability.config.js';
 import {
@@ -49,6 +49,22 @@ describe('switches', () => {
     expect(nestrixEnabled(endpoint)).toBe(true);
     expect(nestrixEnabled({ ...endpoint, ...observe })).toBe(false);
     expect(nestrixEnabled(observe)).toBe(false);
+  });
+});
+
+describe('what is in no trace', () => {
+  const probes = ['/health', '/health/ready'];
+  const web = ['/', '/favicon.ico', '/customers/1', '/assets/index-a1.js'];
+  const api = ['/v1/customers', '/files/a', '/.well-known/security.txt'];
+
+  it("is a health probe, and the web app's own pages and files while it is served", () => {
+    const all = [...probes, ...web, ...api];
+    expect(all.filter((path) => isUntraced(path, '/srv/web'))).toEqual([
+      ...probes,
+      ...web,
+    ]);
+    // An API alone answers them with a 404, which is worth a look.
+    expect(all.filter((path) => isUntraced(path))).toEqual(probes);
   });
 });
 
