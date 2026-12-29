@@ -36,6 +36,7 @@ import { HttpConventionsModule } from './http-conventions.module.js';
 import {
   CORS_EXPOSED_HEADERS,
   createHttpAdapter,
+  crossOriginRoutes,
   MAX_PARAM_LENGTH,
   setupHttp,
 } from './http-setup.js';
@@ -183,17 +184,27 @@ class PingController {
   }
 }
 
+@Controller('widgets')
+class WidgetsController {
+  @Post(':id/answers')
+  answer(@Param('id') id: string) {
+    return { id };
+  }
+}
+
 describe('HTTP conventions (e2e)', () => {
   let app: NestNodeApplication;
 
   beforeAll(async () => {
+    // As the module that owns them does when its file loads.
+    crossOriginRoutes.set('test', { path: 'widgets', version: '1' });
     Object.assign(process.env, { CORS_ORIGINS: WEB, CURSOR_KEYS: CURSOR_KEY });
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ ignoreEnvFile: true }),
         HttpConventionsModule,
       ],
-      controllers: [ThingsController, PingController],
+      controllers: [ThingsController, PingController, WidgetsController],
     }).compile();
     app = moduleRef.createNestApplication<NestNodeApplication>(
       createHttpAdapter(),
@@ -207,6 +218,7 @@ describe('HTTP conventions (e2e)', () => {
     await app.close();
     delete process.env.CORS_ORIGINS;
     delete process.env.CURSOR_KEYS;
+    crossOriginRoutes.delete('test');
   });
 
   const json = (
@@ -693,6 +705,54 @@ describe('HTTP conventions (e2e)', () => {
       });
       expect(trusted.statusCode).toBe(201);
       expect((await json('POST', '/v1/things', body)).statusCode).toBe(201);
+    });
+
+    it("lets any website's page call an open route, without credentials, and no other route", async () => {
+      const headers = {
+        origin: 'https://customer.example.com',
+        'sec-fetch-site': 'cross-site',
+      };
+      const preflight = (url: string, origin = headers.origin) =>
+        app.inject({
+          method: 'OPTIONS',
+          url,
+          headers: {
+            origin,
+            'access-control-request-method': 'POST',
+            'access-control-request-headers': 'authorization,content-type',
+          },
+        });
+      const open = await preflight('/v1/widgets/a/answers');
+      expect(open.statusCode).toBe(204);
+      expect(open.headers['access-control-allow-origin']).toBe('*');
+      expect(open.headers['access-control-allow-headers']).toBe(
+        'authorization,content-type',
+      );
+      expect(open.headers['access-control-allow-credentials']).toBeUndefined();
+      const written = await json(
+        'POST',
+        '/v1/widgets/a/answers?lang=en',
+        '{}',
+        headers,
+      );
+      expect(written.statusCode).toBe(201);
+      expect(written.headers['access-control-allow-origin']).toBe('*');
+
+      // An origin of CORS_ORIGINS keeps its cookie there.
+      const listed = await preflight('/v1/widgets/a/answers', WEB);
+      expect(listed.headers['access-control-allow-origin']).toBe(WEB);
+      expect(listed.headers['access-control-allow-credentials']).toBe('true');
+
+      // Not a route whose path only begins the same, nor any other.
+      for (const url of ['/v1/widgets-admin', '/v1/things', '/widgets']) {
+        const other = await preflight(url);
+        expect(
+          other.headers['access-control-allow-origin'],
+          url,
+        ).toBeUndefined();
+        const refused = await json('POST', url, '{}', headers);
+        expect(refused.statusCode, url).toBe(403);
+      }
     });
   });
 

@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import {
   type INestApplication,
   type NestApplicationOptions,
@@ -100,6 +101,20 @@ export const csrfExclusions = new Map<
 >();
 
 /**
+ * Routes the page of any website may call: with a token of its own in
+ * `Authorization` (one its server asked for), never with the user's cookie.
+ * CORS_ORIGINS is the opposite: a few websites, known in advance, trusted
+ * with the cookie everywhere. The module that owns them adds their path when
+ * its file loads (`{ path: 'widgets', version: '1' }`: `/v1/widgets` and all
+ * below it). Keyed, as csrfExclusions. Each such route refuses the cookie
+ * itself; which websites a tenant lets in is the module's own rule.
+ */
+export const crossOriginRoutes = new Map<
+  string,
+  { path: string; version: string }
+>();
+
+/**
  * What a module must set on the app itself before it listens, which no
  * provider can (modules/realtime: the socket.io adapter, read when the app
  * initializes): the module adds it here when its file loads, and main.ts
@@ -119,6 +134,7 @@ export function setupHttp(app: NestNodeApplication) {
     strict: false,
   });
   const origins = config.corsOrigins;
+  const openRoutes = [...crossOriginRoutes.values()];
 
   // Idle connections outlive the load balancer's, so it never reuses one
   // Node just closed (a 502); headers must be allowed a little longer still.
@@ -145,22 +161,42 @@ export function setupHttp(app: NestNodeApplication) {
   });
 
   // Browser apps on other origins (CORS_ORIGINS) may call the API with the
-  // session cookie. Same-origin apps need nothing.
-  if (origins.length > 0) {
-    app.enableCors({
-      origin: origins,
-      credentials: true,
-      exposedHeaders: [...CORS_EXPOSED_HEADERS],
-      maxAge: 600,
-    });
+  // session cookie, and any website's page the open routes without it.
+  // Same-origin apps need nothing.
+  if (origins.length > 0 || openRoutes.length > 0) {
+    const readable = { exposedHeaders: [...CORS_EXPOSED_HEADERS], maxAge: 600 };
+    const listed = { ...readable, origin: origins, credentials: true };
+    const open = { ...readable, origin: '*' };
+    const openPaths = openRoutes.map(
+      ({ path, version }) => new RegExp(`^/v${version}/${path}(?:[/?]|$)`),
+    );
+    app.enableCors(
+      (
+        { headers, url = '' }: IncomingMessage,
+        done: (error: null, options: typeof listed | typeof open) => void,
+      ) => {
+        const known = origins.includes(headers.origin ?? '');
+        const isOpen = !known && openPaths.some((path) => path.test(url));
+        done(null, isOpen ? open : listed);
+      },
+    );
   }
 
   // Refuses writes from other websites' pages with a 403 on every route.
   // curl, API clients' systems and webhooks send no Origin or Sec-Fetch-Site
-  // and are unaffected. CORS_ORIGINS may write.
+  // and are unaffected. CORS_ORIGINS may write, and anyone on the open routes.
   app.enableCsrfProtection({
     trustedOrigins: origins,
-    exclude: [...csrfExclusions.values()],
+    exclude: [
+      ...csrfExclusions.values(),
+      ...openRoutes.flatMap(({ path, version }) =>
+        [path, `${path}/*rest`].map((below) => ({
+          path: below,
+          version,
+          method: RequestMethod.ALL,
+        })),
+      ),
+    ],
   });
 
   // Per-route JSON body limits (`@JsonBodyLimit()`, body-limit.ts) must run
