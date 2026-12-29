@@ -47,7 +47,7 @@ export const tenantDomains = tenantTable(
     /** Set while the record resolves; cleared when a check no longer finds it. */
     verifiedAt: at('verified_at'),
     lastCheckedAt: at('last_checked_at'),
-    /** Why the last check failed (null once one succeeds). */
+    /** What the last check found wrong (null: nothing). */
     lastError: text('last_error'),
     ...timestamps(),
   },

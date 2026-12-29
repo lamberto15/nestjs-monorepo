@@ -37,7 +37,8 @@ function useDomainMutation<T>(mutationFn: (input: T) => Promise<unknown>) {
 
 /**
  * The tenant's custom domains (apps/api/src/iam/tenants/README.md): a
- * hostname of its own, proved by a TXT record, then served with its brand.
+ * hostname of its own, led here by a CNAME and proved by a TXT record, then
+ * served with its brand.
  * Shown only when the deployment serves them (`enabled`); adding and
  * checking are off while the operators lock the branding.
  */
@@ -195,13 +196,8 @@ function DomainItem(props: {
       <p className="text-sm text-muted-foreground">
         {item.verified ? t('domains.keep') : t('domains.publish')}
       </p>
-      <dl className="grid gap-3 md:grid-cols-2">
-        <CopyValue
-          label={t('domains.recordName', { type: item.record.type })}
-          value={item.record.name}
-        />
-        <CopyValue label={t('domains.recordValue')} value={item.record.value} />
-      </dl>
+      <DnsRecord title={t('domains.address')} record={item.address} />
+      <DnsRecord title={t('domains.proof')} record={item.record} />
       {item.lastError && (
         <p role="status" className="text-sm text-destructive">
           {t('domains.lastError', {
@@ -216,5 +212,22 @@ function DomainItem(props: {
         </p>
       )}
     </li>
+  );
+}
+
+function DnsRecord(props: {
+  title: string;
+  record: { type: string; name: string; value: string };
+}) {
+  const { t } = useTranslation('branding');
+  const { type, name, value } = props.record;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{props.title}</h3>
+      <dl className="grid gap-3 md:grid-cols-2">
+        <CopyValue label={t('domains.recordName', { type })} value={name} />
+        <CopyValue label={t('domains.recordValue', { type })} value={value} />
+      </dl>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { resolveTxt } from 'node:dns/promises';
+import { lookup, resolveTxt } from 'node:dns/promises';
 import { TransactionHost } from '@nestjs-cls/transactional';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
@@ -106,9 +106,31 @@ export class TenantDomainsService implements HostTenants, OnModuleInit {
     return [new URL(this.http.appUrl).hostname];
   }
 
+  private view(row: TenantDomain) {
+    return {
+      id: row.id,
+      hostname: row.hostname,
+      verified: row.verifiedAt !== null,
+      verifiedAt: row.verifiedAt,
+      lastCheckedAt: row.lastCheckedAt,
+      lastError: row.lastError,
+      address: {
+        type: 'CNAME' as const,
+        name: row.hostname,
+        value: this.appHosts()[0]!,
+      },
+      record: {
+        type: 'TXT' as const,
+        name: `${DOMAIN_VERIFICATION_RECORD}.${row.hostname}`,
+        value: row.verificationToken,
+      },
+      createdAt: row.createdAt,
+    };
+  }
+
   async list() {
     const rows = await this.repository.list();
-    return { enabled: this.enabled, items: rows.map(view) };
+    return { enabled: this.enabled, items: rows.map((row) => this.view(row)) };
   }
 
   /** Adds a hostname to prove: the record to publish, then POST …/verify. */
@@ -149,7 +171,7 @@ export class TenantDomainsService implements HostTenants, OnModuleInit {
         details: { hostname },
         ip,
       });
-      return view(created);
+      return this.view(created);
     });
   }
 
@@ -194,6 +216,7 @@ export class TenantDomainsService implements HostTenants, OnModuleInit {
    * (the first to prove it keeps it until its own record goes). Gone: no
    * longer verified, the route goes. A lookup that failed (a timeout)
    * changes nothing but the error: a DNS outage takes no domain away.
+   * Verified and without an address, it says so: nobody can open it yet.
    */
   async verify(actor: Principal, id: string) {
     const row = await this.repository.findById(id);
@@ -213,6 +236,8 @@ export class TenantDomainsService implements HostTenants, OnModuleInit {
         : 'gone';
       if (outcome === 'gone') {
         error = 'The TXT record was not found or holds another value.';
+      } else if (!(await this.hasAddress(row.hostname))) {
+        error = 'The hostname has no address yet: publish its CNAME record.';
       }
     } catch (failure) {
       const code = (failure as { code?: string }).code;
@@ -257,6 +282,19 @@ export class TenantDomainsService implements HostTenants, OnModuleInit {
     });
     if (routed) {
       await this.redis.del(unknownHostKey(row.hostname)).catch(() => 0);
+    }
+  }
+
+  /**
+   * Whether the hostname leads anywhere at all. Not whether it leads here:
+   * behind a proxy or a CDN its address is another's.
+   */
+  private async hasAddress(hostname: string) {
+    try {
+      await lookup(hostname);
+      return true;
+    } catch (failure) {
+      return !GONE.has((failure as { code?: string }).code ?? '');
     }
   }
 
@@ -315,23 +353,6 @@ export class TenantDomainsService implements HostTenants, OnModuleInit {
     }
     return row;
   }
-}
-
-function view(row: TenantDomain) {
-  return {
-    id: row.id,
-    hostname: row.hostname,
-    verified: row.verifiedAt !== null,
-    verifiedAt: row.verifiedAt,
-    lastCheckedAt: row.lastCheckedAt,
-    lastError: row.lastError,
-    record: {
-      type: 'TXT' as const,
-      name: `${DOMAIN_VERIFICATION_RECORD}.${row.hostname}`,
-      value: row.verificationToken,
-    },
-    createdAt: row.createdAt,
-  };
 }
 
 const notFound = () => new NotFoundException(t('tenants.domainNotFound'));
