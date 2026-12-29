@@ -67,22 +67,23 @@ export class PeopleController {
 
 /**
  * The tenant's units, as every member may see them: id, name and place in
- * the tree, for pickers and the names of a `unitId`. Managing units (and
- * their members) stays on /v1/access/organizational-units. Users only.
+ * the tree, for pickers and the names of a `unitId`. An API client reads them
+ * too: it must send a `unitId`, and has nowhere else to find one. Managing
+ * units (and their members) stays on /v1/access/organizational-units.
  */
 @ApiTags('people')
 @ApiCookieAuth('user-session')
 @ApiBearerAuth('user-token')
-@UserOnly()
+@ApiBearerAuth('api-key')
 @Controller('organizational-units')
 export class UnitDirectoryController {
   constructor(private readonly people: PeopleService) {}
 
   @Get()
-  @Can.Anyone() // Any member of the tenant: only the units' ids, names and tree.
+  @Can.Anyone() // Any member or API client of the tenant: only the units' ids, names and tree.
   @ApiOperation({
     summary: "Your tenant's organizational units: names and tree, for pickers",
-    description: `Every organizational unit of your tenant, newest first in cursor pages (\`limit\`: ${DEFAULT_LIMIT} a page by default, ${MAX_LIMIT} at most; follow \`nextCursor\`): its id (what \`unitId\` holds), name, parent and depth, nothing else. \`q\`: a part of the name; \`id=<id>,<id>\`: these units (an id your tenant has no unit of is left out); \`creates=Note\`: those where you may create a note, for the \`unitId\` of a new one, and \`limited\`: whether it must be in one of them. For any member.`,
+    description: `Every organizational unit of your tenant, newest first in cursor pages (\`limit\`: ${DEFAULT_LIMIT} a page by default, ${MAX_LIMIT} at most; follow \`nextCursor\`): its id (what \`unitId\` holds), name, parent and depth, nothing else. \`q\`: a part of the name; \`id=<id>,<id>\`: these units (an id your tenant has no unit of is left out); \`creates=Note\`: those where you may create a note, for the \`unitId\` of a new one, and \`limited\`: whether it must be in one of them. For any member and any API client; a client limited to a unit reads that unit alone.`,
   })
   @ApiOkResponse({ standardSchema: unitsPageSchema })
   @ApiBadRequestResponse({

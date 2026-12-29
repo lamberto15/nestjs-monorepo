@@ -75,7 +75,7 @@ export class PeopleRepository {
   }
 
   /** A page of units (`among` these ids, when given), newest first, one more than the limit. */
-  units(query: UnitsQuery, among?: string[]) {
+  units(query: UnitsQuery, among?: readonly string[]) {
     return this.db
       .select({
         id: organizationalUnits.id,
