@@ -18,6 +18,7 @@ import { BannerStrip } from '@/components/banner-strip';
 import { BottomNav } from '@/components/bottom-nav';
 import { HeaderBreadcrumb } from '@/components/header-breadcrumb';
 import { BreachedPasswordBanner } from '@/components/breached-password-banner';
+import { NoTenantBanner } from '@/components/no-tenant-banner';
 import { OfflineBanner } from '@/components/offline-banner';
 import { ImpersonationBanner } from '@/components/impersonation-banner';
 import { MaintenanceNotice } from '@/components/maintenance-notice';
@@ -122,6 +123,7 @@ function AppLayout() {
             {/* Most urgent first: the strip shows the first one present. */}
             <BannerStrip>
               <OfflineBanner />
+              <NoTenantBanner />
               <BreachedPasswordBanner />
               <ImpersonationBanner />
               <ModeBanner />

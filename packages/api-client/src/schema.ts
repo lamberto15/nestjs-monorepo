@@ -1838,7 +1838,7 @@ export interface paths {
         };
         /**
          * The tenants you belong to
-         * @description The active memberships of active tenants, the last chosen first. `current` is the one this session acts in. While impersonating, only that one.
+         * @description The active memberships of active tenants, the last chosen first. `current` is the one this session acts in. While impersonating, or on a tenant’s own domain, only that one.
          */
         get: operations["TenantSwitchController_tenants_v1"];
         put?: never;

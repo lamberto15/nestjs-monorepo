@@ -788,6 +788,19 @@ describe('tenants (e2e)', () => {
     });
     expect(await domains.tenantOfHost(hostname)).toBe(tenantId);
 
+    // On it, a member of two tenants has the domain's alone to choose from.
+    const both = await createUser(app, { tenantId });
+    await db
+      .insert(memberships)
+      .values({ tenantId: operatorTenantId, userId: both.user.id });
+    const session = (await signIn(app, both.email)).headers;
+    const choices = async (on: Headers) =>
+      (await call('GET', '/v1/auth/tenants', { ...session, ...on }))
+        .json()
+        .items.map((tenant: { id: string }) => tenant.id);
+    expect(await choices({})).toHaveLength(2);
+    expect(await choices({ host: hostname })).toEqual([tenantId]);
+
     // An address, or a lookup that failed: nothing to say.
     dns.lookup.mockRejectedValue(
       Object.assign(new Error('later'), { code: 'EAI_AGAIN' }),
