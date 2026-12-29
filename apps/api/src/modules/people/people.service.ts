@@ -158,9 +158,13 @@ export class PeopleService {
    * (`limited`: in these alone).
    */
   async units(user: Principal, query: UnitsQuery) {
+    const { limitedToUnit, directUnitIds } =
+      await this.access.unitContext(user);
     const among = query.creates
       ? await this.access.unitsFor(user, 'create', query.creates)
-      : undefined;
+      : limitedToUnit
+        ? directUnitIds
+        : undefined;
     const rows = await this.repository.units(query, among);
     const page = toPage(rows, query);
     const ids = page.items.map((unit) => unit.id);

@@ -104,7 +104,7 @@ describe('people (e2e)', () => {
       );
     });
 
-    it('validates the query (400) and is for users only', async () => {
+    it('validates the query (400) and refuses who has not signed in (401)', async () => {
       const plain = await named(`Checker ${tag()}`);
       for (const query of [
         'limit=21',
@@ -286,6 +286,24 @@ describe('people (e2e)', () => {
       ]);
     });
 
+    it('gives an API client the units it may send as unitId: its own alone, when it is limited to one', async () => {
+      const x = tag();
+      const top = await unit(t.admin.headers, `Sales ${x}`);
+      const north = await unit(t.admin.headers, `North ${x}`, top);
+      const seen = async (unitId: string | null) => {
+        const { headers } = await apiClient(app, t.tenantId, { unitId });
+        const res = await get(`/v1/organizational-units?q=${x}`, headers);
+        expect(res.statusCode).toBe(200);
+        return (res.json().items as UnitRef[]).map((row) => row.id);
+      };
+      expect(await seen(null)).toEqual([north, top]);
+      expect(await seen(top)).toEqual([top]);
+      // By id too: what it may not read is absent, not named.
+      const { headers } = await apiClient(app, t.tenantId, { unitId: top });
+      const byId = await get(`/v1/organizational-units?id=${north}`, headers);
+      expect(byId.json().items).toEqual([]);
+    });
+
     it('names with creates= the units where the caller may create one: those a create takes', async () => {
       const elsewhere = await unit(t.admin.headers, `Elsewhere ${tag()}`);
       const { person, unitIds } = await unitCreator(app, t, 2);
@@ -336,7 +354,7 @@ describe('people (e2e)', () => {
       ]);
     });
 
-    it('validates the query (400) and is for users only', async () => {
+    it('validates the query (400) and refuses who has not signed in (401)', async () => {
       const plain = await named(`Plain ${tag()}`);
       for (const query of [
         'q=',
@@ -353,10 +371,6 @@ describe('people (e2e)', () => {
         );
         expect(res.statusCode).toBe(400);
       }
-      const client = await apiClient(app, t.tenantId);
-      expect(
-        (await get('/v1/organizational-units', client.headers)).statusCode,
-      ).toBe(401);
       expect((await get('/v1/organizational-units')).statusCode).toBe(401);
     });
   });
