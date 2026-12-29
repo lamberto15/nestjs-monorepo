@@ -7,6 +7,7 @@ import {
 } from '@nestrix-js/nestjs';
 import { readEnv } from '../config/env.js';
 import { logRedaction } from '../logging/redaction.js';
+import { API_PATHS, webConfig } from '../web/web.config.js';
 import {
   type ObservabilityEnv,
   nestrixEnabled,
@@ -54,6 +55,14 @@ const redactErrors: RedactHook = ({ events, status }) => {
 };
 
 /**
+ * No trace worth keeping: the health probes of every few seconds, and the web
+ * app's own pages and files when this process serves them (`WEB_ROOT`).
+ */
+export const isUntraced = (path: string, webRoot?: string) =>
+  /^\/health(?:\/|$)/.test(path) ||
+  (Boolean(webRoot) && (path.startsWith('/assets/') || !API_PATHS.test(path)));
+
+/**
  * Nestrix reads the endpoint and the collector's credential itself
  * (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` or its
  * `_FILE` secret) and keeps `code`, `state` and other secrets out of the
@@ -61,9 +70,15 @@ const redactErrors: RedactHook = ({ events, status }) => {
  */
 export const nestrixModule = () =>
   NestrixModule.forRootAsync({
-    imports: [ConfigModule.forFeature(observabilityConfig)],
-    inject: [observabilityConfig.KEY],
-    useFactory: (config: ConfigType<typeof observabilityConfig>) => ({
+    imports: [
+      ConfigModule.forFeature(observabilityConfig),
+      ConfigModule.forFeature(webConfig),
+    ],
+    inject: [observabilityConfig.KEY, webConfig.KEY],
+    useFactory: (
+      config: ConfigType<typeof observabilityConfig>,
+      web: ConfigType<typeof webConfig>,
+    ) => ({
       // forRootAsync: when off, its providers are inert and the SDK is never loaded.
       enabled: config.nestrix,
       serviceName: config.serviceName,
@@ -94,8 +109,7 @@ export const nestrixModule = () =>
       // response: recorded there too, the trace list finds the id an error
       // answer quotes (Nestrix records only the request's by default).
       http: { responseHeaders: ['x-request-id'] },
-      // Health probes every few seconds are no trace worth keeping.
-      ignore: { paths: ['/health', /^\/health\//] },
+      ignore: { paths: [(path) => isUntraced(path, web.root)] },
       // Nothing to see in a call of microseconds, nor in a BEGIN or COMMIT:
       // half of a request's spans. The two classes are called around every query.
       // Off, scheduled methods, jobs and outbox handlers still start a trace.

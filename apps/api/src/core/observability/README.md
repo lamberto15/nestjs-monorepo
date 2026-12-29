@@ -7,6 +7,7 @@ Traces, errors and logs for production, sent to NestJS Observe or to Nestrix (or
 - **Two backends, chosen by configuration.** With both set, Observe exports to the OTLP endpoint and Nestrix stays off, so nothing is recorded twice.
 - **NestJS Observe** (hosted): traces, runtime metrics, errors and logs of requests and jobs.
 - **Nestrix** (self-hosted, `@nestrix-js/nestjs`): traces requests by route, database queries, outgoing calls, queue jobs, scheduled runs and outbox handlers, and with `NESTRIX_METHODS=on` each call of your own services, with runtime metrics, over OTLP/HTTP.
+- **Not traced** (Nestrix): the health probes, and the web app's own pages and files while the API serves them (`WEB_ROOT`).
 - **Logs beside traces** (Nestrix): every log line, already redacted, is kept with its trace and exported to `/v1/logs`.
 - **Who made a request** (`TRACE_USERS`): the caller's id as `user.id`. Nestrix also gets `app.principal_kind` (`user`, `client`, `delegated`) and `tenant.id`. A job carries the tenant of the request that queued it.
 - **Only ids:** never an address or a name. A delegated caller's id contains its subject. Observe gets the id alone.

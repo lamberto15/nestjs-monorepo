@@ -34,12 +34,12 @@ const names = await this.people.names(['user:<id>', 'client:<id>']); // Map key 
 
 ## Routes
 
-Every member of the tenant may call them. They are for users only: an API key is refused.
+Every member of the tenant may call them. An API key reads the units, and is refused the people.
 
 | Route | Who | Does |
 | --- | --- | --- |
 | `GET /v1/people` | any member | names and keys, by `q` or by `key` |
-| `GET /v1/organizational-units` | any member | units, newest first, in cursor pages |
+| `GET /v1/organizational-units` | any member, any API client | units, newest first, in cursor pages |
 
 `GET /v1/people`:
 
@@ -53,6 +53,7 @@ Every member of the tenant may call them. They are for users only: an API key is
 - Returns id, type, name, parent and depth.
 - `q`, `id=<id>,<id>`, `limit`, `cursor`.
 - `creates=Invoice`: only units where you may create one, which is what a new record's `unitId` takes ([records](../records/README.md)). `limited` says whether it must be in one of them.
+- An API client limited to a unit gets that unit alone. The others get every unit, whatever their role: a name, never a member.
 
 Both answer 403 `tenant_required` when your session acts in no tenant. Managing units stays on `/v1/access/organizational-units`.
 

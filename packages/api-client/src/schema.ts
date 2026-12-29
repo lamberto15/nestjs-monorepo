@@ -4231,7 +4231,7 @@ export interface paths {
         };
         /**
          * Your tenant's organizational units: names and tree, for pickers
-         * @description Every organizational unit of your tenant, newest first in cursor pages (`limit`: 50 a page by default, 100 at most; follow `nextCursor`): its id (what `unitId` holds), name, parent and depth, nothing else. `q`: a part of the name; `id=<id>,<id>`: these units (an id your tenant has no unit of is left out); `creates=Note`: those where you may create a note, for the `unitId` of a new one, and `limited`: whether it must be in one of them. For any member.
+         * @description Every organizational unit of your tenant, newest first in cursor pages (`limit`: 50 a page by default, 100 at most; follow `nextCursor`): its id (what `unitId` holds), name, parent and depth, nothing else. `q`: a part of the name; `id=<id>,<id>`: these units (an id your tenant has no unit of is left out); `creates=Note`: those where you may create a note, for the `unitId` of a new one, and `limited`: whether it must be in one of them. For any member and any API client; a client limited to a unit reads that unit alone.
          */
         get: operations["UnitDirectoryController_list_v1"];
         put?: never;
