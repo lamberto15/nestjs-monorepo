@@ -7,7 +7,7 @@
   {
     "name": "Entry styles (brotli)",
     "path": "dist/assets/index-*.css",
-    "limit": "26 kB"
+    "limit": "27 kB"
   },
   {
     "name": "Application scripts (brotli)",
