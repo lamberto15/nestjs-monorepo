@@ -264,9 +264,11 @@ export class ApprovalsService {
     );
   }
 
-  /** The principal's Approval.read filter: what they may oversee beside what they take part in. */
-  private oversee(principal: Principal) {
-    return this.access.sqlFilter(principal, 'Approval', 'read');
+  /** The principal's Approval.read filter: what they may oversee beside what they take part in; null without the permission. */
+  private async oversee(principal: Principal) {
+    return (await this.access.can(principal, 'read', 'Approval'))
+      ? this.access.sqlFilter(principal, 'Approval', 'read')
+      : null;
   }
 
   /**
@@ -278,9 +280,13 @@ export class ApprovalsService {
     // The list bound to the caller: assignedToMe, requestedByMe and decidedByMe are theirs.
     const list = approvalList(principal);
     const query = list.parse(raw);
+    // These keep only what the caller takes part in: nothing else to find.
+    const theirs = ['assignedToMe', 'requestedByMe', 'decidedByMe'].some(
+      (filter) => query[filter] === true,
+    );
     const page = await this.repository.page(
       principal,
-      await this.oversee(principal),
+      theirs ? undefined : await this.oversee(principal),
       list.where(query),
       query,
     );

@@ -30,7 +30,7 @@ import { apiClients, users } from '../../iam/auth/auth.tables.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import { notHeld } from '../../iam/holds/holds.tables.js';
 import type { RecordTable } from '../records/record.js';
-import { assignedTo, participates } from './approvals.list.js';
+import { participates, waitsOn } from './approvals.list.js';
 import {
   approvalAssignments,
   approvalEvents,
@@ -179,18 +179,20 @@ export class ApprovalsRepository {
 
   /**
    * What the principal may read: what they take part in, or what
-   * `oversee` (their Approval.read filter) lets through; none: everything.
+   * `oversee` (their Approval.read filter) lets through; none: everything,
+   * null (no such permission): the first alone.
    */
-  private readable(principal: Principal, oversee: SQL | undefined) {
-    return oversee === undefined
-      ? undefined
+  private readable(principal: Principal, oversee: SQL | undefined | null) {
+    if (oversee === undefined) return undefined;
+    return oversee === null
+      ? participates(principal)
       : or(participates(principal), oversee);
   }
 
   /** The request, if the principal may read it. */
   async findReadable(
     principal: Principal,
-    oversee: SQL | undefined,
+    oversee: SQL | undefined | null,
     id: string,
   ) {
     const [row] = await this.db
@@ -205,7 +207,7 @@ export class ApprovalsRepository {
   /** A page of the requests the principal may read, by the list's filter. */
   async page(
     principal: Principal,
-    oversee: SQL | undefined,
+    oversee: SQL | undefined | null,
     where: SQL | undefined,
     query: ListQuery,
   ) {
@@ -235,10 +237,7 @@ export class ApprovalsRepository {
       .from(r)
       .where(
         and(
-          or(
-            assignedTo(userId),
-            and(eq(r.status, 'changes_requested'), eq(r.requester, requester)),
-          ),
+          waitsOn(userId, requester),
           page.after ? lt(r.id, page.after) : undefined,
         ),
       )

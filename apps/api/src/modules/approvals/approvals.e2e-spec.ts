@@ -1,10 +1,16 @@
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { and, eq } from 'drizzle-orm';
+import pg from 'pg';
 import { actingAs } from '../../../test/access.js';
 import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
 import { recordMetrics } from '../../../test/metrics.js';
+import {
+  captured,
+  fullScans,
+  indexConditions,
+} from '../../../test/query-plans.js';
 import {
   ArchiveTestItem,
   PublishTestItem,
@@ -31,6 +37,8 @@ import { Records } from '../records/records.service.js';
 import { ApprovalMetrics } from './approvals.metrics.js';
 import { ApprovalsModule } from './approvals.module.js';
 import { ApprovalsRegistry } from './approvals.registry.js';
+import { ApprovalsRepository } from './approvals.repository.js';
+import { approvalDelegations } from './approvals.tables.js';
 
 vi.hoisted(() => {
   Object.assign(process.env, {
@@ -624,6 +632,110 @@ describe('approvals on test items (e2e)', () => {
     expect(held.json<{ items: { active: boolean }[] }>().items).toMatchObject([
       { active: true },
     ]);
+  });
+
+  it('lists what a person takes part in, and nothing of a subject they do not stand in for', async () => {
+    const { approvalId } = await requested();
+    await assigned(approvalId);
+    const listed = async (headers: Headers) => {
+      const res = await call('GET', '/v1/approvals', headers);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<{ items: { id: string }[] }>().items.map(({ id }) => id);
+    };
+    const standIn = (subject: string) =>
+      inTenant(() =>
+        db()
+          .insert(approvalDelegations)
+          .values({
+            fromUserId: team.admin.id,
+            toUserId: team.viewer.id,
+            subject,
+            startsAt: new Date(Date.now() - 60_000),
+            endsAt: new Date(Date.now() + 60_000),
+          }),
+      );
+    expect(await listed(team.editor.headers)).toEqual([approvalId]);
+    expect(await listed(team.viewer.headers)).toEqual([]);
+    await standIn('Invoice');
+    expect(await listed(team.viewer.headers)).toEqual([]);
+    await standIn('TestItem');
+    expect(await listed(team.viewer.headers)).toEqual([approvalId]);
+  });
+
+  it("finds a person's few among many requests through indexes", async () => {
+    const maintenance = new pg.Client({
+      connectionString: process.env.DATABASE_MAINTENANCE_URL,
+    });
+    const owner = new pg.Client({
+      connectionString: process.env.DATABASE_OWNER_URL,
+    });
+    await Promise.all([maintenance.connect(), owner.connect()]);
+    try {
+      // Other people's: one in ten still pending on an approver.
+      await maintenance.query(
+        `with made as (
+           insert into approval_requests (tenant_id, subject, record_id, action, status, requester, requester_name, title, payload, policy, policy_version)
+           select $1, 'TestItem', uuidv7(), 'publish', case when n % 10 = 0 then 'pending' else 'rejected' end, 'user:' || uuidv7(), 'Someone', 'Item', '{}', '{"stages":[]}', 0
+           from generate_series(1, 20000) n returning id, status)
+         insert into approval_assignments (tenant_id, request_id, round, stage, approver_id, status)
+         select $1, id, 0, 0, uuidv7(), case status when 'pending' then status else 'rejected' end from made`,
+        [team.tenantId],
+      );
+      await owner.query(
+        'vacuum analyze approval_requests, approval_assignments',
+      );
+    } finally {
+      await Promise.all([maintenance.end(), owner.end()]);
+    }
+    const { approvalId } = await requested();
+    const read = await captured(async () => {
+      for (const url of [
+        '/v1/approvals?sort=-createdAt&count=true',
+        `/v1/approvals/${approvalId}`,
+        '/v1/approvals?assignedToMe=true',
+      ]) {
+        const res = await call('GET', url, team.editor.headers);
+        expect(res.statusCode, res.body).toBe(200);
+      }
+      await inTenant(() =>
+        app
+          .get(ApprovalsRepository)
+          .inbox(team.editor.id, `user:${team.editor.id}`, { limit: 20 }),
+      );
+    });
+    const urls = [
+      process.env.DATABASE_URL!,
+      process.env.DATABASE_MAINTENANCE_URL!,
+    ];
+    expect(
+      await fullScans(
+        read,
+        ['approval_requests', 'approval_assignments'],
+        urls,
+      ),
+    ).toEqual([]);
+    // What waits on them is theirs: the rest they take part in isn't read.
+    const waitingOnMe = await captured(async () => {
+      await call('GET', '/v1/approvals?assignedToMe=true', team.editor.headers);
+    });
+    expect(
+      waitingOnMe.filter(({ text }) => text.includes('approval_requests'))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(waitingOnMe.some(({ text }) => text.includes(') union ('))).toBe(
+      false,
+    );
+    // The lists start from their assignments, not from every pending request.
+    const waiting = read.filter(
+      ({ text, values }) =>
+        text.includes('union all') && !values.includes(approvalId),
+    );
+    expect(waiting.length).toBeGreaterThan(0);
+    for (const statement of waiting) {
+      expect((await indexConditions([statement], urls)).join()).toContain(
+        '(approver_id = ',
+      );
+    }
   });
 
   it('reports the overdue and unapplied gauges, across tenants', async () => {
