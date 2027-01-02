@@ -78,7 +78,7 @@ export class NotificationsRepository {
           id: sql`uuidv7()`,
           data: values.data,
           link: values.link,
-          count: sql`${notifications.count} + 1`,
+          count: sql`${notifications.count} + excluded.count`,
           readAt: null,
           deliveredAt: null,
           digest: null,

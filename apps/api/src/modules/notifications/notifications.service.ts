@@ -41,6 +41,8 @@ export interface NotifyInput {
   data: Record<string, unknown>;
   /** A newer notification with the same key replaces the older one, counted up. */
   key?: string;
+  /** How many things it tells of (default 1): what its count starts at, or goes up by. */
+  count?: number;
   /** Where to go about it: a path of the web app. */
   link?: string;
 }
@@ -113,6 +115,7 @@ export class NotificationsService {
         data,
         key,
         link,
+        count: input.count,
       });
       ids.push(id);
       await this.events.publish(notificationStored, { notificationId: id });
