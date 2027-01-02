@@ -133,6 +133,7 @@ The contract:
   - Each handler is `@Can.Anyone()`.
   - Then call `records.of(subject).store.findOne(id, { visibleTo: user })` (a 404).
   - Then call `authorization.authorize(feature.policy, '<action>', user, row)` (a 403).
+- **A list that points at records** (favorites, recents): `records.visible(user, refs)` gives those the caller may read, in one query per subject. Don't call `findOne` for each.
 - **Hooks**, on one provider marked `@RecordExtension()` implementing `RecordHooks`.
   - All run in the write's transaction. Query through `@InjectTransaction()`; throwing refuses the write and rolls it back.
   - `input` is the request's validated body.
