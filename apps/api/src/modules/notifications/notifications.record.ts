@@ -18,8 +18,11 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { z } from 'zod';
+import { TransactionHost } from '@nestjs-cls/transactional';
+import { afterCommit } from '../../core/database/after-commit.js';
+import type { DatabaseTransactions } from '../../core/database/database.js';
 import { publishSchemas } from '../../core/http/openapi.js';
-import { currentAuditRun } from '../../iam/audit/audit-run.js';
+import { atAuditRunEnd, currentAuditRun } from '../../iam/audit/audit-run.js';
 import { notWhileImpersonating } from '../../iam/auth/impersonation.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import type { RecordDeclaration, RecordRow } from '../records/record.js';
@@ -102,6 +105,22 @@ export class RecordNotices {
     to: readonly string[],
     { data, ...notice }: Omit<NotifyInput, 'to'>,
   ) {
+    for (const { readers, title } of await this.named(record, row, to)) {
+      await this.notifications.notify({
+        ...notice,
+        to: readers,
+        data: { ...data, title },
+      });
+    }
+  }
+
+  /** Those of `to` who may read the record now, by the name they may read. */
+  async named(
+    record: RecordDeclaration,
+    row: RecordRow,
+    to: readonly string[],
+  ) {
+    const found: { readers: string[]; title: string }[] = [];
     const named = [relationTitle(record), 'number'].filter(
       (field) => field !== null && !!row[field],
     ) as string[];
@@ -119,13 +138,10 @@ export class RecordNotices {
         left = left.filter((key) => !readers.includes(key));
         if (!readers.length) continue;
         const title = recordName(record, field ? { [field]: row[field] } : {});
-        await this.notifications.notify({
-          ...notice,
-          to: readers,
-          data: { ...data, title },
-        });
+        found.push({ readers, title });
       }
     }
+    return found;
   }
 }
 
@@ -157,10 +173,18 @@ export class WatchingExtension implements RecordHooks {
       return new Map(ids.map((id) => [id, watching.has(id)]));
     },
   };
+  /** Whom each bulk run under way will tell: of how many records, and the last one's name. */
+  private readonly runs = new Map<
+    string,
+    Map<string, { count: number; title: string }>
+  >();
+
   constructor(
     @InjectRecord() readonly record: RecordDeclaration,
     private readonly subscriptions: SubscriptionsService,
     private readonly notices: RecordNotices,
+    private readonly notifications: NotificationsService,
+    private readonly txHost: TransactionHost<DatabaseTransactions>,
   ) {}
 
   async created({ row }: RecordChange) {
@@ -180,29 +204,68 @@ export class WatchingExtension implements RecordHooks {
       subject,
       recordId: after.id,
     });
-    const data = { subject, noun, by: by.name };
+    // Whoever made the change knows.
+    const to = watchers.filter((watcher) => watcher !== principalKey(by));
     const runId = currentAuditRun();
-    await this.notices.send(
+    if (runId) return this.gather(runId, after, to, by);
+    // Repeated changes of a record collapse into one notification, counted up.
+    await this.notices.send(this.record, after, to, {
+      type: 'record.changed',
+      data: { subject, noun, by: by.name, recordId: after.id },
+      key: `record.changed:${after.id}`,
+      link: `/${path}/${after.id}`,
+    });
+  }
+
+  /**
+   * A bulk run's change: its watchers are told of the run at its end, once.
+   * A notification for each record would be replaced by the next one's,
+   * and mailed or pushed each time a part of the run is saved.
+   */
+  private async gather(
+    runId: string,
+    row: RecordRow,
+    to: readonly string[],
+    by: Principal,
+  ) {
+    for (const { readers, title } of await this.notices.named(
       this.record,
-      after,
-      // Whoever made the change knows.
-      watchers.filter((watcher) => watcher !== principalKey(by)),
-      // Repeated changes collapse into one notification, counted up: a
-      // record's, or a run's (its link lists the records the run changed).
-      runId
-        ? {
+      row,
+      to,
+    )) {
+      // Not of a change that is rolled back.
+      await afterCommit(() => {
+        let run = this.runs.get(runId);
+        if (!run) {
+          this.runs.set(runId, (run = new Map()));
+          atAuditRunEnd(() => this.tell(runId, by));
+        }
+        for (const reader of readers) {
+          run.set(reader, { count: (run.get(reader)?.count ?? 0) + 1, title });
+        }
+      });
+    }
+  }
+
+  private async tell(runId: string, by: Principal) {
+    const run = [...(this.runs.get(runId) ?? [])];
+    this.runs.delete(runId);
+    const { subject, noun, path } = this.record;
+    for (let i = 0; i < run.length; i += MAX_RECIPIENTS) {
+      await this.txHost.withTransaction(async () => {
+        for (const [to, { count, title }] of run.slice(i, i + MAX_RECIPIENTS)) {
+          await this.notifications.notify({
             type: 'record.bulk-changed',
-            data: { ...data, runId },
+            to,
+            data: { subject, noun, by: by.name, runId, title },
             key: `record.bulk-changed:${runId}`,
+            count,
+            // Lists the records the run changed.
             link: `/${path}?bulkRun=${runId}`,
-          }
-        : {
-            type: 'record.changed',
-            data: { ...data, recordId: after.id },
-            key: `record.changed:${after.id}`,
-            link: `/${path}/${after.id}`,
-          },
-    );
+          });
+        }
+      });
+    }
   }
 
   async purged({ ids }: { ids: readonly string[] }) {

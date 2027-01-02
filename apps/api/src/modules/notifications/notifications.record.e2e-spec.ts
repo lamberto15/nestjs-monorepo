@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import { TransactionHost } from '@nestjs-cls/transactional';
 import { eq } from 'drizzle-orm';
 import { bootModules } from '../../../test/boot.js';
 import { TEST_ITEM } from '../../../test/fixtures/test-items/test-item.record.js';
@@ -13,13 +14,17 @@ import {
   recordsTenant,
   testItemModules,
 } from '../../../test/records.js';
-import type { Database } from '../../core/database/database.js';
+import type {
+  Database,
+  DatabaseTransactions,
+} from '../../core/database/database.js';
 import { QueuesModule } from '../../core/queues/queues.module.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { inAuditRun } from '../../iam/audit/audit-run.js';
 import type { UserPrincipal } from '../../iam/auth/principal.js';
 import { Records } from '../records/records.service.js';
 import { NotificationsModule } from './notifications.module.js';
+import { NotificationsService } from './notifications.service.js';
 import { recordSubscriptions } from './notifications.tables.js';
 
 vi.hoisted(() => {
@@ -218,11 +223,24 @@ describe('watching a record (e2e)', () => {
       tenantId,
     } satisfies UserPrincipal;
     const runId = randomUUID();
+    const txHost =
+      app.get<TransactionHost<DatabaseTransactions>>(TransactionHost);
+    const notify = vi.spyOn(app.get(NotificationsService), 'notify');
     await app.get(Tenancy).run(tenantId, () =>
       inAuditRun(runId, async () => {
         for (const id of ids) await store.update(by, id, { status: 'done' });
+        // One that is rolled back counts for nothing.
+        await txHost
+          .withTransaction(async () => {
+            await store.update(by, ids[0]!, { title: 'Never' });
+            throw new Error('rolled back');
+          })
+          .catch(() => undefined);
       }),
     );
+    // Stored, and so delivered (pushed, mailed), once: not for each record.
+    expect(notify).toHaveBeenCalledOnce();
+    notify.mockRestore();
     const notes = await inbox(editor.headers);
     expect(notes.filter((each) => each.type === 'record.changed')).toEqual([]);
     const summary = notes.filter((each) => each.type === 'record.bulk-changed');

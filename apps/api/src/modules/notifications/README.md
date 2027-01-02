@@ -102,7 +102,7 @@ imports: [NotificationsModule.forRecord(INVOICE)]
 - Whoever may read the record may watch it. A record you may not read is a 404.
 - The creator watches from the start.
 - When someone else updates it, watchers get `record.changed` (daily mail by default). Repeated changes count up in one notification.
-- A bulk run sends one `record.bulk-changed` per run and watcher. Its link lists what the run changed (`?bulkRun=<id>`).
+- A bulk run sends one `record.bulk-changed` per run and watcher, at its end, counting the records. Its link lists what the run changed (`?bulkRun=<id>`).
 - A purge forgets the watchers. A merge moves the duplicate's watchers to the survivor.
 
 For your own notices about a record, two exported services help:
@@ -166,7 +166,7 @@ For your own notices about a record, two exported services help:
 - With the tenant's `mail.delivery` off or essential only, no digest lists its notifications, and they are not sent later. Mandatory types count as essential mail.
 - Unsubscribe links work for a year. Mandatory types carry none. `List-Unsubscribe` headers are added only when the app URL is https.
 - Security alerts are not mailed from here; iam/account mails each one. An alert outside any tenant has only that mail.
-- A record's watchers are notified inside the change's transaction.
+- A record's watchers are notified inside the change's transaction. A bulk run's are told after it: a run whose process dies tells nobody, and the audit log has what it did.
 - Personal data export and erasure include notifications, watched records, preferences and browsers.
 
 ## How it works
