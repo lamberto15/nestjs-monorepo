@@ -59,6 +59,21 @@ export class ViewsRepository {
     return row;
   }
 
+  /** The ids among `ids` of the views `seer` sees, of these subjects. */
+  async visibleIds(seer: ViewSeer, subjects: string[], ids: string[]) {
+    const rows = await this.db
+      .select({ id: savedViews.id })
+      .from(savedViews)
+      .where(
+        and(
+          inArray(savedViews.id, ids),
+          inArray(savedViews.subject, subjects),
+          this.visibleTo(seer),
+        ),
+      );
+    return rows.map((row) => row.id);
+  }
+
   async insert(values: typeof savedViews.$inferInsert) {
     const [created] = await this.db
       .insert(savedViews)

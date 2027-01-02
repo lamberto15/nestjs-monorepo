@@ -3,6 +3,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq, inArray } from 'drizzle-orm';
 import { tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { captured } from '../../../test/query-plans.js';
 import {
   createTestItem,
   type Headers,
@@ -105,6 +106,27 @@ describe('recents: recently opened records (e2e)', () => {
         })
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('checks what the user may read in one query, however many there are', async () => {
+    const mine = await Promise.all(
+      ['A', 'B', 'C', 'D'].map((title) => item(team.editor.headers, title)),
+    );
+    for (const id of mine) await open(team.editor.headers, id);
+    const gone = await call(
+      'DELETE',
+      `/v1/test-items/${mine[1]}`,
+      team.editor.headers,
+    );
+    expect(gone.statusCode, gone.body).toBe(204);
+    let shown: Recent[] = [];
+    const read = await captured(async () => {
+      shown = await list(team.editor.headers);
+    });
+    expect(shown.map((r) => r.recordId)).toEqual([mine[3], mine[2], mine[0]]);
+    expect(
+      read.filter(({ text }) => text.includes('"test_record_items"')),
+    ).toHaveLength(1);
   });
 
   it('is bounded, removes one, and is cleared by its owner', async () => {

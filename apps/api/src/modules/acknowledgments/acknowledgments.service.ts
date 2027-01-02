@@ -320,34 +320,22 @@ export class AcknowledgmentsService {
       status,
       MINE_LIMIT,
     );
+    const records = await this.records.visible(principal, found);
+    const views = await this.views(found);
     const items: MyAcknowledgmentView[] = [];
-    for (const row of found) {
-      const record = await this.readable(principal, row.subject, row.recordId);
+    for (const [index, row] of found.entries()) {
+      const record = records.get(row.subject)?.get(row.recordId);
       if (!record) continue;
-      const [view] = await this.views([row]);
       items.push({
-        ...view!,
+        ...views[index]!,
         title: recordName(
           this.records.of(row.subject).declaration,
-          await this.access.redact(principal, 'read', row.subject, record.row),
+          await this.access.redact(principal, 'read', row.subject, record),
         ),
         link: this.linkOf(row.subject, row.recordId),
       });
     }
     return { items };
-  }
-
-  /** The record, when the principal may read it (and its subject is still declared). */
-  private async readable(principal: Principal, subject: string, id: string) {
-    try {
-      const row = await this.records
-        .of(subject)
-        .store.findOne(id, { visibleTo: principal });
-      return { subject, row };
-    } catch (error) {
-      if (error instanceof NotFoundException) return null;
-      throw error;
-    }
   }
 
   /** Active members of the tenant who may read the record, else a 400. */

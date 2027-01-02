@@ -13,6 +13,7 @@ import type { RecordPolicy } from './record.policy.js';
 import type { RecordPresenter } from './record.presenter.js';
 import type { RecordSchemas } from './record.schemas.js';
 import type { RecordStore } from './record.store.js';
+import type { RecordRow } from './record.js';
 
 /**
  * What a feature hands RecordsModule.forFeature(): its declaration and what
@@ -149,6 +150,29 @@ export class Records implements OnModuleInit {
     const found = this.records.get(subject);
     if (!found) {
       throw new Error(`No record is registered as ${subject}.`);
+    }
+    return found;
+  }
+
+  /**
+   * The records that `refs` name and `principal` may read, by subject then
+   * id, in one query per subject: for a list that points at records
+   * (favorites, recents). Left out: what they may not read, what is gone,
+   * and a subject no module registers any more.
+   */
+  async visible(
+    principal: Principal,
+    refs: readonly { subject: string; recordId: string }[],
+  ): Promise<Map<string, Map<string, RecordRow>>> {
+    const found = new Map<string, Map<string, RecordRow>>();
+    for (const subject of new Set(refs.map((ref) => ref.subject))) {
+      const ids = refs
+        .filter((ref) => ref.subject === subject)
+        .map((ref) => ref.recordId);
+      const record = this.find(subject);
+      if (record) {
+        found.set(subject, await record.store.findVisible(ids, principal));
+      }
     }
     return found;
   }

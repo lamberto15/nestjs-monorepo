@@ -42,11 +42,31 @@ export class FavoritesService {
   /** The principal's favorites in their order, without what they no longer see. */
   async list(principal: Principal) {
     const rows = await this.repository.listOf(principalKey(principal));
-    const seen = await Promise.all(
-      rows.map((row) => this.sees(principal, row)),
+    const of = (kind: Row['kind']) => rows.filter((row) => row.kind === kind);
+    const records = await this.records.visible(
+      principal,
+      of('record')
+        .filter((row) => this.registry.has(row.subject))
+        .map((row) => ({ subject: row.subject, recordId: row.target })),
     );
+    const views =
+      principal.kind === 'system'
+        ? new Set<string>()
+        : await this.views.visibleIds(
+            principal,
+            of('view').map((row) => row.target),
+          );
     return {
-      items: rows.filter((_, i) => seen[i]).map((row) => this.item(row)),
+      items: rows
+        .filter(
+          (row) =>
+            // A page always: the menu gates pages.
+            row.kind === 'page' ||
+            (row.kind === 'view'
+              ? views.has(row.target)
+              : records.get(row.subject)?.has(row.target)),
+        )
+        .map((row) => this.item(row)),
     };
   }
 
@@ -134,25 +154,6 @@ export class FavoritesService {
 
   async forget(subject: string, recordIds: readonly string[]) {
     await this.repository.deleteOfRecords(subject, recordIds);
-  }
-
-  /** Whether the principal sees what a favorite points at (a page always: the menu gates pages). */
-  private async sees(
-    principal: Principal,
-    favorite: Pick<Row, 'kind' | 'subject' | 'target'>,
-  ) {
-    try {
-      await this.assertSees(principal, favorite);
-      return true;
-    } catch (error) {
-      if (
-        error instanceof NotFoundException ||
-        error instanceof ForbiddenException
-      ) {
-        return false;
-      }
-      throw error;
-    }
   }
 
   /** A 404 unless the principal can read the record (as reading it would). */

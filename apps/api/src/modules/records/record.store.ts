@@ -177,6 +177,34 @@ export class RecordStore<Row extends RecordRow = RecordRow> {
   }
 
   /**
+   * Those of `ids` that `visibleTo` may read, by id, in one query: what a
+   * list that points at records (favorites, recents) shows them of it.
+   * Missing and deleted ones are left out like those they may not read.
+   */
+  async findVisible(
+    ids: readonly string[],
+    visibleTo: Principal,
+  ): Promise<Map<string, Row>> {
+    if (ids.length === 0) return new Map();
+    const t = this.table;
+    const rows = (await this.db
+      .select()
+      .from(t as unknown as PgTable)
+      .where(
+        and(
+          inArray(t.id, [...ids]),
+          this.declaration.softDelete ? isNull(t.deletedAt!) : undefined,
+          await this.access.sqlFilter(
+            visibleTo,
+            this.declaration.subject,
+            'read',
+          ),
+        ),
+      )) as Row[];
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /**
    * A page of the records `user` may read matching a list query (the
    * recycle bin with `?deleted=true`, for those who may restore), newest
    * first. `list` is the one the query was parsed with (RecordPresenter.query).

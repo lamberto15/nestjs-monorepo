@@ -3,6 +3,7 @@ import type { NestNodeApplication } from '@nestjs/platform-node';
 import { eq, inArray } from 'drizzle-orm';
 import { tenantWithAdmin } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { captured } from '../../../test/query-plans.js';
 import {
   createTestItem,
   type Headers,
@@ -150,6 +151,25 @@ describe('favorites: pinned records and pages (e2e)', () => {
     expect((await list(team.editor.headers)).map((f) => f.id)).toEqual([
       record.id,
     ]);
+  });
+
+  it('checks what the user sees in one query, however many there are', async () => {
+    const items = await Promise.all(
+      ['A', 'B', 'C'].map((title) =>
+        createTestItem(app, team.editor.headers, { title }),
+      ),
+    );
+    for (const { id } of items) await pinItem(team.editor.headers, id);
+    let shown: Favorite[] = [];
+    const read = await captured(async () => {
+      shown = await list(team.editor.headers);
+    });
+    expect(shown.map((favorite) => favorite.target)).toEqual(
+      items.map(({ id }) => id),
+    );
+    expect(
+      read.filter(({ text }) => text.includes('"test_record_items"')),
+    ).toHaveLength(1);
   });
 
   it('leaves out a record once it is deleted, before showing its label, and forgets it when it is purged', async () => {
