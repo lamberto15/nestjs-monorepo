@@ -354,9 +354,14 @@ export class RecurrenceService {
 
   /** The tenants of the scheduler's pass; returns how many jobs it queued. */
   async queueDue(now = new Date()) {
+    // Only the tenants with a schedule due: one indexed read across them, not a visit to each.
+    const due = await this.tenancy.acrossTenants(RECORD_SCHEDULE_JOB.key, () =>
+      this.repository.dueTenants(now),
+    );
     const queued = await this.tenancy.forEachTenant(
       RECORD_SCHEDULE_JOB.key,
       () => this.queueIfDue(now),
+      { tenantIds: due },
     );
     return [...queued.values()].filter(Boolean).length;
   }

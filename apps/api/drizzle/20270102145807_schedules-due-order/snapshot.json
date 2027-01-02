@@ -1,0 +1,58 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "779bcc64-4397-44c7-ad28-2ac1baefa04c",
+  "prevIds": [
+    "8e6edbe4-faf4-4652-b226-bbf9743491f7"
+  ],
+  "footprints": [
+    {
+      "statementType": "recreate_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "record_schedules",
+        "record_schedules_next_run_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.record_schedules_next_run_at_idx",
+        "n|idx|public.record_schedules_next_run_at_idx",
+        "e|idx|public.record_schedules_next_run_at_idx",
+        "n|rel|public.record_schedules_next_run_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.record_schedules",
+        "n|sch|public",
+        "n|col|public.record_schedules.next_run_at",
+        "n|col|public.record_schedules.tenant_id"
+      ],
+      "sharedWrites": [],
+      "sqlHash": "1a33f5084273f0d6"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"record_schedules_next_run_at_idx\"]",
+      "set": {
+        "columns": [
+          {
+            "value": "next_run_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ]
+      }
+    }
+  ]
+}

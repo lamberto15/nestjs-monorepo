@@ -116,6 +116,15 @@ export class RecurrenceRepository {
     return due !== undefined;
   }
 
+  /** The tenants with a schedule due (read across every tenant). */
+  async dueTenants(now: Date) {
+    const rows = await this.db
+      .selectDistinct({ tenantId: recordSchedules.tenantId })
+      .from(recordSchedules)
+      .where(isDue(now));
+    return rows.map((row) => row.tenantId);
+  }
+
   /** The ids of the due schedules, oldest first, at most `limit`. */
   async dueIds(now: Date, limit: number) {
     const rows = await this.db
