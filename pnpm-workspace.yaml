@@ -25,10 +25,12 @@ audit:
     # re2 > node-gyp, the native build at install time, never at runtime.
     - GHSA-fc5q-39xc-vjpf
 overrides:
-  # workbox-build (the web app's service worker) and @swc/cli, @nestjs/cli ask
-  # for versions with advisories: remove each once their releases take these.
-  'glob@>=9.0.0 <14.0.6': 14.0.6
-  'minimatch@>=7.0.0 <11.0.10': 11.0.19
+  # workbox-build (the web app's service worker), @swc/cli and @nestjs/cli, and
+  # @redocly/openapi-core (the client's generator) ask for versions with
+  # advisories: remove each once their releases take these.
+  'glob@>=9.0.0 <14.0.9': 14.0.9
+  'minimatch@>=7.0.0 <11.0.25': 11.0.25
+  'js-yaml@>=4.0.0 <4.3.3': 4.3.3
 minimumReleaseAgeExclude:
   - '@nestrix-js/nestjs@0.18.8'
   - turbosheet@0.9.0
