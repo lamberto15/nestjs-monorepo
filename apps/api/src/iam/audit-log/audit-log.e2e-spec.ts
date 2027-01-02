@@ -1,11 +1,18 @@
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
+import pg from 'pg';
 import {
   accessModules,
   member,
   tenantWithAdmin,
 } from '../../../test/access.js';
+import { apiClient } from '../../../test/auth.js';
 import { bootModules } from '../../../test/boot.js';
+import {
+  captured,
+  indexConditions,
+  repeatedSubqueries,
+} from '../../../test/query-plans.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -125,6 +132,77 @@ describe('the audit pages (e2e)', () => {
       (await page(`/v1/access/audit?limit=1&cursor=${first.nextCursor}`))
         .items[0]!.id,
     ).not.toBe(first.items[0]!.id);
+  });
+
+  it('finds entries by the name a member or a client has now, in this tenant only', async () => {
+    const noor = await member(app, tenantId, ['editor'], {
+      name: 'Noor Haddad',
+    });
+    const elsewhere = await member(app, otherTenantId, ['editor'], {
+      name: 'Noor Salem',
+    });
+    const { client } = await apiClient(app, tenantId, { name: 'Noor sync' });
+    const db = app.get<Database>(getDrizzleToken());
+    await app.get(Tenancy).run(tenantId, () =>
+      db.insert(auditLog).values(
+        [`user:${noor.id}`, `client:${client.id}`, `user:${elsewhere.id}`].map(
+          (actor) => ({
+            actor,
+            actorLabel: 'former label',
+            action: 'named.now',
+          }),
+        ),
+      ),
+    );
+    const actors = async (filter: string) =>
+      (await page(`/v1/access/audit?action=named.now&${filter}`)).items.map(
+        (entry) => entry.actor,
+      );
+
+    expect((await actors('actorLabel.contains=noor')).sort()).toEqual(
+      [`client:${client.id}`, `user:${noor.id}`].sort(),
+    );
+    expect(await actors('actorLabel=noor haddad')).toEqual([`user:${noor.id}`]);
+    expect(await actors('actorLabel.startsWith=noor s')).toEqual([
+      `client:${client.id}`,
+    ]);
+    expect(await actors('actorLabel.contains=former')).toHaveLength(3);
+  });
+
+  it('reads a long log through its indexes, and who matches a name once', async () => {
+    const owner = new pg.Client({
+      connectionString: process.env.DATABASE_OWNER_URL,
+    });
+    const maintenance = new pg.Client({
+      connectionString: process.env.DATABASE_MAINTENANCE_URL,
+    });
+    await Promise.all([owner.connect(), maintenance.connect()]);
+    try {
+      await maintenance.query(
+        `insert into audit_log (tenant_id, actor, actor_label, action)
+         select $1, 'user:' || uuidv7(), 'someone', 'long.' || n % 20
+         from generate_series(1, 30000) n`,
+        [tenantId],
+      );
+      await owner.query('vacuum analyze audit_log');
+    } finally {
+      await Promise.all([owner.end(), maintenance.end()]);
+    }
+    const urls = [
+      process.env.DATABASE_URL!,
+      process.env.DATABASE_MAINTENANCE_URL!,
+    ];
+    const byName = await captured(() =>
+      page('/v1/access/audit?actorLabel.contains=nobody&count=true'),
+    );
+    expect(byName.length).toBeGreaterThan(0);
+    expect(await repeatedSubqueries(byName, urls)).toEqual([]);
+
+    const sorted = (
+      await captured(() => page('/v1/access/audit?sort=-action'))
+    ).filter(({ text }) => text.includes('"audit_log"'));
+    expect(sorted).toHaveLength(1);
+    expect((await indexConditions(sorted, urls)).join()).toContain('tenant_id');
   });
 
   it("lists the tenant's sign-ins only, by user, method and result", async () => {
