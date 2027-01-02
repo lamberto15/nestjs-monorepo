@@ -1,0 +1,123 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "366f0260-1041-47ac-ad32-796bf033d0c3",
+  "prevIds": [
+    "8e6edbe4-faf4-4652-b226-bbf9743491f7"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "usage_meters",
+        "usage_meters_tenant_id_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.usage_meters_tenant_id_id_idx",
+        "n|idx|public.usage_meters_tenant_id_id_idx",
+        "e|idx|public.usage_meters_tenant_id_id_idx",
+        "n|rel|public.usage_meters_tenant_id_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.usage_meters",
+        "n|sch|public",
+        "n|col|public.usage_meters.tenant_id",
+        "n|col|public.usage_meters.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "usage_meters",
+        "usage_meters_tenant_day_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.usage_meters_tenant_day_id_idx",
+        "n|idx|public.usage_meters_tenant_day_id_idx",
+        "e|idx|public.usage_meters_tenant_day_id_idx",
+        "n|rel|public.usage_meters_tenant_day_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.usage_meters",
+        "n|sch|public",
+        "n|col|public.usage_meters.tenant_id",
+        "n|col|public.usage_meters.day",
+        "n|col|public.usage_meters.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "usage_meters",
+        "name": "usage_meters_tenant_id_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "usage_meters",
+        "name": "usage_meters_tenant_day_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "tenant_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "day",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

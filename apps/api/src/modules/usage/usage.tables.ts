@@ -62,6 +62,9 @@ export const usageMeters = tenantTable(
   (t) => [
     uniqueIndex('usage_meters_meter_day_idx').on(t.tenantId, t.meter, t.day),
     index('usage_meters_day_idx').on(t.day),
+    // The list's two orders: without them a page walks every tenant's rows.
+    index('usage_meters_tenant_id_id_idx').on(t.tenantId, t.id),
+    index('usage_meters_tenant_day_id_idx').on(t.tenantId, t.day, t.id),
   ],
 );
 
