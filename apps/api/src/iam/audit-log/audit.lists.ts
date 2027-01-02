@@ -1,4 +1,4 @@
-import { and, eq, exists, ilike, or, sql } from 'drizzle-orm';
+import { eq, ilike, or, sql, type SQLWrapper } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 import { escapeLike, listQuery } from '../../core/http/list-query.js';
 import { apiClients, memberships, users } from '../auth/auth.tables.js';
@@ -12,41 +12,37 @@ import { SIGN_IN_ACTIONS } from '../audit/sign-in-actions.js';
  * names. A member counts only through a membership in the entry's tenant, a
  * client only of that tenant: the entries are the caller's tenant's (row-level
  * security), so another tenant's people never match.
+ *
+ * Who matches is read once (`in`, which refers to no entry), then the log:
+ * an `exists` under the `or` is asked again for every entry.
  */
 const actorMatches = (pattern: string) =>
   or(
     ilike(auditLog.actorLabel, pattern),
-    exists(
+    actorIn(
       new QueryBuilder()
-        .select({ one: sql`1` })
+        .select({
+          tenantId: memberships.tenantId,
+          actor: sql`'user:' || ${users.id}::text`,
+        })
         .from(users)
-        .innerJoin(
-          memberships,
-          and(
-            eq(memberships.userId, users.id),
-            eq(memberships.tenantId, auditLog.tenantId),
-          ),
-        )
-        .where(
-          and(
-            eq(auditLog.actor, sql`'user:' || ${users.id}::text`),
-            or(ilike(users.name, pattern), ilike(users.email, pattern)),
-          ),
-        ),
+        .innerJoin(memberships, eq(memberships.userId, users.id))
+        .where(or(ilike(users.name, pattern), ilike(users.email, pattern))),
     ),
-    exists(
+    actorIn(
       new QueryBuilder()
-        .select({ one: sql`1` })
+        .select({
+          tenantId: apiClients.tenantId,
+          actor: sql`'client:' || ${apiClients.id}::text`,
+        })
         .from(apiClients)
-        .where(
-          and(
-            eq(apiClients.tenantId, auditLog.tenantId),
-            eq(auditLog.actor, sql`'client:' || ${apiClients.id}::text`),
-            ilike(apiClients.name, pattern),
-          ),
-        ),
+        .where(ilike(apiClients.name, pattern)),
     ),
   )!;
+
+/** The entry's tenant and actor are a row of `actors`. `sql`: Drizzle's inArray() takes one column. */
+const actorIn = (actors: SQLWrapper) =>
+  sql`(${auditLog.tenantId}, ${auditLog.actor}) in ${actors}`;
 
 /** What GET /v1/access/audit can be filtered, sorted and narrowed by. */
 export const AUDIT_LIST = listQuery(

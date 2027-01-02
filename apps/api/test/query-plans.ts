@@ -68,6 +68,7 @@ interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
   'Index Cond'?: string;
+  'Subplan Name'?: string;
   Plans?: PlanNode[];
 }
 
@@ -81,6 +82,13 @@ const scanned = (node: PlanNode): string[] => [
 const sought = (node: PlanNode): string[] => [
   ...(node['Index Cond'] ? [node['Index Cond']] : []),
   ...(node.Plans ?? []).flatMap(sought),
+];
+
+const subplans = (node: PlanNode): string[] => [
+  ...(node['Subplan Name']?.startsWith('SubPlan')
+    ? [node['Subplan Name']]
+    : []),
+  ...(node.Plans ?? []).flatMap(subplans),
 ];
 
 /**
@@ -149,4 +157,23 @@ export async function indexConditions(
   urls: readonly string[],
 ) {
   return (await planned(statements, urls)).flatMap(({ plan }) => sought(plan));
+}
+
+/**
+ * The subqueries a statement's plan runs again for every row it reads
+ * (`<statement>`), rather than once: one under an `or` that names the row.
+ * On a few rows it costs nothing, on a long log it never ends.
+ */
+export async function repeatedSubqueries(
+  statements: Statement[],
+  urls: readonly string[],
+) {
+  const found = new Set<string>();
+  for (const { text, plan } of await planned(statements, urls)) {
+    const conditions = JSON.stringify(plan);
+    for (const name of subplans(plan)) {
+      if (!conditions.includes(`hashed ${name}`)) found.add(text);
+    }
+  }
+  return [...found];
 }
