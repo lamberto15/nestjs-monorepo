@@ -36,7 +36,6 @@ const field = (
 
 describe('customFilterFields', () => {
   const source = {
-    db: drizzle.mock() as unknown as Database,
     subject: 'Invoice',
     table: invoices as unknown as RecordTable,
   };

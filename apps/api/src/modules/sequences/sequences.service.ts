@@ -2,6 +2,7 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { DatabaseTransactions } from '../../core/database/database.js';
+import { wallClock } from '../../core/time/zoned-time.js';
 import { sequencesConfig } from './sequences.config.js';
 import { SequencesRepository } from './sequences.repository.js';
 
@@ -156,9 +157,6 @@ export class SequencesService {
 
   /** The year of a moment in SEQUENCES_TIMEZONE: a series restarts at that zone's new year. */
   private yearOf(at: Date) {
-    return new Intl.DateTimeFormat('en', {
-      timeZone: this.config.timezone,
-      year: 'numeric',
-    }).format(at);
+    return wallClock(at, this.config.timezone).date.slice(0, 4);
   }
 }

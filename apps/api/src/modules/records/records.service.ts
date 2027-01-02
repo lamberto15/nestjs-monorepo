@@ -5,6 +5,7 @@ import type { Principal } from '../../iam/auth/principal.js';
 import type { StockQuota } from '../quotas/quota.js';
 import type { RecordDeclaration, RecordTable } from './record.js';
 import {
+  type ListFields,
   RECORD_CONTROLLER,
   RecordExtension,
   type RecordHooks,
@@ -48,6 +49,8 @@ export class RecordRegistration {
   readonly extensions: RecordHooks[] = [];
   /** The feature's list, with what its extensions add (filters, `fields=` names). */
   list: List;
+  /** The lists made with what an extension gave, for as long as it keeps that object. */
+  private readonly lists = new WeakMap<ListFields, { of: List; list: List }>();
 
   constructor(
     readonly feature: RecordFeature,
@@ -66,9 +69,18 @@ export class RecordRegistration {
     let list = this.list;
     for (const hooks of this.extensions) {
       if (!hooks.listFields) continue;
-      const more = await hooks.listFields(principal);
-      list = list.extend(more.fields, more.select ?? []);
+      list = this.extended(list, await hooks.listFields(principal));
     }
+    return list;
+  }
+
+  /** `of` with `more`: making a list takes milliseconds, so once per object an extension gives. */
+  private extended(of: List, more: ListFields): List {
+    if (!Object.keys(more.fields).length && !more.select?.length) return of;
+    const made = this.lists.get(more);
+    if (made?.of === of) return made.list;
+    const list = of.extend(more.fields, more.select ?? []);
+    this.lists.set(more, { of, list });
     return list;
   }
 

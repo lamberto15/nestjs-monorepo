@@ -1,3 +1,5 @@
+import { wallClock } from '../../core/time/zoned-time.js';
+
 /**
  * Naming series patterns, as Frappe writes them: parts between dots,
  * `INV-.YYYY.-.MM.-.#####` → `INV-2026-10-00042`. A part is literal text
@@ -214,19 +216,9 @@ export function printValue(value: unknown): string | undefined {
 
 /** The date parts of a moment in a time zone (sequences: SEQUENCES_TIMEZONE). */
 export function dateValues(at: Date, timeZone: string): DateValues {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-      .formatToParts(at)
-      .map(({ type, value }) => [type, value]),
-  );
-  const year = Number(parts.year);
-  const month = Number(parts.month);
-  const day = Number(parts.day);
+  const [year, month, day] = wallClock(at, timeZone)
+    .date.split('-')
+    .map(Number) as [number, number, number];
   // The calendar day in the zone, as a UTC date: day of year and ISO week.
   const date = Date.UTC(year, month - 1, day);
   const dayOfYear = (date - Date.UTC(year, 0, 1)) / 86_400_000 + 1;

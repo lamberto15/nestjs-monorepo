@@ -1,5 +1,5 @@
 import { and, eq, inArray, notInArray, or, sql, type SQL } from 'drizzle-orm';
-import type { Database } from '../../core/database/database.js';
+import { QueryBuilder } from 'drizzle-orm/pg-core';
 import type { FilterField, FilterOp } from '../../core/http/list-query.js';
 import type { RecordTable } from '../records/record.js';
 import type { CustomFieldDefinition } from './custom-field.types.js';
@@ -29,9 +29,11 @@ const ORDERED_FILTER_OPS: readonly FilterOp[] = [
   'isNull',
 ];
 
-/** Where a record's custom values are: the subject, its table, a query builder for the subqueries. */
+/** For the subqueries: they run as part of the list's query. */
+const qb = new QueryBuilder();
+
+/** Where a record's custom values are: the subject and its table. */
 export interface CustomValuesSource {
-  db: Database;
   subject: string;
   table: RecordTable;
 }
@@ -53,14 +55,14 @@ export interface CustomValuesSource {
  */
 export function customFilterFields(
   definitions: readonly CustomFieldDefinition[],
-  { db, subject, table }: CustomValuesSource,
+  { subject, table }: CustomValuesSource,
 ): { fields: Record<string, FilterField>; select: string[] } {
   const ofSubject = eq(v.subject, subject);
   /** Records whose values meet `condition`. */
   const holding = (condition: SQL) =>
     inArray(
       table.id,
-      db.select({ id: v.recordId }).from(v).where(and(ofSubject, condition)),
+      qb.select({ id: v.recordId }).from(v).where(and(ofSubject, condition)),
     );
   const fields: Record<string, FilterField> = {};
   const select: string[] = [];
@@ -74,7 +76,7 @@ export function customFilterFields(
     if (!field.filterable && !field.sortable) continue;
     const key = sql`${field.key}::text`;
     // The record's value as text (null without one): a correlated subquery.
-    const text = sql`(${db
+    const text = sql`(${qb
       .select({ value: sql`${v.values} ->> ${key}` })
       .from(v)
       .where(and(ofSubject, eq(v.recordId, table.id)))})`;
@@ -88,7 +90,7 @@ export function customFilterFields(
       value
         ? notInArray(
             table.id,
-            db
+            qb
               .select({ id: v.recordId })
               .from(v)
               .where(and(ofSubject, sql`${v.values} ? ${key}`)),

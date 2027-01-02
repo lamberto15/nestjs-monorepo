@@ -11,6 +11,12 @@ import type { FilterField } from '../../core/http/list-query.js';
 import type { Principal } from '../../iam/auth/principal.js';
 import type { RecordDeclaration, RecordRow, RecordTable } from './record.js';
 
+/** What RecordHooks.listFields() adds to a list: its fields, and the names `fields=` may pick. */
+export interface ListFields {
+  fields: Record<string, FilterField>;
+  select?: readonly string[];
+}
+
 /**
  * The extension contract (README.md, "Writing an add-on"): how a module
  * adds to every record that opts into it, with no line in the engine. A
@@ -151,12 +157,10 @@ export interface RecordHooks {
   /**
    * List fields that depend on the request (the tenant's custom fields),
    * asked for each list query and list description: merged into the list
-   * the query is parsed with (`fields`, and `select` for `fields=`).
+   * the query is parsed with (`fields`, and `select` for `fields=`). Give
+   * the same object while they are the same: its list is then made once.
    */
-  listFields?(principal: Principal): Promise<{
-    fields: Record<string, FilterField>;
-    select?: readonly string[];
-  }>;
+  listFields?(principal: Principal): Promise<ListFields>;
 
   /** Its name in the list description's `capabilities` (GET /v1/lists/{subject}). */
   readonly capability?: string;
