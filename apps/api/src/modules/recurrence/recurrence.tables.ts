@@ -65,11 +65,8 @@ export const recordSchedules = tenantTable(
   (t) => [
     index('record_schedules_calendar_idx').on(t.calendarId),
     index('record_schedules_owner_idx').on(t.tenantId, t.owner, t.id),
-    // Due time first: the scheduler's query across tenants (dueTenants) reads
-    // it by time, and a tenant's own (due) filters the few due rows by
-    // tenant inside it.
     index('record_schedules_next_run_at_idx')
-      .on(t.nextRunAt, t.tenantId)
+      .on(t.tenantId, t.nextRunAt)
       .where(sql`${t.status} = 'active'`),
     // A calendar a schedule follows can't be deleted.
     tenantReference(
