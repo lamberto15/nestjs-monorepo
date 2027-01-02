@@ -10,7 +10,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { QueryBuilder } from 'drizzle-orm/pg-core';
+import { QueryBuilder, union, unionAll } from 'drizzle-orm/pg-core';
 import { listQuery } from '../../core/http/list-query.js';
 import { principalKey, type Principal } from '../../iam/auth/principal.js';
 import { approvalSchema } from './approvals.schemas.js';
@@ -40,19 +40,24 @@ const anAssignment = (condition: SQL | undefined) =>
  */
 export function assignedTo(userId: string): SQL {
   const d = approvalDelegations;
+  const active = and(
+    eq(d.toUserId, userId),
+    lte(d.startsAt, sql`now()`),
+    gt(d.endsAt, sql`now()`),
+  );
   // Whose assignments this user decides now: their own, and those of
   // whoever delegated to them (an active delegation, for this subject or all).
   const standsInFor = qb
     .select({ id: d.fromUserId })
     .from(d)
-    .where(
-      and(
-        eq(d.toUserId, userId),
-        lte(d.startsAt, sql`now()`),
-        gt(d.endsAt, sql`now()`),
-        or(isNull(d.subject), eq(d.subject, r.subject)),
-      ),
-    );
+    .where(and(active, or(isNull(d.subject), eq(d.subject, r.subject))));
+  // The same people whatever the subject, which names no request: PostgreSQL
+  // starts from their few assignments, not from every pending request. (A
+  // `select` needs a FROM in the builder.)
+  const people = unionAll(
+    qb.select({ id: sql<string>`${userId}::uuid` }).from(sql`(select 1)`),
+    qb.select({ id: d.fromUserId }).from(d).where(active),
+  );
   return and(
     eq(r.status, 'pending'),
     anAssignment(
@@ -60,6 +65,7 @@ export function assignedTo(userId: string): SQL {
         eq(a.round, r.round),
         eq(a.stage, r.currentStage),
         eq(a.status, 'pending'),
+        inArray(a.approverId, people),
         or(eq(a.approverId, userId), inArray(a.approverId, standsInFor)),
       ),
     ),
@@ -75,19 +81,45 @@ export function decidedBy(userId: string): SQL {
   return anAssignment(eq(a.decidedBy, userId));
 }
 
-/** Requests the principal takes part in: made them, was assigned, decided one, or may decide one now. */
+/**
+ * Requests the principal takes part in: made them, was assigned, decided one,
+ * or may decide one now. Their ids, each part found by its own index: an
+ * `or` of the same conditions is asked of every request of the tenant.
+ */
 export function participates(principal: Principal): SQL {
-  if (principal.kind !== 'user') {
-    return eq(r.requester, principalKey(principal));
-  }
-  return or(
-    eq(r.requester, principalKey(principal)),
-    anAssignment(
-      or(eq(a.approverId, principal.id), eq(a.decidedBy, principal.id)),
+  const made = eq(r.requester, principalKey(principal));
+  if (principal.kind !== 'user') return made;
+  return inArray(
+    r.id,
+    union(
+      requestsWhere(made),
+      qb
+        .select({ id: a.requestId })
+        .from(a)
+        .where(
+          or(eq(a.approverId, principal.id), eq(a.decidedBy, principal.id)),
+        ),
+      requestsWhere(assignedTo(principal.id)),
     ),
-    assignedTo(principal.id),
-  )!;
+  );
 }
+
+/** What waits on the user: requests to decide now, and their own sent back for changes. */
+export function waitsOn(userId: string, requester: string): SQL {
+  return inArray(
+    r.id,
+    union(
+      requestsWhere(assignedTo(userId)),
+      requestsWhere(
+        and(eq(r.status, 'changes_requested'), eq(r.requester, requester)),
+      ),
+    ),
+  );
+}
+
+/** The ids of the requests where `condition` holds. */
+const requestsWhere = (condition: SQL | undefined) =>
+  qb.select({ id: r.id }).from(r).where(condition);
 
 /**
  * The inbox's filters, sorts and fields. `assignedToMe`, `requestedByMe`

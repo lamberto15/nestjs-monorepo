@@ -264,9 +264,11 @@ export class ApprovalsService {
     );
   }
 
-  /** The principal's Approval.read filter: what they may oversee beside what they take part in. */
-  private oversee(principal: Principal) {
-    return this.access.sqlFilter(principal, 'Approval', 'read');
+  /** The principal's Approval.read filter: what they may oversee beside what they take part in; null without the permission. */
+  private async oversee(principal: Principal) {
+    return (await this.access.can(principal, 'read', 'Approval'))
+      ? this.access.sqlFilter(principal, 'Approval', 'read')
+      : null;
   }
 
   /**
