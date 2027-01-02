@@ -714,6 +714,17 @@ describe('approvals on test items (e2e)', () => {
         urls,
       ),
     ).toEqual([]);
+    // What waits on them is theirs: the rest they take part in isn't read.
+    const waitingOnMe = await captured(async () => {
+      await call('GET', '/v1/approvals?assignedToMe=true', team.editor.headers);
+    });
+    expect(
+      waitingOnMe.filter(({ text }) => text.includes('approval_requests'))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(waitingOnMe.some(({ text }) => text.includes(') union ('))).toBe(
+      false,
+    );
     // The lists start from their assignments, not from every pending request.
     const waiting = read.filter(
       ({ text, values }) =>
