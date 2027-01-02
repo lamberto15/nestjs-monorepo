@@ -2,12 +2,14 @@ import { Module } from '@nestjs/common';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { TransactionHost } from '@nestjs-cls/transactional';
+import pg from 'pg';
 import {
   accessModules,
   member,
   tenantWithAdmin,
 } from '../../../test/access.js';
 import { bootModules } from '../../../test/boot.js';
+import { captured, indexConditions } from '../../../test/query-plans.js';
 import type { Database } from '../../core/database/database.js';
 import { Tenancy } from '../../core/tenancy/tenancy.service.js';
 import { addDays, utcDay } from './usage.keys.js';
@@ -159,5 +161,51 @@ describe('usage meters (e2e)', () => {
     expect(kept.json().items.map((d: { day: string }) => d.day)).toEqual(
       days.slice(0, 2),
     );
+  });
+
+  it("finds a tenant's days by index, not among every tenant's", async () => {
+    const { admin } = await tenantWithAdmin(app);
+    const others = `usage-${process.pid}-`;
+    const maintenance = new pg.Client({
+      connectionString: process.env.DATABASE_MAINTENANCE_URL,
+    });
+    const owner = new pg.Client({
+      connectionString: process.env.DATABASE_OWNER_URL,
+    });
+    await Promise.all([maintenance.connect(), owner.connect()]);
+    try {
+      // A hundred others, each with as many days. With so small a sample the
+      // planner can't know them one by one: it expects the same here.
+      await maintenance.query(
+        `with others as (
+           insert into tenants (name, slug)
+           select 'Other', $1 || n from generate_series(1, 100) n returning id)
+         insert into usage_meters (tenant_id, meter, day, count)
+         select id, 'meter.any', current_date - d, 1
+         from others, generate_series(1, 300) d`,
+        [others],
+      );
+      await owner.query('set default_statistics_target = 1');
+      await owner.query('vacuum analyze usage_meters');
+      for (const query of ['', '?sort=day', '?sort=-day']) {
+        const read = await captured(async () => {
+          const seen = await history(admin.headers, query);
+          expect(seen.json()).toMatchObject({ items: [] });
+        });
+        const page = read.filter(({ text }) => text.includes('"usage_meters"'));
+        expect(page).toHaveLength(1);
+        expect(
+          (await indexConditions(page, [process.env.DATABASE_URL!])).join(),
+          query,
+        ).toContain('tenant_id');
+      }
+    } finally {
+      await maintenance.query(
+        `delete from usage_meters where tenant_id in
+         (select id from tenants where slug like $1 || '%')`,
+        [others],
+      );
+      await Promise.all([maintenance.end(), owner.end()]);
+    }
   });
 });
