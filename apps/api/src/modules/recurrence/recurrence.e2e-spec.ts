@@ -422,8 +422,13 @@ describe('recurring record schedules (e2e)', () => {
       template: { title: 'Queued' },
     });
     const { now } = await due(id, HOUR);
-    expect(await inTenant(() => service.queueIfDue(new Date()))).toBe(false);
-    expect(await inTenant(() => service.queueIfDue(now))).toBe(true);
+    // A tenant with nothing due isn't even visited.
+    const visited = vi.spyOn(service, 'queueIfDue');
+    expect(await service.queueDue(new Date())).toBe(0);
+    expect(visited).not.toHaveBeenCalled();
+    expect(await service.queueDue(now)).toBe(1);
+    expect(visited).toHaveBeenCalledOnce();
+    visited.mockRestore();
     const [job] = await queue.getWaiting();
     expect(job!.data).toEqual({ tenantId });
   });
