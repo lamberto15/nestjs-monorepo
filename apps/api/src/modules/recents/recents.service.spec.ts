@@ -17,8 +17,10 @@ describe('RecentsService', () => {
     deleteBeyond: vi.fn(),
     deleteOne: vi.fn(),
   };
-  const findOne = vi.fn();
-  const records = { find: vi.fn(() => ({ store: { findOne } })) };
+  const records = {
+    find: vi.fn(() => ({ store: { findOne: vi.fn() } })),
+    visible: vi.fn(),
+  };
   const registry = { has: vi.fn(() => true) };
   const user = { kind: 'user', id: 'user-1' } as UserPrincipal;
   const row = {
@@ -70,10 +72,13 @@ describe('RecentsService', () => {
   });
 
   it('leaves out what the person no longer sees', async () => {
-    repository.listOf.mockResolvedValue([row, { ...row, id: 'r2' }]);
-    findOne
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new NotFoundException());
+    repository.listOf.mockResolvedValue([
+      row,
+      { ...row, id: 'r2', recordId: 'i2' },
+    ]);
+    records.visible.mockResolvedValue(
+      new Map([['invoice', new Map([['i1', {}]])]]),
+    );
     const { items } = await service.list(user);
     expect(items.map((item) => item.id)).toEqual(['r1']);
   });

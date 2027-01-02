@@ -101,6 +101,23 @@ export class ViewsService {
     );
   }
 
+  /** Those of `ids` that `get()` would answer, in one query: a favorites list asks. */
+  async visibleIds(
+    principal: RequestPrincipal,
+    ids: string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const readable = await this.readableSubjects(principal);
+    if (readable.length === 0) return new Set();
+    return new Set(
+      await this.repository.visibleIds(
+        await this.seer(principal),
+        readable,
+        ids,
+      ),
+    );
+  }
+
   async create(principal: RequestPrincipal, dto: CreateViewDto, ip?: string) {
     await this.checkDefinition(
       principal,

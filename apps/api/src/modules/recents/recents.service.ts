@@ -1,9 +1,5 @@
 import { TransactionHost } from '@nestjs-cls/transactional';
-import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { DatabaseTransactions } from '../../core/database/database.js';
 import { type Principal, principalKey } from '../../iam/auth/principal.js';
 import { Records } from '../records/records.service.js';
@@ -42,11 +38,14 @@ export class RecentsService {
       this.cutoff(),
       MAX_RECENTS,
     );
-    const seen = await Promise.all(
-      rows.map((row) => this.sees(principal, row)),
+    const seen = await this.records.visible(
+      principal,
+      rows.filter((row) => this.registry.has(row.subject)),
     );
     return {
-      items: rows.filter((_, i) => seen[i]).map((row) => this.item(row)),
+      items: rows
+        .filter((row) => seen.get(row.subject)?.has(row.recordId))
+        .map((row) => this.item(row)),
     };
   }
 
@@ -90,29 +89,8 @@ export class RecentsService {
     return new Date(now - RECENTS_RETENTION_DAYS * 86_400_000);
   }
 
-  private async sees(
-    principal: Principal,
-    recent: Pick<Row, 'subject' | 'recordId'>,
-  ) {
-    try {
-      await this.assertSees(principal, recent);
-      return true;
-    } catch (error) {
-      if (
-        error instanceof NotFoundException ||
-        error instanceof ForbiddenException
-      ) {
-        return false;
-      }
-      throw error;
-    }
-  }
-
   /** A 404 unless the principal can read the record (as reading it would). */
-  private async assertSees(
-    principal: Principal,
-    recent: Pick<Row, 'subject' | 'recordId'> | RecordRecentDto,
-  ) {
+  private async assertSees(principal: Principal, recent: RecordRecentDto) {
     const record = this.registry.has(recent.subject)
       ? this.records.find(recent.subject)
       : undefined;
