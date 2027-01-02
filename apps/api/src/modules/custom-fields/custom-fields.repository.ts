@@ -14,7 +14,6 @@ import {
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { Database } from '../../core/database/database.js';
 import type { RecordTable } from '../records/record.js';
-import { customFilterFields } from './custom-field.list.js';
 import type { CustomFieldDefinition } from './custom-field.types.js';
 import {
   customFieldDefinitions as d,
@@ -172,14 +171,5 @@ export class CustomFieldsRepository {
     await this.db
       .delete(v)
       .where(and(eq(v.subject, subject), inArray(v.recordId, [...ids])));
-  }
-
-  /** The subject's fields as list fields: their subqueries are built on this database. */
-  filterFields(
-    definitions: readonly CustomFieldDefinition[],
-    subject: string,
-    table: RecordTable,
-  ) {
-    return customFilterFields(definitions, { db: this.db, subject, table });
   }
 }

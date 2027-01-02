@@ -6,12 +6,16 @@ import {
   recordKey,
   type RecordTable,
 } from '../records/record.js';
+import { customFilterFields } from './custom-field.list.js';
 import type { CustomFieldDefinition } from './custom-field.types.js';
 import { customValuesSchema } from './custom-field.values.js';
 import { CustomFieldsRepository } from './custom-fields.repository.js';
 import { CustomFieldsService } from './custom-fields.service.js';
 
 type Values = Record<string, unknown>;
+
+/** How many different sets of custom fields keep their list fields: the ones used last. */
+const MAX_LISTS = 100;
 
 /**
  * The custom values records hold (custom_field_values), checked against
@@ -20,6 +24,12 @@ type Values = Record<string, unknown>;
  */
 @Injectable()
 export class CustomValuesService {
+  /** The list fields made, by what they are made of. */
+  private readonly made = new Map<
+    string,
+    ReturnType<typeof customFilterFields>
+  >();
+
   constructor(
     private readonly repository: CustomFieldsRepository,
     private readonly fields: CustomFieldsService,
@@ -133,12 +143,31 @@ export class CustomValuesService {
     }));
   }
 
-  /** The subject's active fields as list fields (`custom.<key>`), for its table. */
+  /**
+   * The subject's active fields as list fields (`custom.<key>`), for its
+   * table: the same object for the same fields, whoever's they are, so the
+   * list is made once (RecordHooks.listFields).
+   */
   async listFields(subject: string, table: RecordTable) {
-    return this.repository.filterFields(
-      await this.fields.definitions(subject),
+    const fields = await this.fields.definitions(subject);
+    const key = JSON.stringify([
       subject,
-      table,
-    );
+      ...fields.map((f) => [
+        f.key,
+        f.type,
+        f.filterable,
+        f.sortable,
+        f.options?.map(({ value }) => value),
+      ]),
+    ]);
+    const made =
+      this.made.get(key) ?? customFilterFields(fields, { subject, table });
+    // The one used last is the last to go.
+    this.made.delete(key);
+    this.made.set(key, made);
+    if (this.made.size > MAX_LISTS) {
+      this.made.delete(this.made.keys().next().value!);
+    }
+    return made;
   }
 }
